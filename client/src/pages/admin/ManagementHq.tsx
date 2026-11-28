@@ -739,6 +739,10 @@ function LiveConnection({ live }: { live: HqLiveStatusDto }) {
           Source check delayed. Bounded retry is waiting until{" "}
           {stamp(live.nextDueAt)}.
         </p>
+      ) : live.hasPublished && !live.syncEnabled && !live.progress ? (
+        <p role="status">
+          Saved reporting publication is available. Importing is paused.
+        </p>
       ) : live.health === "progress" ? (
         <p role="status">
           {live.payloadIntegrity === "unchecked"
@@ -1027,6 +1031,14 @@ function ActorHq({
     !!initialBusy ||
     repairPending ||
     catchupPending;
+  // Layout only: report admission still uses the independent canRead guard below.
+  const dashboardMode =
+    mode === "live" &&
+    live?.configured === true &&
+    live.readEnabled === true &&
+    live.hasPublished === true;
+  const dashboardStamp = (value: string | null | undefined) =>
+    safeStamp(value) ? new Date(value!).toLocaleString() : "Not yet recorded";
   const canRead =
     statusReady &&
     (mode === "live"
@@ -1854,427 +1866,483 @@ function ActorHq({
           Refresh
         </Button>
       </header>
-      <section
-        className={`${panel} space-y-3`}
-        aria-label="Orbit connection check"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-semibold">Check Orbit connection</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Check the current server connection without changing HQ or
-              importing data.
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            disabled={
-              busy || !booted || authorityError || connectionAccessRevoked
-            }
-            onClick={() => void checkOrbitConnection()}
-          >
-            {connectionBusy ? "Checking…" : "Check Orbit connection"}
-          </Button>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          This checks the connection only. It does not import bookings or switch
-          HQ on.
-        </p>
-        {connectionBusy && <p role="status">Checking the Orbit connection…</p>}
-        {connectionResult && !connectionBusy && (
-          <div
-            role={connectionResult.outcome === "ready" ? "status" : "alert"}
-            className="space-y-1 text-sm"
-          >
-            <p>{connectionResult.message}</p>
-            <p className="text-xs text-muted-foreground">
-              Checked {new Date(connectionResult.checkedAt).toLocaleString()}
-            </p>
-          </div>
-        )}
-      </section>
-      <HqInitialRunPanel
-        actorId={actorId}
-        boundary={`${settingsBoundary}:${window.location.href}:${year}:${month ?? "annual"}`}
-        eligible={initialRunEligible}
-        published={live?.hasPublished === true}
-        disabled={repairPending || catchupPending || (busy && !initialRunBusy)}
-        verifyCurrent={() =>
-          alive.current &&
-          identityCheck.current(actorId) &&
-          !pendingCapacityRepairs.has(actorId) &&
-          !pendingCatchups.has(actorId) &&
-          !initialStatusError.current
-        }
-        invoke={() => finishInitialBatch.mutateAsync()}
-        freshStatus={async () => {
-          const fresh = await status.refetch({ cancelRefetch: true });
-          const dto = fresh.data?.live;
-          if (
-            fresh.error ||
-            !dto ||
-            fresh.data?.reportMode !== "live" ||
-            fresh.data.liveConfigured !== true ||
-            !alive.current ||
-            !identityCheck.current(actorId) ||
-            dto.configured !== true ||
-            dto.syncEnabled !== true ||
-            dto.readEnabled !== false ||
-            dto.configurationCode
-          )
-            throw new Error("HQ_STATUS_UNVERIFIED");
-          return {
-            hasPublished: dto.hasPublished,
-            progress: dto.progress,
-            nextDueAt: dto.nextDueAt,
-            health: dto.health,
-            sourceError: dto.lastErrorCode ?? null,
-          };
-        }}
-        onBusy={owned => {
-          initialRunLock.current = owned;
-          setInitialRunBusy(owned);
-        }}
-      />
-      {statusReady &&
-        !actionError &&
-        !connectionAccessRevoked &&
-        !authorityError &&
-        mode !== "sample" && (
+      {dashboardMode && statusReady && !actionError && !authorityError && (
+        <section
+          className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-4 py-3"
+          aria-label="Saved Orbit dashboard status"
+        >
+          <p className="text-sm font-semibold">
+            Saved Orbit dashboard
+            {live?.isStale ? " — not current" : " — saved publication"}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Source data: {dashboardStamp(live?.sourceObservationAt)} · Imported:{" "}
+            {dashboardStamp(live?.lastPublishedAt)} ·{" "}
+            {live?.syncEnabled
+              ? "Updates are configured separately."
+              : "Automatic updates are off."}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Figures below use the saved publication. Known financial values are
+            not complete business totals; current-owner attribution is
+            provisional.
+          </p>
+        </section>
+      )}
+      <details className={panel} open={!dashboardMode}>
+        <summary className="cursor-pointer text-sm font-medium">
+          Connection and import details
+        </summary>
+        <div className="mt-4 space-y-5">
           <section
             className={`${panel} space-y-3`}
-            aria-label="First Orbit import and checks"
+            aria-label="Orbit connection check"
           >
-            <h2 className="font-semibold">First Orbit import and checks</h2>
-            <p className="text-sm text-muted-foreground">
-              Import the first complete reporting dataset in manual steps, then
-              check a limited yearly summary. This does not switch on HQ
-              dashboards, regular report reading or automatic updates.
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-semibold">Check Orbit connection</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Check the current server connection without changing HQ or
+                  importing data.
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                disabled={
+                  busy || !booted || authorityError || connectionAccessRevoked
+                }
+                onClick={() => void checkOrbitConnection()}
+              >
+                {connectionBusy ? "Checking…" : "Check Orbit connection"}
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              This checks the connection only. It does not import bookings or
+              switch HQ on.
             </p>
-            {!initialEnabled ? (
-              <p role="status">
-                Awaiting approved server setup for the first import. Ask the
-                authorised administrator to confirm the reporting connection and
-                first-import approval, keeping regular HQ reading off. No
-                credentials are entered on this page.
-              </p>
-            ) : (
-              <>
-                {repairAvailable && (
-                  <div
-                    className="space-y-2 text-sm"
-                    aria-label="Saved import repair"
-                  >
-                    <p role="alert">
-                      {live?.lastErrorCode === "INVALID_PERSISTED_STATE"
-                        ? "Portal could not validate the saved import. Repair will check all saved progress; it will not reset or discard records."
-                        : "The import reached its storage limit. Repair will check all saved progress before allowing it to continue."}
-                    </p>
-                    <p>
-                      Repair validates saved progress and adjusts import control
-                      only if eligible. It does not restart the import, discard
-                      records or activate HQ dashboards.
-                    </p>
-                    <Button
-                      variant="outline"
-                      disabled={
-                        busy ||
-                        lock.current ||
-                        initialRunLock.current ||
-                        legacyInitialPending ||
-                        repairInitialImportCapacity.isPending
-                      }
-                      onClick={() => void repairSavedImport()}
-                    >
-                      Repair saved import
-                    </Button>
-                  </div>
-                )}
-                {repairPending && (
+            {connectionBusy && (
+              <p role="status">Checking the Orbit connection…</p>
+            )}
+            {connectionResult && !connectionBusy && (
+              <div
+                role={connectionResult.outcome === "ready" ? "status" : "alert"}
+                className="space-y-1 text-sm"
+              >
+                <p>{connectionResult.message}</p>
+                <p className="text-xs text-muted-foreground">
+                  Checked{" "}
+                  {new Date(connectionResult.checkedAt).toLocaleString()}
+                </p>
+              </div>
+            )}
+          </section>
+          <HqInitialRunPanel
+            actorId={actorId}
+            boundary={`${settingsBoundary}:${window.location.href}:${year}:${month ?? "annual"}`}
+            eligible={initialRunEligible}
+            published={live?.hasPublished === true}
+            disabled={
+              repairPending || catchupPending || (busy && !initialRunBusy)
+            }
+            verifyCurrent={() =>
+              alive.current &&
+              identityCheck.current(actorId) &&
+              !pendingCapacityRepairs.has(actorId) &&
+              !pendingCatchups.has(actorId) &&
+              !initialStatusError.current
+            }
+            invoke={() => finishInitialBatch.mutateAsync()}
+            freshStatus={async () => {
+              const fresh = await status.refetch({ cancelRefetch: true });
+              const dto = fresh.data?.live;
+              if (
+                fresh.error ||
+                !dto ||
+                fresh.data?.reportMode !== "live" ||
+                fresh.data.liveConfigured !== true ||
+                !alive.current ||
+                !identityCheck.current(actorId) ||
+                dto.configured !== true ||
+                dto.syncEnabled !== true ||
+                dto.readEnabled !== false ||
+                dto.configurationCode
+              )
+                throw new Error("HQ_STATUS_UNVERIFIED");
+              return {
+                hasPublished: dto.hasPublished,
+                progress: dto.progress,
+                nextDueAt: dto.nextDueAt,
+                health: dto.health,
+                sourceError: dto.lastErrorCode ?? null,
+              };
+            }}
+            onBusy={owned => {
+              initialRunLock.current = owned;
+              setInitialRunBusy(owned);
+            }}
+          />
+          {statusReady &&
+            !actionError &&
+            !connectionAccessRevoked &&
+            !authorityError &&
+            !dashboardMode &&
+            mode !== "sample" && (
+              <section
+                className={`${panel} space-y-3`}
+                aria-label="First Orbit import and checks"
+              >
+                <h2 className="font-semibold">First Orbit import and checks</h2>
+                <p className="text-sm text-muted-foreground">
+                  Import the first complete reporting dataset in manual steps,
+                  then check a limited yearly summary. This does not switch on
+                  HQ dashboards, regular report reading or automatic updates.
+                </p>
+                {!initialEnabled ? (
                   <p role="status">
-                    A saved import repair is pending. Wait for the request to
-                    settle before any other action.
+                    Awaiting approved server setup for the first import. Ask the
+                    authorised administrator to confirm the reporting connection
+                    and first-import approval, keeping regular HQ reading off.
+                    No credentials are entered on this page.
                   </p>
-                )}
-                {showRepairResult && !repairPending && repairResult && (
-                  <div
-                    role={
-                      repairResult.status === "repaired" ? "status" : "alert"
-                    }
-                    className="space-y-1 text-sm"
-                  >
-                    <p>{CAPACITY_REPAIR_MESSAGES[repairResult.status]}</p>
-                    <p className="text-xs text-muted-foreground">
-                      Checked{" "}
-                      {new Date(repairResult.checkedAt).toLocaleString()}. HQ
-                      dashboards remain off; finishing the import still requires
-                      an explicit click.
-                    </p>
-                  </div>
-                )}
-                {showRepairResult && !repairPending && repairFailed && (
-                  <p role="alert">{CAPACITY_REPAIR_UNVERIFIED}</p>
-                )}
-                <div className="flex flex-wrap gap-2">
-                  {!initialPublished && (
-                    <Button
-                      disabled={
-                        busy ||
-                        !!initialWait ||
-                        live?.health === "needs_attention" ||
-                        visibleInitialResult?.status === "needs_attention" ||
-                        visibleInitialResult?.status === "disabled"
-                      }
-                      onClick={() => void runInitialAction("import")}
-                    >
-                      {initialBusy === "import"
-                        ? "Importing…"
-                        : visibleInitialResult ||
-                            live?.progress ||
-                            live?.health === "progress" ||
-                            live?.health === "backoff"
-                          ? "Continue first import"
-                          : "Import Orbit figures"}
-                    </Button>
-                  )}
-                  {initialPublished && (
-                    <Button
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => void runInitialAction("check")}
-                    >
-                      {initialBusy === "check"
-                        ? "Checking imported figures…"
-                        : "Check imported figures"}
-                    </Button>
-                  )}
-                  {catchupAvailable && (
-                    <Button
-                      variant="outline"
-                      disabled={
-                        busy ||
-                        !catchUpAndCheckInitialPublication ||
-                        catchUpAndCheckInitialPublication.isPending ||
-                        (showCatchupResult && catchupFailed) ||
-                        visibleCatchup?.status === "needs_attention" ||
-                        visibleCatchup?.status === "full_backfill_required"
-                      }
-                      onClick={() => void runInitialAction("catchup")}
-                    >
-                      Refresh and check imported figures
-                    </Button>
-                  )}
-                </div>
-                {catchupPending && (
-                  <p role="status">
-                    Refresh and figures check is pending. Wait for the request
-                    to settle before another action; no automatic continuation
-                    is performed.
-                  </p>
-                )}
-                {showCatchupResult && !catchupPending && visibleCatchup && (
-                  <div
-                    role={
-                      visibleCatchup.status === "needs_attention" ||
-                      visibleCatchup.status === "full_backfill_required"
-                        ? "alert"
-                        : "status"
-                    }
-                    className="space-y-1 text-sm"
-                    aria-label="Refresh and figures check result"
-                  >
-                    <p>
-                      {visibleCatchup.status === "full_backfill_required"
-                        ? CATCHUP_MESSAGES.full_backfill_required
-                        : visibleCatchup.errorCode === "UNVERIFIED"
-                          ? CATCHUP_UNVERIFIED
-                          : visibleCatchup.errorCode
-                            ? `${CATCHUP_ERROR_MESSAGES[visibleCatchup.errorCode]} The saved publication has been kept; no figures have been checked and no automatic retry is performed. Stop and ask the authorised administrator to investigate; Refresh only rereads saved status.`
-                            : CATCHUP_MESSAGES[visibleCatchup.status]}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Checked{" "}
-                      {new Date(visibleCatchup.checkedAt).toLocaleString()}
-                      {visibleCatchup.nextDueAt && (
-                        <>
-                          {" "}
-                          · Next explicit refresh no earlier than{" "}
-                          {new Date(visibleCatchup.nextDueAt).toLocaleString()}
-                        </>
-                      )}
-                    </p>
-                  </div>
-                )}
-                {showCatchupResult && !catchupPending && catchupFailed && (
-                  <p role="alert">{CATCHUP_UNVERIFIED}</p>
-                )}
-                {initialBusy && (
-                  <p role="status">
-                    {initialBusy === "import"
-                      ? "Running one import step and checking the current Portal status…"
-                      : initialBusy === "catchup"
-                        ? "Running one bounded refresh and checking figures only if it completes…"
-                        : "Checking the imported yearly figures…"}
-                  </p>
-                )}
-                {visibleInitialResult && !initialBusy && (
-                  <div
-                    role={
-                      visibleInitialResult.status === "needs_attention"
-                        ? "alert"
-                        : "status"
-                    }
-                    className="space-y-1 text-sm"
-                  >
-                    <p>
-                      {initialImportMessage(visibleInitialResult, initialWait)}
-                    </p>
-                    {visibleInitialResult.progress && (
-                      <p>
-                        {visibleInitialResult.progress.pages} pages ·{" "}
-                        {visibleInitialResult.progress.recordsRead} records
-                        read. Partial progress is not a complete publication.
-                      </p>
-                    )}
-                  </div>
-                )}
-                {initialPublished &&
-                  !initialBusy &&
-                  !visibleInitialResult &&
-                  !visibleValidation &&
-                  !visibleCatchup &&
-                  !catchupFailed &&
-                  !catchupPending && (
-                    <p role="status">
-                      A complete import is available for checking. No further
-                      first-import action is available.
-                    </p>
-                  )}
-                {initialCheckFailed && !initialBusy && (
-                  <p role="alert">
-                    Imported figures could not be checked safely. Use Refresh
-                    before trying again. No checks have been marked as passed.
-                  </p>
-                )}
-                {visibleValidation && !initialBusy && (
-                  <div
-                    className="space-y-3"
-                    aria-label="Imported figures summary"
-                  >
-                    <p
-                      role={
-                        visibleValidation.status === "needs_attention"
-                          ? "alert"
-                          : "status"
-                      }
-                    >
-                      {visibleValidation.status === "checks_ready"
-                        ? "Imported yearly figures are ready for manual review. This is not passed live acceptance."
-                        : visibleValidation.status === "awaiting_import"
-                          ? "Awaiting a complete import before figures can be checked."
-                          : "Imported figures need attention. No checks have been marked as passed."}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Checked{" "}
-                      {new Date(visibleValidation.checkedAt).toLocaleString()} ·
-                      Source publication{" "}
-                      {visibleValidation.sourcePublishedAt
-                        ? new Date(
-                            visibleValidation.sourcePublishedAt
-                          ).toLocaleString()
-                        : "not recorded"}
-                    </p>
-                    {visibleValidation.isStale !== false && (
-                      <p
-                        role="alert"
-                        className="text-sm text-amber-600 dark:text-amber-300"
+                ) : (
+                  <>
+                    {repairAvailable && (
+                      <div
+                        className="space-y-2 text-sm"
+                        aria-label="Saved import repair"
                       >
-                        {visibleValidation.isStale
-                          ? "Stale source warning: imported figures are not current."
-                          : "Source freshness is unverified."}
+                        <p role="alert">
+                          {live?.lastErrorCode === "INVALID_PERSISTED_STATE"
+                            ? "Portal could not validate the saved import. Repair will check all saved progress; it will not reset or discard records."
+                            : "The import reached its storage limit. Repair will check all saved progress before allowing it to continue."}
+                        </p>
+                        <p>
+                          Repair validates saved progress and adjusts import
+                          control only if eligible. It does not restart the
+                          import, discard records or activate HQ dashboards.
+                        </p>
+                        <Button
+                          variant="outline"
+                          disabled={
+                            busy ||
+                            lock.current ||
+                            initialRunLock.current ||
+                            legacyInitialPending ||
+                            repairInitialImportCapacity.isPending
+                          }
+                          onClick={() => void repairSavedImport()}
+                        >
+                          Repair saved import
+                        </Button>
+                      </div>
+                    )}
+                    {repairPending && (
+                      <p role="status">
+                        A saved import repair is pending. Wait for the request
+                        to settle before any other action.
                       </p>
                     )}
-                    {visibleValidation.status === "checks_ready" && (
-                      <div className="overflow-x-auto">
-                        <table
-                          className={tableClass}
-                          aria-label="Imported yearly figures"
+                    {showRepairResult && !repairPending && repairResult && (
+                      <div
+                        role={
+                          repairResult.status === "repaired"
+                            ? "status"
+                            : "alert"
+                        }
+                        className="space-y-1 text-sm"
+                      >
+                        <p>{CAPACITY_REPAIR_MESSAGES[repairResult.status]}</p>
+                        <p className="text-xs text-muted-foreground">
+                          Checked{" "}
+                          {new Date(repairResult.checkedAt).toLocaleString()}.
+                          HQ dashboards remain off; finishing the import still
+                          requires an explicit click.
+                        </p>
+                      </div>
+                    )}
+                    {showRepairResult && !repairPending && repairFailed && (
+                      <p role="alert">{CAPACITY_REPAIR_UNVERIFIED}</p>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      {!initialPublished && (
+                        <Button
+                          disabled={
+                            busy ||
+                            !!initialWait ||
+                            live?.health === "needs_attention" ||
+                            visibleInitialResult?.status ===
+                              "needs_attention" ||
+                            visibleInitialResult?.status === "disabled"
+                          }
+                          onClick={() => void runInitialAction("import")}
                         >
-                          <thead>
-                            <tr>
-                              {[
-                                "Year",
-                                "Active bookings",
-                                "Known gross sales · GBP",
-                                "Known gross profit · GBP",
-                                "Cancelled",
-                                "Pending",
-                                "Undated",
-                                "Unattributed",
-                              ].map(label => (
-                                <th key={label} className={cell}>
-                                  {label}
-                                </th>
-                              ))}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {visibleValidation.years.map(row => (
-                              <tr key={row.year}>
-                                <th className={cell}>{row.year}</th>
-                                <td className={cell}>{row.activeBookings}</td>
-                                <td className={cell}>
-                                  {formatHqMoney(row.grossSales)}
-                                  <span className="block text-xs text-muted-foreground">
-                                    {row.grossSalesMissing} missing · known
-                                    source sum only
-                                  </span>
-                                </td>
-                                <td className={cell}>
-                                  {formatHqMoney(row.grossProfit)}
-                                  <span className="block text-xs text-muted-foreground">
-                                    {row.grossProfitMissing} missing · known
-                                    source sum only
-                                  </span>
-                                </td>
-                                <td className={cell}>
-                                  {row.cancelledBookings}
-                                </td>
-                                <td className={cell}>{row.pendingBookings}</td>
-                                <td className={cell}>{row.undatedBookings}</td>
-                                <td className={cell}>
-                                  {row.unattributedBookings}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                        {!visibleValidation.years.length && (
+                          {initialBusy === "import"
+                            ? "Importing…"
+                            : visibleInitialResult ||
+                                live?.progress ||
+                                live?.health === "progress" ||
+                                live?.health === "backoff"
+                              ? "Continue first import"
+                              : "Import Orbit figures"}
+                        </Button>
+                      )}
+                      {initialPublished && (
+                        <Button
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => void runInitialAction("check")}
+                        >
+                          {initialBusy === "check"
+                            ? "Checking imported figures…"
+                            : "Check imported figures"}
+                        </Button>
+                      )}
+                      {catchupAvailable && (
+                        <Button
+                          variant="outline"
+                          disabled={
+                            busy ||
+                            !catchUpAndCheckInitialPublication ||
+                            catchUpAndCheckInitialPublication.isPending ||
+                            (showCatchupResult && catchupFailed) ||
+                            visibleCatchup?.status === "needs_attention" ||
+                            visibleCatchup?.status === "full_backfill_required"
+                          }
+                          onClick={() => void runInitialAction("catchup")}
+                        >
+                          Refresh and check imported figures
+                        </Button>
+                      )}
+                    </div>
+                    {catchupPending && (
+                      <p role="status">
+                        Refresh and figures check is pending. Wait for the
+                        request to settle before another action; no automatic
+                        continuation is performed.
+                      </p>
+                    )}
+                    {showCatchupResult && !catchupPending && visibleCatchup && (
+                      <div
+                        role={
+                          visibleCatchup.status === "needs_attention" ||
+                          visibleCatchup.status === "full_backfill_required"
+                            ? "alert"
+                            : "status"
+                        }
+                        className="space-y-1 text-sm"
+                        aria-label="Refresh and figures check result"
+                      >
+                        <p>
+                          {visibleCatchup.status === "full_backfill_required"
+                            ? CATCHUP_MESSAGES.full_backfill_required
+                            : visibleCatchup.errorCode === "UNVERIFIED"
+                              ? CATCHUP_UNVERIFIED
+                              : visibleCatchup.errorCode
+                                ? `${CATCHUP_ERROR_MESSAGES[visibleCatchup.errorCode]} The saved publication has been kept; no figures have been checked and no automatic retry is performed. Stop and ask the authorised administrator to investigate; Refresh only rereads saved status.`
+                                : CATCHUP_MESSAGES[visibleCatchup.status]}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Checked{" "}
+                          {new Date(visibleCatchup.checkedAt).toLocaleString()}
+                          {visibleCatchup.nextDueAt && (
+                            <>
+                              {" "}
+                              · Next explicit refresh no earlier than{" "}
+                              {new Date(
+                                visibleCatchup.nextDueAt
+                              ).toLocaleString()}
+                            </>
+                          )}
+                        </p>
+                      </div>
+                    )}
+                    {showCatchupResult && !catchupPending && catchupFailed && (
+                      <p role="alert">{CATCHUP_UNVERIFIED}</p>
+                    )}
+                    {initialBusy && (
+                      <p role="status">
+                        {initialBusy === "import"
+                          ? "Running one import step and checking the current Portal status…"
+                          : initialBusy === "catchup"
+                            ? "Running one bounded refresh and checking figures only if it completes…"
+                            : "Checking the imported yearly figures…"}
+                      </p>
+                    )}
+                    {visibleInitialResult && !initialBusy && (
+                      <div
+                        role={
+                          visibleInitialResult.status === "needs_attention"
+                            ? "alert"
+                            : "status"
+                        }
+                        className="space-y-1 text-sm"
+                      >
+                        <p>
+                          {initialImportMessage(
+                            visibleInitialResult,
+                            initialWait
+                          )}
+                        </p>
+                        {visibleInitialResult.progress && (
                           <p>
-                            No dated yearly figures returned. Missing values are
-                            not zero.
+                            {visibleInitialResult.progress.pages} pages ·{" "}
+                            {visibleInitialResult.progress.recordsRead} records
+                            read. Partial progress is not a complete
+                            publication.
                           </p>
                         )}
                       </div>
                     )}
-                  </div>
+                    {initialPublished &&
+                      !initialBusy &&
+                      !visibleInitialResult &&
+                      !visibleValidation &&
+                      !visibleCatchup &&
+                      !catchupFailed &&
+                      !catchupPending && (
+                        <p role="status">
+                          A complete import is available for checking. No
+                          further first-import action is available.
+                        </p>
+                      )}
+                    {initialCheckFailed && !initialBusy && (
+                      <p role="alert">
+                        Imported figures could not be checked safely. Use
+                        Refresh before trying again. No checks have been marked
+                        as passed.
+                      </p>
+                    )}
+                    {visibleValidation && !initialBusy && (
+                      <div
+                        className="space-y-3"
+                        aria-label="Imported figures summary"
+                      >
+                        <p
+                          role={
+                            visibleValidation.status === "needs_attention"
+                              ? "alert"
+                              : "status"
+                          }
+                        >
+                          {visibleValidation.status === "checks_ready"
+                            ? "Imported yearly figures are ready for manual review. This is not passed live acceptance."
+                            : visibleValidation.status === "awaiting_import"
+                              ? "Awaiting a complete import before figures can be checked."
+                              : "Imported figures need attention. No checks have been marked as passed."}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Checked{" "}
+                          {new Date(
+                            visibleValidation.checkedAt
+                          ).toLocaleString()}{" "}
+                          · Source publication{" "}
+                          {visibleValidation.sourcePublishedAt
+                            ? new Date(
+                                visibleValidation.sourcePublishedAt
+                              ).toLocaleString()
+                            : "not recorded"}
+                        </p>
+                        {visibleValidation.isStale !== false && (
+                          <p
+                            role="alert"
+                            className="text-sm text-amber-600 dark:text-amber-300"
+                          >
+                            {visibleValidation.isStale
+                              ? "Stale source warning: imported figures are not current."
+                              : "Source freshness is unverified."}
+                          </p>
+                        )}
+                        {visibleValidation.status === "checks_ready" && (
+                          <div className="overflow-x-auto">
+                            <table
+                              className={tableClass}
+                              aria-label="Imported yearly figures"
+                            >
+                              <thead>
+                                <tr>
+                                  {[
+                                    "Year",
+                                    "Active bookings",
+                                    "Known gross sales · GBP",
+                                    "Known gross profit · GBP",
+                                    "Cancelled",
+                                    "Pending",
+                                    "Undated",
+                                    "Unattributed",
+                                  ].map(label => (
+                                    <th key={label} className={cell}>
+                                      {label}
+                                    </th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {visibleValidation.years.map(row => (
+                                  <tr key={row.year}>
+                                    <th className={cell}>{row.year}</th>
+                                    <td className={cell}>
+                                      {row.activeBookings}
+                                    </td>
+                                    <td className={cell}>
+                                      {formatHqMoney(row.grossSales)}
+                                      <span className="block text-xs text-muted-foreground">
+                                        {row.grossSalesMissing} missing · known
+                                        source sum only
+                                      </span>
+                                    </td>
+                                    <td className={cell}>
+                                      {formatHqMoney(row.grossProfit)}
+                                      <span className="block text-xs text-muted-foreground">
+                                        {row.grossProfitMissing} missing · known
+                                        source sum only
+                                      </span>
+                                    </td>
+                                    <td className={cell}>
+                                      {row.cancelledBookings}
+                                    </td>
+                                    <td className={cell}>
+                                      {row.pendingBookings}
+                                    </td>
+                                    <td className={cell}>
+                                      {row.undatedBookings}
+                                    </td>
+                                    <td className={cell}>
+                                      {row.unattributedBookings}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                            {!visibleValidation.years.length && (
+                              <p>
+                                No dated yearly figures returned. Missing values
+                                are not zero.
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
                 )}
-              </>
+                <p className="text-sm font-medium text-amber-600 dark:text-amber-300">
+                  Provisional attribution is not the original seller. Manual
+                  amendment checks and cancellation financial checks remain
+                  pending. Live acceptance has not passed.
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Each import click runs one step only. Continue manually when
+                  permitted. No background import, automatic retry, polling or
+                  scheduled update is started here. Orbit source GBP figures
+                  remain authoritative; missing is not £0.
+                </p>
+              </section>
             )}
-            <p className="text-sm font-medium text-amber-600 dark:text-amber-300">
-              Provisional attribution is not the original seller. Manual
-              amendment checks and cancellation financial checks remain pending.
-              Live acceptance has not passed.
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Each import click runs one step only. Continue manually when
-              permitted. No background import, automatic retry, polling or
-              scheduled update is started here. Orbit source GBP figures remain
-              authoritative; missing is not £0.
-            </p>
-          </section>
-        )}
-      {statusReady && !actionError && live && <LiveConnection live={live} />}
+          {statusReady && !actionError && live && (
+            <LiveConnection live={live} />
+          )}
+        </div>
+      </details>
       {showSample && (
         <>
           <section

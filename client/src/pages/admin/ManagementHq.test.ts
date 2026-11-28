@@ -4417,3 +4417,165 @@ describe("Repair control ownership additional actual-DOM boundaries", () => {
     }
   );
 });
+
+describe("Management HQ saved dashboard comes before import setup", () => {
+  function savedDashboard(patch: Record<string, any> = {}) {
+    liveFixture({
+      syncEnabled: false,
+      readEnabled: true,
+      health: "progress",
+      stageStatus: "running",
+      progress: null,
+      payloadIntegrity: "validated",
+      hasPublished: true,
+      stateVersion: 177,
+      generationId: 192,
+      isStale: true,
+      sourceObservationAt: "2026-11-24T19:46:54.368Z",
+      sourcePublishedAt: "2026-11-24T19:46:54.436Z",
+      lastPublishedAt: "2026-11-28T12:22:15.269Z",
+      ...patch,
+    });
+    const data = mock.data["managementHq.report"];
+    data.totals.bookingCount = 5598;
+    data.totals.passengerCount = 12898;
+    data.totals.grossSales = coverage("13939555.12", {
+      coveredCount: 3606,
+      eligibleCount: 5598,
+      missingCount: 1992,
+    });
+    data.totals.grossProfit = coverage("1054724.93", {
+      coveredCount: 3213,
+      eligibleCount: 5469,
+      missingCount: 2256,
+    });
+    return data;
+  }
+
+  it("shows the actual saved-data figures with setup collapsed and no first-import instructions", async () => {
+    savedDashboard();
+    await render();
+    expect(currentReport()).toBeTruthy();
+    expect(
+      container.querySelector('[aria-label="Executive KPIs"]')?.textContent
+    ).toContain("5598");
+    expect(container.textContent).toContain("£13,939,555.12");
+    const details = container.querySelector("details")!;
+    expect(details).toBeTruthy();
+    expect(details.open).toBe(false);
+    expect(details.querySelector("summary")?.textContent).toContain(
+      "Connection and import details"
+    );
+    expect(
+      container.querySelector('[aria-label="First Orbit import and checks"]')
+    ).toBeNull();
+    expect(container.textContent).not.toContain(
+      "Awaiting approved server setup for the first import"
+    );
+    expect(container.textContent).not.toContain("Import in progress.");
+    const banner = container.querySelector(
+      '[aria-label="Saved Orbit dashboard status"]'
+    )!;
+    expect(banner.textContent).toContain("not current");
+    expect(banner.textContent).toContain("Automatic updates are off");
+    expect(banner.textContent).toContain("Source data:");
+    expect(banner.textContent).toContain("Imported:");
+    expect(banner.closest("details")).toBeNull();
+    expect(currentReport()!.closest("details")).toBeNull();
+    expect(
+      container
+        .querySelector('[aria-label="Management HQ views"]')!
+        .closest("details")
+    ).toBeNull();
+    expect(mock.network).not.toHaveBeenCalled();
+    expect(mock.mutationCalls).toHaveLength(0);
+  });
+
+  it("retains financial and agent views and period filters outside collapsed setup", async () => {
+    savedDashboard();
+    await render();
+    await click("Financial Performance");
+    expect(
+      container.querySelector('[aria-label="Financial performance"]')
+    ).toBeTruthy();
+    await click("Agent Activity");
+    expect(currentReport()).toBeTruthy();
+    await change("Reporting month", "11");
+    expect(currentReport()).toBeTruthy();
+    expect(
+      mock.hooks.some(
+        h => h.path === "managementHq.report" && h.input?.month === 11
+      )
+    ).toBe(true);
+    await change("Reporting month", "all");
+    await click("Executive Dashboard");
+    expect(
+      container.querySelector('[aria-label="Executive KPIs"]')
+    ).toBeTruthy();
+    expect(mock.mutationCalls).toHaveLength(0);
+    expect(mock.network).not.toHaveBeenCalled();
+  });
+
+  it("opening connection details is display-only and does not load or start an import", async () => {
+    savedDashboard();
+    await render();
+    const details = container.querySelector("details")!;
+    await act(async () => {
+      details.open = true;
+      details.dispatchEvent(new Event("toggle"));
+    });
+    expect(details.open).toBe(true);
+    expect(currentReport()).toBeTruthy();
+    expect(mock.mutationCalls).toHaveLength(0);
+    expect(mock.network).not.toHaveBeenCalled();
+  });
+
+  it("keeps setup expanded before a publication exists and never substitutes cached totals", async () => {
+    savedDashboard({ hasPublished: false, health: "no_data" });
+    await render();
+    expect(container.querySelector("details")!.open).toBe(true);
+    expect(currentReport()).toBeNull();
+    expect(
+      container.querySelector('[aria-label="Saved Orbit dashboard status"]')
+    ).toBeNull();
+    expect(container.querySelector('[aria-label="Executive KPIs"]')).toBeNull();
+  });
+
+  it("keeps approved import-only setup expanded when ordinary report reading is off", async () => {
+    savedDashboard({ syncEnabled: true, readEnabled: false });
+    await render();
+    expect(container.querySelector("details")!.open).toBe(true);
+    expect(
+      container.querySelector('[aria-label="First Orbit import and checks"]')
+    ).toBeTruthy();
+    expect(currentReport()).toBeNull();
+    expect(mock.mutationCalls).toHaveLength(0);
+  });
+
+  it.each([
+    "STORE_UNAVAILABLE",
+    "INVALID_PERSISTED_STATE",
+    "SOURCE_BINDING_CHANGED",
+  ])("still withholds saved totals on %s", async code => {
+    savedDashboard({ lastErrorCode: code, health: "needs_attention" });
+    await render();
+    expect(currentReport()).toBeNull();
+    expect(container.querySelector('[aria-label="Executive KPIs"]')).toBeNull();
+    expect(mock.csv).not.toHaveBeenCalled();
+  });
+
+  it("does not claim updates are off when the server has synchronization configured", async () => {
+    savedDashboard({
+      syncEnabled: true,
+      health: "stale",
+      stageStatus: "applied",
+    });
+    await render();
+    expect(currentReport()).toBeTruthy();
+    const banner = container.querySelector(
+      '[aria-label="Saved Orbit dashboard status"]'
+    )!;
+    expect(banner.textContent).toContain("Updates are configured separately");
+    expect(banner.textContent).not.toContain("Automatic updates are off");
+  });
+});
