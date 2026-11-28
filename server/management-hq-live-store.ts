@@ -209,6 +209,30 @@ export interface HqLiveSnapshot {
   sync: HqImplementedSyncState | null;
   databaseNowMs: number;
 }
+/** Server-only owned projection of a strongly validated snapshot, never an entity tree. */
+export interface HqValidatedStatusSync {
+  version: number;
+  published: {
+    metadata: Pick<
+      HqImplementedState["metadata"],
+      | "generationId"
+      | "sourceObservationWindow"
+      | "publishedAt"
+      | "sourceAgeSeconds"
+      | "freshnessTargetSeconds"
+      | "stale"
+    >;
+  } | null;
+  stage: Pick<
+    NonNullable<HqImplementedSyncState["stage"]>,
+    "kind" | "phase" | "pages" | "recordsRead"
+  > | null;
+}
+export interface HqValidatedStatusSnapshot {
+  control: HqLiveControl | null;
+  sync: HqValidatedStatusSync | null;
+  databaseNowMs: number;
+}
 export type HqLiveAcquireResult =
   | { status: "acquired"; lease: HqLiveLease }
   | { status: "busy" | "notdue" | "needs_attention" | "already_complete" };
@@ -400,11 +424,40 @@ type VerifiedV2 = {
 type ValidatedSyncFacts = Readonly<{
   version: number;
   publishedVersion: number | null;
+  statusSync: HqValidatedStatusSync;
 }>;
 function syncFacts(state: HqImplementedSyncState): ValidatedSyncFacts {
+  const published = state.published;
+  const stage = state.stage;
   return Object.freeze({
     version: state.version,
     publishedVersion: state.published?.version ?? null,
+    statusSync: {
+      version: state.version,
+      published: published
+        ? {
+            metadata: {
+              generationId: published.metadata.generationId,
+              sourceObservationWindow: {
+                from: published.metadata.sourceObservationWindow.from,
+                to: published.metadata.sourceObservationWindow.to,
+              },
+              publishedAt: published.metadata.publishedAt,
+              sourceAgeSeconds: published.metadata.sourceAgeSeconds,
+              freshnessTargetSeconds: published.metadata.freshnessTargetSeconds,
+              stale: published.metadata.stale,
+            },
+          }
+        : null,
+      stage: stage
+        ? {
+            kind: stage.kind,
+            phase: stage.phase,
+            pages: stage.pages,
+            recordsRead: stage.recordsRead,
+          }
+        : null,
+    },
   });
 }
 type SyncRows = {
@@ -1398,7 +1451,25 @@ export function createHqLiveStore(
         verifyAuthority
       );
     },
-    readProgressSnapshot: () => readHqProgressSnapshot(pool, config),
+    readProgressSnapshot: options =>
+      readHqProgressSnapshot(pool, config, options),
+    async readValidatedStatusSnapshot() {
+      const f = binding();
+      return transaction(async c => {
+        const control = await locked(c, f);
+        // Cold decode validates everything; warm reads compare the entire root
+        // and every freshly validated chunk byte. No mutable full-tree copy.
+        const { facts } = await fullSync(c, f, true, undefined, "verify");
+        if (!control && facts) fail("INVALID_PERSISTED_STATE");
+        const databaseNowMs = await dbNow(c);
+        assertBinding(f, binding());
+        return {
+          control,
+          sync: facts ? structuredClone(facts.statusSync) : null,
+          databaseNowMs,
+        };
+      });
+    },
     async readSnapshot() {
       const f = binding();
       return transaction(async c => {
@@ -1794,7 +1865,11 @@ export function createHqLiveStore(
 }
 export interface HqLiveStore {
   readSnapshot(): Promise<HqLiveSnapshot>;
-  readProgressSnapshot?(): Promise<HqProgressSnapshot>;
+  /** Full strong validation with only owned tiny status data returned. */
+  readValidatedStatusSnapshot?(): Promise<HqValidatedStatusSnapshot>;
+  readProgressSnapshot?(options?: {
+    allowReadEnabled?: true;
+  }): Promise<HqProgressSnapshot>;
   readPublished(): Promise<HqImplementedState | null>;
   recoverEmptyInitialImport?(
     expectedVersion: number,

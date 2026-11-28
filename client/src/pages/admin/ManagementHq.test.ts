@@ -747,7 +747,7 @@ describe("Management HQ on actual DOM", () => {
       expect(mock.csv).not.toHaveBeenCalled();
     }
   );
-  it("withholds cached report during pending refresh and always refetches on focus", async () => {
+  it("withholds cached report during pending refresh and does not refetch on focus", async () => {
     await render();
     for (const path of [
       "auth.me",
@@ -756,7 +756,7 @@ describe("Management HQ on actual DOM", () => {
     ]) {
       const hook = mock.hooks.filter(item => item.path === path).at(-1)!;
       expect(hook.options).toMatchObject({
-        refetchOnWindowFocus: "always",
+        refetchOnWindowFocus: false,
         refetchOnMount: "always",
         staleTime: 0,
         gcTime: 0,

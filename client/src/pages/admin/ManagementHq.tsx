@@ -54,7 +54,12 @@ const queryOptions = {
   staleTime: 0,
   gcTime: 0,
   refetchOnMount: "always" as const,
-  refetchOnWindowFocus: "always" as const,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+};
+const hqReadQueryOptions = {
+  ...queryOptions,
+  trpc: { abortOnUnmount: true },
 };
 const panel = "rounded-xl border border-border bg-card p-4 sm:p-5";
 const cell = "px-3 py-3 align-top";
@@ -720,8 +725,9 @@ function LiveConnection({ live }: { live: HqLiveStatusDto }) {
       </p>
       {live.payloadIntegrity === "unchecked" && (
         <p className="text-sm">
-          Saved import progress only. This does not confirm an import is running
-          now or that the reporting data has passed validation.
+          {live.readEnabled
+            ? "Saved publication metadata only. Report values are validated separately before display."
+            : "Saved import progress only. This does not confirm an import is running now or that the reporting data has passed validation."}
         </p>
       )}
       {!live.configured ? (
@@ -800,8 +806,9 @@ function LiveConnection({ live }: { live: HqLiveStatusDto }) {
       )}
       {live.hasPublished && live.payloadIntegrity === "unchecked" && (
         <p className="text-sm">
-          A saved publication was found. Imported totals checks must still
-          validate it; report access remains disabled.
+          {live.readEnabled
+            ? "A saved publication was found. The report below checks its saved data independently; this status observation does not certify report values."
+            : "A saved publication was found. Imported totals checks must still validate it; report access remains disabled."}
         </p>
       )}
       {live.isStale && (
@@ -971,7 +978,7 @@ function ActorHq({
   const identityCheck = useRef(isCurrent);
   identityCheck.current = isCurrent;
   const status = trpc.managementHq.status.useQuery(undefined, {
-    ...queryOptions,
+    ...hqReadQueryOptions,
     enabled: booted,
   });
   useEffect(() => {
@@ -1851,6 +1858,7 @@ function ActorHq({
             booted &&
             !(
               statusSlow &&
+              !refreshing &&
               !initialRunBusy &&
               !initialBusy &&
               !repairPending &&
@@ -1876,8 +1884,10 @@ function ActorHq({
             {live?.isStale ? " — not current" : " — saved publication"}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Source data: {dashboardStamp(live?.sourceObservationAt)} · Imported:{" "}
-            {dashboardStamp(live?.lastPublishedAt)} ·{" "}
+            {safeStamp(live?.sourceObservationAt)
+              ? `Source data: ${dashboardStamp(live?.sourceObservationAt)}`
+              : "Source date is shown in the validated report below"}{" "}
+            · Imported: {dashboardStamp(live?.lastPublishedAt)} ·{" "}
             {live?.syncEnabled
               ? "Updates are configured separately."
               : "Automatic updates are off."}
@@ -2666,7 +2676,7 @@ function ReportView({
   const [bootedInput, setBootedInput] = useState<typeof input | null>(null);
   const booted = bootedInput === input;
   const report = trpc.managementHq.report.useQuery(input, {
-    ...queryOptions,
+    ...hqReadQueryOptions,
     enabled: booted,
   });
   const detailPage = safeDetailPage(report.data, detailRequest);

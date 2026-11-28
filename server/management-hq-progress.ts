@@ -60,7 +60,9 @@ function number(value: unknown, minimum: number, maximum: number): number {
 }
 export async function readHqProgressSnapshot(
   pool: Pool,
-  config: HqLiveConfig
+  config: HqLiveConfig,
+  /** Server-only dashboard observation; never reporting authority or RPC input. */
+  options: { allowReadEnabled?: true } = {}
 ): Promise<HqProgressSnapshot> {
   const original = config.sourceFingerprint();
   const check = () => {
@@ -68,8 +70,9 @@ export async function readHqProgressSnapshot(
     const current = config.sourceFingerprint();
     if (
       !status.configured ||
-      !status.syncEnabled ||
-      status.readEnabled ||
+      (options.allowReadEnabled === true
+        ? !status.readEnabled
+        : !status.syncEnabled || status.readEnabled) ||
       !current
     )
       throw new HqLiveError("CONFIG_INVALID");

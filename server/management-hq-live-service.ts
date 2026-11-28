@@ -21,6 +21,7 @@ import {
   type HqLiveErrorCode,
   type HqLiveSnapshot,
   type HqLiveStore,
+  type HqValidatedStatusSnapshot,
 } from "./management-hq-live-store";
 import { HQ_LIVE_V2_VALIDATION_OPTIONS } from "./management-hq-storage-v2";
 import { hqJsonUtf8BytesAsync } from "./management-hq-storage-v2";
@@ -136,7 +137,7 @@ export function buildHqLiveStatus(
 }
 function projectHqLiveStatus(
   configuration: HqLiveConfigurationStatus,
-  snapshot: HqLiveSnapshot | null,
+  snapshot: HqLiveSnapshot | HqValidatedStatusSnapshot | null,
   nowMs: number,
   errorCode: HqLiveErrorCode | null
 ): HqLiveStatusDto {
@@ -313,6 +314,8 @@ export interface HqLiveService {
   /** Explicit totals checks require strong publication metadata, not progress headers. */
   getValidationStatus?(): Promise<HqLiveStatusDto>;
   getStatus(): Promise<HqLiveStatusDto>;
+  /** Protected dashboard observation only; unchecked headers never certify totals. */
+  getDashboardStatus?(): Promise<HqLiveStatusDto>;
 }
 /** Native HTTP invocation core; no scheduling, activation, background loop or operational writes. */
 export function createHqLiveService(
@@ -461,7 +464,17 @@ export function createHqLiveService(
     "SOURCE_OR_STORE_UNAVAILABLE",
   ]);
   const strongStatus = async (configuration: HqLiveConfigurationStatus) => {
-    const snapshot = await (await getStore()).readSnapshot();
+    const store = await getStore();
+    if (store.readValidatedStatusSnapshot) {
+      // This optional server-only capability performs the original full cold
+      // validation or exact root/all-chunk comparison, without cloning the tree
+      // or redundantly walking it again merely to project tiny status metadata.
+      const snapshot = await store.readValidatedStatusSnapshot();
+      await cpuGuard();
+      return projectHqLiveStatus(configuration, snapshot, now(), null);
+    }
+    // Existing injected stores retain their original strict read-boundary check.
+    const snapshot = await store.readSnapshot();
     await cpuGuard();
     const cpu = createHqCpuCheckpoint(cpuGuard);
     await validateHqImplementedSyncStateAsync(
@@ -916,17 +929,40 @@ export function createHqLiveService(
         );
       }
     },
+    async getDashboardStatus() {
+      const configuration = config.status();
+      if (!configuration.configured || !configuration.readEnabled)
+        return service.getStatus();
+      try {
+        const store = await getStore();
+        if (!store.readProgressSnapshot) return service.getStatus();
+        const observation = await store.readProgressSnapshot({
+          allowReadEnabled: true,
+        });
+        await cpuGuard();
+        return buildHqProgressStatus(configuration, observation, now());
+      } catch (error) {
+        return buildHqLiveStatus(
+          configuration,
+          null,
+          now(),
+          safeHqLiveErrorCode((error as HqLiveError)?.code)
+        );
+      }
+    },
   };
   const inAction = <T>(work: () => Promise<T>) =>
     cpuActions.run({ denial: null }, work);
   const invoke = service.invoke.bind(service);
   const status = service.getStatus.bind(service);
+  const dashboardStatus = service.getDashboardStatus!.bind(service);
   const published = service.readPublished.bind(service);
   const validation = service.readValidationSnapshot.bind(service);
   const validationStatus = service.getValidationStatus!.bind(service);
   const capacityRepair = service.repairInitialCapacity!.bind(service);
   service.invoke = () => inAction(invoke);
   service.getStatus = () => inAction(status);
+  service.getDashboardStatus = () => inAction(dashboardStatus);
   service.readPublished = () => inAction(published);
   service.readValidationSnapshot = () => inAction(validation);
   service.getValidationStatus = () => inAction(validationStatus);

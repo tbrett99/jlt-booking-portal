@@ -572,9 +572,13 @@ export const managementHqRouter = router({
   status: procedure.query(async ({ ctx }) => {
     try {
       const start = boundary();
-      const live = await createHqLiveService({
+      const service = createHqLiveService({
         config: start.config,
-      }).getStatus();
+      });
+      // Observation admits a separately protected report request, never totals
+      // or acceptance. Report before/after checks still use strong getStatus.
+      const live = await (service.getDashboardStatus?.() ??
+        service.getStatus());
       const stored =
         start.mode === "sample"
           ? await createHqSampleStore(await getRawDbPool(), ctx.user).read()

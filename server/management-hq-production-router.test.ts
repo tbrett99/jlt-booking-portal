@@ -5,6 +5,8 @@ const m = vi.hoisted(() => ({
   dbError: null as any,
   published: vi.fn(),
   status: vi.fn(),
+  dashboardStatus: vi.fn(),
+  dashboardEnabled: false,
   sampleRead: vi.fn(),
   directory: vi.fn(),
   owner: vi.fn(),
@@ -47,6 +49,7 @@ vi.mock("./management-hq-live-service", async () => ({
     invoke: m.provider,
     readPublished: m.published,
     getStatus: m.status,
+    ...(m.dashboardEnabled ? { getDashboardStatus: m.dashboardStatus } : {}),
   }),
 }));
 vi.mock("./management-hq-identity", () => ({
@@ -108,6 +111,15 @@ beforeEach(async () => {
   };
   m.published.mockReset().mockImplementation(async () => state);
   m.status.mockReset().mockImplementation(async () => ({ ...live }));
+  m.dashboardEnabled = false;
+  m.dashboardStatus.mockReset().mockImplementation(async () => ({
+    ...live,
+    payloadIntegrity: "unchecked",
+    health: "progress",
+    generationId: null,
+    sourceAgeSeconds: null,
+    isStale: null,
+  }));
   m.sampleRead.mockReset();
   m.owner.mockReset().mockResolvedValue({
     userId: 101,
@@ -137,6 +149,55 @@ afterEach(() => {
 });
 
 describe("actual HQ router production read boundaries", () => {
+  it("protected status prefers unchecked dashboard observation but report keeps both strong status checks", async () => {
+    m.dashboardEnabled = true;
+    expect(await caller().status()).toMatchObject({
+      reportMode: "live",
+      stateVersion: 8,
+      live: {
+        payloadIntegrity: "unchecked",
+        health: "progress",
+        generationId: null,
+      },
+    });
+    expect(m.dashboardStatus).toHaveBeenCalledOnce();
+    expect(m.status).not.toHaveBeenCalled();
+    expect(m.published).not.toHaveBeenCalled();
+    expect(m.directory).not.toHaveBeenCalled();
+    expect(
+      (await caller().report({ year: 2026, detailPage: 0 })).sourceMode
+    ).toBe("live");
+    expect(m.dashboardStatus).toHaveBeenCalledOnce();
+    expect(m.status).toHaveBeenCalledTimes(2);
+    expect(m.published).toHaveBeenCalledOnce();
+    expect(m.directory).toHaveBeenCalledOnce();
+  });
+  it.each(["revoked", "config", "private-error"])(
+    "dashboard observation retains fresh final %s denial",
+    async mode => {
+      m.dashboardEnabled = true;
+      if (mode === "revoked")
+        m.rows = [[fresh], [{ ...fresh, portalStatus: "suspended" }]];
+      if (mode === "config")
+        m.dashboardStatus.mockImplementation(async () => {
+          vi.stubEnv("HQ_LIVE_READ_ENABLED", "false");
+          return live;
+        });
+      if (mode === "private-error")
+        m.dashboardStatus.mockRejectedValue(new Error(secret));
+      const error = await caller()
+        .status()
+        .catch(error => error);
+      expect(error.code).toBe(
+        mode === "revoked" ? "FORBIDDEN" : "PRECONDITION_FAILED"
+      );
+      expect(error.message).not.toMatch(
+        /secret|customer@|provider\.test|SELECT|private_payload/
+      );
+      expect(m.status).not.toHaveBeenCalled();
+      expect(m.published).not.toHaveBeenCalled();
+    }
+  );
   it("flags off is disabled with no dataset reads", async () => {
     vi.stubEnv("HQ_LIVE_SYNC_ENABLED", "false");
     vi.stubEnv("HQ_LIVE_READ_ENABLED", "false");
