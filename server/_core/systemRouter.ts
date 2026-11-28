@@ -63,6 +63,7 @@ export const systemRouter = router({
       managementHqInitialCompletionVerification: 1,
       managementHqBoundedReports: 1,
       managementHqInitialBackground: 1,
+      managementHqControlledCatchup: 1,
     })),
 
   notifyOwner: adminProcedure

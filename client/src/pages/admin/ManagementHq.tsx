@@ -138,6 +138,29 @@ function useCapacityRepairPending(actorId: number) {
   return pending;
 }
 
+// Only unresolved catch-up tokens survive remount, never actor/settings/results.
+const pendingCatchups = new Map<number, symbol>();
+const catchupListeners = new Map<number, Set<(pending: boolean) => void>>();
+function notifyCatchup(actorId: number) {
+  catchupListeners
+    .get(actorId)
+    ?.forEach(listener => listener(pendingCatchups.has(actorId)));
+}
+function useCatchupPending(actorId: number) {
+  const [pending, setPending] = useState(() => pendingCatchups.has(actorId));
+  useEffect(() => {
+    const listeners = catchupListeners.get(actorId) ?? new Set();
+    catchupListeners.set(actorId, listeners);
+    listeners.add(setPending);
+    setPending(pendingCatchups.has(actorId));
+    return () => {
+      listeners.delete(setPending);
+      if (!listeners.size) catchupListeners.delete(actorId);
+    };
+  }, [actorId]);
+  return pending;
+}
+
 const CAPACITY_REPAIR_UNVERIFIED =
   "Saved import repair could not be verified. Use Refresh to check saved status before another action. No automatic retry is performed.";
 type CapacityRepairView = Pick<
@@ -367,6 +390,81 @@ function safeInitialValidation(value: unknown): InitialValidationView | null {
     sourcePublishedAt: result.sourcePublishedAt as string | null,
     isStale: result.isStale as boolean | null,
     years: result.status === "checks_ready" ? years : [],
+  };
+}
+
+const CATCHUP_MESSAGES = {
+  applied:
+    "Refresh returned a bounded figures check. Review the check outcome below; HQ dashboards remain off.",
+  progress:
+    "The catch-up request returned partial progress, but figures have not been checked. Click Refresh and check imported figures again when due; no automatic continuation is performed.",
+  notdue:
+    "The refresh is not due yet. Wait until the time shown, then click Refresh and check imported figures again. No figures have been checked.",
+  busy: "Another import request is busy. Use Refresh to check saved status before another explicit action. No figures have been checked here.",
+  needs_attention:
+    "Refresh and figures check stopped and needs attention. The saved publication has been kept; no checks have been marked as passed. Stop and ask the authorised administrator to investigate. No automatic retry is performed.",
+  full_backfill_required:
+    "A full re-import would be required. The saved publication has been kept and no full re-import has been started. No figures have been checked; ask the authorised administrator to investigate before another action.",
+} as const;
+const CATCHUP_UNVERIFIED =
+  "Refresh and figures check could not be verified. The saved publication has been kept. Stop and ask the authorised administrator to investigate; Refresh only rereads saved status. No checks have been marked as passed and no automatic retry is performed.";
+const CATCHUP_ERROR_MESSAGES = {
+  SOURCE_EXPIRED: "The source refresh expired.",
+  STATE_BYTE_CAP_EXCEEDED: "The refresh reached its storage limit.",
+  TIMEOUT: "The source refresh timed out.",
+  INVALID_PERSISTED_STATE: "The saved import could not be validated safely.",
+  SOURCE_BINDING_CHANGED: "The reporting source connection has changed.",
+  checks_not_current: "The imported figures could not be verified as current.",
+  CONFIG_INCOMPLETE: "The reporting connection setup is incomplete.",
+  CONFIG_INVALID: "The reporting connection settings are invalid.",
+} as const;
+type CatchupView = {
+  status: keyof typeof CATCHUP_MESSAGES;
+  checkedAt: string;
+  errorCode: keyof typeof CATCHUP_ERROR_MESSAGES | "UNVERIFIED" | null;
+  nextDueAt: string | null;
+  validation: InitialValidationView | null;
+};
+function safeCatchup(value: unknown): CatchupView | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const result = value as Record<string, unknown>;
+  const stamp = (value: unknown): value is string =>
+    safeStamp(value) &&
+    new Date(value).toISOString().slice(0, 19) === value.slice(0, 19);
+  if (
+    typeof result.status !== "string" ||
+    !Object.prototype.hasOwnProperty.call(CATCHUP_MESSAGES, result.status) ||
+    !stamp(result.checkedAt) ||
+    (result.nextDueAt !== null && !stamp(result.nextDueAt)) ||
+    (result.errorCode !== null && typeof result.errorCode !== "string") ||
+    (result.status === "notdue" && !stamp(result.nextDueAt)) ||
+    (["applied", "progress", "notdue", "busy"].includes(result.status) &&
+      result.errorCode !== null) ||
+    (result.status !== "applied" && result.validation !== null)
+  )
+    return null;
+  const validation =
+    result.status === "applied"
+      ? safeInitialValidation(result.validation)
+      : null;
+  if (result.status === "applied" && validation?.status !== "checks_ready")
+    return null;
+  // Reconstruct only bounded DTO fields. Unknown codes become fixed unverified
+  // copy; neither RPC/provider text nor extra payload fields are retained.
+  return {
+    status: result.status as CatchupView["status"],
+    checkedAt: result.checkedAt,
+    errorCode:
+      result.errorCode === null
+        ? null
+        : Object.prototype.hasOwnProperty.call(
+              CATCHUP_ERROR_MESSAGES,
+              result.errorCode
+            )
+          ? (result.errorCode as keyof typeof CATCHUP_ERROR_MESSAGES)
+          : "UNVERIFIED",
+    nextDueAt: result.nextDueAt as string | null,
+    validation,
   };
 }
 
@@ -822,9 +920,9 @@ function ActorHq({
   const [connectionResult, setConnectionResult] =
     useState<HqConnectionCheckResult | null>(null);
   const [initialRunBusy, setInitialRunBusy] = useState(false);
-  const [initialBusy, setInitialBusy] = useState<"import" | "check" | null>(
-    null
-  );
+  const [initialBusy, setInitialBusy] = useState<
+    "import" | "check" | "catchup" | null
+  >(null);
   const [initialResult, setInitialResult] = useState<InitialImportView | null>(
     null
   );
@@ -835,6 +933,14 @@ function ActorHq({
   const legacyInitialFlights = useRef(0);
   const [legacyInitialPending, setLegacyInitialPending] = useState(false);
   const repairPending = useCapacityRepairPending(actorId);
+  const catchupPending = useCatchupPending(actorId);
+  const [catchupResult, setCatchupResult] = useState<CatchupView | null>(null);
+  const [catchupFailed, setCatchupFailed] = useState(false);
+  const catchupResultBoundary = useRef("");
+  const catchupFlight = useRef<symbol | null>(null);
+  const catchupRefreshing = useRef(false);
+  const catchupInvalidated = useRef(false);
+  const catchupRoute = useRef("");
   const [repairResult, setRepairResult] = useState<CapacityRepairView | null>(
     null
   );
@@ -879,6 +985,9 @@ function ActorHq({
     trpc.managementHq.validateInitialImport.useMutation();
   const repairInitialImportCapacity =
     trpc.managementHq.repairInitialImportCapacity.useMutation();
+  // Older DOM mocks may omit this route. Never fall back to another RPC.
+  const catchUpAndCheckInitialPublication =
+    trpc.managementHq.catchUpAndCheckInitialPublication?.useMutation();
   const statusReady =
     booted &&
     status.isFetchedAfterMount &&
@@ -916,7 +1025,8 @@ function ActorHq({
     connectionBusy ||
     initialRunBusy ||
     !!initialBusy ||
-    repairPending;
+    repairPending ||
+    catchupPending;
   const canRead =
     statusReady &&
     (mode === "live"
@@ -984,6 +1094,17 @@ function ActorHq({
   if (boundary.current !== currentBoundary) {
     boundary.current = currentBoundary;
     if (
+      catchupFlight.current &&
+      (!catchupRefreshing.current ||
+        initialSettings.current !== settingsBoundary ||
+        catchupRoute.current !== window.location.href ||
+        status.error ||
+        authorityError ||
+        connectionAccessRevoked ||
+        actionError)
+    )
+      catchupInvalidated.current = true;
+    if (
       repairFlight.current &&
       (!repairRefreshing.current ||
         repairSettings.current !== settingsBoundary ||
@@ -1032,8 +1153,13 @@ function ActorHq({
     }
     setConnectionResult(null);
     checkConnection.reset();
-    setInitialValidation(null);
+    if (!catchupRefreshing.current || catchupInvalidated.current)
+      setInitialValidation(null);
     setInitialCheckFailed(false);
+    if (!catchupRefreshing.current || catchupInvalidated.current) {
+      setCatchupResult(null);
+      setCatchupFailed(false);
+    }
     if (!repairRefreshing.current || repairInvalidated.current) {
       setRepairResult(null);
       setRepairFailed(false);
@@ -1055,6 +1181,7 @@ function ActorHq({
         setInitialBusy(null);
         importInitialBatch.reset();
         validateInitialImport.reset();
+        catchUpAndCheckInitialPublication?.reset();
       }
     }
   }, [currentBoundary]);
@@ -1067,6 +1194,14 @@ function ActorHq({
       initialRefresh.current = false;
     }
   }, [initialResult]);
+
+  useEffect(() => {
+    if (catchupRefreshing.current && (catchupResult || catchupFailed)) {
+      catchupResultBoundary.current = boundary.current;
+      initialValidationBoundary.current = boundary.current;
+      catchupRefreshing.current = false;
+    }
+  }, [catchupResult, catchupFailed]);
 
   useEffect(() => {
     if (repairRefreshing.current && (repairResult || repairFailed)) {
@@ -1104,6 +1239,7 @@ function ActorHq({
       initialRefresh.current = false;
       importInitialBatch.reset();
       validateInitialImport.reset();
+      catchUpAndCheckInitialPublication?.reset();
     };
   }, [actorId, utils]);
 
@@ -1111,6 +1247,7 @@ function ActorHq({
     if (
       lock.current ||
       pendingCapacityRepairs.has(actorId) ||
+      pendingCatchups.has(actorId) ||
       initialRunLock.current ||
       !identityCheck.current(actorId)
     )
@@ -1125,6 +1262,9 @@ function ActorHq({
     setInitialResult(null);
     setInitialValidation(null);
     setInitialCheckFailed(false);
+    setCatchupResult(null);
+    setCatchupFailed(false);
+    catchUpAndCheckInitialPublication?.reset();
     setRepairResult(null);
     setRepairFailed(false);
     importInitialBatch.reset();
@@ -1158,6 +1298,7 @@ function ActorHq({
     if (
       lock.current ||
       pendingCapacityRepairs.has(actorId) ||
+      pendingCatchups.has(actorId) ||
       initialRunLock.current ||
       connectionBusy ||
       connectionAccessRevoked ||
@@ -1180,6 +1321,9 @@ function ActorHq({
     setInitialResult(null);
     setInitialValidation(null);
     setInitialCheckFailed(false);
+    setCatchupResult(null);
+    setCatchupFailed(false);
+    catchUpAndCheckInitialPublication?.reset();
     setConnectionBusy(true);
     const stillCurrent = () =>
       alive.current &&
@@ -1218,17 +1362,25 @@ function ActorHq({
     }
   }
 
-  async function runInitialAction(kind: "import" | "check") {
+  async function runInitialAction(kind: "import" | "check" | "catchup") {
     const published =
       live?.hasPublished === true || initialResult?.hasPublished === true;
     if (
       lock.current ||
       pendingCapacityRepairs.has(actorId) ||
+      pendingCatchups.has(actorId) ||
       initialRunLock.current ||
       busy ||
       !initialGate.current ||
       !alive.current ||
       !identityCheck.current(actorId) ||
+      (kind === "catchup" &&
+        (!catchUpAndCheckInitialPublication ||
+          live?.hasPublished !== true ||
+          legacyInitialFlights.current > 0 ||
+          catchupFailed ||
+          catchupResult?.status === "needs_attention" ||
+          catchupResult?.status === "full_backfill_required")) ||
       (kind === "import" ? published : !published)
     )
       return;
@@ -1239,6 +1391,12 @@ function ActorHq({
       Date.now() < Date.parse(initialResult.nextDueAt)
     )
       return;
+    if (
+      kind === "catchup" &&
+      catchupResult?.nextDueAt &&
+      Date.now() < Date.parse(catchupResult.nextDueAt)
+    )
+      return;
     lock.current = true;
     const flight = Symbol("first import action");
     initialFlight.current = flight;
@@ -1247,6 +1405,14 @@ function ActorHq({
     const route = window.location.href;
     const settings = latestSettings.current;
     initialSettings.current = settings;
+    if (kind === "catchup") {
+      pendingCatchups.set(actorId, flight);
+      catchupFlight.current = flight;
+      catchupRefreshing.current = false;
+      catchupInvalidated.current = false;
+      catchupRoute.current = route;
+      notifyCatchup(actorId);
+    }
     permission.current = false;
     connectionAttempt.current++;
     setConnectionResult(null);
@@ -1254,6 +1420,9 @@ function ActorHq({
     setInitialResult(null);
     setInitialValidation(null);
     setInitialCheckFailed(false);
+    setCatchupResult(null);
+    setCatchupFailed(false);
+    catchUpAndCheckInitialPublication?.reset();
     setInitialBusy(kind);
     const sameActorAction = () =>
       alive.current &&
@@ -1262,14 +1431,56 @@ function ActorHq({
       initialAttempt.current === attempt &&
       window.location.href === route &&
       latestSettings.current === settings &&
-      !initialStatusError.current;
+      !initialStatusError.current &&
+      (kind !== "catchup" || !catchupInvalidated.current);
     const stillCurrent = () =>
       sameActorAction() && epoch.current === generation && initialGate.current;
     let retainedImportResult = false;
-    legacyInitialFlights.current++;
-    setLegacyInitialPending(true);
+    if (kind !== "catchup") {
+      legacyInitialFlights.current++;
+      setLegacyInitialPending(true);
+    }
     try {
-      if (kind === "check") {
+      if (kind === "catchup") {
+        // One explicit void mutation owns the batch and immediate server-side
+        // check. Never call Finish/Continue/validate, poll or run a browser loop.
+        const result = safeCatchup(
+          await catchUpAndCheckInitialPublication!.mutateAsync()
+        );
+        if (!stillCurrent()) return;
+        initialRefresh.current = true;
+        catchupRefreshing.current = true;
+        const cancelled = await Promise.allSettled([
+          utils.managementHq.status.cancel(),
+          utils.managementHq.report.cancel(),
+        ]);
+        if (!sameActorAction()) return;
+        if (cancelled.some(value => value.status === "rejected"))
+          throw new Error("HQ_STATUS_UNVERIFIED");
+        const fresh = await status.refetch({ cancelRefetch: true });
+        if (!sameActorAction()) return;
+        if (fresh.error) throw fresh.error;
+        const dto = fresh.data?.live;
+        if (
+          !dto ||
+          fresh.data?.reportMode !== "live" ||
+          fresh.data.liveConfigured !== true ||
+          dto.configured !== true ||
+          dto.syncEnabled !== true ||
+          dto.readEnabled !== false ||
+          dto.configurationCode ||
+          dto.hasPublished !== true ||
+          dto.intervalSeconds !== live?.intervalSeconds ||
+          dto.freshnessSeconds !== live?.freshnessSeconds ||
+          dto.freshnessTargetSeconds !== live?.freshnessTargetSeconds
+        )
+          throw new Error("HQ_STATUS_UNVERIFIED");
+        catchupResultBoundary.current = boundary.current;
+        initialValidationBoundary.current = boundary.current;
+        setCatchupResult(result);
+        setCatchupFailed(!result);
+        setInitialValidation(result?.validation ?? null);
+      } else if (kind === "check") {
         const result = await validateInitialImport.mutateAsync();
         if (!stillCurrent()) return;
         const summary = safeInitialValidation(result);
@@ -1315,6 +1526,9 @@ function ActorHq({
         setInitialResult(null);
         setInitialValidation(null);
         setActionError("Management HQ access could not be verified.");
+      } else if (kind === "catchup") {
+        catchupResultBoundary.current = boundary.current;
+        setCatchupFailed(true);
       } else if (kind === "check") {
         setInitialCheckFailed(true);
       } else {
@@ -1322,9 +1536,19 @@ function ActorHq({
         setInitialResult(safeInitialImport(null));
       }
     } finally {
-      legacyInitialFlights.current--;
-      if (alive.current)
-        setLegacyInitialPending(legacyInitialFlights.current > 0);
+      if (kind !== "catchup") {
+        legacyInitialFlights.current--;
+        if (alive.current)
+          setLegacyInitialPending(legacyInitialFlights.current > 0);
+      }
+      if (kind === "catchup") {
+        catchupFlight.current = null;
+        if (catchupInvalidated.current) catchupRefreshing.current = false;
+        if (pendingCatchups.get(actorId) === flight) {
+          pendingCatchups.delete(actorId);
+          notifyCatchup(actorId);
+        }
+      }
       if (initialFlight.current === flight) {
         if (!retainedImportResult) initialRefresh.current = false;
         initialFlight.current = null;
@@ -1340,6 +1564,7 @@ function ActorHq({
       legacyInitialFlights.current > 0 ||
       initialRunLock.current ||
       pendingCapacityRepairs.has(actorId) ||
+      pendingCatchups.has(actorId) ||
       busy ||
       !initialGate.current ||
       !alive.current ||
@@ -1452,6 +1677,7 @@ function ActorHq({
     if (
       lock.current ||
       pendingCapacityRepairs.has(actorId) ||
+      pendingCatchups.has(actorId) ||
       initialRunLock.current ||
       busy ||
       !statusReady ||
@@ -1503,6 +1729,11 @@ function ActorHq({
     setInitialResult(null);
     setInitialValidation(null);
     setInitialCheckFailed(false);
+    setCatchupResult(null);
+    setCatchupFailed(false);
+    catchupInvalidated.current = true;
+    catchupRefreshing.current = false;
+    catchUpAndCheckInitialPublication?.reset();
     setRepairResult(null);
     setRepairFailed(false);
     if (initialFlight.current) {
@@ -1526,9 +1757,21 @@ function ActorHq({
   const visibleValidation =
     initialValidation &&
     initialEnabled &&
-    initialValidationBoundary.current === currentBoundary
+    (initialValidationBoundary.current === currentBoundary ||
+      (catchupRefreshing.current && !catchupInvalidated.current))
       ? initialValidation
       : null;
+  const showCatchupResult =
+    initialEnabled &&
+    live?.hasPublished === true &&
+    (catchupResultBoundary.current === currentBoundary ||
+      (catchupRefreshing.current && !catchupInvalidated.current));
+  const visibleCatchup = showCatchupResult ? catchupResult : null;
+  const catchupAvailable =
+    initialEnabled &&
+    live?.hasPublished === true &&
+    !legacyInitialPending &&
+    !initialRunBusy;
   const initialPublished =
     live?.hasPublished === true || visibleInitialResult?.hasPublished === true;
   const repairAvailable =
@@ -1599,6 +1842,7 @@ function ActorHq({
               !initialRunBusy &&
               !initialBusy &&
               !repairPending &&
+              !catchupPending &&
               !connectionBusy &&
               !replaying &&
               !reportBusy
@@ -1654,11 +1898,12 @@ function ActorHq({
         boundary={`${settingsBoundary}:${window.location.href}:${year}:${month ?? "annual"}`}
         eligible={initialRunEligible}
         published={live?.hasPublished === true}
-        disabled={repairPending || (busy && !initialRunBusy)}
+        disabled={repairPending || catchupPending || (busy && !initialRunBusy)}
         verifyCurrent={() =>
           alive.current &&
           identityCheck.current(actorId) &&
           !pendingCapacityRepairs.has(actorId) &&
+          !pendingCatchups.has(actorId) &&
           !initialStatusError.current
         }
         invoke={() => finishInitialBatch.mutateAsync()}
@@ -1803,12 +2048,73 @@ function ActorHq({
                         : "Check imported figures"}
                     </Button>
                   )}
+                  {catchupAvailable && (
+                    <Button
+                      variant="outline"
+                      disabled={
+                        busy ||
+                        !catchUpAndCheckInitialPublication ||
+                        catchUpAndCheckInitialPublication.isPending ||
+                        (showCatchupResult && catchupFailed) ||
+                        visibleCatchup?.status === "needs_attention" ||
+                        visibleCatchup?.status === "full_backfill_required"
+                      }
+                      onClick={() => void runInitialAction("catchup")}
+                    >
+                      Refresh and check imported figures
+                    </Button>
+                  )}
                 </div>
+                {catchupPending && (
+                  <p role="status">
+                    Refresh and figures check is pending. Wait for the request
+                    to settle before another action; no automatic continuation
+                    is performed.
+                  </p>
+                )}
+                {showCatchupResult && !catchupPending && visibleCatchup && (
+                  <div
+                    role={
+                      visibleCatchup.status === "needs_attention" ||
+                      visibleCatchup.status === "full_backfill_required"
+                        ? "alert"
+                        : "status"
+                    }
+                    className="space-y-1 text-sm"
+                    aria-label="Refresh and figures check result"
+                  >
+                    <p>
+                      {visibleCatchup.status === "full_backfill_required"
+                        ? CATCHUP_MESSAGES.full_backfill_required
+                        : visibleCatchup.errorCode === "UNVERIFIED"
+                          ? CATCHUP_UNVERIFIED
+                          : visibleCatchup.errorCode
+                            ? `${CATCHUP_ERROR_MESSAGES[visibleCatchup.errorCode]} The saved publication has been kept; no figures have been checked and no automatic retry is performed. Stop and ask the authorised administrator to investigate; Refresh only rereads saved status.`
+                            : CATCHUP_MESSAGES[visibleCatchup.status]}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Checked{" "}
+                      {new Date(visibleCatchup.checkedAt).toLocaleString()}
+                      {visibleCatchup.nextDueAt && (
+                        <>
+                          {" "}
+                          · Next explicit refresh no earlier than{" "}
+                          {new Date(visibleCatchup.nextDueAt).toLocaleString()}
+                        </>
+                      )}
+                    </p>
+                  </div>
+                )}
+                {showCatchupResult && !catchupPending && catchupFailed && (
+                  <p role="alert">{CATCHUP_UNVERIFIED}</p>
+                )}
                 {initialBusy && (
                   <p role="status">
                     {initialBusy === "import"
                       ? "Running one import step and checking the current Portal status…"
-                      : "Checking the imported yearly figures…"}
+                      : initialBusy === "catchup"
+                        ? "Running one bounded refresh and checking figures only if it completes…"
+                        : "Checking the imported yearly figures…"}
                   </p>
                 )}
                 {visibleInitialResult && !initialBusy && (
@@ -1835,7 +2141,10 @@ function ActorHq({
                 {initialPublished &&
                   !initialBusy &&
                   !visibleInitialResult &&
-                  !visibleValidation && (
+                  !visibleValidation &&
+                  !visibleCatchup &&
+                  !catchupFailed &&
+                  !catchupPending && (
                     <p role="status">
                       A complete import is available for checking. No further
                       first-import action is available.

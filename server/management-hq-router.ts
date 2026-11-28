@@ -156,8 +156,14 @@ async function backgroundAction<T>(
   db: unknown,
   user: Parameters<typeof requireFreshHqSuperAdmin>[1],
   work: (
-    coordinator: ReturnType<typeof createHqBackgroundCoordinator>
-  ) => Promise<T>
+    coordinator: ReturnType<typeof createHqBackgroundCoordinator>,
+    runtime: {
+      pool: import("mysql2/promise").Pool;
+      config: ReturnType<typeof boundary>["config"];
+      guard: () => Promise<void>;
+    }
+  ) => Promise<T>,
+  freshPoolFinal = false
 ): Promise<T> {
   const start = boundary();
   const binding = hqBackgroundBinding();
@@ -207,6 +213,8 @@ async function backgroundAction<T>(
     await guard();
     try {
       await poolRuntime.requireHqBackgroundActor(pool, actorId);
+    } catch (error) {
+      failure ??= error;
     } finally {
       await guard();
     }
@@ -216,9 +224,14 @@ async function backgroundAction<T>(
     authorize,
   });
   try {
-    return await work(coordinator);
+    return await work(coordinator, {
+      pool,
+      config: start.config,
+      guard: () => authorize(user.id),
+    });
   } finally {
-    await guard();
+    if (freshPoolFinal) await authorize(user.id);
+    else await guard();
   }
 }
 
@@ -323,6 +336,36 @@ export const managementHqRouter = router({
       try {
         return await backgroundAction(ctx.hqDb, ctx.user, c =>
           c.pause(ctx.user.id)
+        );
+      } catch (error) {
+        safeError(error);
+      }
+    }),
+  catchUpAndCheckInitialPublication: procedure
+    .input(z.void())
+    .mutation(async ({ ctx }) => {
+      try {
+        return await backgroundAction(
+          ctx.hqDb,
+          ctx.user,
+          async (c, runtime) => {
+            await runtime.guard();
+            await c.assertManualAllowed(ctx.user.id);
+            await runtime.guard();
+            let helper: typeof import("./management-hq-controlled-catchup");
+            try {
+              helper = await import("./management-hq-controlled-catchup");
+            } finally {
+              await runtime.guard();
+            }
+            return helper.runHqControlledCatchup({
+              config: runtime.config,
+              db: ctx.hqDb,
+              pool: runtime.pool,
+              guard: runtime.guard,
+            });
+          },
+          true
         );
       } catch (error) {
         safeError(error);

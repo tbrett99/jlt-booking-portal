@@ -282,6 +282,8 @@ export interface HqLiveServiceOptions {
   onlyInitialPublication?: boolean;
   /** Fresh authority/settings guard for the manual first import, never RPC input. */
   initialImportGuard?: () => Promise<void>;
+  /** Server-only controlled catch-up authority; never activates a native trigger. */
+  controlledCatchupGuard?: () => Promise<void>;
   /** Protected initial-run profile only; no native/manual-default changes. */
   acceleratedInitialImport?: boolean;
   /** Synchronous raw settings guard; CPU-only yields cannot perform side effects. */
@@ -323,7 +325,7 @@ export function createHqLiveService(
     options.methodStartDeadlineMs ?? HQ_LIVE_METHOD_START_DEADLINE_MS;
   const guard = options.onlyInitialPublication
     ? options.initialImportGuard
-    : undefined;
+    : options.controlledCatchupGuard;
   const accelerated = options.acceleratedInitialImport === true;
   if (
     accelerated &&
@@ -705,7 +707,8 @@ export function createHqLiveService(
               // The manual pre-GET authority await also consumes the existing
               // start budget. Native callback behavior is unchanged.
               if (
-                options.onlyInitialPublication &&
+                (options.onlyInitialPublication ||
+                  options.controlledCatchupGuard) &&
                 now() - started >= deadlineMs
               )
                 throw new HqLiveError("TIMEOUT");
