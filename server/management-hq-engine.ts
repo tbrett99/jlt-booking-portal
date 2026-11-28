@@ -304,6 +304,7 @@ export async function getHqReport(state: HqState | HqImplementedState, directory
   const details = options?.details;
   if (options !== undefined && (!details || !['summary', 'page'].includes(details.kind))) throw new Error('Invalid HQ report details');
   if (details?.kind === 'page' && (!Number.isSafeInteger(details.page) || details.page < 0 || details.page > 799)) throw new Error('Invalid HQ report detail page');
+  if (options?.includeYearPeriods !== undefined && (options.includeYearPeriods !== true || filters.month !== undefined || details?.kind !== 'summary')) throw new Error('Invalid HQ annual company periods');
   const implemented = 'wireVersion' in state ? state : null;
   const legacy = 'envelope' in state ? state : null;
   const metadata = implemented?.metadata;
@@ -407,6 +408,36 @@ export async function getHqReport(state: HqState | HqImplementedState, directory
     group.rows.push(b);
   }
   result.agents = Array.from(agents.values()).map(({ person, rows }): HqAgentReportRow => ({ agent: person, totals: totals(rows), pendingCount: rows.filter(b => b.status === 'pending').length, cancelledCount: rows.filter(b => b.status === 'cancelled').length, ...(implemented ? { attributionState: 'provisional_current_owner' as const } : {}) })).sort((a, b) => a.agent.userId - b.agent.userId);
+  if (options?.includeYearPeriods === true) {
+    // Optional company-only projection after ALL annual identity validation.
+    // Financial helpers/populations are exactly the same as ordinary reports;
+    // no amounts, fees, terms or eligibility are independently recomputed.
+    const ownerCount = (rows: HqBooking[]) => implemented ? new Set(rows.map(b => sellers.get(b.id)?.userId).filter((id): id is number => id !== undefined)).size : 0;
+    const companyPeriod = (rows: HqBooking[], month: number | null) => ({
+      filters: { year: filters.year, month }, totals: totals(rows),
+      cohorts: {
+        pendingCount: rows.filter(b => b.status === 'pending').length,
+        cancelledCount: rows.filter(b => b.status === 'cancelled').length,
+        exceptionCount: rows.filter(b => cohort(b) === 'exception').length,
+        // These three diagnostics are whole-source, even on ordinary month reports.
+        undatedCount: undated.length, excludedDemoCount: result.cohorts.excludedDemoCount,
+        tombstoneCount: result.cohorts.tombstoneCount,
+        unmatchedBusinessCount: rows.filter(b => b.currentOwningBusiness.mappingStatus !== 'verified').length,
+        unattributedCount: rows.filter(b => !sellers.get(b.id)).length,
+        unsupportedCurrencyCount: rows.filter(b => b.currency !== 'GBP' || b.currencyBasis !== 'validated_GBP').length,
+      },
+      monthly: Array.from({ length: 12 }, (_, i) => {
+        const monthRows = rows.filter(b => Number(b.dates.managementReportingDate!.slice(5, 7)) === i + 1);
+        return { month: i + 1, totals: totals(monthRows), pendingCount: monthRows.filter(b => b.status === 'pending').length,
+          cancelledCount: monthRows.filter(b => b.status === 'cancelled').length, exceptionCount: monthRows.filter(b => cohort(b) === 'exception').length };
+      }),
+      exportComplete: rows.length + undated.length === 0,
+      provisionalCurrentOwnerParticipationCount: ownerCount(rows),
+      provisionalActiveBookingOwnerCount: ownerCount(rows.filter(headline)),
+    });
+    result.yearSummaryPeriods = { annual: companyPeriod(selected, null),
+      months: Array.from({ length: 12 }, (_, i) => companyPeriod(selected.filter(b => Number(b.dates.managementReportingDate!.slice(5, 7)) === i + 1), i + 1)) };
+  }
   // Output selection only: all totals, cohorts and identity checks above are complete.
   if (details?.kind === 'summary') {
     result.exportComplete = result.bookings.length + result.undatedExceptions.length === 0;

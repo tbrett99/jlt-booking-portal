@@ -242,6 +242,15 @@ export interface HqImplementedState {
 }
 export interface HqImplementedStage {
   kind: "backfill" | "catchup";
+  /** Internal persistence extension only; absent means the legacy full stage.
+   * Sparse maps contain only replacements/new event proofs over the pinned publication.
+   * Never consume a sparse stage as a reportable HqImplementedState.
+   */
+  storageMode?: "sparse-catchup-v1";
+  /** Required only with the sparse marker; equals both publication/base versions.
+   * Its presence without the marker is invalid, keeping sparse/legacy shapes disjoint.
+   */
+  sparseBasePublishedVersion?: number;
   phase: Phase;
   basePublishedVersion: number | null;
   metadata: HqWireMetadata | null;
@@ -340,6 +349,16 @@ function stableMetadata(value: HqWireMetadata) {
   const { sourceAgeSeconds: _age, stale: _stale, ...stable } = value;
   return canonicalHqJson(stable);
 }
+function validDiagnosticCounts(value: HqWireMetadata) {
+  for (const name of ["bookingCount", "businessCount"]) {
+    const count = (value.counts as Record<string, unknown>)[name];
+    if (
+      count !== undefined &&
+      (!Number.isSafeInteger(count) || (count as number) < 0)
+    )
+      fail("INVALID_SOURCE_COUNTS");
+  }
+}
 function bind(stage: HqImplementedStage, page: HqWireMetadata) {
   const incoming = metadata(page);
   if (incoming.scope !== SCOPE) fail("SOURCE_SCOPE_MISMATCH");
@@ -348,11 +367,46 @@ function bind(stage: HqImplementedStage, page: HqWireMetadata) {
     stableMetadata(stage.metadata) !== stableMetadata(incoming)
   )
     fail("GENERATION_METADATA_DRIFT");
+  if (sparse(stage)) validDiagnosticCounts(incoming);
   stage.metadata = incoming; // Age/stale are observation-health values, not generation identity.
 }
-function apply(stage: HqImplementedStage, entity: HqWireEntity) {
+function sparse(stage: HqImplementedStage) {
+  return stage.storageMode === "sparse-catchup-v1";
+}
+function stageRecord(
+  stage: HqImplementedStage,
+  published: HqImplementedState | null,
+  id: string
+) {
+  return (
+    stage.entities[id] ?? (sparse(stage) ? published?.entities[id] : undefined)
+  );
+}
+function stageProof(
+  stage: HqImplementedStage,
+  published: HqImplementedState | null,
+  seq: string
+) {
+  return (
+    stage.seqProofs[seq] ??
+    (sparse(stage) ? published?.seqProofs[seq] : undefined)
+  );
+}
+/** Walk the logical map without copying its base or allocating a merged map. */
+function* resolvedKeys(
+  base: Record<string, unknown>,
+  delta: Record<string, unknown>
+): Generator<string> {
+  for (const id of Object.keys(base)) if (!Object.hasOwn(delta, id)) yield id;
+  for (const id of Object.keys(delta)) yield id;
+}
+function apply(
+  stage: HqImplementedStage,
+  entity: HqWireEntity,
+  published: HqImplementedState | null = null
+) {
   const id = key(entity.entityType, entity.entityId),
-    old = stage.entities[id];
+    old = stageRecord(stage, published, id);
   const canonicalPayload = canonicalHqJson(entity);
   if (old) {
     if (entity.revision < old.entity.revision) fail("STALE_REVISION");
@@ -362,6 +416,14 @@ function apply(stage: HqImplementedStage, entity: HqWireEntity) {
     )
       fail("REVISION_CONFLICT");
   }
+  // An equal full replacement is a no-op unless it restores backfill absence.
+  // Do not duplicate untouched base records merely to prove canonical equality.
+  if (
+    sparse(stage) &&
+    old?.canonicalPayload === canonicalPayload &&
+    !old.absent
+  )
+    return;
   stage.entities[id] = {
     entity: copy(entity),
     canonicalPayload,
@@ -377,13 +439,19 @@ function newStage(
 ): HqImplementedStage {
   return {
     kind,
+    ...(kind === "catchup"
+      ? {
+          storageMode: "sparse-catchup-v1" as const,
+          sparseBasePublishedVersion: published!.version,
+        }
+      : {}),
     phase: kind === "backfill" ? "bookings" : "changes",
     basePublishedVersion: published?.version ?? null,
     metadata: null,
     cursor: kind === "catchup" ? published!.resumeCursor : null,
     pendingResumeCursor: null,
-    entities: copy(published?.entities ?? {}),
-    seqProofs: kind === "backfill" ? {} : copy(published?.seqProofs ?? {}),
+    entities: kind === "catchup" ? {} : copy(published?.entities ?? {}),
+    seqProofs: {},
     feedKeys: { booking: [], business: [] },
     catalogueKeys: { booking: [], business: [] },
     cursors: [],
@@ -429,6 +497,20 @@ function* containerValidation(
     value.stage.basePublishedVersion !== (value.published?.version ?? null)
   )
     fail("STAGED_CHECKPOINT_MISMATCH");
+  if (
+    value.stage &&
+    (Object.hasOwn(value.stage, "storageMode")
+      ? !sparse(value.stage) ||
+        value.stage.kind !== "catchup" ||
+        !value.published ||
+        !Object.hasOwn(value.stage, "sparseBasePublishedVersion") ||
+        !Number.isSafeInteger(value.stage.sparseBasePublishedVersion) ||
+        value.stage.sparseBasePublishedVersion !== value.published.version ||
+        value.stage.sparseBasePublishedVersion !==
+          value.stage.basePublishedVersion
+      : Object.hasOwn(value.stage, "sparseBasePublishedVersion"))
+  )
+    fail("INVALID_STAGED_PROGRESS");
   const initialStage = value.stage?.metadata === null;
   if (initialStage) {
     const stage = value.stage!;
@@ -522,6 +604,15 @@ function* containerValidation(
       !object(stage.catalogueKeys)
     )
       fail("INVALID_STAGED_PROGRESS");
+    if (
+      sparse(stage) &&
+      (stage.metadata!.generationId < value.published!.metadata.generationId ||
+        stage.metadata!.changeUpper < value.published!.metadata.changeUpper ||
+        (stage.phase === "changes"
+          ? stage.cursor === null
+          : stage.cursor !== null))
+    )
+      fail("INVALID_STAGED_PROGRESS");
     const cursorSet = new Set<unknown>();
     for (const cursor of stage.cursors) {
       cursorSet.add(cursor);
@@ -547,9 +638,12 @@ function* containerValidation(
       (!Number.isSafeInteger(stage.lastSeq) ||
         stage.lastSeq < 1 ||
         stage.lastSeq > stage.metadata!.changeUpper ||
-        !stage.seqProofs[String(stage.lastSeq)])
+        !stageProof(stage, value.published, String(stage.lastSeq)))
     )
       fail("INVALID_STAGED_SEQUENCE");
+    // Unmarked stages retain the legacy independent record/proof grammar.
+    // Base-relative delta constraints belong only to explicitly sparse stages;
+    // inferring a missing marker would change acceptance of persisted full stages.
     for (const type of ["booking", "business"] as const)
       for (const list of [stage.feedKeys[type], stage.catalogueKeys[type]]) {
         if (!Array.isArray(list)) fail("INVALID_STAGED_MEMBERSHIP");
@@ -572,6 +666,64 @@ function* containerValidation(
           yield;
         }
       }
+    if (sparse(stage)) {
+      // A changes-only delta cannot acquire feed/catalogue membership or absence
+      // reconciliation. Every replacement is checked against the exact pinned
+      // canonical base, not an entity/source payload hash.
+      if (
+        stage.feedKeys.booking.length ||
+        stage.feedKeys.business.length ||
+        stage.catalogueKeys.booking.length ||
+        stage.catalogueKeys.business.length
+      )
+        fail("INVALID_STAGED_MEMBERSHIP");
+      // Counts retain their original diagnostic semantics in changes feeds;
+      // validate understood values, but do not infer membership from them.
+      validDiagnosticCounts(stage.metadata!);
+      if (
+        stage.cursors.length !==
+          stage.pages - Number(stage.phase === "finish") ||
+        (stage.phase === "changes" &&
+          stage.cursors[stage.cursors.length - 1] !== `changes:${stage.cursor}`)
+      )
+        fail("INVALID_STAGED_PROGRESS");
+      for (const cursor of stage.cursors) {
+        if (!cursor.startsWith("changes:") || !validToken(cursor.slice(8)))
+          fail("INVALID_STAGED_PROGRESS");
+        yield;
+      }
+      let replacements = 0;
+      for (const id of Object.keys(stage.entities)) {
+        const record = stage.entities[id],
+          base = value.published!.entities[id];
+        if (
+          record.absent ||
+          (base &&
+            (record.entity.revision < base.entity.revision ||
+              (record.entity.revision === base.entity.revision &&
+                (record.canonicalPayload !== base.canonicalPayload ||
+                  !base.absent))))
+        )
+          fail("PERSISTED_RECORD_CONFLICT");
+        if (++replacements > stage.recordsRead) fail("INVALID_STAGED_PROGRESS");
+        yield;
+      }
+      let proofs = 0;
+      for (const seq of Object.keys(stage.seqProofs)) {
+        if (
+          Number(seq) <= value.published!.metadata.changeUpper ||
+          Object.hasOwn(value.published!.seqProofs, seq) ||
+          stage.lastSeq === null ||
+          Number(seq) > stage.lastSeq ||
+          ++proofs > stage.recordsRead
+        )
+          fail("INVALID_REPLAY_PROOF");
+        yield;
+      }
+      if (replacements > proofs) fail("INVALID_STAGED_PROGRESS");
+      if (stage.recordsRead > 0 !== (stage.lastSeq !== null))
+        fail("INVALID_STAGED_SEQUENCE");
+    }
   }
 }
 function validContainer(value: HqImplementedSyncState | null) {
@@ -617,6 +769,16 @@ function* stateValidation(
     for (const map of [part.entities, part.seqProofs]) {
       let count = 0;
       for (const name of Object.keys(map)) {
+        if (++count > maxRecords) fail("INVALID_PERSISTED_STATE");
+        yield;
+      }
+    }
+  }
+  if (state.stage && sparse(state.stage)) {
+    for (const name of ["entities", "seqProofs"] as const) {
+      let count = 0;
+      const names = resolvedKeys(state.published![name], state.stage[name]);
+      for (let step = names.next(); !step.done; step = names.next()) {
         if (++count > maxRecords) fail("INVALID_PERSISTED_STATE");
         yield;
       }
@@ -729,16 +891,15 @@ export function createHqImplementedEngine(
     kind: "backfill" | "catchup",
     published: HqImplementedState | null
   ) => {
-    if (!checkpoint) return newStage(kind, published);
+    if (!checkpoint || kind === "catchup") return newStage(kind, published);
     return {
       ...newStage("backfill", null),
       kind,
       phase: kind === "backfill" ? "bookings" : "changes",
       basePublishedVersion: published?.version ?? null,
-      cursor: kind === "catchup" ? published!.resumeCursor : null,
+      cursor: null,
       entities: await clone(published?.entities ?? {}, "entities"),
-      seqProofs:
-        kind === "backfill" ? {} : await clone(published?.seqProofs ?? {}),
+      seqProofs: {},
     } as HqImplementedStage;
   };
   function* bounds(next: HqImplementedSyncState): Generator<void, void> {
@@ -758,7 +919,14 @@ export function createHqImplementedEngine(
       ],
     ] as const) {
       let count = 0;
-      for (const name of Object.keys(map)) {
+      const base =
+        stage && sparse(stage)
+          ? map === stage.entities
+            ? next.published!.entities
+            : next.published!.seqProofs
+          : {};
+      const names = resolvedKeys(base, map);
+      for (let step = names.next(); !step.done; step = names.next()) {
         if (++count > maxRecords) fail(code);
         yield;
       }
@@ -974,7 +1142,7 @@ export function createHqImplementedEngine(
             const proof = createHash("sha256")
                 .update(canonicalHqJson(change))
                 .digest("hex"),
-              oldProof = stage.seqProofs[String(change.seq)];
+              oldProof = stageProof(stage, published, String(change.seq));
             if (oldProof !== undefined && oldProof !== proof)
               fail("SEQUENCE_CONFLICT");
             if (stage.lastSeq !== null && change.seq < stage.lastSeq)
@@ -986,7 +1154,8 @@ export function createHqImplementedEngine(
             )
               fail("REPLAY_BEFORE_CHECKPOINT");
             stage.lastSeq = change.seq;
-            stage.seqProofs[String(change.seq)] = proof;
+            if (!sparse(stage) || oldProof === undefined)
+              stage.seqProofs[String(change.seq)] = proof;
             if (
               !(
                 published &&
@@ -995,12 +1164,16 @@ export function createHqImplementedEngine(
               )
             ) {
               // Shape/type/key consistency has already passed the wire validator.
-              apply(stage, {
-                entityType: change.entityType,
-                entityId: change.entityId,
-                revision: change.revision,
-                payload: change.payload,
-              } as HqWireEntity);
+              apply(
+                stage,
+                {
+                  entityType: change.entityType,
+                  entityId: change.entityId,
+                  revision: change.revision,
+                  payload: change.payload,
+                } as HqWireEntity,
+                published
+              );
             }
           } else {
             apply(stage, item);
@@ -1033,7 +1206,10 @@ export function createHqImplementedEngine(
         stage.pendingResumeCursor = page.resumeCursor;
         const next: HqImplementedSyncState = {
           version: (current?.version ?? 0) + 1,
-          published: checkpoint ? await clone(published) : published,
+          // Sparse application never mutates the base. Preserve its exact owned
+          // snapshot through staging CAS rather than cloning every retained map.
+          published:
+            checkpoint && !sparse(stage) ? await clone(published) : published,
           stage: await clone(stage),
         };
         await write(current, next);
@@ -1045,14 +1221,27 @@ export function createHqImplementedEngine(
         if (checkpoint) await cooperate(reconciliation(stage), checkpoint);
         else drain(reconciliation(stage));
       }
+      // One owned merge, only after every page is durable and complete. Base
+      // records are never mutated or aliased into the resolved publication.
+      const resolved = sparse(stage) ? await clone(published!) : null;
+      if (resolved) {
+        for (const id of Object.keys(stage.entities)) {
+          resolved.entities[id] = stage.entities[id];
+          if (checkpoint) await checkpoint();
+        }
+        for (const seq of Object.keys(stage.seqProofs)) {
+          resolved.seqProofs[seq] = stage.seqProofs[seq];
+          if (checkpoint) await checkpoint();
+        }
+      }
       const nextPublished: HqImplementedState = {
         wireVersion: "1.0.0",
         version: (published?.version ?? 0) + 1,
         scope: SCOPE,
         resumeCursor: stage.pendingResumeCursor!,
         metadata: stage.metadata!,
-        entities: stage.entities,
-        seqProofs: stage.seqProofs,
+        entities: resolved?.entities ?? stage.entities,
+        seqProofs: resolved?.seqProofs ?? stage.seqProofs,
       };
       const unchanged =
         published !== null &&
@@ -1071,7 +1260,10 @@ export function createHqImplementedEngine(
       if (unchanged) nextPublished.version = published!.version;
       const done: HqImplementedSyncState = {
         version: current!.version + 1,
-        published: checkpoint ? await clone(nextPublished) : nextPublished,
+        published:
+          checkpoint && !sparse(stage)
+            ? await clone(nextPublished)
+            : nextPublished,
         stage: null,
       };
       await write(current, done);

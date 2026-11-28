@@ -166,6 +166,8 @@ export interface HqAgentReportRow {
 /** Detail selection only; totals and identity resolution cover the full period. */
 export interface HqReportOptions {
   details: { kind: "summary" } | { kind: "page"; page: number };
+  /** Server-only annual company cache build; absent keeps the original DTO. */
+  includeYearPeriods?: true;
 }
 export interface HqReport {
   status: "available" | "unavailable";
@@ -212,4 +214,20 @@ export interface HqReport {
   sourceAgeSeconds?: number;
   freshnessTargetSeconds?: number;
   stale?: boolean;
+  /** Internal optional output: no people, identifiers or booking details. */
+  yearSummaryPeriods?: HqYearSummaryPeriods;
+}
+
+export interface HqCompanySummaryPeriod {
+  filters: { year: number; month: number | null };
+  totals: HqReportTotals;
+  cohorts: HqReport["cohorts"];
+  monthly: HqMonthlyReportRow[];
+  exportComplete: boolean;
+  provisionalCurrentOwnerParticipationCount: number;
+  provisionalActiveBookingOwnerCount: number;
+}
+export interface HqYearSummaryPeriods {
+  annual: HqCompanySummaryPeriod;
+  months: HqCompanySummaryPeriod[];
 }

@@ -583,8 +583,26 @@ function validateSkeleton(
     validateHqWireStatus({ ...sync.published.metadata, ready: true });
   }
   if (sync.stage !== null) {
-    exactKeys(sync.stage, STAGE_KEYS);
+    // Backward compatible internal persistence extension: unmarked skeletons
+    // remain full stages. Sparse skeletons require both fields; stripping only
+    // the marker must not reinterpret the remaining sparse pin as legacy.
+    exactKeys(
+      sync.stage,
+      Object.hasOwn(sync.stage as object, "storageMode")
+        ? [...STAGE_KEYS, "storageMode", "sparseBasePublishedVersion"]
+        : STAGE_KEYS
+    );
     const stage = sync.stage;
+    if (
+      Object.hasOwn(stage, "storageMode") &&
+      (stage.storageMode !== "sparse-catchup-v1" ||
+        stage.kind !== "catchup" ||
+        sync.published === null ||
+        !integer(stage.sparseBasePublishedVersion, 1, version) ||
+        stage.sparseBasePublishedVersion !== sync.published.version ||
+        stage.sparseBasePublishedVersion !== stage.basePublishedVersion)
+    )
+      invalid();
     if (
       !["backfill", "catchup"].includes(stage.kind as string) ||
       ![

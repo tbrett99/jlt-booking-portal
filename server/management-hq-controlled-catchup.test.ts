@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { performance } from "node:perf_hooks";
+import * as cooperative from "./management-hq-cooperative";
 import type { HqWireReader } from "../shared/management-hq-wire";
 import {
   createHqImplementedEngine,
@@ -16,6 +18,8 @@ import {
   HqLiveError,
   HQ_LIVE_CONTROL_DATASET_ID as CONTROL,
   HQ_LIVE_SYNC_DATASET_ID as SYNC,
+  HQ_LIVE_LEASE_SECONDS,
+  HQ_LIVE_MAX_LEASE_SECONDS,
 } from "./management-hq-live-store";
 import {
   createHqLiveService,
@@ -878,4 +882,324 @@ describe("guard denial and errors never grant stale figures or automatic retries
     expect(denied).not.toHaveBeenCalled();
     expect(bookings).toHaveBeenCalledTimes(1);
   });
+});
+
+/** Latency only: the original checkpoint receives the CURRENT helper callback.
+ * This shim never calls a renewal, changes a guard, or fabricates a lease error. */
+async function helperLeaseLatency({
+  totalMs = 33000,
+  stepMs = 2000,
+  preflight = false,
+  fallback = false,
+  denyAt,
+  denialCode = "AUTH_DENIED",
+}: {
+  totalMs?: number;
+  stepMs?: number;
+  preflight?: boolean;
+  fallback?: boolean;
+  denyAt?: "before" | "after";
+  denialCode?: "AUTH_DENIED" | "CONFIG_INVALID";
+} = {}) {
+  const s = await setup();
+  const sync = (await s.store.readSnapshot()).sync!;
+  sync.version = 177;
+  writeV2(s, sync);
+  const saved = syncRows(s),
+    before = clone(control(s));
+  let monoMs = 0,
+    elapsedMs = 0,
+    checkpoints = 0,
+    reads = 0;
+  let armed = preflight,
+    inHelperCpu = false,
+    completeCalls = 0;
+  let denied = false,
+    denyOnce = false,
+    renewalUpdate = false;
+  const denial = new HqLiveError(denialCode);
+  const renewals: {
+    elapsedMs: number;
+    valid: boolean;
+    hard: number;
+    token: string;
+  }[] = [];
+  const originalCheckpoint = cooperative.createHqCpuCheckpoint;
+  vi.spyOn(performance, "now").mockImplementation(() => monoMs);
+  vi.spyOn(cooperative, "createHqCpuCheckpoint").mockImplementation(guard => {
+    const helper = new Error().stack?.includes("validateExisting") === true;
+    const cpu = originalCheckpoint(guard);
+    if (!helper) return cpu;
+    return async () => {
+      if (armed && elapsedMs < totalMs) {
+        const increment = Math.min(stepMs, totalMs - elapsedMs);
+        s.f.advance(increment);
+        monoMs += increment;
+        elapsedMs += increment;
+        checkpoints++;
+      }
+      inHelperCpu = true;
+      try {
+        await cpu();
+      } finally {
+        inHelperCpu = false;
+      }
+    };
+  });
+  const methods: string[] = [];
+  const sample = s.reader;
+  const client = new HqOrbitClient({
+    baseUrl: "https://offline-catchup.test/api/management-hq",
+    apiKey: "offline-fixture-not-real-key-" + "a".repeat(40),
+    scopeId: "company_all_real_and_unattributed",
+    enabled: true,
+    allowFixtureTransport: true,
+    fetcher: async input => {
+      const endpoint = new URL(String(input)).pathname.split("/").at(-1)!;
+      methods.push(endpoint);
+      const body =
+        endpoint === "status"
+          ? await sample.status()
+          : endpoint === "capabilities"
+            ? await sample.capabilities()
+            : {};
+      return new Response(JSON.stringify(body), {
+        status: endpoint === "changes" ? 410 : 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+  const traceStart = s.f.trace.length;
+  s.f.setAfterHook((sql, args) => {
+    if (
+      denyAt === "before" &&
+      inHelperCpu &&
+      elapsedMs >= 16000 &&
+      sql.startsWith("SELECT")
+    ) {
+      denyOnce = true;
+    }
+    if (
+      denyAt === "after" &&
+      inHelperCpu &&
+      sql.startsWith("UPDATE") &&
+      args[2] === CONTROL
+    ) {
+      renewalUpdate = true;
+      denyOnce = true;
+    }
+  });
+  const guard = async () => {
+    if (denyOnce && !denied) {
+      denied = true;
+      denyOnce = false;
+      throw denial;
+    }
+  };
+  const run = () =>
+    s.run({
+      guard,
+      createReader: () => client,
+      createStore: (pool, config, options) => {
+        const raw = createHqLiveStore(pool, config, options);
+        const fenced = raw.fencedSyncStore.bind(raw),
+          complete = raw.complete.bind(raw);
+        const renew = raw.renew.bind(raw),
+          renewCooperative = raw.renewCooperative!.bind(raw);
+        const observe = async (
+          lease: Parameters<typeof renew>[0],
+          work: () => Promise<void>
+        ) => {
+          if (inHelperCpu) {
+            const c = control(s);
+            renewals.push({
+              elapsedMs,
+              valid:
+                s.f.now() < c.leaseExpiresAtMs &&
+                s.f.now() < c.leaseHardExpiresAtMs,
+              hard: c.leaseHardExpiresAtMs - c.lastAttemptAtMs,
+              token: lease.token,
+            });
+          }
+          await work();
+        };
+        raw.renew = lease => observe(lease, () => renew(lease));
+        if (fallback) delete raw.renewCooperative;
+        else
+          raw.renewCooperative = lease =>
+            observe(lease, () => renewCooperative(lease));
+        raw.fencedSyncStore = lease => {
+          const native = fenced(lease);
+          return {
+            ...native,
+            readSync: async () => {
+              const state = await native.readSync();
+              if (++reads === 1 && !preflight) armed = true;
+              if (preflight) armed = false;
+              return state;
+            },
+          };
+        };
+        raw.complete = async (lease, completion) => {
+          completeCalls++;
+          await complete(lease, completion);
+        };
+        return raw;
+      },
+    });
+  return {
+    s,
+    saved,
+    before,
+    run,
+    denial,
+    methods,
+    renewals,
+    observation: () => ({
+      elapsedMs,
+      checkpoints,
+      reads,
+      completeCalls,
+      denied,
+      renewalUpdate,
+    }),
+    trace: () => s.f.trace.slice(traceStart),
+  };
+}
+function expectLeaseSafety(p: Awaited<ReturnType<typeof helperLeaseLatency>>) {
+  expect(HQ_LIVE_LEASE_SECONDS).toBe(30);
+  expect(HQ_LIVE_MAX_LEASE_SECONDS).toBe(95);
+  expect(syncRows(p.s)).toEqual(p.saved);
+  expect(p.s.f.rows.get(SYNC)!.stateVersion).toBe(177);
+  const c = control(p.s);
+  expect(c).toMatchObject({
+    stageStatus: "running",
+    lastErrorCode: null,
+    consecutiveFailures: 0,
+    lastSuccessAtMs: p.before.lastSuccessAtMs,
+    lastPublishAtMs: p.before.lastPublishAtMs,
+    nextDueAtMs: p.before.nextDueAtMs,
+  });
+  expect(c.leaseHardExpiresAtMs - c.lastAttemptAtMs).toBe(95000);
+  expect(
+    p
+      .trace()
+      .filter(
+        x =>
+          /^(UPDATE|INSERT|DELETE)/.test(x.sql) &&
+          (x.args[0] === SYNC ||
+            x.args[2] === SYNC ||
+            String(x.args[0]).includes(":chunk:") ||
+            String(x.args[2]).includes(":chunk:"))
+      )
+  ).toEqual([]);
+  expect(p.s.db.select).not.toHaveBeenCalled();
+}
+
+describe("lease-bound helper CPU checkpoints use native renewal without widening bounds", () => {
+  it.each([false, true])(
+    "gradual33s helper validation reaches only status/capabilities/changes and preserves410 (fallback=%s)",
+    async fallback => {
+      const p = await helperLeaseLatency({ fallback });
+      expect(await p.run()).toMatchObject({
+        status: "full_backfill_required",
+        errorCode: "full_backfill_requested",
+        validation: null,
+      });
+      expect(p.observation()).toMatchObject({
+        elapsedMs: 33000,
+        checkpoints: 17,
+        reads: 2,
+        completeCalls: 0,
+      });
+      expect(p.renewals.map(x => x.elapsedMs)).toEqual([
+        8000, 16000, 24000, 32000,
+      ]);
+      expect(p.renewals.every(x => x.valid && x.hard === 95000)).toBe(true);
+      expect(new Set(p.renewals.map(x => x.token)).size).toBe(1);
+      expect(p.methods).toEqual(["status", "capabilities", "changes"]);
+      expect(control(p.s).leaseExpiresAtMs).toBeGreaterThan(p.s.f.now());
+      expectLeaseSafety(p);
+    }
+  );
+
+  it("gradual checkpoints cannot renew past the native95s hard expiry or revive it", async () => {
+    const p = await helperLeaseLatency({ totalMs: 96000, stepMs: 8000 });
+    expect(await p.run()).toMatchObject({
+      status: "needs_attention",
+      errorCode: "LEASE_LOST",
+      validation: null,
+    });
+    expect(p.observation().elapsedMs).toBe(96000);
+    expect(p.methods).toEqual([]);
+    expect(p.renewals.at(-1)).toMatchObject({
+      elapsedMs: 96000,
+      valid: false,
+      hard: 95000,
+    });
+    expect(control(p.s).leaseExpiresAtMs).toBeLessThanOrEqual(
+      control(p.s).leaseHardExpiresAtMs
+    );
+    expectLeaseSafety(p);
+  });
+
+  it("an uninterruptible30001ms gap cannot revive the original30s soft lease", async () => {
+    const p = await helperLeaseLatency({ totalMs: 30001, stepMs: 30001 });
+    expect(await p.run()).toMatchObject({
+      status: "needs_attention",
+      errorCode: "LEASE_LOST",
+      validation: null,
+    });
+    expect(p.renewals).toHaveLength(1);
+    expect(p.renewals[0].valid).toBe(false);
+    expect(p.methods).toEqual([]);
+    expect(control(p.s).leaseExpiresAtMs - control(p.s).lastAttemptAtMs).toBe(
+      30000
+    );
+    expectLeaseSafety(p);
+  });
+
+  it("preflight CPU time has no holder and never renews a lease", async () => {
+    const p = await helperLeaseLatency({ totalMs: 22000, preflight: true });
+    expect(await p.run()).toMatchObject({
+      status: "full_backfill_required",
+      validation: null,
+    });
+    expect(p.observation().elapsedMs).toBe(22000);
+    expect(p.renewals).toEqual([]);
+    expect(p.methods).toEqual(["status", "capabilities", "changes"]);
+    expectLeaseSafety(p);
+  });
+
+  it.each([
+    ["before", "AUTH_DENIED"],
+    ["after", "AUTH_DENIED"],
+    ["before", "CONFIG_INVALID"],
+    ["after", "CONFIG_INVALID"],
+  ] as const)(
+    "fresh denial %s cooperative renewal UPDATE (%s) stays latched and rolls back without source/CAS/settlement",
+    async (denyAt, denialCode) => {
+      const p = await helperLeaseLatency({ denyAt, denialCode });
+      await expect(p.run()).rejects.toBe(p.denial);
+      expect(p.observation()).toMatchObject({ denied: true, completeCalls: 0 });
+      expect(p.methods).toEqual([]);
+      expect(control(p.s).leaseExpiresAtMs - control(p.s).lastAttemptAtMs).toBe(
+        30000
+      );
+      expect(p.s.f.rollbacks.mock.calls.length).toBeGreaterThan(0);
+      if (denyAt === "after") {
+        expect(p.observation().renewalUpdate).toBe(true);
+        const trace = p.trace();
+        const update = trace.findLastIndex(
+          x => x.sql.startsWith("UPDATE") && x.args[2] === CONTROL
+        );
+        expect(
+          trace
+            .slice(update + 1)
+            .filter(x => /^(UPDATE|INSERT|DELETE)/.test(x.sql))
+        ).toEqual([]);
+      }
+      expectLeaseSafety(p);
+    }
+  );
 });

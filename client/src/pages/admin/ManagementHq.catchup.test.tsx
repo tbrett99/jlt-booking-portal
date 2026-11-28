@@ -108,7 +108,7 @@ vi.mock("@/lib/trpc", async () => {
   };
   return { trpc: node() };
 });
-import ManagementHq from "./ManagementHq";
+import { LegacyManagementHq as ManagementHq } from "./ManagementHq";
 const HQ = "managementHq.status";
 const CATCHUP = "managementHq.catchUpAndCheckInitialPublication";
 const LABEL = "Refresh and check imported figures";

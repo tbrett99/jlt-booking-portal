@@ -183,6 +183,7 @@ describe("finite background worker entry", () => {
     expect(imports).toEqual([
       "mysql2/promise",
       "../server/management-hq-background",
+      "../server/management-hq-regular-updates",
       "../server/management-hq-live-store",
       "../server/management-hq-read-deadline",
     ]);

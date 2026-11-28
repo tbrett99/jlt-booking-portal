@@ -1,10 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Download, RefreshCw } from "lucide-react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { HqInitialRunPanel } from "@/components/HqInitialRunPanel";
+import { HqBusinessOverview } from "@/components/management-hq/HqBusinessOverview";
+import { HqRegularUpdatesPanel } from "@/components/management-hq/HqRegularUpdatesPanel";
+import type { HqRegularUpdatesStatusDto } from "@shared/management-hq-regular-updates";
+import { HqTargetEditorDialog, type HqTargetEditorSave } from "@/components/management-hq/HqTargetEditor";
+import type { HqTargetPlan, HqTargetHistoryPage } from "@shared/management-hq-targets";
+import type { HqBusinessOverview as HqOverviewData } from "@shared/management-hq-business-overview";
+import type { HqPortalOverviewResult, HqPortalSection } from "@shared/management-hq-portal-overview";
+import {
+  clearManagementHqViewState,
+  getManagementHqViewState,
+  setManagementHqViewState,
+  type ManagementHqTab,
+} from "@/lib/management-hq-view-state";
 import type { HqLiveStatusDto } from "../../../../server/management-hq-live-service";
 import type { HqConnectionCheckResult } from "@shared/management-hq-connection-check";
 import type { HqInitialImportResult } from "@shared/management-hq-initial-import";
@@ -862,7 +875,8 @@ function LiveConnection({ live }: { live: HqLiveStatusDto }) {
 }
 
 /** The parent layout owns navigation/chrome. This page owns only HQ's authority boundary. */
-export default function ManagementHq() {
+type HqPeriodNavigation = { initialPeriod?: { year: number; month?: number }; onPeriodChange?: (period: { year: number; month?: number }) => void };
+export function LegacyManagementHq({ initialPeriod, onPeriodChange }: HqPeriodNavigation = {}) {
   const auth = useAuth();
   // useAuth supplies the current user. Observe the same auth query with a fresh mount/focus
   // policy too: cached user data alone must not authorize an HQ read or a late download.
@@ -905,21 +919,190 @@ export default function ManagementHq() {
     );
   }
   return (
-    <ActorHq key={auth.user.id} actorId={auth.user.id} isCurrent={isCurrent} />
+    <ActorHq key={auth.user.id} actorId={auth.user.id} isCurrent={isCurrent} initialPeriod={initialPeriod} onPeriodChange={onPeriodChange} />
   );
+}
+
+/** Fresh authority check for the overview landing page; detailed legacy reads remain opt-in. */
+export default function ManagementHq() {
+  const auth = useAuth();
+  const current = trpc.auth.me.useQuery(undefined, queryOptions);
+  const actor = activeSuperAdmin(auth.user) ? auth.user : null;
+  const authority = useRef<number | null>(null);
+  const verified = !auth.loading && !auth.error && !current.error &&
+    !current.isLoading && !current.isFetching && current.isFetchedAfterMount &&
+    activeSuperAdmin(current.data) && !!actor && current.data.id === actor.id;
+  authority.current = verified ? actor!.id : null;
+  const previousActor = useRef<number | null>(null);
+  useEffect(() => {
+    if (!auth.loading && (!auth.user || auth.error)) clearManagementHqViewState();
+    if (previousActor.current !== null && actor?.id !== previousActor.current) clearManagementHqViewState(previousActor.current);
+    previousActor.current = actor?.id ?? null;
+  }, [auth.loading, auth.user, auth.error, actor?.id]);
+  if (auth.loading || current.isLoading || current.isFetching || (!current.isFetchedAfterMount && !current.error)) {
+    return <div className="p-6" role="status">Checking current Management HQ access…</div>;
+  }
+  if (!verified || !actor) return <section className="p-6" role="alert"><h1 className="text-2xl font-semibold">Management HQ</h1><p className="mt-2">Access denied. Current active Super Admin access is required. No report data is shown.</p></section>;
+  return <VerifiedManagementHq key={actor.id} actorId={actor.id} isCurrent={id => authority.current === id} />;
+}
+
+// The router's six-section return type is a union. Narrow only this summary DTO;
+// never cast legacy report logic, source records or arbitrary RPC payloads.
+type OverviewQuery<T> = { data?: T; error?: unknown; isLoading: boolean; isFetching: boolean; isFetchedAfterMount: boolean; refetch: () => Promise<{ data?: T; error?: unknown }> };
+type OverviewRead<I, T> = { useQuery: (input: I, options: Record<string, unknown>) => OverviewQuery<T> };
+type OverviewRpc = {
+  regularUpdatesStatus: OverviewRead<undefined, HqRegularUpdatesStatusDto>;
+  startRegularUpdates: { useMutation: () => { isPending: boolean; mutateAsync: (input: { expectedRevision?: number }) => Promise<HqRegularUpdatesStatusDto> } };
+  pauseRegularUpdates: { useMutation: () => { isPending: boolean; mutateAsync: (input: { expectedRevision?: number }) => Promise<HqRegularUpdatesStatusDto> } };
+  businessOverview: OverviewRead<{ year: number; month?: number }, HqOverviewData>;
+  portalOverview: OverviewRead<{ year: number; month?: number; section: HqPortalSection }, HqPortalOverviewResult>;
+  targets: OverviewRead<{ year: number }, HqTargetPlan>;
+  targetHistory: OverviewRead<{ year: number; page: number }, HqTargetHistoryPage>;
+  saveTargets: { useMutation: () => { isPending: boolean; mutateAsync: (input: HqTargetEditorSave) => Promise<HqTargetPlan> } };
+};
+const overviewRpc = trpc.managementHq as unknown as OverviewRpc;
+const freshOverview = <T,>(query: OverviewQuery<T>) => query.isFetchedAfterMount && !query.isLoading && !query.isFetching && !query.error ? query.data : undefined;
+
+function VerifiedManagementHq({ actorId, isCurrent }: { actorId: number; isCurrent: (id: number) => boolean }) {
+  const initial = getManagementHqViewState(actorId);
+  const [year, setYear] = useState(initial.year);
+  const [month, setMonth] = useState<number | undefined>(initial.month);
+  const [tab, setTab] = useState<ManagementHqTab>(initial.tab);
+  const [editing, setEditing] = useState(false);
+  const [editorPlan, setEditorPlan] = useState<HqTargetPlan | null>(null);
+  const [compare, setCompare] = useState(false);
+  const [historyPage, setHistoryPage] = useState<number | null>(null);
+  const [location] = useLocation();
+  const status = trpc.managementHq.status.useQuery(undefined, hqReadQueryOptions);
+  const ready = status.isFetchedAfterMount && !status.isLoading && !status.isFetching && !status.error && !!status.data;
+  const live = status.data?.live;
+  const published = ready && status.data?.reportMode === "live" && status.data.liveConfigured === true &&
+    live?.configured === true && live.readEnabled === true && live.hasPublished === true &&
+    !["STORE_UNAVAILABLE", "INVALID_PERSISTED_STATE", "SOURCE_BINDING_CHANGED", "CONFIG_INVALID", "CONFIG_INCOMPLETE", "SOURCE_OR_STORE_UNAVAILABLE"].includes(live.lastErrorCode ?? "");
+  const enabled = ready && tab === "business-overview";
+  const period = useMemo(() => ({ year, ...(month ? { month } : {}) }), [year, month]);
+  const priorPeriod = useMemo(() => ({ year: year - 1, ...(month ? { month } : {}) }), [year, month]);
+  const targetInput = useMemo(() => ({ year }), [year]);
+  const historyInput = useMemo(() => ({ year, page: historyPage ?? 1 }), [year, historyPage]);
+  const sectionInputs = useMemo(() => ({
+    workload: { ...period, section: "workload" as const }, membership: { ...period, section: "membership" as const },
+    income: { ...period, section: "income" as const }, recruitment: { ...period, section: "recruitment" as const },
+    academy: { ...period, section: "academy" as const }, calls: { ...period, section: "calls" as const },
+  }), [period]);
+  const options = { ...hqReadQueryOptions, enabled };
+  const overview = overviewRpc.businessOverview.useQuery(period, { ...options, enabled: enabled && published });
+  // Prior year is an explicit owner request, never a cold multi-year build.
+  const prior = overviewRpc.businessOverview.useQuery(priorPeriod, { ...options, enabled: enabled && published && compare && year > 2000 });
+  const targets = overviewRpc.targets.useQuery(targetInput, options);
+  const workload = overviewRpc.portalOverview.useQuery(sectionInputs.workload, options);
+  const membership = overviewRpc.portalOverview.useQuery(sectionInputs.membership, options);
+  const income = overviewRpc.portalOverview.useQuery(sectionInputs.income, options);
+  const recruitment = overviewRpc.portalOverview.useQuery(sectionInputs.recruitment, options);
+  const academy = overviewRpc.portalOverview.useQuery(sectionInputs.academy, options);
+  const calls = overviewRpc.portalOverview.useQuery(sectionInputs.calls, options);
+  const history = overviewRpc.targetHistory.useQuery(historyInput, { ...options, enabled: enabled && editing && historyPage !== null });
+  const saveTargets = overviewRpc.saveTargets.useMutation();
+  const regular = overviewRpc.regularUpdatesStatus.useQuery(undefined, options);
+  const startRegular = overviewRpc.startRegularUpdates.useMutation();
+  const pauseRegular = overviewRpc.pauseRegularUpdates.useMutation();
+  const [regularBusy, setRegularBusy] = useState(false);
+  const [regularUnverified, setRegularUnverified] = useState(false);
+  const [regularMessage, setRegularMessage] = useState<string | null>(null);
+  const regularLock = useRef(false);
+  const utils = trpc.useUtils();
+  const targetUtils = utils.managementHq as unknown as { targets: { invalidate: (input: { year: number }) => Promise<unknown> }; targetHistory: { invalidate: (input: { year: number }) => Promise<unknown> } };
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const accessDenied = [overview, prior, targets, workload, membership, income, recruitment, academy, calls, history, regular].some(query => isAuthorityError(query.error));
+  const route = `${actorId}|${year}|${month ?? "annual"}|${tab}|${editing}|${location}|${JSON.stringify({ ready, accessDenied, reportMode: status.data?.reportMode, liveConfigured: status.data?.liveConfigured, configured: live?.configured, readEnabled: live?.readEnabled, hasPublished: live?.hasPublished, configurationCode: live?.configurationCode, lastErrorCode: live?.lastErrorCode })}`;
+  const boundary = useRef(route);
+  boundary.current = route;
+  const identity = useRef(isCurrent);
+  identity.current = isCurrent;
+  const mutationLock = useRef(false);
+  useEffect(() => { setManagementHqViewState(actorId, { year, month, tab }); }, [actorId, year, month, tab]);
+  useEffect(() => { setEditing(false); setEditorPlan(null); setHistoryPage(null); setCompare(false); }, [year, month, tab]);
+  const plan = freshOverview(targets);
+  const safePlan = plan?.year === year ? plan : undefined;
+  async function save(input: HqTargetEditorSave) {
+    const captured = boundary.current;
+    const href = window.location.href;
+    if (mutationLock.current || !identity.current(actorId) || !enabled || accessDenied || !editing || input.year !== year) throw { code: "SAVE_UNAVAILABLE" };
+    mutationLock.current = true;
+    try {
+      const result = await saveTargets.mutateAsync(input);
+      if (!alive.current || !identity.current(actorId) || captured !== boundary.current || href !== window.location.href) throw { code: "SAVE_UNAVAILABLE" };
+      if (result?.year !== input.year || result.revision !== (input.expectedRevision ?? 0) + 1 || JSON.stringify(result.annual) !== JSON.stringify(input.annual) || JSON.stringify(result.months) !== JSON.stringify(input.months)) throw { code: "SAVE_UNAVAILABLE" };
+      // Only a verified authoritative save may invalidate target caches.
+      void targetUtils.targets.invalidate({ year: input.year });
+      void targetUtils.targetHistory.invalidate({ year: input.year });
+      return result;
+    } catch (error) {
+      if (!alive.current || !identity.current(actorId) || captured !== boundary.current || href !== window.location.href) throw { code: "SAVE_UNAVAILABLE" };
+      const e = error as { code?: string; data?: { code?: string } };
+      if (e.code === "REVISION_CONFLICT" || e.data?.code === "CONFLICT" || e.code === "CONFLICT") throw { code: "REVISION_CONFLICT" };
+      throw { code: "SAVE_UNAVAILABLE" };
+    } finally { mutationLock.current = false; }
+  }
+  async function reload() {
+    const captured = boundary.current, href = window.location.href;
+    const result = await targets.refetch();
+    if (result.error || !result.data || result.data.year !== year || !alive.current || !identity.current(actorId) || captured !== boundary.current || href !== window.location.href) throw { code: "SAVE_UNAVAILABLE" };
+    return result.data;
+  }
+  const sectionState = <S extends HqPortalSection,>(query: OverviewQuery<HqPortalOverviewResult>, section: S) => {
+    const value = freshOverview(query);
+    const data = value?.section === section && value.period.year === year && value.period.month === (month ?? null) ? value as HqPortalOverviewResult<S> : undefined;
+    return { data, error: query.error, isLoading: enabled && !query.error && (query.isLoading || query.isFetching || !query.isFetchedAfterMount) };
+  };
+  const regularData = freshOverview(regular);
+  async function changeRegular(start: boolean) {
+    const captured = boundary.current, href = window.location.href;
+    if (regularLock.current || regularUnverified || !alive.current || !identity.current(actorId) || !enabled || accessDenied || !regularData || (start ? regularData.enabled || !regularData.configured || !regularData.enabledByConfiguration : !regularData.enabled)) return;
+    regularLock.current = true; setRegularBusy(true); setRegularMessage(null);
+    try {
+      const input = regularData.revision === null ? {} : { expectedRevision: regularData.revision };
+      const result = await (start ? startRegular : pauseRegular).mutateAsync(input);
+      if (!alive.current || !identity.current(actorId) || captured !== boundary.current || href !== window.location.href) return;
+      if (!result || result.enabled !== start || result.revision !== (regularData.revision ?? 0) + 1) throw new Error("UNVERIFIED");
+      setRegularMessage(start ? "Update intent saved. Waiting for the next scheduled worker run; no worker has been invoked." : "Paused update intent saved. No new worker batch has been invoked.");
+      void regular.refetch();
+    } catch {
+      if (alive.current && identity.current(actorId) && captured === boundary.current && href === window.location.href) { setRegularUnverified(true); setRegularMessage("Update intent could not be verified. Refresh saved status before trying again. No automatic retry is performed."); }
+    } finally { regularLock.current = false; if (alive.current) setRegularBusy(false); }
+  }
+  const refresh = () => { void overview.refetch(); void targets.refetch(); [workload, membership, income, recruitment, academy, calls].forEach(query => void query.refetch()); if (compare) void prior.refetch(); };
+  if (accessDenied) return <section className="p-6" role="alert">Management HQ access could not be verified. No overview values or drafts are shown. Refresh current access before trying again.</section>;
+  return <main className="p-4 sm:p-6">
+    <nav className="mb-6 flex flex-wrap items-center gap-2 border-b border-border pb-3" aria-label="Management HQ views">
+      <Button variant={tab === "business-overview" ? "default" : "outline"} aria-pressed={tab === "business-overview"} onClick={() => setTab("business-overview")}>Business overview</Button>
+      <Button variant={tab === "detailed-booking-reports" ? "default" : "outline"} aria-pressed={tab === "detailed-booking-reports"} onClick={() => setTab("detailed-booking-reports")}>Detailed booking reports</Button>
+      {tab === "business-overview" && <div className="ml-auto flex gap-3 text-sm"><label className="flex items-center gap-2">Year<select aria-label="Year" className="rounded-md border border-border bg-background p-2" value={year} onChange={event => setYear(Number(event.target.value))}>{Array.from({ length: 101 }, (_, index) => 2000 + index).map(value => <option key={value} value={value}>{value}</option>)}</select></label><label className="flex items-center gap-2">Month<select aria-label="Month" className="rounded-md border border-border bg-background p-2" value={month ?? ""} onChange={event => setMonth(event.target.value ? Number(event.target.value) : undefined)}><option value="">Annual</option>{MONTHS.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}</select></label></div>}
+    </nav>
+    {tab === "detailed-booking-reports" ? <LegacyManagementHq initialPeriod={{ year, month }} onPeriodChange={period => { setYear(period.year); setMonth(period.month); setManagementHqViewState(actorId, { year: period.year, month: period.month, tab: "detailed-booking-reports" }); }} /> : !ready ? <section role={status.error ? "alert" : "status"} className="rounded border p-5">{status.error ? "Management HQ settings or access could not be verified. No overview values are shown." : "Checking current Management HQ settings…"}<Button variant="outline" onClick={() => void status.refetch()}>Retry settings</Button></section> : <>
+      {!published && <p className="mb-4 rounded border p-4 text-sm">Commercial summary unavailable until a verified live publication is readable. Portal summaries and manually saved targets remain separate. <button className="underline" onClick={() => setTab("detailed-booking-reports")}>Open HQ setup and detailed reports</button></p>}
+      <HqBusinessOverview data={published ? freshOverview(overview) : undefined} year={year} month={month} isLoading={published && !overview.error && (overview.isLoading || !overview.isFetchedAfterMount)} isRefreshing={overview.isFetching} error={overview.error} plan={safePlan} targetsLoading={targets.isLoading || targets.isFetching || (!targets.isFetchedAfterMount && !targets.error)} targetsError={targets.error}
+        portal={{ workload: sectionState(workload, "workload"), membership: sectionState(membership, "membership"), income: sectionState(income, "income"), recruitment: sectionState(recruitment, "recruitment"), academy: sectionState(academy, "academy"), calls: sectionState(calls, "calls") }}
+        onRefresh={refresh} onOpenReports={() => setTab("detailed-booking-reports")} onEditTargets={() => { if (safePlan) { setEditorPlan(safePlan); setEditing(true); setHistoryPage(null); } }} compare={compare} onCompare={year > 2000 ? () => setCompare(true) : undefined} prior={freshOverview(prior)} priorLoading={prior.isLoading || prior.isFetching} priorError={prior.error} />
+      <HqRegularUpdatesPanel data={regularData} loading={!regular.error && (regular.isLoading || regular.isFetching || !regular.isFetchedAfterMount)} error={regular.error || regularUnverified} busy={regularBusy || startRegular.isPending || pauseRegular.isPending} message={regularMessage} onRefresh={() => { setRegularUnverified(false); setRegularMessage(null); void regular.refetch(); }} onStart={() => void changeRegular(true)} onPause={() => void changeRegular(false)} />
+      {editing && editorPlan && <HqTargetEditorDialog key={`${actorId}:${year}`} open={editing} onOpenChange={setEditing} plan={editorPlan} actorId={actorId} saving={saveTargets.isPending} onSave={save} onReload={reload} history={freshOverview(history)} historyLoading={historyPage !== null && (history.isLoading || history.isFetching || !history.isFetchedAfterMount)} historyError={!!history.error} onHistory={setHistoryPage} />}
+    </>}
+  </main>;
 }
 
 function ActorHq({
   actorId,
   isCurrent,
+  initialPeriod,
+  onPeriodChange,
 }: {
   actorId: number;
   isCurrent: (id: number) => boolean;
-}) {
+} & HqPeriodNavigation) {
   const utils = trpc.useUtils();
   const [booted, setBooted] = useState(false);
-  const [year, setYear] = useState(() => new Date().getUTCFullYear());
-  const [month, setMonth] = useState<number | undefined>();
+  const [year, setYear] = useState(() => initialPeriod?.year ?? new Date().getUTCFullYear());
+  const [month, setMonth] = useState<number | undefined>(initialPeriod?.month);
   const [view, setView] = useState<View>(VIEWS[0]);
   const [refreshing, setRefreshing] = useState(false);
   const [statusSlow, setStatusSlow] = useState(false);
@@ -1764,6 +1947,7 @@ function ActorHq({
     }
     setYear(nextYear);
     setMonth(nextMonth);
+    onPeriodChange?.({ year: nextYear, month: nextMonth });
   }
 
   const visibleInitialResult =

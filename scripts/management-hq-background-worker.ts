@@ -4,13 +4,19 @@ import {
   createHqBackgroundCoordinator,
   hqBackgroundEnabled,
 } from "../server/management-hq-background";
+import {
+  createHqRegularUpdatesController,
+  hqRegularUpdatesEnabled,
+} from "../server/management-hq-regular-updates";
 import { HqLiveError } from "../server/management-hq-live-store";
 import { hqReadDeadline } from "../server/management-hq-read-deadline";
 
 /** Dedicated Railway Cron start command. No web-server import, schema migration,
  * operational scheduler, setInterval, detached promise, or provider write. */
 async function main() {
-  if (!hqBackgroundEnabled()) {
+  const initialEnabled = hqBackgroundEnabled();
+  const regularEnabled = hqRegularUpdatesEnabled();
+  if (!initialEnabled && !regularEnabled) {
     console.log("[HQ initial background] disabled; no import started.");
     return;
   }
@@ -24,39 +30,55 @@ async function main() {
     timezone: "Z",
   });
   let stopped = false;
+  let regular: ReturnType<typeof createHqRegularUpdatesController> | undefined;
   const stop = () => {
     stopped = true;
+    regular?.stop();
   };
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
-  try {
-    const coordinator = createHqBackgroundCoordinator({
-      pool,
-      authorize: async actorId => {
-        if (stopped) throw new HqLiveError("AUTH_DENIED");
-        const [rows] = await hqReadDeadline(() =>
-          pool.execute<RowDataPacket[]>(
-            "SELECT id,role,isActive,portalStatus FROM users WHERE id = ? LIMIT 2",
-            [actorId]
-          )
-        );
-        if (
-          stopped ||
-          rows.length !== 1 ||
-          Number(rows[0].id) !== actorId ||
-          rows[0].role !== "super_admin" ||
-          Number(rows[0].isActive) !== 1 ||
-          rows[0].portalStatus !== "active"
-        )
-          throw new HqLiveError("AUTH_DENIED");
-      },
-    });
-    const result = await coordinator.run();
-    console.log(
-      `[HQ initial background] ${result.status}; bounded batches: ${result.batches}.`
+  const authorize = async (actorId: number) => {
+    if (stopped) throw new HqLiveError("AUTH_DENIED");
+    const [rows] = await hqReadDeadline(() =>
+      pool.execute<RowDataPacket[]>(
+        "SELECT id,role,isActive,portalStatus FROM users WHERE id = ? LIMIT 2",
+        [actorId]
+      )
     );
-    if (result.status === "failed") process.exitCode = 1;
+    if (
+      stopped ||
+      rows.length !== 1 ||
+      Number(rows[0].id) !== actorId ||
+      rows[0].role !== "super_admin" ||
+      Number(rows[0].isActive) !== 1 ||
+      rows[0].portalStatus !== "active"
+    )
+      throw new HqLiveError("AUTH_DENIED");
+  };
+  try {
+    let initialResult: { status: string; batches: number } | undefined;
+    if (initialEnabled) {
+      const coordinator = createHqBackgroundCoordinator({ pool, authorize });
+      initialResult = await coordinator.run();
+    }
+    if (regularEnabled && !stopped) {
+      regular = createHqRegularUpdatesController({ pool, authorize });
+      const result = await regular.run();
+      if (
+        result.status === "needs_attention" ||
+        result.status === "full_backfill_required"
+      )
+        process.exitCode = 1;
+      console.log(`[HQ regular updates] ${result.status}.`);
+    }
+    if (initialResult) {
+      console.log(
+        `[HQ initial background] ${initialResult.status}; bounded batches: ${initialResult.batches}.`
+      );
+      if (initialResult.status === "failed") process.exitCode = 1;
+    }
   } finally {
+    regular?.stop();
     process.removeListener("SIGTERM", stop);
     process.removeListener("SIGINT", stop);
     await pool.end();

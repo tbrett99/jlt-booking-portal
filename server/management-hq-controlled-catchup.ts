@@ -1,4 +1,5 @@
 import type { Pool } from "mysql2/promise";
+import { performance } from "node:perf_hooks";
 import type { HqInitialValidationResult } from "../shared/management-hq-initial-validation";
 import type { HqWireReader } from "../shared/management-hq-wire";
 import {
@@ -193,8 +194,11 @@ export async function runHqControlledCatchup(
     fullBackfill = true;
     throw new HqLiveError("SOURCE_EXPIRED");
   };
-  const validateExisting = async (sync: HqImplementedSyncState | null) => {
-    const cpu = createHqCpuCheckpoint(gate);
+  const validateExisting = async (
+    sync: HqImplementedSyncState | null,
+    checkpointGuard = gate
+  ) => {
+    const cpu = createHqCpuCheckpoint(checkpointGuard);
     await validateHqImplementedSyncStateAsync(
       sync,
       {
@@ -264,6 +268,10 @@ export async function runHqControlledCatchup(
           safeHqLiveErrorCode(before.control?.lastErrorCode)
         );
       } else {
+        let validationHolder: {
+          lease: Parameters<HqLiveStore["renew"]>[0];
+          checkpointGuard: () => Promise<void>;
+        } | null = null;
         const store: HqLiveStore = {
           readSnapshot: () => around(() => raw.readSnapshot()),
           readPublished: () => around(() => raw.readPublished()),
@@ -273,11 +281,39 @@ export async function runHqControlledCatchup(
               // Prove the actual acquired fence, then cold/strong recheck the
               // existing publication. Preflight alone cannot cover an acquire race.
               await around(() => raw.renew(acquired.lease));
-              await validateExisting(
-                await around(() =>
-                  raw.fencedSyncStore(acquired.lease).readSync()
-                )
-              );
+              let renewedAt = performance.now();
+              let failure: { error: unknown } | null = null;
+              const checkpointGuard = async () => {
+                await gate();
+                if (failure) throw failure.error;
+                if (performance.now() - renewedAt >= 8000) {
+                  try {
+                    // Keep SQL/cooperativeGuard gate-only: renewal must never
+                    // recursively call this lease-bearing checkpoint callback.
+                    await around(() =>
+                      raw.renewCooperative
+                        ? raw.renewCooperative(acquired.lease)
+                        : raw.renew(acquired.lease)
+                    );
+                    renewedAt = performance.now();
+                  } catch (error) {
+                    failure ??= { error };
+                    throw failure.error;
+                  }
+                }
+              };
+              validationHolder = { lease: acquired.lease, checkpointGuard };
+              try {
+                await validateExisting(
+                  await around(() =>
+                    raw.fencedSyncStore(acquired.lease).readSync()
+                  ),
+                  checkpointGuard
+                );
+              } catch (error) {
+                validationHolder = null;
+                throw error;
+              }
             }
             return acquired;
           },
@@ -294,7 +330,12 @@ export async function runHqControlledCatchup(
             return {
               async readSync() {
                 const sync = await around(() => fenced.readSync());
-                await validateExisting(sync);
+                await validateExisting(
+                  sync,
+                  validationHolder?.lease === lease
+                    ? validationHolder.checkpointGuard
+                    : gate
+                );
                 return sync;
               },
               compareAndSwapSync(expected, next) {
@@ -308,8 +349,13 @@ export async function runHqControlledCatchup(
               },
             };
           },
-          complete: (lease, completion) =>
-            around(() => raw.complete(lease, completion)),
+          async complete(lease, completion) {
+            try {
+              await around(() => raw.complete(lease, completion));
+            } finally {
+              validationHolder = null;
+            }
+          },
         };
         let invokedAt = Date.now();
         const service = (options.createService ?? createHqLiveService)({
@@ -360,7 +406,9 @@ export async function runHqControlledCatchup(
           },
         });
         invokedAt = Date.now();
-        const invocation = await around(() => service.invoke());
+        const invocation = await around(() => service.invoke()).finally(() => {
+          validationHolder = null;
+        });
         if (invocation.status === "notdue" || invocation.status === "busy") {
           dto = result(invocation.status);
         } else if (

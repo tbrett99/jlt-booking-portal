@@ -165,7 +165,7 @@ vi.mock("@/lib/trpc", async () => {
   };
   return { trpc: node() };
 });
-import ManagementHq from "./ManagementHq";
+import { LegacyManagementHq as ManagementHq } from "./ManagementHq";
 
 function coverage(
   sum: string | null,

@@ -309,6 +309,11 @@ export interface HqLiveService {
   >;
   /** Parent must apply its fresh Super Admin access gate before these reads. */
   readPublished(): Promise<HqImplementedState | null>;
+  readOverviewPublication?(): Promise<{
+    state: HqImplementedState;
+    syncVersion: number;
+    manifestHash: string;
+  } | null>;
   /** Server-only acceptance snapshot; only configured sync-on/read-off is permitted. */
   readValidationSnapshot(): Promise<HqImplementedState | null>;
   /** Explicit totals checks require strong publication metadata, not progress headers. */
@@ -877,6 +882,20 @@ export function createHqLiveService(
         );
       return (await getStore()).readPublished();
     },
+    async readOverviewPublication() {
+      const configuration = config.status();
+      if (!configuration.readEnabled) return null;
+      if (!configuration.configured)
+        throw new HqLiveError(
+          configuration.configurationCode === "CONFIG_INCOMPLETE"
+            ? "CONFIG_INCOMPLETE"
+            : "CONFIG_INVALID"
+        );
+      const store = await getStore();
+      if (!store.readOverviewPublication)
+        throw new HqLiveError("STORE_UNAVAILABLE");
+      return store.readOverviewPublication();
+    },
     async readValidationSnapshot() {
       const configuration = config.status();
       if (
@@ -957,6 +976,7 @@ export function createHqLiveService(
   const status = service.getStatus.bind(service);
   const dashboardStatus = service.getDashboardStatus!.bind(service);
   const published = service.readPublished.bind(service);
+  const overviewPublication = service.readOverviewPublication!.bind(service);
   const validation = service.readValidationSnapshot.bind(service);
   const validationStatus = service.getValidationStatus!.bind(service);
   const capacityRepair = service.repairInitialCapacity!.bind(service);
@@ -964,6 +984,7 @@ export function createHqLiveService(
   service.getStatus = () => inAction(status);
   service.getDashboardStatus = () => inAction(dashboardStatus);
   service.readPublished = () => inAction(published);
+  service.readOverviewPublication = () => inAction(overviewPublication);
   service.readValidationSnapshot = () => inAction(validation);
   service.getValidationStatus = () => inAction(validationStatus);
   service.repairInitialCapacity = () => inAction(capacityRepair);

@@ -1,0 +1,121 @@
+// @vitest-environment happy-dom
+import * as React from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  HqRegularUpdatesPanel,
+  type HqRegularUpdatesPanelProps,
+} from "./HqRegularUpdatesPanel";
+import { HqDom } from "./hq-test-support";
+let dom: HqDom;
+let props: HqRegularUpdatesPanelProps;
+async function render(patch: Partial<HqRegularUpdatesPanelProps> = {}) {
+  props = { ...props, ...patch };
+  await dom.render(React.createElement(HqRegularUpdatesPanel, props));
+}
+beforeEach(() => {
+  dom = new HqDom();
+  props = {
+    data: {
+      enabledByConfiguration: false,
+      configured: false,
+      revision: null,
+      enabled: false,
+      actorId: null,
+      lastRunAt: null,
+      lastOutcome: null,
+      requiredSettings: [],
+    },
+    onRefresh: vi.fn(),
+    onStart: vi.fn(),
+    onPause: vi.fn(),
+  };
+});
+afterEach(async () => {
+  await dom.destroy();
+});
+describe("regular update saved-intent panel", () => {
+  it("is honestly default-off and never auto-starts", async () => {
+    await render();
+    expect(dom.text()).toContain("Regular updates are off");
+    expect(dom.button("Start regular updates").disabled).toBe(true);
+    expect(props.onStart).not.toHaveBeenCalled();
+    expect(dom.text()).toContain("HQ_REGULAR_BACKGROUND_SYNC_ENABLED=true");
+    expect(dom.text()).toContain("both web and worker");
+  });
+  it("enabled intent waits for next worker, never claims currently running", async () => {
+    props.data = {
+      ...props.data!,
+      enabled: true,
+      enabledByConfiguration: true,
+      configured: true,
+      revision: 3,
+    };
+    await render();
+    expect(dom.text()).toContain("Waiting for next worker run");
+    expect(dom.text()).not.toContain("Currently running");
+  });
+  it("keeps pause available if saved intent is enabled while configuration is off", async () => {
+    props.data = { ...props.data!, enabled: true, revision: 3 };
+    await render();
+    expect(dom.button("Pause regular updates").disabled).toBe(false);
+    await dom.click("Pause regular updates");
+    expect(props.onPause).toHaveBeenCalledOnce();
+  });
+  it("only explicit ready Start invokes callback", async () => {
+    props.data = {
+      ...props.data!,
+      enabledByConfiguration: true,
+      configured: true,
+    };
+    await render();
+    expect(props.onStart).not.toHaveBeenCalled();
+    await dom.click("Start regular updates");
+    expect(props.onStart).toHaveBeenCalledOnce();
+    expect(dom.text()).toContain("does not start an import, invoke a worker");
+  });
+  it("refresh is read-only and does not invoke Start or Pause", async () => {
+    await render();
+    await dom.click("Refresh update status");
+    expect(props.onRefresh).toHaveBeenCalledOnce();
+    expect(props.onStart).not.toHaveBeenCalled();
+    expect(props.onPause).not.toHaveBeenCalled();
+  });
+  it("status error hides cached status and arbitrary messages", async () => {
+    await render({
+      error: new Error("SECRET TOKEN"),
+      data: { ...props.data!, enabled: true },
+    });
+    expect(dom.text()).toContain("could not be verified");
+    expect(dom.text()).not.toContain("SECRET TOKEN");
+    expect(dom.text()).not.toContain("Waiting for next worker run");
+  });
+  it("shows fixed outcome labels and valid last-run date", async () => {
+    await render({
+      data: {
+        ...props.data!,
+        lastRunAt: "2026-11-28T18:00:00.000Z",
+        lastOutcome: "full_backfill_required",
+      },
+    });
+    expect(dom.text()).toContain(
+      "Full backfill required; automatic catch-up stopped"
+    );
+    expect(dom.text()).not.toContain("Last run: not recorded");
+  });
+  it("does not expose unsupported outcome or requiredSettings fields", async () => {
+    await render({
+      data: {
+        ...props.data!,
+        lastOutcome: "RAW SECRET" as any,
+        requiredSettings: ["PRIVATE KEY VALUE"],
+      },
+    });
+    expect(dom.text()).not.toContain("RAW SECRET");
+    expect(dom.text()).not.toContain("PRIVATE KEY VALUE");
+  });
+  it("loading hides cached values and disables actions", async () => {
+    await render({ loading: true });
+    expect(dom.text()).toContain("Checking saved regular-update status");
+    expect(document.querySelector("button:not([disabled])")).toBeNull();
+  });
+});

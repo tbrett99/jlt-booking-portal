@@ -45,6 +45,22 @@ import {
   getHqLiveReport,
   withHqLiveReportMetadata,
 } from "./management-hq-live-report";
+import {
+  createHqBusinessOverviewService,
+  hqOverviewPrivateBindingHash,
+} from "./management-hq-business-overview-service";
+import { createHqBusinessOverviewStore } from "./management-hq-business-overview-store";
+import { createHqTargetsStore } from "./management-hq-targets-store";
+import {
+  hqTargetSaveSchema,
+  HqTargetsError,
+} from "../shared/management-hq-targets";
+import {
+  hqPortalOverviewInput,
+  readHqPortalOverview,
+} from "./management-hq-portal-overview";
+import { HqLiveError, createHqLiveStore } from "./management-hq-live-store";
+import type { createHqRegularUpdatesController } from "./management-hq-regular-updates";
 
 type ReportMode = "live" | "sample" | "disabled";
 function reportMode(configuration: HqLiveConfigurationStatus): ReportMode {
@@ -235,6 +251,63 @@ async function backgroundAction<T>(
   }
 }
 
+/** Request-owned guard and isolated reporting pool. Targets and Portal summaries
+ * do not depend on Orbit being up, but never switch database/config/actor mid-read.
+ * No pool is created until fresh protected authority has been checked.
+ */
+async function overviewDataAction<T>(
+  db: unknown,
+  user: Parameters<typeof requireFreshHqSuperAdmin>[1],
+  work: (runtime: {
+    pool: import("mysql2/promise").Pool;
+    guard: () => Promise<void>;
+    start: ReturnType<typeof boundary>;
+  }) => Promise<T>
+): Promise<T> {
+  const start = boundary();
+  const binding = hqBackgroundBinding();
+  const regularFlag = process.env.HQ_REGULAR_BACKGROUND_SYNC_ENABLED;
+  const database = process.env.DATABASE_URL;
+  const initialGuard = initialImportGuard(db, user, start);
+  let denied: { error: unknown } | null = null;
+  const guard = async () => {
+    try {
+      if (
+        !database ||
+        process.env.DATABASE_URL !== database ||
+        hqBackgroundBinding() !== binding ||
+        process.env.HQ_REGULAR_BACKGROUND_SYNC_ENABLED !== regularFlag
+      )
+        deny(
+          "Management HQ configuration changed. Refresh to check current access."
+        );
+    } catch (error) {
+      denied ??= { error };
+    }
+    try {
+      await initialGuard();
+    } catch (error) {
+      denied ??= { error };
+    }
+    if (denied) throw denied.error;
+  };
+  await guard();
+  const runtime = await import("./management-hq-background-pool");
+  await guard();
+  runtime.assertHqBackgroundDatabaseBinding();
+  const pool = runtime.getHqBackgroundPool();
+  await guard();
+  await runtime.requireHqBackgroundActor(pool, user.id);
+  await guard();
+  try {
+    return await work({ pool, guard, start });
+  } finally {
+    await guard();
+    await runtime.requireHqBackgroundActor(pool, user.id);
+    await guard();
+  }
+}
+
 async function readReport(
   db: unknown,
   user: Parameters<typeof requireFreshHqSuperAdmin>[1],
@@ -299,7 +372,236 @@ async function readReport(
   };
 }
 
+async function regularUpdatesAction<T>(
+  db: unknown,
+  user: Parameters<typeof requireFreshHqSuperAdmin>[1],
+  work: (
+    controller: ReturnType<typeof createHqRegularUpdatesController>
+  ) => Promise<T>
+): Promise<T> {
+  return overviewDataAction(db, user, async ({ pool, guard, start }) => {
+    const runtime = await import("./management-hq-regular-updates");
+    await guard();
+    const actors = await import("./management-hq-background-pool");
+    await guard();
+    let denied: { error: unknown } | null = null;
+    const authorize = async (actorId: number) => {
+      try {
+        if (actorId !== user.id) deny("Active Super Admin access required.");
+        await guard();
+        await actors.requireHqBackgroundActor(pool, actorId);
+        await guard();
+      } catch (error) {
+        denied ??= { error };
+      }
+      if (denied) throw denied.error;
+    };
+    const controller = runtime.createHqRegularUpdatesController({
+      pool,
+      config: start.config,
+      authorize,
+    });
+    try {
+      await authorize(user.id);
+      const result = await work(controller);
+      await authorize(user.id);
+      return result;
+    } finally {
+      controller.stop();
+    }
+  });
+}
+function regularUpdatesError(error: unknown): never {
+  if (error instanceof HqLiveError && error.code === "REVISION_CONFLICT")
+    throw new TRPCError({
+      code: "CONFLICT",
+      message:
+        "Regular-update settings changed. Refresh their status before trying again.",
+    });
+  if (
+    error instanceof HqLiveError &&
+    (error.code === "CONFIG_INVALID" || error.code === "CONFIG_INCOMPLETE")
+  )
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message:
+        "Regular updates are not configured. Check the reporting worker settings before starting them.",
+    });
+  if (error instanceof HqLiveError && error.code === "STAGED_MODE_MISMATCH")
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message:
+        "The first import is still active. Finish or pause it before starting regular updates.",
+    });
+  safeError(error);
+}
+const regularRevision = z
+  .object({
+    expectedRevision: z.number().int().min(1).max(2_147_483_646).optional(),
+  })
+  .strict();
+
 export const managementHqRouter = router({
+  regularUpdatesStatus: procedure.input(z.void()).query(async ({ ctx }) => {
+    try {
+      return await regularUpdatesAction(ctx.hqDb, ctx.user, c => c.status());
+    } catch (error) {
+      regularUpdatesError(error);
+    }
+  }),
+  startRegularUpdates: procedure
+    .input(regularRevision)
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await regularUpdatesAction(ctx.hqDb, ctx.user, c =>
+          c.start(ctx.user.id, input.expectedRevision)
+        );
+      } catch (error) {
+        regularUpdatesError(error);
+      }
+    }),
+  pauseRegularUpdates: procedure
+    .input(regularRevision)
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await regularUpdatesAction(ctx.hqDb, ctx.user, c =>
+          c.pause(ctx.user.id, input.expectedRevision)
+        );
+      } catch (error) {
+        regularUpdatesError(error);
+      }
+    }),
+  businessOverview: procedure.input(range).query(async ({ ctx, input }) => {
+    try {
+      return await overviewDataAction(
+        ctx.hqDb,
+        ctx.user,
+        async ({ pool, guard, start }) => {
+          if (
+            start.mode !== "live" ||
+            !start.configuration.configured ||
+            !start.configuration.readEnabled
+          )
+            deny(
+              "Management HQ live reporting is awaiting connection or read approval. Values are unavailable, not zero."
+            );
+          const live = createHqLiveService({
+            config: start.config,
+            controlledCatchupGuard: guard,
+            createStore: config =>
+              createHqLiveStore(pool, config, { cooperativeGuard: guard }),
+          });
+          if (!live.getDashboardStatus)
+            throw new Error("HQ_OVERVIEW_UNAVAILABLE");
+          return createHqBusinessOverviewService({
+            live: {
+              readPublished: () => live.readPublished(),
+              getDashboardStatus: () => live.getDashboardStatus!(),
+              ...(live.readOverviewPublication
+                ? {
+                    readOverviewPublication: () =>
+                      live.readOverviewPublication!(),
+                  }
+                : {}),
+            },
+            store: createHqBusinessOverviewStore(pool),
+            db: ctx.hqDb,
+            guard,
+            binding: () => ({
+              sourceFingerprint: boundary().fingerprint ?? "",
+              privateBindingHash: hqOverviewPrivateBindingHash(
+                process.env,
+                "startup-bound-reporting-pool-v1"
+              ),
+            }),
+          }).read(input);
+        }
+      );
+    } catch (error) {
+      safeError(error);
+    }
+  }),
+  portalOverview: procedure
+    .input(hqPortalOverviewInput)
+    .query(async ({ ctx, input }) => {
+      try {
+        return await overviewDataAction(ctx.hqDb, ctx.user, ({ guard }) =>
+          readHqPortalOverview(input, {
+            db: ctx.hqDb,
+            actorId: ctx.user.id,
+            guard,
+            academyInsights: async () => {
+              await guard();
+              const { academyRouter } = await import("./academy-router");
+              await guard();
+              return academyRouter
+                .createCaller(ctx)
+                .admin.insights({ dueSoonDays: 7 });
+            },
+          })
+        );
+      } catch (error) {
+        safeError(error);
+      }
+    }),
+  targets: procedure
+    .input(z.object({ year: range.shape.year }).strict())
+    .query(async ({ ctx, input }) => {
+      try {
+        return await overviewDataAction(ctx.hqDb, ctx.user, ({ pool, guard }) =>
+          createHqTargetsStore(pool, { guard }).read(input.year)
+        );
+      } catch (error) {
+        safeError(error);
+      }
+    }),
+  saveTargets: procedure
+    .input(hqTargetSaveSchema.omit({ actorId: true }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await overviewDataAction(ctx.hqDb, ctx.user, ({ pool, guard }) =>
+          createHqTargetsStore(pool, { guard }).save({
+            ...input,
+            actorId: ctx.user.id,
+          })
+        );
+      } catch (error) {
+        if (
+          error instanceof HqTargetsError &&
+          error.code === "REVISION_CONFLICT"
+        )
+          throw new TRPCError({
+            code: "CONFLICT",
+            message:
+              "Targets were changed by another user. Reload the saved targets before saving again; your draft has not overwritten them.",
+          });
+        if (error instanceof HqTargetsError && error.code === "INPUT_INVALID")
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "Check the target values and monthly plan. Fully entered monthly sales, booking and profit plans must match their annual targets.",
+          });
+        safeError(error);
+      }
+    }),
+  targetHistory: procedure
+    .input(
+      z
+        .object({
+          year: range.shape.year,
+          page: z.number().int().min(1).max(100000).optional(),
+        })
+        .strict()
+    )
+    .query(async ({ ctx, input }) => {
+      try {
+        return await overviewDataAction(ctx.hqDb, ctx.user, ({ pool, guard }) =>
+          createHqTargetsStore(pool, { guard }).history(input.year, input.page)
+        );
+      } catch (error) {
+        safeError(error);
+      }
+    }),
   backgroundInitialImportStatus: procedure
     .input(z.void())
     .query(async ({ ctx }) => {

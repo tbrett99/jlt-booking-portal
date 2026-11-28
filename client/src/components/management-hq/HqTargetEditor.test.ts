@@ -1,0 +1,406 @@
+// @vitest-environment happy-dom
+import * as React from "react";
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  HqTargetEditor,
+  HQ_TARGET_LABELS,
+  parseHqTargetFields,
+  type HqTargetEditorProps,
+} from "./HqTargetEditor";
+import {
+  HQ_TARGET_METRICS,
+  hqTargetMonthlyStatus,
+} from "@shared/management-hq-targets";
+import { HqDom, testPlan } from "./hq-test-support";
+let dom: HqDom;
+let props: HqTargetEditorProps;
+async function render(patch: Partial<HqTargetEditorProps> = {}) {
+  props = { ...props, ...patch };
+  await dom.render(React.createElement(HqTargetEditor, props));
+}
+async function dirty(value = "100") {
+  await dom.field(HQ_TARGET_LABELS.grossSales, value);
+  await dom.field("Reason for change", "Owner reviewed planning update");
+}
+function deferred<T>() {
+  let resolve!: (value: T) => void, reject!: (error: unknown) => void;
+  const promise = new Promise<T>((a, b) => {
+    resolve = a;
+    reject = b;
+  });
+  return { promise, resolve, reject };
+}
+beforeEach(() => {
+  dom = new HqDom();
+  props = {
+    plan: testPlan(),
+    actorId: 47,
+    onSave: vi.fn(async input => ({
+      ...testPlan(input.year),
+      annual: input.annual,
+      months: input.months,
+      revision: (input.expectedRevision ?? 0) + 1,
+      updatedAt: "2026-11-28T18:00:00.000Z",
+      updatedBy: 47,
+      monthlyStatus: hqTargetMonthlyStatus(input.annual, input.months),
+    })),
+    onReload: vi.fn(async () => testPlan()),
+    onHistory: vi.fn(),
+  };
+});
+afterEach(async () => {
+  await dom.destroy();
+});
+describe("manual target editor", () => {
+  it("shows seven fields instead of a 91-field wall", async () => {
+    await render();
+    expect(document.querySelectorAll("input").length).toBe(7);
+    expect(document.querySelectorAll("select option").length).toBe(13);
+  });
+  it("starts with no autosave and blank values", async () => {
+    await render();
+    expect(props.onSave).not.toHaveBeenCalled();
+    expect(dom.button("Save targets").disabled).toBe(true);
+    expect(
+      [...document.querySelectorAll("input")].every(node => node.value === "")
+    ).toBe(true);
+  });
+  it("requires a changed draft even with a reason", async () => {
+    await render();
+    await dom.field("Reason for change", "Owner review");
+    expect(dom.button("Save targets").disabled).toBe(true);
+  });
+  it("requires a reason with changed targets", async () => {
+    await render();
+    await dom.field(HQ_TARGET_LABELS.grossSales, "100");
+    expect(dom.button("Save targets").disabled).toBe(true);
+  });
+  it("normalizes entered money exactly", async () => {
+    await render();
+    await dirty("100.5");
+    await dom.click("Save targets");
+    expect(props.onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        annual: expect.objectContaining({ grossSales: "100.50" }),
+      })
+    );
+  });
+  it("blank remains null while zero is saved explicitly", async () => {
+    await render();
+    await dirty("0");
+    await dom.click("Save targets");
+    const input = vi.mocked(props.onSave).mock.calls[0][0];
+    expect(input.annual.grossSales).toBe("0.00");
+    expect(input.annual.grossProfit).toBeNull();
+    expect(input.annual.bookingCount).toBeNull();
+  });
+  it("sends expected null revision for a new plan", async () => {
+    await render();
+    await dirty();
+    await dom.click("Save targets");
+    expect(props.onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ expectedRevision: null, year: 2026 })
+    );
+  });
+  it("sends saved revision without supplying actorId to RPC", async () => {
+    props.plan.revision = 9;
+    await render();
+    await dirty();
+    await dom.click("Save targets");
+    const input = vi.mocked(props.onSave).mock.calls[0][0];
+    expect(input.expectedRevision).toBe(9);
+    expect(input).not.toHaveProperty("actorId");
+  });
+  it("does not divide annual targets into months", async () => {
+    await render();
+    await dirty("12000");
+    await dom.field("Edit target period", "0");
+    expect(
+      (
+        document.querySelector(
+          `input[aria-label="${HQ_TARGET_LABELS.grossSales}"]`
+        ) as HTMLInputElement
+      ).value
+    ).toBe("");
+    await dom.click("Save targets");
+    expect(
+      vi
+        .mocked(props.onSave)
+        .mock.calls[0][0].months.every(month => month.grossSales === null)
+    ).toBe(true);
+  });
+  it("retains separate manually entered monthly values", async () => {
+    await render();
+    await dirty("1000");
+    await dom.field("Edit target period", "0");
+    await dom.field(HQ_TARGET_LABELS.grossSales, "20");
+    await dom.field("Edit target period", "1");
+    await dom.field(HQ_TARGET_LABELS.grossSales, "30");
+    await dom.field("Edit target period", "0");
+    expect(
+      (
+        document.querySelector(
+          `input[aria-label="${HQ_TARGET_LABELS.grossSales}"]`
+        ) as HTMLInputElement
+      ).value
+    ).toBe("20");
+    await dom.click("Save targets");
+    const input = vi.mocked(props.onSave).mock.calls[0][0];
+    expect(input.months[0].grossSales).toBe("20.00");
+    expect(input.months[1].grossSales).toBe("30.00");
+    expect(input.months[2].grossSales).toBeNull();
+  });
+  it("rejects monthly additive totals above annual", async () => {
+    await render();
+    await dirty("10");
+    await dom.field("Edit target period", "0");
+    await dom.field(HQ_TARGET_LABELS.grossSales, "11");
+    expect(dom.button("Save targets").disabled).toBe(true);
+  });
+  it("rejects fully specified monthly totals that do not reconcile", async () => {
+    props.plan.annual.grossSales = "100.00";
+    props.plan.months.forEach(month => {
+      month.grossSales = "0.00";
+    });
+    await render();
+    await dirty("101");
+    expect(dom.button("Save targets").disabled).toBe(true);
+  });
+  it("allows partial monthly plan without annual inference", async () => {
+    await render();
+    await dirty("100");
+    await dom.field("Edit target period", "0");
+    await dom.field(HQ_TARGET_LABELS.grossSales, "10");
+    expect(dom.button("Save targets").disabled).toBe(false);
+    expect(dom.text()).toContain("1/12 months specified");
+  });
+  it("does not sum monthly agent counts", async () => {
+    await render();
+    await dirty("100");
+    await dom.field(HQ_TARGET_LABELS.bookingAgents, "1");
+    await dom.field("Edit target period", "0");
+    await dom.field(HQ_TARGET_LABELS.bookingAgents, "100");
+    expect(dom.button("Save targets").disabled).toBe(false);
+  });
+  it.each(["-1", "1.001", "1e2", "NaN", "01", "1000000000000000.00"])(
+    "rejects invalid money %s",
+    async value => {
+      await render();
+      await dirty(value);
+      expect(dom.button("Save targets").disabled).toBe(true);
+    }
+  );
+  it.each(["-1", "1.5", "9007199254740992"])(
+    "rejects invalid count %s",
+    async value => {
+      await render();
+      await dirty();
+      await dom.field(HQ_TARGET_LABELS.bookingCount, value);
+      expect(dom.button("Save targets").disabled).toBe(true);
+    }
+  );
+  it.each(["100.01", "-0.01", "101", "1.234"])(
+    "rejects invalid percentage %s",
+    async value => {
+      await render();
+      await dirty();
+      await dom.field(HQ_TARGET_LABELS.grossMarginPct, value);
+      expect(dom.button("Save targets").disabled).toBe(true);
+    }
+  );
+  it.each(["0", "9.5", "100"])("accepts percentage %s", async value => {
+    await render();
+    await dirty();
+    await dom.field(HQ_TARGET_LABELS.grossMarginPct, value);
+    expect(dom.button("Save targets").disabled).toBe(false);
+  });
+  it("rejects unsafe reason control characters", async () => {
+    await render();
+    await dirty();
+    await dom.field("Reason for change", "unsafe\nreason");
+    expect(dom.button("Save targets").disabled).toBe(true);
+  });
+  it("enforces a conservative 280-character reason limit", async () => {
+    await render();
+    await dirty();
+    await dom.field("Reason for change", "x".repeat(281));
+    expect(dom.button("Save targets").disabled).toBe(true);
+  });
+  it("shows suggestions only for 2027 and never autosaves", async () => {
+    await render({ plan: testPlan(2027) });
+    await dom.click("Use unsaved 2027 planning suggestions");
+    expect(props.onSave).not.toHaveBeenCalled();
+    expect(dom.text()).toContain("Approximate 2027 planning suggestions");
+    expect(dom.button("Save targets").disabled).toBe(true);
+  });
+  it("does not show suggestions for another year", async () => {
+    await render();
+    expect(dom.text()).not.toContain("Use unsaved 2027 planning suggestions");
+  });
+  it("retains draft on network failure", async () => {
+    await render({
+      onSave: vi.fn(async () => {
+        throw new Error("SECRET NETWORK TOKEN");
+      }),
+    });
+    await dirty("250");
+    await dom.click("Save targets");
+    expect(dom.text()).toContain("Your draft is retained");
+    expect(dom.text()).not.toContain("SECRET NETWORK TOKEN");
+    expect(
+      (
+        document.querySelector(
+          `input[aria-label="${HQ_TARGET_LABELS.grossSales}"]`
+        ) as HTMLInputElement
+      ).value
+    ).toBe("250");
+    expect(dom.button("Save targets").disabled).toBe(false);
+  });
+  it("blocks overwrite after revision conflict", async () => {
+    await render({
+      onSave: vi.fn(async () => {
+        throw { code: "REVISION_CONFLICT" };
+      }),
+    });
+    await dirty();
+    await dom.click("Save targets");
+    expect(dom.text()).toContain("Your draft has not overwritten it");
+    expect(dom.button("Save targets").disabled).toBe(true);
+    expect(dom.text()).toContain("Reload saved targets");
+  });
+  it("reload explicitly discards conflict draft and adopts revision", async () => {
+    const latest = { ...testPlan(), revision: 5 };
+    latest.annual.grossSales = "200.00";
+    await render({
+      onSave: vi.fn(async () => {
+        throw { code: "REVISION_CONFLICT" };
+      }),
+      onReload: vi.fn(async () => latest),
+    });
+    await dirty();
+    await dom.click("Save targets");
+    await dom.click("Reload saved targets (discard draft)");
+    expect(dom.text()).toContain("Saved revision 5");
+    expect(
+      (
+        document.querySelector(
+          `input[aria-label="${HQ_TARGET_LABELS.grossSales}"]`
+        ) as HTMLInputElement
+      ).value
+    ).toBe("200.00");
+    expect(dom.button("Save targets").disabled).toBe(true);
+  });
+  it("retains draft if reload fails", async () => {
+    await render({
+      onReload: vi.fn(async () => {
+        throw new Error("SECRET");
+      }),
+    });
+    await dirty("300");
+    await dom.click("Reload saved targets (discard draft)");
+    expect(dom.text()).toContain("Your draft is retained");
+    expect(dom.text()).not.toContain("SECRET");
+  });
+  it("double submit results in one mutation", async () => {
+    const wait = deferred<any>();
+    await render({ onSave: vi.fn(() => wait.promise) });
+    await dirty();
+    await act(async () => {
+      dom.button("Save targets").click();
+      dom.button("Save targets").click();
+    });
+    expect(props.onSave).toHaveBeenCalledOnce();
+    await act(async () => wait.reject(new Error()));
+  });
+  it("a successful save resets dirty state and adopts returned revision", async () => {
+    await render();
+    await dirty();
+    await dom.click("Save targets");
+    expect(dom.text()).toContain("Targets saved as revision 1");
+    expect(dom.button("Save targets").disabled).toBe(true);
+    await dom.field(HQ_TARGET_LABELS.grossSales, "200");
+    await dom.field("Reason for change", "Second review");
+    await dom.click("Save targets");
+    expect(vi.mocked(props.onSave).mock.calls[1][0].expectedRevision).toBe(1);
+  });
+  it("does not overwrite a dirty draft when plan props refetch", async () => {
+    await render();
+    await dirty("400");
+    const changed = { ...testPlan(), revision: 7 };
+    changed.annual.grossSales = "900.00";
+    await render({ plan: changed });
+    expect(
+      (
+        document.querySelector(
+          `input[aria-label="${HQ_TARGET_LABELS.grossSales}"]`
+        ) as HTMLInputElement
+      ).value
+    ).toBe("400");
+  });
+  it("loads history only on explicit action using one-based paging", async () => {
+    await render();
+    expect(props.onHistory).not.toHaveBeenCalled();
+    await dom.click("Show saved revision history");
+    expect(props.onHistory).toHaveBeenCalledWith(1);
+  });
+  it("shows revision reason, actor ID and date without people records", async () => {
+    const history = {
+      year: 2026,
+      page: 1,
+      pageSize: 25 as const,
+      hasMore: true,
+      entries: [
+        {
+          ...testPlan(),
+          revision: 3,
+          reason: "Owner approved",
+          updatedBy: 47,
+          updatedAt: "2026-11-28T18:00:00.000Z",
+          actorName: "PRIVATE PERSON",
+        },
+      ],
+    };
+    await render({ history });
+    await dom.click("Show saved revision history");
+    expect(dom.text()).toContain("Revision 3 · Actor ID 47");
+    expect(dom.text()).toContain("Owner approved");
+    expect(dom.text()).not.toContain("PRIVATE PERSON");
+    expect(dom.button("Previous revisions").disabled).toBe(true);
+    await dom.click("Older revisions");
+    expect(props.onHistory).toHaveBeenLastCalledWith(2);
+  });
+  it("isolates unavailable history without losing draft", async () => {
+    await render({ historyError: true });
+    await dirty();
+    await dom.click("Show saved revision history");
+    expect(dom.text()).toContain("Revision history is unavailable");
+    expect(dom.button("Save targets").disabled).toBe(false);
+  });
+  it("shows history-specific loading", async () => {
+    await render({ historyLoading: true });
+    await dom.click("Show saved revision history");
+    expect(dom.text()).toContain("Loading revision history");
+  });
+  it("editor selection can be keyboard-focused", async () => {
+    await render();
+    const select = document.querySelector("select")!;
+    select.focus();
+    expect(document.activeElement).toBe(select);
+    expect(select.options[12].text).toBe("December");
+  });
+  it("parser keeps nullable metrics and zero distinct", () => {
+    const fields = Object.fromEntries(
+      HQ_TARGET_METRICS.map(metric => [metric, ""])
+    ) as any;
+    fields.grossSales = "0";
+    fields.bookingCount = "0";
+    expect(parseHqTargetFields(fields)).toEqual(
+      expect.objectContaining({
+        grossSales: "0.00",
+        bookingCount: 0,
+        grossProfit: null,
+      })
+    );
+  });
+});

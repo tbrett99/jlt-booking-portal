@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import type {
   Pool,
@@ -1484,6 +1484,27 @@ export function createHqLiveStore(
     async readPublished() {
       return (await store.readSnapshot()).sync?.published ?? null;
     },
+    async readOverviewPublication() {
+      const f = binding();
+      return transaction(async c => {
+        const control = await locked(c, f);
+        const loaded = await fullSync(c, f);
+        if (!control && loaded.state) fail("INVALID_PERSISTED_STATE");
+        await dbNow(c);
+        assertBinding(f, binding());
+        if (!loaded.state?.published || !loaded.manifest) return null;
+        // fullSync validated every manifest/chunk/canonical entity while this
+        // same control lock was held. Only its small commitment is returned,
+        // not a second encoding, cache brand or mutable manifest reference.
+        return {
+          state: loaded.state.published,
+          syncVersion: loaded.state.version,
+          manifestHash: createHash("sha256")
+            .update(canonicalHqJson(loaded.manifest))
+            .digest("hex"),
+        };
+      });
+    },
     acquireInitialPublication: () => store.acquire(true),
     async acquire(initialOnly = false) {
       committedCompletionProof = undefined;
@@ -1871,6 +1892,13 @@ export interface HqLiveStore {
     allowReadEnabled?: true;
   }): Promise<HqProgressSnapshot>;
   readPublished(): Promise<HqImplementedState | null>;
+  /** Strong source read with its exact validated root commitment, for derived
+   * overview construction only. No lease, unchecked metadata or read grant. */
+  readOverviewPublication?(): Promise<{
+    state: HqImplementedState;
+    syncVersion: number;
+    manifestHash: string;
+  } | null>;
   recoverEmptyInitialImport?(
     expectedVersion: number,
     authority: () => Promise<void>

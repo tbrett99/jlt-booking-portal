@@ -11,7 +11,7 @@ import {
 import { httpBatchLink } from "@trpc/client";
 import superjson from "superjson";
 import { trpc } from "@/lib/trpc";
-import ManagementHq from "./ManagementHq";
+import { LegacyManagementHq as ManagementHq } from "./ManagementHq";
 (globalThis as any).React = React;
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
