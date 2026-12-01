@@ -71,4 +71,22 @@ describe("actor-scoped HQ route memory", () => {
     setManagementHqViewState(47, { month: undefined });
     expect(getManagementHqViewState(47).month).toBeUndefined();
   });
+  it("remembers the growth tab for one actor without retaining any agent results", () => {
+    setManagementHqViewState(47, {
+      year: 2026,
+      month: 11,
+      tab: "agent-growth",
+    });
+    expect(getManagementHqViewState(47)).toEqual({
+      year: 2026,
+      month: 11,
+      tab: "agent-growth",
+    });
+    expect(getManagementHqViewState(48).tab).toBe("business-overview");
+    expect(Object.keys(getManagementHqViewState(47)).sort()).toEqual([
+      "month",
+      "tab",
+      "year",
+    ]);
+  });
 });

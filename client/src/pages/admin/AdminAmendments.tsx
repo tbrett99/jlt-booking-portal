@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -10,16 +10,24 @@ import { CheckCircle, Clock, Loader2, ArrowRight, ChevronRight, XCircle } from "
 import { format } from "date-fns";
 import AmendmentListFilters, { useAmendmentFilterClock } from "@/components/AmendmentListFilters";
 import { DEFAULT_AMENDMENT_FILTERS, amendmentDate, amendmentDepartureDays, amendmentDepartureLabel, amendmentStage, filterAndSortAmendments, type AmendmentListFilters as Filters } from "@shared/amendment-list";
+import { HQ_AMENDMENT_ATTENTION, hqAttentionParam, hqUrgentAmendment } from "@shared/management-hq-attention-links";
 
 export default function AdminAmendments() {
   const utils = trpc.useUtils();
   const { user } = useAuth();
   const query = trpc.amendments.all.useQuery(undefined, { staleTime: 60000, refetchOnMount: "always", refetchOnWindowFocus: true });
   const [filters, setFilters] = useState<Filters>(() => ({ ...DEFAULT_AMENDMENT_FILTERS }));
+  const routeSearch = useSearch();
+  const [attention, setAttention] = useState(() => hqAttentionParam(routeSearch, HQ_AMENDMENT_ATTENTION));
+  useEffect(() => {
+    const preset = hqAttentionParam(routeSearch, HQ_AMENDMENT_ATTENTION);
+    setAttention(preset);
+    setFilters({ ...DEFAULT_AMENDMENT_FILTERS, ...(preset ? { stage: "pending" as const } : {}), ...(preset === "unassigned" ? { assignee: "unassigned" } : {}) });
+  }, [routeSearch]);
   const now = useAmendmentFilterClock();
   // Never expose stale records or interpret a query failure as an empty work queue.
   const amendments = useMemo(() => query.isError ? [] : (query.data ?? []).filter(a => !a.isReimbursementDoc), [query.data, query.isError]);
-  const visible = useMemo(() => filterAndSortAmendments(amendments, filters, now, user?.id), [amendments, filters, now, user?.id]);
+  const visible = useMemo(() => filterAndSortAmendments(amendments, filters, now, user?.id).filter(row => attention !== "urgent" || hqUrgentAmendment(row, now)), [amendments, filters, now, user?.id, attention]);
   const pending = visible.filter(a => amendmentStage(a) === "To Do" || amendmentStage(a) === "In Progress");
   const actioned = visible.filter(a => amendmentStage(a) === "Actioned");
   const rejected = visible.filter(a => amendmentStage(a) === "rejected");
@@ -83,6 +91,7 @@ export default function AdminAmendments() {
       {query.isLoading ? <div className="flex justify-center py-12" role="status"><Loader2 className="animate-spin h-8 w-8 text-[#02BFAE]" /><span className="sr-only">Loading amendments</span></div> : query.isError ? (
         <Card><CardContent className="py-8 text-center space-y-3"><p role="alert">Could not load amendments. No amendment records are being shown.</p><Button variant="outline" onClick={() => query.refetch()}>Retry amendments</Button></CardContent></Card>
       ) : <>
+        {attention === "urgent" && <p className="text-sm" role="status">HQ urgent view: outstanding departures today through 7 days ahead, inclusive (London). <Button size="sm" variant="ghost" onClick={() => setAttention(null)}>Clear HQ urgent view</Button></p>}
         <AmendmentListFilters filters={filters} onChange={setFilters} rows={amendments} currentUserId={user?.id} matchedCount={visible.length} totalCount={amendments.length} />
         {!visible.length ? <Card><CardContent className="py-10 text-center text-muted-foreground"><p className="font-medium">{amendments.length ? "No amendments match these filters" : "No amendments yet"}</p><p className="text-sm mt-1">{amendments.length ? "Adjust or clear the filters to see other requests." : "New requests will appear here."}</p></CardContent></Card> : <>
           {(filters.stage === "all" || filters.stage === "pending" || filters.stage === "To Do" || filters.stage === "In Progress") && <Card><CardHeader><CardTitle className="text-base flex items-center gap-2"><Clock size={16} className="text-amber-600" />Pending Amendments <Badge variant="outline">{pending.length}</Badge></CardTitle></CardHeader><CardContent><div className="space-y-3">{pending.length ? pending.map(a => rowCard(a, "pending")) : <p className="text-sm text-muted-foreground py-4">No pending amendments match these filters</p>}</div></CardContent></Card>}

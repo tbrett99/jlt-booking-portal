@@ -14,6 +14,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
 import { ReimbursementAwaitingAgentDialog } from "@/components/ReimbursementAwaitingAgentDialog";
+import { useSearch } from "wouter";
+import { HQ_REIMBURSEMENT_ATTENTION, hqAttentionParam, hqReimbursementMatches } from "@shared/management-hq-attention-links";
 
 type StatusFilter = "all" | "pending" | "awaiting_agent" | "scheduled" | "paid" | "overdue_scheduled" | "follow_up_overdue";
 type ReimbursementSort = "oldest" | "newest";
@@ -39,6 +41,13 @@ export default function AdminReimbursements() {
   const [currentPage, setCurrentPage] = useState(1);
   const [awaitingTarget, setAwaitingTarget] = useState<any | null>(null);
   const utils = trpc.useUtils();
+  const routeSearch = useSearch();
+  const [attention, setAttention] = useState(() => hqAttentionParam(routeSearch, HQ_REIMBURSEMENT_ATTENTION));
+  useEffect(() => {
+    setAttention(hqAttentionParam(routeSearch, HQ_REIMBURSEMENT_ATTENTION));
+    setStatusFilter("all"); setLateOnly(false); setCardFilter("all"); setAgentFilter("all");
+    setClientSearch(""); setMinAmount(""); setMaxAmount(""); setSortOrder("oldest"); setCurrentPage(1);
+  }, [routeSearch]);
 
   const { data: allItems = [], isLoading, refetch } = trpc.reimbursements.list.useQuery({});
   const { data: stats } = trpc.reimbursements.dashboardStats.useQuery();
@@ -86,6 +95,7 @@ export default function AdminReimbursements() {
   const agentNames = Array.from(new Set(allItems.map((r: any) => r.agentName).filter(Boolean))).sort() as string[];
 
   const filteredItems = items.filter((r: any) => {
+    if (!hqReimbursementMatches(r, attention, new Date())) return false;
     if (clientSearch.trim() && !(r.clientName ?? "").toLowerCase().includes(clientSearch.trim().toLowerCase())) return false;
     if (cardFilter === "jlt" && !r.jltCompanyCard) return false;
     if (cardFilter === "agent" && r.jltCompanyCard) return false;
@@ -121,7 +131,7 @@ export default function AdminReimbursements() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [statusFilter, lateOnly, clientSearch, cardFilter, agentFilter, minAmount, maxAmount, sortOrder]);
+  }, [statusFilter, lateOnly, clientSearch, cardFilter, agentFilter, minAmount, maxAmount, sortOrder, attention]);
 
   const handleSchedule = (id: number) => {
     updateStatus.mutate({ id, status: "scheduled" });
@@ -183,6 +193,7 @@ export default function AdminReimbursements() {
           Export CSV
         </Button>
       </div>
+      {attention && <p className="text-sm" role="status">HQ view: {attention === "followup" ? "current pending/awaiting-agent items with follow-up earlier than now" : attention === "unassigned" ? "unassigned current pending/awaiting-agent items" : "current pending/awaiting-agent items at least 7 elapsed days since recorded intake"}. Queue counts can change after the HQ snapshot. <Button size="sm" variant="ghost" onClick={() => setAttention(null)}>Clear HQ view</Button></p>}
 
       {/* Summary cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">

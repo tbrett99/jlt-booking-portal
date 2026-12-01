@@ -20,7 +20,7 @@ import {
 import { HQ_TARGET_LABELS } from "./HqTargetEditor";
 import { Button } from "@/components/ui/button";
 import { Link } from "wouter";
-import { HqAttentionPanel } from "./HqAttentionPanel";
+import { HqNeedsAttention } from "./HqNeedsAttention";
 import { HqOperationalTrends } from "./HqOperationalTrends";
 
 export type HqPortalSectionState<S extends HqPortalSection = HqPortalSection> =
@@ -426,7 +426,22 @@ export function HqBusinessOverview({
           </Button>
         </div>
       </header>
-      <HqAttentionPanel portal={portal} />
+      <HqNeedsAttention
+        input={{
+          year,
+          month,
+          now: new Date(),
+          data,
+          isLoading,
+          error,
+          plan,
+          targetsLoading,
+          targetsError,
+          portal,
+        }}
+        onRetry={onRefresh}
+        isRefreshing={isRefreshing}
+      />
       {isLoading && (
         <p role="status">
           Loading commercial summary… Other sections load independently.
@@ -437,7 +452,10 @@ export function HqBusinessOverview({
           We could not load the commercial summary. Refresh overview to retry.
         </p>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+      <div
+        id="hq-targets"
+        className="scroll-mt-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
+      >
         <p>
           {targetsLoading
             ? "Loading saved targets…"

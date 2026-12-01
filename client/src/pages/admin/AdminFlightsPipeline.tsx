@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Plane, Loader2, Search, AlertTriangle, Clock, CheckCircle2, Trash2, TrendingUp } from "lucide-react";
 import { format, differenceInHours } from "date-fns";
 import { toast } from "sonner";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
+import { HQ_FLIGHT_ATTENTION, hqAttentionParam, hqUrgentFlight } from "@shared/management-hq-attention-links";
 
 type FlightStatus = "pending" | "ticketed" | "cancelled" | "query" | "completed" | "price_increase_pending";
 type CancellationStatus = "pending" | "cancelled";
@@ -79,6 +80,13 @@ export default function AdminFlightsPipeline() {
   const utils = trpc.useUtils();
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("all");
+  const routeSearch = useSearch();
+  const [attention, setAttention] = useState(() => hqAttentionParam(routeSearch, HQ_FLIGHT_ATTENTION));
+  const [tab, setTab] = useState("active");
+  useEffect(() => {
+    setAttention(hqAttentionParam(routeSearch, HQ_FLIGHT_ATTENTION));
+    setSearch(""); setFilterStatus("all"); setTab("active");
+  }, [routeSearch]);
 
   // Query dialog state
   const [queryDialogOpen, setQueryDialogOpen] = useState(false);
@@ -203,7 +211,7 @@ export default function AdminFlightsPipeline() {
         r.agentName?.toLowerCase().includes(q) ||
         r.pnr?.toLowerCase().includes(q);
       const matchesStatus = filterStatus === "all" || r.status === filterStatus;
-      return matchesSearch && matchesStatus;
+      return matchesSearch && matchesStatus && (!attention || hqUrgentFlight(r, new Date()));
     });
 
   const filteredActive = filterRequests(activeRequests);
@@ -493,6 +501,7 @@ export default function AdminFlightsPipeline() {
 
       {/* Filters */}
       <div className="flex flex-wrap gap-3 items-end">
+        {attention && <p className="w-full text-sm" role="status">HQ urgent view: outstanding requests with either applicable ticketing deadline overdue or within 24 hours. <Button size="sm" variant="ghost" onClick={() => setAttention(null)}>Clear HQ urgent view</Button></p>}
         <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
@@ -517,7 +526,7 @@ export default function AdminFlightsPipeline() {
       </div>
 
       {/* Tabs: Active / Completed */}
-      <Tabs defaultValue="active">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="active" className="gap-1.5">
             Active

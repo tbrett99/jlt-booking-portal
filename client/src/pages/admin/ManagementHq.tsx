@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { HqInitialRunPanel } from "@/components/HqInitialRunPanel";
 import { HqBusinessOverview } from "@/components/management-hq/HqBusinessOverview";
 import { HqRegularUpdatesPanel } from "@/components/management-hq/HqRegularUpdatesPanel";
+import { HqAgentGrowth } from "@/components/management-hq/HqAgentGrowth";
+import { hqAgentGrowthInput, type HqAgentGrowth as HqGrowthData, type HqAgentGrowthFilters } from "@shared/management-hq-agent-growth";
 import type { HqRegularUpdatesStatusDto } from "@shared/management-hq-regular-updates";
 import { HqTargetEditorDialog, type HqTargetEditorSave } from "@/components/management-hq/HqTargetEditor";
 import type { HqTargetPlan, HqTargetHistoryPage } from "@shared/management-hq-targets";
@@ -951,6 +953,7 @@ export default function ManagementHq() {
 type OverviewQuery<T> = { data?: T; error?: unknown; isLoading: boolean; isFetching: boolean; isFetchedAfterMount: boolean; refetch: () => Promise<{ data?: T; error?: unknown }> };
 type OverviewRead<I, T> = { useQuery: (input: I, options: Record<string, unknown>) => OverviewQuery<T> };
 type OverviewRpc = {
+  agentGrowth: OverviewRead<HqAgentGrowthFilters, HqGrowthData>;
   regularUpdatesStatus: OverviewRead<undefined, HqRegularUpdatesStatusDto>;
   startRegularUpdates: { useMutation: () => { isPending: boolean; mutateAsync: (input: { expectedRevision?: number }) => Promise<HqRegularUpdatesStatusDto> } };
   pauseRegularUpdates: { useMutation: () => { isPending: boolean; mutateAsync: (input: { expectedRevision?: number }) => Promise<HqRegularUpdatesStatusDto> } };
@@ -968,6 +971,8 @@ function VerifiedManagementHq({ actorId, isCurrent }: { actorId: number; isCurre
   const [year, setYear] = useState(initial.year);
   const [month, setMonth] = useState<number | undefined>(initial.month);
   const [tab, setTab] = useState<ManagementHqTab>(initial.tab);
+  const [growthFilters, setGrowthFilters] = useState<HqAgentGrowthFilters>({ page: 0 });
+  const growthInput = useMemo(() => hqAgentGrowthInput.parse(growthFilters), [growthFilters]);
   const [editing, setEditing] = useState(false);
   const [editorPlan, setEditorPlan] = useState<HqTargetPlan | null>(null);
   const [compare, setCompare] = useState(false);
@@ -990,6 +995,10 @@ function VerifiedManagementHq({ actorId, isCurrent }: { actorId: number; isCurre
     academy: { ...period, section: "academy" as const }, calls: { ...period, section: "calls" as const },
   }), [period]);
   const options = { ...hqReadQueryOptions, enabled };
+  const growthEnabled = ready && tab === "agent-growth" && published;
+  const growth = overviewRpc.agentGrowth.useQuery(growthInput, { ...hqReadQueryOptions, enabled: growthEnabled });
+  const growthResult = freshOverview(growth);
+  const matchingGrowth = growthResult && JSON.stringify(growthResult.filters) === JSON.stringify(growthInput) ? growthResult : undefined;
   const overview = overviewRpc.businessOverview.useQuery(period, { ...options, enabled: enabled && published });
   // Prior year is an explicit owner request, never a cold multi-year build.
   const prior = overviewRpc.businessOverview.useQuery(priorPeriod, { ...options, enabled: enabled && published && compare && year > 2000 });
@@ -1013,7 +1022,7 @@ function VerifiedManagementHq({ actorId, isCurrent }: { actorId: number; isCurre
   const targetUtils = utils.managementHq as unknown as { targets: { invalidate: (input: { year: number }) => Promise<unknown> }; targetHistory: { invalidate: (input: { year: number }) => Promise<unknown> } };
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const accessDenied = [overview, prior, targets, workload, membership, income, recruitment, academy, calls, history, regular].some(query => isAuthorityError(query.error));
+  const accessDenied = [growth, overview, prior, targets, workload, membership, income, recruitment, academy, calls, history, regular].some(query => isAuthorityError(query.error));
   const route = `${actorId}|${year}|${month ?? "annual"}|${tab}|${editing}|${location}|${JSON.stringify({ ready, accessDenied, reportMode: status.data?.reportMode, liveConfigured: status.data?.liveConfigured, configured: live?.configured, readEnabled: live?.readEnabled, hasPublished: live?.hasPublished, configurationCode: live?.configurationCode, lastErrorCode: live?.lastErrorCode })}`;
   const boundary = useRef(route);
   boundary.current = route;
@@ -1076,13 +1085,17 @@ function VerifiedManagementHq({ actorId, isCurrent }: { actorId: number; isCurre
   return <main className="p-4 sm:p-6">
     <nav className="mb-6 flex flex-wrap items-center gap-2 border-b border-border pb-3" aria-label="Management HQ views">
       <Button variant={tab === "business-overview" ? "default" : "outline"} aria-pressed={tab === "business-overview"} onClick={() => setTab("business-overview")}>Business overview</Button>
+      <Button variant={tab === "agent-growth" ? "default" : "outline"} aria-pressed={tab === "agent-growth"} onClick={() => setTab("agent-growth")}>Agent growth</Button>
       <Button variant={tab === "detailed-booking-reports" ? "default" : "outline"} aria-pressed={tab === "detailed-booking-reports"} onClick={() => setTab("detailed-booking-reports")}>Detailed booking reports</Button>
       {tab === "business-overview" && <div className="ml-auto flex gap-3 text-sm"><label className="flex items-center gap-2">Year<select aria-label="Year" className="rounded-md border border-border bg-background p-2" value={year} onChange={event => setYear(Number(event.target.value))}>{Array.from({ length: 101 }, (_, index) => 2000 + index).map(value => <option key={value} value={value}>{value}</option>)}</select></label><label className="flex items-center gap-2">Month<select aria-label="Month" className="rounded-md border border-border bg-background p-2" value={month ?? ""} onChange={event => setMonth(event.target.value ? Number(event.target.value) : undefined)}><option value="">Annual</option>{MONTHS.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}</select></label></div>}
     </nav>
     {/* The parent owns fresh authority for both tabs. Mounting LegacyManagementHq here
         would refetch shared auth.me, unmount this subtree at the parent gate, then
         repeat on every remount. Standalone legacy entry still verifies independently. */}
-    {tab === "detailed-booking-reports" ? <ActorHq key={actorId} actorId={actorId} isCurrent={isCurrent} initialPeriod={{ year, month }} onPeriodChange={period => { setYear(period.year); setMonth(period.month); setManagementHqViewState(actorId, { year: period.year, month: period.month, tab: "detailed-booking-reports" }); }} /> : !ready ? <section role={status.error ? "alert" : "status"} className="rounded border p-5">{status.error ? "Management HQ settings or access could not be verified. No overview values are shown." : "Checking current Management HQ settings…"}<Button variant="outline" onClick={() => void status.refetch()}>Retry settings</Button></section> : <>
+    {tab === "detailed-booking-reports" ? <ActorHq key={actorId} actorId={actorId} isCurrent={isCurrent} initialPeriod={{ year, month }} onPeriodChange={period => { setYear(period.year); setMonth(period.month); setManagementHqViewState(actorId, { year: period.year, month: period.month, tab: "detailed-booking-reports" }); }} /> : !ready ? <section role={status.error ? "alert" : "status"} className="rounded border p-5">{status.error ? "Management HQ settings or access could not be verified. No overview values are shown." : "Checking current Management HQ settings…"}<Button variant="outline" onClick={() => void status.refetch()}>Retry settings</Button></section> : tab === "agent-growth" ? <>
+      {!published && <p role="status" className="mb-4 rounded border p-4 text-sm">Agent growth needs a readable, verified saved Orbit publication. No sales or activity have been inferred from missing data.</p>}
+      <HqAgentGrowth data={published ? matchingGrowth : undefined} input={growthInput} onInputChange={next => { const parsed = hqAgentGrowthInput.safeParse(next); if (parsed.success) setGrowthFilters(parsed.data); }} isLoading={growthEnabled && !growth.error && (growth.isLoading || !growth.isFetchedAfterMount)} isRefreshing={growth.isFetching} error={growth.error} onRetry={() => { if (growthEnabled) void growth.refetch(); else void status.refetch(); }} />
+    </> : <>
       {!published && <p className="mb-4 rounded border p-4 text-sm">Commercial summary unavailable until a verified live publication is readable. Portal summaries and manually saved targets remain separate. <button className="underline" onClick={() => setTab("detailed-booking-reports")}>Open HQ setup and detailed reports</button></p>}
       <HqBusinessOverview data={published ? freshOverview(overview) : undefined} year={year} month={month} isLoading={published && !overview.error && (overview.isLoading || !overview.isFetchedAfterMount)} isRefreshing={overview.isFetching} error={overview.error} plan={safePlan} targetsLoading={targets.isLoading || targets.isFetching || (!targets.isFetchedAfterMount && !targets.error)} targetsError={targets.error}
         portal={{ workload: sectionState(workload, "workload"), membership: sectionState(membership, "membership"), income: sectionState(income, "income"), recruitment: sectionState(recruitment, "recruitment"), academy: sectionState(academy, "academy"), calls: sectionState(calls, "calls") }}

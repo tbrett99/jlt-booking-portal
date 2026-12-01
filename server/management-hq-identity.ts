@@ -97,26 +97,37 @@ export function createPortalHqDirectory(
  */
 export function createPortalHqImplementedDirectory(
   db: any,
-  mergeTarget = strictMerge
+  mergeTarget = strictMerge,
+  guard?: () => Promise<void>
 ): HqIdentityDirectory {
   if (!db) throw new Error("HQ existing identity directory required");
+  const checked = async (work: () => any): Promise<any> => {
+    if (guard) await guard();
+    try {
+      return await work();
+    } finally {
+      if (guard) await guard();
+    }
+  };
   const validUserId = (id: unknown): id is number =>
     typeof id === "number" &&
     Number.isSafeInteger(id) &&
     id > 0 &&
     id <= 2_147_483_647;
   async function existingPerson(id: number): Promise<HqReportPerson | null> {
-    const rows = await db
-      .select({
-        id: users.id,
-        name: users.name,
-        role: users.role,
-        uniqueAgentId: agentCrmProfiles.uniqueAgentId,
-      })
-      .from(users)
-      .leftJoin(agentCrmProfiles, eq(agentCrmProfiles.userId, users.id))
-      .where(eq(users.id, id))
-      .limit(2);
+    const rows = await checked(() =>
+      db
+        .select({
+          id: users.id,
+          name: users.name,
+          role: users.role,
+          uniqueAgentId: agentCrmProfiles.uniqueAgentId,
+        })
+        .from(users)
+        .leftJoin(agentCrmProfiles, eq(agentCrmProfiles.userId, users.id))
+        .where(eq(users.id, id))
+        .limit(2)
+    );
     if (rows.length !== 1 || rows[0].id !== id) return null;
     return {
       userId: id,
@@ -135,19 +146,23 @@ export function createPortalHqImplementedDirectory(
       if (value === null) continue;
       const rows =
         kind === "jltAgentId"
-          ? await db
-              .select({
-                userId: agentCrmProfiles.userId,
-                uniqueAgentId: agentCrmProfiles.uniqueAgentId,
-              })
-              .from(agentCrmProfiles)
-              .where(eq(agentCrmProfiles.uniqueAgentId, value))
-              .limit(2)
-          : await db
-              .select({ userId: users.id, openId: users.openId })
-              .from(users)
-              .where(eq(users.openId, value))
-              .limit(2);
+          ? await checked(() =>
+              db
+                .select({
+                  userId: agentCrmProfiles.userId,
+                  uniqueAgentId: agentCrmProfiles.uniqueAgentId,
+                })
+                .from(agentCrmProfiles)
+                .where(eq(agentCrmProfiles.uniqueAgentId, value))
+                .limit(2)
+            )
+          : await checked(() =>
+              db
+                .select({ userId: users.id, openId: users.openId })
+                .from(users)
+                .where(eq(users.openId, value))
+                .limit(2)
+            );
       if (
         rows.length !== 1 ||
         !validUserId(rows[0].userId) ||
@@ -157,7 +172,7 @@ export function createPortalHqImplementedDirectory(
         return null;
       const original = await existingPerson(rows[0].userId);
       if (!original) return null;
-      const merged = await mergeTarget(original.userId);
+      const merged = await checked(() => mergeTarget(original.userId));
       const canonicalId = merged ?? original.userId;
       if (!validUserId(canonicalId)) return null;
       const canonical =

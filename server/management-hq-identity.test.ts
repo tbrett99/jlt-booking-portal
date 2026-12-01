@@ -382,3 +382,107 @@ describe("implemented HQ existing CRM/OAuth identity, never historical seller ve
     expect(db.select).not.toHaveBeenCalled();
   });
 });
+
+describe("optional request-owned directory read boundaries", () => {
+  it("preserves exact dual-ID resolution while checking every query and merge await", async () => {
+    const db = fixtureDb([
+      [agentMatch()],
+      [person()],
+      [openMatch()],
+      [person()],
+    ]);
+    const guard = vi.fn(async () => {});
+    const merge = vi.fn(async () => null);
+    expect(
+      await createPortalHqImplementedDirectory(db, merge, guard)
+        .resolveCurrentOwner!(ownerLink())
+    ).toMatchObject({ userId: 101 });
+    expect(db.select).toHaveBeenCalledTimes(4);
+    expect(merge).toHaveBeenCalledTimes(2);
+    expect(guard.mock.calls.length).toBeGreaterThanOrEqual(12);
+  });
+  it("does no query when the request capability has already closed", async () => {
+    const db = fixtureDb([]);
+    const merge = vi.fn(async () => null);
+    const directory = createPortalHqImplementedDirectory(
+      db,
+      merge,
+      async () => {
+        throw new Error("closed");
+      }
+    );
+    await expect(directory.resolveCurrentOwner!(ownerLink())).rejects.toThrow(
+      "closed"
+    );
+    expect(db.select).not.toHaveBeenCalled();
+    expect(merge).not.toHaveBeenCalled();
+  });
+  it("starts no person or merge query after an identifier read settles late", async () => {
+    let complete!: (rows: unknown[]) => void;
+    let started!: () => void;
+    const entered = new Promise<void>(resolve => {
+      started = resolve;
+    });
+    const pending = new Promise<unknown[]>(resolve => {
+      complete = resolve;
+    });
+    const query: any = {
+      from: () => query,
+      where: () => query,
+      limit: () => {
+        started();
+        return pending;
+      },
+    };
+    const db = { select: vi.fn(() => query) };
+    let closed = false;
+    const merge = vi.fn(async () => null);
+    const directory = createPortalHqImplementedDirectory(
+      db,
+      merge,
+      async () => {
+        if (closed) throw new Error("closed");
+      }
+    );
+    const result = directory.resolveCurrentOwner!(ownerLink());
+    const denied = expect(result).rejects.toThrow("closed");
+    await entered;
+    closed = true;
+    complete([agentMatch()]);
+    await denied;
+    expect(db.select).toHaveBeenCalledOnce();
+    expect(merge).not.toHaveBeenCalled();
+  });
+  it("starts no canonical-person or second-identifier query after a merge read settles late", async () => {
+    let complete!: (id: number) => void;
+    let started!: () => void;
+    const entered = new Promise<void>(resolve => {
+      started = resolve;
+    });
+    const pending = new Promise<number>(resolve => {
+      complete = resolve;
+    });
+    const db = fixtureDb([[agentMatch(760)], [person(760)], [person()]]);
+    let closed = false;
+    const merge = vi.fn(() => {
+      started();
+      return pending;
+    });
+    const directory = createPortalHqImplementedDirectory(
+      db,
+      merge,
+      async () => {
+        if (closed) throw new Error("closed");
+      }
+    );
+    const denied = expect(
+      directory.resolveCurrentOwner!(ownerLink())
+    ).rejects.toThrow("closed");
+    await entered;
+    closed = true;
+    complete(101);
+    await denied;
+    expect(db.select).toHaveBeenCalledTimes(2);
+    expect(merge).toHaveBeenCalledOnce();
+  });
+});

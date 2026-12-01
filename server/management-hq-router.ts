@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { drizzle } from "drizzle-orm/mysql2";
 import { protectedProcedure, router } from "./_core/trpc";
 import { getDb, getRawDbPool } from "./db";
 import { getHqReport, exportHqReportCsv } from "./management-hq-engine";
@@ -43,13 +44,22 @@ import {
 } from "./management-hq-background-config";
 import {
   getHqLiveReport,
+  memoizeHqReportDirectory,
   withHqLiveReportMetadata,
 } from "./management-hq-live-report";
+import { createPortalHqImplementedDirectory } from "./management-hq-identity";
+import { hqAgentGrowthInput } from "../shared/management-hq-agent-growth";
+import { readHqAgentGrowth } from "./management-hq-agent-growth";
+import { createHqGrowthMergeResolver } from "./management-hq-agent-growth-identity";
+import { withHqGrowthPublication } from "./management-hq-agent-growth-publication";
 import {
   createHqBusinessOverviewService,
   hqOverviewPrivateBindingHash,
 } from "./management-hq-business-overview-service";
-import { createHqBusinessOverviewStore } from "./management-hq-business-overview-store";
+import {
+  createHqBusinessOverviewStore,
+  readHqOverviewPublicationAnchor,
+} from "./management-hq-business-overview-store";
 import { createHqTargetsStore } from "./management-hq-targets-store";
 import {
   hqTargetSaveSchema,
@@ -469,6 +479,75 @@ export const managementHqRouter = router({
         );
       } catch (error) {
         regularUpdatesError(error);
+      }
+    }),
+  agentGrowth: procedure
+    .input(hqAgentGrowthInput)
+    .query(async ({ ctx, input }) => {
+      try {
+        return await overviewDataAction(
+          ctx.hqDb,
+          ctx.user,
+          async ({ pool, guard, start }) => {
+            if (
+              start.mode !== "live" ||
+              !start.configuration.configured ||
+              !start.configuration.readEnabled ||
+              !start.fingerprint
+            )
+              deny(
+                "Management HQ live reporting is awaiting connection or read approval. Values are unavailable, not zero."
+              );
+            let settled = false;
+            const activeGuard = async () => {
+              if (settled) throw new Error("HQ_GROWTH_REQUEST_SETTLED");
+              await guard();
+              if (settled) throw new Error("HQ_GROWTH_REQUEST_SETTLED");
+            };
+            try {
+              const live = createHqLiveService({
+                config: start.config,
+                controlledCatchupGuard: activeGuard,
+                createStore: config =>
+                  createHqLiveStore(pool, config, {
+                    cooperativeGuard: activeGuard,
+                  }),
+              });
+              // This handle shares the already bound reporting pool. The optional
+              // directory guard also blocks follow-on reads after a timed-out await.
+              const db = drizzle(pool);
+              return await withHqGrowthPublication(
+                {
+                  live,
+                  sourceFingerprint: start.fingerprint,
+                  guard: activeGuard,
+                  readAnchor: () =>
+                    readHqOverviewPublicationAnchor(pool, start.fingerprint!),
+                },
+                (state, readGuard) =>
+                  readHqAgentGrowth(input, {
+                    state,
+                    db,
+                    guard: readGuard,
+                    freshnessTargetSeconds:
+                      start.configuration.freshnessSeconds,
+                    directory: memoizeHqReportDirectory(
+                      createPortalHqImplementedDirectory(
+                        db,
+                        createHqGrowthMergeResolver(pool, readGuard),
+                        readGuard
+                      ),
+                      readGuard
+                    ),
+                  })
+              );
+            } finally {
+              settled = true;
+            }
+          }
+        );
+      } catch (error) {
+        safeError(error);
       }
     }),
   businessOverview: procedure.input(range).query(async ({ ctx, input }) => {

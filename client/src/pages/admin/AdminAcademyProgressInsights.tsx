@@ -23,6 +23,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useSearch } from "wouter";
+import { HQ_ACADEMY_ATTENTION, hqAttentionParam } from "@shared/management-hq-attention-links";
 import {
   AssessmentSupportQueue,
   DocumentAssessmentQueue,
@@ -167,6 +169,13 @@ export default function AdminAcademyProgressInsights() {
   const [riskFilter, setRiskFilter] = useState<
     "all" | "attention" | "overdue" | "inactive" | "marking"
   >("all");
+  const routeSearch = useSearch();
+  useEffect(() => {
+    const preset = hqAttentionParam(routeSearch, HQ_ACADEMY_ATTENTION);
+    setTab(preset === "marking" ? "assessments" : preset ? "learners" : "overview");
+    setRiskFilter(preset === "inactive" || preset === "overdue" ? preset : "all");
+    setCourseId(null); setLearnerSearch(""); setLearnerPage(1);
+  }, [routeSearch]);
   const [selectedAgentId, setSelectedAgentId] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [gradingDrafts, setGradingDrafts] = useState<

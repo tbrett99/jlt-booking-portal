@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ rows: [] as any[], error: false, loading: false, writes: [] as any[], options: {} as any, refetches: 0, userId: 47 as number | undefined }));
 vi.mock("@/_core/hooks/useAuth", () => ({ useAuth: () => ({ user: state.userId == null ? null : { id: state.userId, role: "admin" } }) }));
-vi.mock("wouter", () => ({ Link: ({ href, children, ...props }: any) => React.createElement("a", { href, ...props }, children) }));
+vi.mock("wouter", () => ({ useSearch: () => "", Link: ({ href, children, ...props }: any) => React.createElement("a", { href, ...props }, children) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/trpc", () => ({ trpc: {
   useUtils: () => ({ amendments: { all: { invalidate: vi.fn() } } }),

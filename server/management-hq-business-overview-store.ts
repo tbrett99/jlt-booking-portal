@@ -494,6 +494,22 @@ export function sameHqOverviewAnchor(
 ): boolean {
   return a !== null && b !== null && canonicalHqJson(a) === canonicalHqJson(b);
 }
+/** Read-only publication pin for derived, request-owned reports. This validates
+ * the same bounded manifest as overview reuse, without reading or writing a
+ * company-summary cache. The caller must supply fresh authority around awaits.
+ */
+export async function readHqOverviewPublicationAnchor(
+  pool: HqOverviewSqlPool | Pool,
+  fingerprint: string
+): Promise<HqOverviewPublicationAnchor | null> {
+  hashSchema.parse(fingerprint);
+  const [rows] = await hqReadDeadline(() =>
+    (pool as HqOverviewSqlPool).execute(ROOT_SQL, [HQ_LIVE_SYNC_DATASET_ID])
+  );
+  if (!Array.isArray(rows) || rows.length > 1)
+    throw new Error("HQ_OVERVIEW_INVALID_PUBLICATION");
+  return rows.length ? anchorFromRow(rows[0], fingerprint).anchor : null;
+}
 /** A durable VALIDATED DERIVED SNAPSHOT, not an assertion that current raw chunks
  * were revalidated. At build, readPublished cold-validates the complete source.
  * The manifest's content-addressed hashes identify those validated immutable

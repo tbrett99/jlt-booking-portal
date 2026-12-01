@@ -476,3 +476,10 @@ export function exportHqReportCsv(report: HqReport): string {
   if (Buffer.byteLength(csv) > REPORT_MAX_BYTES) throw new Error('HQ export byte cap exceeded');
   return csv;
 }
+
+/** Reuse the exact existing active/headline and covered gross-sales policies. */
+export const hqActiveSalesBooking = headline;
+export function hqKnownGrossSales(b: HqBooking): string | null {
+  const value = known(b.financials.grossBookingValue, b);
+  return value === null ? null : hqDecimal(value);
+}

@@ -1,4 +1,7 @@
-export type ManagementHqTab = "business-overview" | "detailed-booking-reports";
+export type ManagementHqTab =
+  | "business-overview"
+  | "agent-growth"
+  | "detailed-booking-reports";
 
 export type ManagementHqViewState = {
   year: number;

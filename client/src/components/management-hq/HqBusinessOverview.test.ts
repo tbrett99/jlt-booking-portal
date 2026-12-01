@@ -292,12 +292,16 @@ describe("owner business overview", () => {
     await render();
     for (const path of [
       "/crm/memberships",
-      "/admin/academy/actions",
+      "/admin/academy/insights?attention=overdue",
       "/admin/staff-calls",
       "/admin/tasks",
     ])
       expect(document.querySelector(`a[href="${path}"]`)).not.toBeNull();
     expect(dom.text()).toContain("Undated booking records: 2");
+    expect(
+      document.querySelectorAll('section[aria-label="Needs attention"]')
+    ).toHaveLength(1);
+    expect(document.getElementById("hq-targets")).not.toBeNull();
   });
   it("shows responsive monthly trend with row headings", async () => {
     await render();

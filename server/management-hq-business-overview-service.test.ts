@@ -1510,3 +1510,120 @@ describe("HQ strict derived cache storage", () => {
     expect(a).not.toContain("private-db");
   });
 });
+
+// The growth report pins its request-owned facts to this same publication
+// commitment without touching the unrelated annual overview cache.
+import {
+  readHqOverviewPublicationAnchor,
+  sameHqOverviewAnchor,
+} from "./management-hq-business-overview-store";
+describe("read-only growth publication pin", () => {
+  it("reads exactly one bounded root and never touches cache, chunks or transactions", async () => {
+    const h = fakePool(stateFor());
+    const pin = await readHqOverviewPublicationAnchor(h.pool, fingerprint);
+    expect(pin?.publishedVersion).toBe(1);
+    expect(pin?.sourceFingerprint).toBe(fingerprint);
+    expect(h.execute).toHaveBeenCalledOnce();
+    expect(h.execute.mock.calls[0][1]).toEqual([HQ_LIVE_SYNC_DATASET_ID]);
+    expect(h.events[0]).toContain("LIMIT 1");
+    expect(h.events[0]).toContain("CASE WHEN");
+    expect(h.events[0]).not.toMatch(
+      /FOR UPDATE|INSERT|DELETE|UPDATE management|chunk:/
+    );
+    expect(h.pool.getConnection).not.toHaveBeenCalled();
+    expect(h.c.commit).not.toHaveBeenCalled();
+  });
+  it("stays stable when only the staging/root version advances", async () => {
+    const state = stateFor(),
+      h = fakePool(state);
+    const first = await readHqOverviewPublicationAnchor(h.pool, fingerprint);
+    h.root = encodeHqLiveV2Sync(
+      { version: 2, published: state, stage: null },
+      fingerprint
+    ).manifest;
+    expect(
+      sameHqOverviewAnchor(
+        first,
+        await readHqOverviewPublicationAnchor(h.pool, fingerprint)
+      )
+    ).toBe(true);
+  });
+  it("detects replacement with unchanged publication version", async () => {
+    const state = stateFor(),
+      h = fakePool(state);
+    const first = await readHqOverviewPublicationAnchor(h.pool, fingerprint);
+    h.root = encodeHqLiveV2Sync(
+      {
+        version: 2,
+        published: { ...state, resumeCursor: "new-publication-cursor" },
+        stage: null,
+      },
+      fingerprint
+    ).manifest;
+    expect(
+      sameHqOverviewAnchor(
+        first,
+        await readHqOverviewPublicationAnchor(h.pool, fingerprint)
+      )
+    ).toBe(false);
+  });
+  it("does not accept a foreign source fingerprint", async () => {
+    const h = fakePool(stateFor());
+    await expect(
+      readHqOverviewPublicationAnchor(h.pool, "c".repeat(64))
+    ).rejects.toThrow();
+  });
+  it.each(["", "x", "A".repeat(64), "a".repeat(63)])(
+    "rejects invalid fingerprint before SQL: %s",
+    async value => {
+      const h = fakePool(stateFor());
+      await expect(
+        readHqOverviewPublicationAnchor(h.pool, value)
+      ).rejects.toThrow();
+      expect(h.execute).not.toHaveBeenCalled();
+    }
+  );
+  it("returns null for absent source, never a fabricated empty publication", async () => {
+    const pool: any = { execute: vi.fn(async () => [[], []]) };
+    expect(await readHqOverviewPublicationAnchor(pool, fingerprint)).toBeNull();
+  });
+  it("rejects duplicate root rows", async () => {
+    const h = fakePool(stateFor());
+    const r = row(HQ_LIVE_SYNC_DATASET_ID, h.root);
+    const pool: any = { execute: vi.fn(async () => [[r, r], []]) };
+    await expect(
+      readHqOverviewPublicationAnchor(pool, fingerprint)
+    ).rejects.toThrow();
+  });
+  it.each(["mode", "owner", "version", "size", "json", "manifest"])(
+    "rejects invalid source root %s",
+    async kind => {
+      const h = fakePool(stateFor());
+      const r = row(HQ_LIVE_SYNC_DATASET_ID, h.root);
+      if (kind === "mode") r.mode = "sample";
+      if (kind === "owner") r.ownerUserId = 47;
+      if (kind === "version") r.stateVersion = 99;
+      if (kind === "size") {
+        r.bytes = HQ_OVERVIEW_MAX_BYTES + 1;
+        r.state = "null";
+      }
+      if (kind === "json") r.state = "{";
+      if (kind === "manifest")
+        r.state = JSON.stringify({ ...h.root, privateExtra: "not-allowed" });
+      const pool: any = { execute: vi.fn(async () => [[r], []]) };
+      await expect(
+        readHqOverviewPublicationAnchor(pool, fingerprint)
+      ).rejects.toThrow();
+    }
+  );
+  it("does not turn SQL failures into an empty pin", async () => {
+    const pool: any = {
+      execute: vi.fn(async () => {
+        throw new Error("private SQL failure");
+      }),
+    };
+    await expect(
+      readHqOverviewPublicationAnchor(pool, fingerprint)
+    ).rejects.toThrow();
+  });
+});

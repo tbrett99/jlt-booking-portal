@@ -26,8 +26,9 @@ import {
   UserPlus, ArrowRight, Mail, Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import MembershipPaymentIssues from "./MembershipPaymentIssues";
+import { HQ_MEMBERSHIP_ATTENTION, hqAttentionParam } from "@shared/management-hq-attention-links";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -280,6 +281,10 @@ export default function Memberships() {
   const { data, refetch, isLoading } = trpc.crm.agentCrm.getMembershipsOverview.useQuery(undefined, { refetchOnMount: "always", refetchOnWindowFocus: "always" });
   const { data: newSignUps = [], refetch: refetchSignUps } = trpc.crm.agentCrm.getNewSignUps.useQuery();
   const utils = trpc.useUtils();
+  const routeSearch = useSearch();
+  const attentionTab = hqAttentionParam(routeSearch, HQ_MEMBERSHIP_ATTENTION) ? "payment_issues" : null;
+  const [tab, setTab] = useState<string | null>(attentionTab);
+  useEffect(() => { setTab(attentionTab); }, [routeSearch, attentionTab]);
 
   // Resend team invite state
   const [inviteDialog, setInviteDialog] = useState<{ userId: number; name: string | null; slots: number } | null>(null);
@@ -377,7 +382,7 @@ export default function Memberships() {
       )}
 
       {/* Status Panels */}
-      <Tabs defaultValue={newSignUps.length > 0 ? "new_signups" : "in_notice"} className="space-y-4">
+      <Tabs value={tab ?? (newSignUps.length > 0 ? "new_signups" : "in_notice")} onValueChange={setTab} className="space-y-4">
         <TabsList className="flex-wrap h-auto gap-1">
           <TabsTrigger value="payment_issues" className="gap-1.5">
             <AlertTriangle className="h-3.5 w-3.5" />
