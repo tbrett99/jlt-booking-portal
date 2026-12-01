@@ -3,6 +3,13 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  QueryClient,
+  QueryClientProvider,
+  focusManager,
+  onlineManager,
+  useQuery,
+} from "@tanstack/react-query";
+import {
   hqAttentionParam,
   HQ_AMENDMENT_ATTENTION,
   hqUrgentAmendment,
@@ -13,10 +20,28 @@ const state = vi.hoisted(() => ({
   search: "",
   data: {} as Record<string, any>,
   writes: [] as string[],
+  queryStates: {} as Record<
+    string,
+    { isLoading?: boolean; isError?: boolean; isFetching?: boolean }
+  >,
+  queryOptions: {} as Record<string, any>,
+  refetches: [] as string[],
+  navigations: [] as { to: string; options: any }[],
+  realQuery: false,
+  reads: [] as string[],
+  responses: {} as Record<string, () => Promise<any>>,
 }));
 vi.mock("wouter", () => ({
   useSearch: () => state.search,
-  useLocation: () => ["/", vi.fn()],
+  useLocation: () => [
+    window.location.pathname,
+    (to: string, options: any) => {
+      state.navigations.push({ to, options });
+      const url = new URL(to, window.location.href);
+      window.history.replaceState(options?.state ?? null, "", url);
+      state.search = url.search;
+    },
+  ],
   Link: ({ children, href, ...props }: any) =>
     React.createElement("a", { href, ...props }, children),
 }));
@@ -44,12 +69,32 @@ vi.mock("@/lib/trpc", () => {
       get: (_target, key: string) => {
         const path = parts.join(".");
         if (key === "useQuery")
-          return () => ({
-            data: state.data[path],
-            isLoading: false,
-            isError: false,
-            refetch: vi.fn(),
-          });
+          return (_input: any, options: any) => {
+            state.queryOptions[path] = options;
+            if (state.realQuery)
+              return useQuery({
+                ...options,
+                queryKey: [path],
+                queryFn: () => {
+                  state.reads.push(path);
+                  return (
+                    state.responses[path]?.() ??
+                    Promise.resolve(state.data[path] ?? [])
+                  );
+                },
+              });
+            return {
+              data: state.data[path],
+              isLoading: false,
+              isError: false,
+              isFetching: false,
+              ...state.queryStates[path],
+              refetch: () => {
+                state.refetches.push(path);
+                return Promise.resolve();
+              },
+            };
+          };
         if (key === "useMutation")
           return () => ({
             isPending: false,
@@ -92,6 +137,14 @@ beforeEach(() => {
   state.search = "";
   state.data = {};
   state.writes = [];
+  state.queryStates = {};
+  state.queryOptions = {};
+  state.refetches = [];
+  state.navigations = [];
+  state.realQuery = false;
+  state.reads = [];
+  state.responses = {};
+  window.history.replaceState(null, "", "/");
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -104,6 +157,57 @@ afterEach(async () => {
 });
 const render = (component: React.ComponentType) =>
   act(async () => root.render(React.createElement(component)));
+
+const click = async (label: string) => {
+  const button = [...host.querySelectorAll("button")].find(
+    n => n.textContent?.trim() === label
+  );
+  expect(button, `button: ${label}`).toBeTruthy();
+  await act(async () => button!.click());
+};
+const input = async (
+  control: HTMLInputElement | HTMLSelectElement,
+  value: string
+) => {
+  await act(async () => {
+    const prototype =
+      control instanceof HTMLSelectElement
+        ? HTMLSelectElement.prototype
+        : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(
+      control,
+      value
+    );
+    control.dispatchEvent(
+      new Event(control instanceof HTMLSelectElement ? "change" : "input", {
+        bubbles: true,
+      })
+    );
+  });
+};
+const flight = (id: number, extra = {}) => ({
+  id,
+  clientName: `Flight-${id}`,
+  createdAt: now,
+  departureDate: now,
+  ticketingDeadline: "2026-12-03T12:00:00Z",
+  status: "pending",
+  requestType: "ticketing",
+  actionHistory: [],
+  ...extra,
+});
+const reimbursement = (id: number, extra = {}) => ({
+  id,
+  bookingId: id,
+  clientName: `Client-${id}`,
+  supplierName: `Supplier-${id}`,
+  agentName: "Agent One",
+  createdAt: "2026-11-01T12:00:00Z",
+  amount: "10.00",
+  status: "pending",
+  assignedToId: null,
+  ...extra,
+});
 
 describe("actual HQ attention destination routes", () => {
   it("mounts urgent amendment preset including day seven and updates the existing unassigned filter on route change", async () => {
@@ -269,6 +373,579 @@ describe("actual HQ attention destination routes", () => {
     expect(
       host.querySelector('[role="tab"][data-state="active"]')?.textContent
     ).toContain("In Notice");
+  });
+});
+
+describe("destination queue trust and full-scope clearing", () => {
+  it.each([
+    {
+      page: AdminFlightsPipeline,
+      path: "flightRequests.adminList",
+      retry: "Retry flight requests",
+    },
+    {
+      page: AdminReimbursements,
+      path: "reimbursements.list",
+      retry: "Retry reimbursements",
+    },
+  ])(
+    "does not automatically retry a failed initial read on remount: $path",
+    async ({ page, path, retry }) => {
+      state.realQuery = true;
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+      });
+      state.responses[path] = async () => {
+        throw new Error("Synthetic unavailable read");
+      };
+      const mount = () =>
+        act(async () =>
+          root.render(
+            React.createElement(
+              QueryClientProvider,
+              { client },
+              React.createElement(page)
+            )
+          )
+        );
+      const settle = () =>
+        act(async () => {
+          await new Promise(resolve => setTimeout(resolve, 20));
+        });
+      try {
+        await mount();
+        await settle();
+        expect(state.reads.filter(p => p === path)).toHaveLength(1);
+        expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+          "unavailable"
+        );
+        await act(async () => root.render(null));
+        await mount();
+        await settle();
+        expect(state.reads.filter(p => p === path)).toHaveLength(1);
+        await click(retry);
+        await settle();
+        expect(state.reads.filter(p => p === path)).toHaveLength(2);
+      } finally {
+        await act(async () => root.render(null));
+        client.clear();
+      }
+    }
+  );
+
+  it.each([
+    {
+      page: AdminFlightsPipeline,
+      path: "flightRequests.adminList",
+      record: flight(1),
+      name: "Flight-1",
+      retry: "Retry flight requests",
+    },
+    {
+      page: AdminReimbursements,
+      path: "reimbursements.list",
+      record: reimbursement(1),
+      name: "Supplier-1",
+      retry: "Retry reimbursements",
+    },
+  ])(
+    "uses real query lifecycle for fresh successful mounts and explicit retries after failure: $path",
+    async ({ page, path, record, name, retry }) => {
+      state.realQuery = true;
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+      });
+      client.setQueryData([path], [record], {
+        updatedAt: now.getTime() - 60_000,
+      });
+      let fail = false;
+      state.responses[path] = async () => {
+        if (fail) throw new Error("Synthetic read unavailable");
+        return [record];
+      };
+      const mount = () =>
+        act(async () =>
+          root.render(
+            React.createElement(
+              QueryClientProvider,
+              { client },
+              React.createElement(page)
+            )
+          )
+        );
+      const settle = () =>
+        act(async () => {
+          await new Promise(resolve => setTimeout(resolve, 20));
+        });
+      try {
+        await mount();
+        await settle();
+        expect(state.reads.filter(p => p === path)).toHaveLength(1);
+        expect(host.textContent).toContain(name);
+        await act(async () => root.render(null));
+        await mount();
+        await settle();
+        expect(state.reads.filter(p => p === path)).toHaveLength(2);
+        fail = true;
+        await act(async () => {
+          await client.invalidateQueries({ queryKey: [path] });
+        });
+        await settle();
+        expect(state.reads.filter(p => p === path)).toHaveLength(3);
+        expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+          "unavailable"
+        );
+        expect(host.textContent).not.toContain(name);
+        await act(async () => {
+          focusManager.setFocused(false);
+          focusManager.setFocused(true);
+          onlineManager.setOnline(false);
+          onlineManager.setOnline(true);
+        });
+        await settle();
+        expect(state.reads.filter(p => p === path)).toHaveLength(3);
+        await click(retry);
+        await settle();
+        expect(state.reads.filter(p => p === path)).toHaveLength(4);
+        expect(host.textContent).not.toContain(name);
+        fail = false;
+        await click(retry);
+        await settle();
+        expect(state.reads.filter(p => p === path)).toHaveLength(5);
+        expect(host.textContent).toContain(name);
+      } finally {
+        await act(async () => root.render(null));
+        client.clear();
+        focusManager.setFocused(undefined);
+        onlineManager.setOnline(true);
+      }
+    }
+  );
+
+  it.each([
+    {
+      page: AdminFlightsPipeline,
+      path: "flightRequests.adminList",
+      loading: "Loading flight requests",
+      empty: "No active flight requests.",
+      retry: "Retry flight requests",
+      record: flight(1),
+      name: "Flight-1",
+    },
+    {
+      page: AdminReimbursements,
+      path: "reimbursements.list",
+      loading: "Loading reimbursements",
+      empty: "No reimbursement items yet.",
+      retry: "Retry reimbursements",
+      record: reimbursement(1),
+      name: "Supplier-1",
+    },
+  ])(
+    "distinguishes loading, unavailable, explicit retry and successful empty reads: $path",
+    async ({ page, path, loading, empty, retry }) => {
+      state.queryStates[path] = { isLoading: true };
+      await render(page);
+      expect(host.textContent).toContain(loading);
+      expect(host.textContent).not.toContain(empty);
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+
+      state.queryStates[path] = { isError: true };
+      await render(page);
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+        "unavailable"
+      );
+      expect(host.textContent).not.toContain(empty);
+      expect(state.refetches).toEqual([]);
+      expect(state.queryOptions[path]).toMatchObject({
+        retry: false,
+        retryOnMount: false,
+        refetchOnMount: true,
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
+      });
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        window.dispatchEvent(new Event("online"));
+      });
+      await render(page);
+      expect(state.refetches).toEqual([]);
+      await click(retry);
+      expect(state.refetches).toEqual([path]);
+      await render(page);
+      expect(state.refetches).toEqual([path]);
+
+      state.queryStates[path] = {};
+      // A completed response without an array is unavailable, not empty.
+      await render(page);
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+        "unavailable"
+      );
+      state.data[path] = [];
+      await render(page);
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+      expect(host.textContent).toContain(empty);
+    }
+  );
+
+  it.each([
+    {
+      page: AdminFlightsPipeline,
+      path: "flightRequests.adminList",
+      record: flight(1),
+      name: "Flight-1",
+      empty: "No active flight requests.",
+      retry: "Retry flight requests",
+    },
+    {
+      page: AdminReimbursements,
+      path: "reimbursements.list",
+      record: reimbursement(1),
+      name: "Supplier-1",
+      empty: "No reimbursement items yet.",
+      retry: "Retry reimbursements",
+    },
+  ])(
+    "withholds retained records, actions and counts after refetch failure: $path",
+    async ({ page, path, record, name, empty, retry }) => {
+      state.data[path] = [record];
+      state.data["reimbursements.dashboardStats"] = {
+        pendingCount: 987,
+        pendingTotal: 9870,
+      };
+      await render(page);
+      expect(host.textContent).toContain(name);
+      state.queryStates[path] = { isError: true };
+      await render(page);
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+        "unavailable"
+      );
+      expect(host.textContent).not.toContain(name);
+      expect(host.textContent).not.toContain("987");
+      expect(host.textContent).not.toContain("matching active flight requests");
+      expect(host.textContent).not.toContain(
+        "reimbursement items match the current scope"
+      );
+      expect(host.textContent).not.toContain(empty);
+      expect(host.textContent).not.toContain("Mark Complete");
+      expect(host.textContent).not.toContain("Mark Scheduled");
+      const exportButton = [...host.querySelectorAll("button")].find(n =>
+        n.textContent?.includes("Export CSV")
+      );
+      if (exportButton) expect(exportButton.disabled).toBe(true);
+      state.queryStates[path] = { isError: true, isFetching: true };
+      await render(page);
+      await click(retry);
+      expect(state.refetches).toEqual([]);
+      state.queryStates[path] = { isError: true };
+      await render(page);
+      await click(retry);
+      expect(state.refetches).toEqual([path]);
+      state.queryStates[path] = {};
+      await render(page);
+      expect(host.textContent).toContain(name);
+    }
+  );
+
+  it("distinguishes an unmatched flight HQ preset from an empty active queue and labels raw badges", async () => {
+    state.search = "attention=urgent";
+    state.data["flightRequests.adminList"] = [
+      flight(1),
+      flight(2, { status: "completed" }),
+    ];
+    await render(AdminFlightsPipeline);
+    expect(host.textContent).toContain(
+      "No active flight requests match the HQ attention preset and current filters."
+    );
+    expect(host.textContent).not.toContain("No active flight requests.");
+    expect(host.textContent).toContain("0 matching active flight requests");
+    expect(host.textContent).toContain("1 pending requests overall");
+    expect(host.textContent).toContain(
+      "Tab badges and pending counts are overall flight requests"
+    );
+    expect(
+      host.querySelector('[role="tab"][data-state="active"]')?.textContent
+    ).toContain("1");
+    state.data["flightRequests.adminList"] = [];
+    await render(AdminFlightsPipeline);
+    expect(host.textContent).toContain("No active flight requests.");
+    expect(host.textContent).not.toContain("No active flight requests match");
+  });
+
+  it("clears flight HQ, search and status scope, preserves other URL parts, and does not reapply on render or remount", async () => {
+    window.history.replaceState(
+      { retained: true },
+      "",
+      "/flights?attention=urgent&keep=yes#queue"
+    );
+    state.search = "attention=urgent&keep=yes";
+    state.data["flightRequests.adminList"] = [
+      flight(1, { ticketingDeadline: now }),
+      flight(2),
+    ];
+    await render(AdminFlightsPipeline);
+    const search = host.querySelector(
+      'input[placeholder^="Search client"]'
+    ) as HTMLInputElement;
+    await input(search, "not present");
+    expect(host.textContent).not.toContain("Flight-1");
+    await act(async () => {
+      (
+        host.querySelector('button[role="combobox"]') as HTMLButtonElement
+      ).click();
+    });
+    const queryOption = [...document.querySelectorAll('[role="option"]')].find(
+      n => n.textContent?.trim() === "Query"
+    );
+    expect(queryOption).toBeTruthy();
+    await act(async () => (queryOption as HTMLElement).click());
+    await click("Clear filters");
+    await render(AdminFlightsPipeline);
+    expect(search.value).toBe("");
+    expect(
+      host.querySelector('button[role="combobox"]')?.textContent
+    ).toContain("All Statuses");
+    expect(host.textContent).toContain("Flight-1");
+    expect(host.textContent).toContain("Flight-2");
+    expect(host.textContent).toContain("Normal flight view");
+    expect(state.navigations).toEqual([
+      {
+        to: "/flights?keep=yes#queue",
+        options: { replace: true, state: { retained: true } },
+      },
+    ]);
+    expect(window.location.search).toBe("?keep=yes");
+    await act(async () => root.render(null));
+    await render(AdminFlightsPipeline);
+    expect(host.textContent).toContain("Flight-2");
+    expect(host.textContent).not.toContain("HQ attention preset:");
+  });
+
+  it("labels reimbursement item totals separately from HQ matches and preserves ordinary follow-up-day semantics", async () => {
+    state.search = "attention=followup";
+    state.data["reimbursements.list"] = [
+      reimbursement(1, { nextFollowUpAt: "2026-12-01T11:59:00Z" }),
+      reimbursement(2, {
+        status: "awaiting_agent",
+        nextFollowUpAt: "2026-12-01T11:59:00Z",
+      }),
+      reimbursement(3, {
+        status: "awaiting_agent",
+        nextFollowUpAt: "2026-11-30T12:00:00Z",
+      }),
+      reimbursement(4, { status: "paid" }),
+    ];
+    await render(AdminReimbursements);
+    expect(host.textContent).toContain(
+      "Follow-ups due before now · pending or awaiting agent"
+    );
+    expect(host.textContent).toContain(
+      "Summary cards show overall reimbursement item counts and amounts"
+    );
+    expect(host.textContent).toContain(
+      "3 of 4 reimbursement items match the current scope"
+    );
+    expect(host.textContent).toContain("Supplier-1");
+    expect(host.textContent).toContain("Supplier-2");
+    await click("Awaiting agent · follow-up due before today");
+    expect(host.textContent).toContain(
+      "1 of 4 reimbursement items match the current scope"
+    );
+    expect(host.textContent).not.toContain("Supplier-1");
+    expect(host.textContent).not.toContain("Supplier-2");
+    expect(host.textContent).toContain("Supplier-3");
+  });
+
+  it("distinguishes zero HQ reimbursement matches from an empty successful list", async () => {
+    state.search = "attention=followup";
+    state.data["reimbursements.list"] = [reimbursement(1)];
+    await render(AdminReimbursements);
+    expect(host.textContent).toContain(
+      "No reimbursement items match the HQ attention preset and current filters."
+    );
+    expect(host.textContent).toContain(
+      "0 of 1 reimbursement items match the current scope"
+    );
+    state.data["reimbursements.list"] = [];
+    await render(AdminReimbursements);
+    expect(host.textContent).toContain("No reimbursement items yet.");
+    expect(host.textContent).not.toContain("No reimbursement items match");
+  });
+
+  it("clears reimbursement HQ preset and all ordinary refinements without reapplying the deep link", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/admin/reimbursements?attention=unassigned&keep=yes#items"
+    );
+    state.search = "attention=unassigned&keep=yes";
+    state.data["reimbursements.list"] = [
+      reimbursement(1),
+      reimbursement(2, { status: "paid", assignedToId: 3 }),
+    ];
+    await render(AdminReimbursements);
+    await click("Pending");
+    await click("Late only");
+    await input(
+      host.querySelector(
+        'input[aria-label="Search reimbursements by client name"]'
+      ) as HTMLInputElement,
+      "missing"
+    );
+    await input(
+      host.querySelector('input[placeholder="Min £"]') as HTMLInputElement,
+      "20"
+    );
+    await input(
+      host.querySelector('input[placeholder="Max £"]') as HTMLInputElement,
+      "30"
+    );
+    await input(host.querySelector("select") as HTMLSelectElement, "newest");
+    await input(host.querySelectorAll("select")[1], "jlt");
+    await act(async () =>
+      (host.querySelector('[role="combobox"]') as HTMLElement).click()
+    );
+    const agent = [...document.querySelectorAll("[cmdk-item]")].find(
+      n => n.textContent?.trim() === "Agent One"
+    );
+    expect(agent).toBeTruthy();
+    await act(async () => (agent as HTMLElement).click());
+    await click("Clear filters");
+    await render(AdminReimbursements);
+    expect(host.textContent).toContain("Normal reimbursement view");
+    expect(host.textContent).toContain(
+      "2 of 2 reimbursement items match the current scope"
+    );
+    expect(host.textContent).toContain("Supplier-2");
+    expect(
+      host
+        .querySelector(
+          'input[aria-label="Search reimbursements by client name"]'
+        )
+        ?.getAttribute("value")
+    ).toBe("");
+    expect(
+      (host.querySelector('input[placeholder="Min £"]') as HTMLInputElement)
+        .value
+    ).toBe("");
+    expect(
+      (host.querySelector('input[placeholder="Max £"]') as HTMLInputElement)
+        .value
+    ).toBe("");
+    expect(host.querySelector("select")?.value).toBe("oldest");
+    expect(host.querySelectorAll("select")[1].value).toBe("all");
+    expect(host.querySelector('[role="combobox"]')?.textContent).toContain(
+      "All agents"
+    );
+    expect(
+      host.querySelector("[aria-pressed]")?.getAttribute("aria-pressed")
+    ).toBe("false");
+    expect(state.navigations[0]).toMatchObject({
+      to: "/admin/reimbursements?keep=yes#items",
+      options: { replace: true },
+    });
+    await act(async () => root.render(null));
+    await render(AdminReimbursements);
+    expect(host.textContent).toContain("Supplier-2");
+    expect(host.textContent).not.toContain("HQ attention preset:");
+  });
+
+  it.each(["urgent", "unassigned"])(
+    "clears amendment %s preset, pending stage and every ordinary filter without reapplying",
+    async preset => {
+      window.history.replaceState(
+        null,
+        "",
+        `/amendments?attention=${preset}&keep=yes#requests`
+      );
+      state.search = `attention=${preset}&keep=yes`;
+      state.data["amendments.all"] = [
+        amendment(1, "2026-12-02T12:00:00Z", {
+          agentId: 7,
+          agentName: "Agent Seven",
+        }),
+        amendment(2, "2026-12-10T12:00:00Z", {
+          pipelineStage: "Actioned",
+          assignedToId: 3,
+        }),
+      ];
+      await render(AdminAmendments);
+      expect(host.textContent).toContain(
+        "Overall before filters: 1 pending, 1 actioned amendments"
+      );
+      expect(host.textContent).toContain("1 of 2 amendments shown");
+      expect(host.textContent).toContain(
+        "Section badges count matching amendments"
+      );
+      const control = (suffix: string) =>
+        host.querySelector(`[id$="-${suffix}"]`) as HTMLSelectElement;
+      expect(control("stage").value).toBe("pending");
+      await input(host.querySelector("input")!, "missing");
+      await input(control("agent"), "7");
+      await input(control("assignee"), "unassigned");
+      await input(control("departure"), "today");
+      await input(control("sort"), "submitted_newest");
+      await click("Clear filters");
+      await render(AdminAmendments);
+      expect(control("stage").value).toBe("all");
+      expect(control("agent").value).toBe("all");
+      expect(control("assignee").value).toBe("all");
+      expect(control("departure").value).toBe("all");
+      expect(control("sort").value).toBe("departure_soonest");
+      expect(host.querySelector("input")?.value).toBe("");
+      expect(host.querySelectorAll("[data-amendment-id]")).toHaveLength(2);
+      expect(host.textContent).toContain("Normal amendment view");
+      expect(state.navigations[0]).toMatchObject({
+        to: "/amendments?keep=yes#requests",
+        options: { replace: true },
+      });
+      await act(async () => root.render(null));
+      await render(AdminAmendments);
+      expect(host.querySelectorAll("[data-amendment-id]")).toHaveLength(2);
+      expect(control("stage").value).toBe("all");
+      expect(host.textContent).not.toContain("HQ attention preset:");
+    }
+  );
+
+  it("keeps the urgent amendment preset when ordinary fields return to defaults, then explicitly clears the full scope", async () => {
+    window.history.replaceState(
+      { retained: true },
+      "",
+      "/amendments?attention=urgent&keep=yes#requests"
+    );
+    state.search = "attention=urgent&keep=yes";
+    state.data["amendments.all"] = [
+      amendment(1, "2026-12-02T12:00:00Z"),
+      amendment(2, "2026-12-10T12:00:00Z"),
+    ];
+    await render(AdminAmendments);
+    const stage = host.querySelector('[id$="-stage"]') as HTMLSelectElement;
+    expect(stage.value).toBe("pending");
+    await input(stage, "all");
+    expect(stage.value).toBe("all");
+    expect(host.textContent).toContain("HQ attention preset: outstanding");
+    expect(host.querySelectorAll("[data-amendment-id]")).toHaveLength(1);
+    expect(host.querySelector('[data-amendment-id="2"]')).toBeNull();
+    expect(state.navigations).toEqual([]);
+    expect(window.location.search).toBe("?attention=urgent&keep=yes");
+    const clear = [...host.querySelectorAll("button")].find(
+      n => n.textContent?.trim() === "Clear filters"
+    );
+    expect(clear?.disabled).toBe(false);
+    await click("Clear filters");
+    await render(AdminAmendments);
+    expect(host.querySelectorAll("[data-amendment-id]")).toHaveLength(2);
+    expect(host.textContent).toContain("Normal amendment view");
+    expect(state.navigations).toEqual([
+      {
+        to: "/amendments?keep=yes#requests",
+        options: { replace: true, state: { retained: true } },
+      },
+    ]);
+    await act(async () => root.render(null));
+    await render(AdminAmendments);
+    expect(host.querySelectorAll("[data-amendment-id]")).toHaveLength(2);
+    expect(host.textContent).not.toContain("HQ attention preset:");
   });
 });
 

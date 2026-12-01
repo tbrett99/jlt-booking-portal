@@ -4,6 +4,7 @@ import type {
   HqMoneyCoverage,
   HqReportTotals,
 } from "@shared/management-hq-report";
+import { HQ_PORTAL_SECTIONS } from "@shared/management-hq-portal-overview";
 import type {
   HqPortalOverviewResult,
   HqPortalSection,
@@ -17,7 +18,7 @@ import {
   type HqTargetMetric,
   type HqTargetRational,
 } from "@shared/management-hq-targets";
-import { HQ_TARGET_LABELS } from "./HqTargetEditor";
+import { staffWorkLondonDate } from "@shared/staff-workload-periods";
 import { Button } from "@/components/ui/button";
 import { Link } from "wouter";
 import { HqNeedsAttention } from "./HqNeedsAttention";
@@ -51,6 +52,8 @@ export interface HqBusinessOverviewProps {
   priorError?: unknown;
   compare?: boolean;
   onCompare?: () => void;
+  /** Optional explicit clock for deterministic London-calendar period labels. */
+  now?: Date | string;
 }
 export const HQ_PORTAL_UNAVAILABLE: Record<HqPortalSection, string> = {
   workload:
@@ -164,17 +167,35 @@ function Metric({
   value,
   note,
   children,
+  compact,
+  detailsNote,
 }: {
   label: string;
   value: ReactNode;
   note?: string;
+  detailsNote?: string;
+  compact?: boolean;
   children?: ReactNode;
 }) {
   return (
-    <div className="min-w-0 rounded-lg border border-border bg-background/60 p-4">
+    <div
+      className={
+        compact
+          ? "min-w-0"
+          : "min-w-0 rounded-lg border border-border bg-background/60 p-4"
+      }
+    >
       <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
       <dd className="mt-2 text-xl font-semibold tabular-nums">{value}</dd>
       {note && <p className="mt-1 text-xs text-muted-foreground">{note}</p>}
+      {detailsNote && (
+        <details className="mt-2 text-xs text-muted-foreground">
+          <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+            Definition and coverage
+          </summary>
+          <p className="mt-1">{detailsNote}</p>
+        </details>
+      )}
       {children}
     </div>
   );
@@ -183,11 +204,28 @@ function Section({
   title,
   children,
   action,
+  disclosure = false,
 }: {
   title: string;
   children: ReactNode;
   action?: ReactNode;
+  disclosure?: boolean;
 }) {
+  if (disclosure)
+    return (
+      <details
+        className="min-w-0 rounded-xl border border-border bg-card p-5"
+        data-overview-detail={title}
+      >
+        <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+          <h2 className="inline text-lg font-semibold">{title}</h2>
+        </summary>
+        <div className="mt-4">
+          {action && <div className="mb-4">{action}</div>}
+          {children}
+        </div>
+      </details>
+    );
   return (
     <section className="min-w-0 rounded-xl border border-border bg-card p-5">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -253,13 +291,15 @@ function Target({
   return (
     <p className="mt-2 border-t pt-2 text-xs text-muted-foreground">
       {month ? "Monthly" : "Annual"} target:{" "}
-      {target == null
-        ? "Unset"
-        : isMoney
-          ? hqOverviewMoney(String(target))
-          : metric === "grossMarginPct"
-            ? `${target}%`
-            : count(Number(target))}
+      {!plan
+        ? "Unavailable"
+        : target == null
+          ? "Target not set"
+          : isMoney
+            ? hqOverviewMoney(String(target))
+            : metric === "grossMarginPct"
+              ? `${target}%`
+              : count(Number(target))}
       {delta && <span className="mt-1 block">{delta}</span>}
       {target != null && actual == null && (
         <span className="mt-1 block">Exact target comparison unavailable.</span>
@@ -336,6 +376,7 @@ export function HqBusinessOverview({
   priorError,
   compare,
   onCompare,
+  now = new Date(),
 }: HqBusinessOverviewProps) {
   const report =
     !isLoading &&
@@ -398,6 +439,38 @@ export function HqBusinessOverview({
         timeZone: "UTC",
       })
     : `${year} annual view`;
+  const unavailableSupporting = HQ_PORTAL_SECTIONS.filter(section => {
+    const state = portal[section];
+    return (
+      state?.isLoading ||
+      state?.error ||
+      state?.data?.status !== "available" ||
+      state.data.section !== section ||
+      (state.data.section === "income" && !state.data.data.available)
+    );
+  });
+  const clock = new Date(now);
+  const londonDate = Number.isFinite(clock.getTime())
+    ? staffWorkLondonDate(clock)
+    : null;
+  const periodStart = `${year}-${String(month ?? 1).padStart(2, "0")}-01`;
+  const periodEnd =
+    month === 12 || !month
+      ? `${year + 1}-01-01`
+      : `${year}-${String(month + 1).padStart(2, "0")}-01`;
+  const periodStatus = !londonDate
+    ? "unknown"
+    : periodStart > londonDate
+      ? "future"
+      : periodEnd <= londonDate
+        ? "completed"
+        : "open";
+  const targetProgress =
+    periodStatus === "future"
+      ? "Selected calendar period has not started · pace not assessed."
+      : periodStatus === "completed"
+        ? `Completed calendar ${month ? "month" : "year"} · actuals against full-period targets.`
+        : `Progress toward full-${month ? "month" : "year"} goal — pace not assessed.`;
   return (
     <div className="space-y-6" aria-label="HQ business overview">
       <header className="flex flex-col justify-between gap-4 sm:flex-row">
@@ -426,22 +499,6 @@ export function HqBusinessOverview({
           </Button>
         </div>
       </header>
-      <HqNeedsAttention
-        input={{
-          year,
-          month,
-          now: new Date(),
-          data,
-          isLoading,
-          error,
-          plan,
-          targetsLoading,
-          targetsError,
-          portal,
-        }}
-        onRetry={onRefresh}
-        isRefreshing={isRefreshing}
-      />
       {isLoading && (
         <p role="status">
           Loading commercial summary… Other sections load independently.
@@ -452,27 +509,6 @@ export function HqBusinessOverview({
           We could not load the commercial summary. Refresh overview to retry.
         </p>
       )}
-      <div
-        id="hq-targets"
-        className="scroll-mt-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
-      >
-        <p>
-          {targetsLoading
-            ? "Loading saved targets…"
-            : targetsError
-              ? "Saved targets unavailable. No suggested targets have been substituted."
-              : selectedPlan
-                ? selectedPlan.revision === null
-                  ? "No saved targets. Manually enter a plan using Edit targets."
-                  : `Saved targets · revision ${selectedPlan.revision} · ${selectedPlan.updatedAt ? new Date(selectedPlan.updatedAt).toLocaleString() : "date unavailable"}`
-                : "Saved targets unavailable."}
-        </p>
-        {onCompare && (
-          <Button variant="ghost" onClick={onCompare} disabled={compare}>
-            Compare with {year - 1}
-          </Button>
-        )}
-      </div>
       <Section
         title="Commercial performance"
         action={
@@ -491,8 +527,15 @@ export function HqBusinessOverview({
               className="mb-4 space-y-2 rounded border p-3 text-sm"
               aria-label="Commercial source freshness"
             >
-              <p className="text-base font-semibold">
-                Last Orbit update: {stamp(lastOrbitUpdate)}
+              <p className="font-medium">
+                {hasOrbitObservation
+                  ? "Source observed as of"
+                  : "Source observation cutoff unavailable · publication"}
+                : {stamp(lastOrbitUpdate)}
+                <span className="font-normal text-muted-foreground">
+                  {" "}
+                  · {hqOverviewSourceAge(report.sourceAgeSeconds)}
+                </span>
               </p>
               {data?.updateState === "updating" && (
                 <p role="status" className="text-muted-foreground">
@@ -510,12 +553,6 @@ export function HqBusinessOverview({
                   update.
                 </p>
               )}
-              <p>
-                {hqOverviewSourceAge(report.sourceAgeSeconds)} ·{" "}
-                {hasOrbitObservation
-                  ? "Latest source observation"
-                  : "Source publication"}
-              </p>
               <p
                 className={
                   report.stale || data?.updateState === "attention"
@@ -531,19 +568,31 @@ export function HqBusinessOverview({
                       ? "Orbit data is within its expected update window."
                       : "We cannot confirm how current the Orbit data is."}
               </p>
-              <p className="text-xs text-muted-foreground">
-                Orbit publication: {stamp(report.publishedAt)} · source
-                observations: {stamp(report.sourceObservationWindow?.from)} to{" "}
-                {stamp(report.sourceObservationWindow?.to)}. Portal sections
-                update separately.
-              </p>
-              <p>
-                Selected-period pending: {count(report.cohorts.pendingCount)} ·
-                cancelled: {count(report.cohorts.cancelledCount)} · exceptions:{" "}
-                {count(report.cohorts.exceptionCount)}. Eligible registered
-                pending bookings are also included in the active booking count;
-                do not add them again.
-              </p>
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+                  Source details and booking scope
+                </summary>
+                <p className="mt-2">
+                  Last Orbit update: {stamp(lastOrbitUpdate)} ·{" "}
+                  {hqOverviewSourceAge(report.sourceAgeSeconds)} ·{" "}
+                  {hasOrbitObservation
+                    ? "Latest source observation"
+                    : "Source publication"}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Orbit publication: {stamp(report.publishedAt)} · source
+                  observations: {stamp(report.sourceObservationWindow?.from)} to{" "}
+                  {stamp(report.sourceObservationWindow?.to)}. Portal sections
+                  update separately.
+                </p>
+                <p>
+                  Selected-period pending: {count(report.cohorts.pendingCount)}{" "}
+                  · cancelled: {count(report.cohorts.cancelledCount)} ·
+                  exceptions: {count(report.cohorts.exceptionCount)}. Eligible
+                  registered pending bookings are also included in the active
+                  booking count; do not add them again.
+                </p>
+              </details>
             </div>
             {(incompleteFinancials(totals?.grossSales) ||
               incompleteFinancials(totals?.grossProfit)) && (
@@ -555,19 +604,43 @@ export function HqBusinessOverview({
                   Partial financial totals — not full sales or profit
                 </p>
                 <p>
-                  Some bookings have missing or estimated financial data in the
-                  Orbit feed. Sales amounts or complete cost and profit data may
-                  be unavailable. Totals include only available amounts; missing
-                  amounts are not treated as £0. Sales cover eligible active
-                  bookings; profit covers eligible confirmed bookings only.
+                  Incomplete coverage — cannot assess target progress reliably.
+                  Missing amounts are not zero.
                 </p>
+                <details className="mt-1 text-xs">
+                  <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+                    Financial coverage details
+                  </summary>
+                  <p className="mt-2">
+                    Some bookings have missing or estimated financial data in
+                    the Orbit feed. Sales amounts or complete cost and profit
+                    data may be unavailable. Totals include only available
+                    amounts; missing amounts are not treated as £0. Sales cover
+                    eligible active bookings; profit covers eligible confirmed
+                    bookings only.
+                  </p>
+                </details>
               </div>
             )}
-            <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <p
+              className="mb-3 text-sm font-medium"
+              aria-label="Target progress basis"
+            >
+              {targetProgress}
+            </p>
+            <p className="mb-3 text-xs text-muted-foreground">
+              Recorded results for the full selected calendar period at the
+              source cutoff above — not an elapsed-to-date report or forecast.
+            </p>
+            <dl
+              className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+              aria-label="Commercial headline"
+            >
               <Metric
                 label={financialLabel("Gross sales", totals?.grossSales)}
                 value={covered(totals?.grossSales)}
-                note={coverageNote(totals?.grossSales)}
+                note="Travel booking value · eligible active registered bookings"
+                detailsNote={coverageNote(totals?.grossSales)}
               >
                 {targets(
                   "grossSales",
@@ -589,7 +662,8 @@ export function HqBusinessOverview({
                   totals?.grossProfit
                 )}
                 value={covered(totals?.grossProfit)}
-                note={`${coverageNote(totals?.grossProfit)} Booking gross profit is not JLT retained income or business profit.`}
+                note="Confirmed bookings only · not JLT income or business profit"
+                detailsNote={`${coverageNote(totals?.grossProfit)} Booking gross profit is not JLT retained income or business profit.`}
               >
                 {targets(
                   "grossProfit",
@@ -597,120 +671,196 @@ export function HqBusinessOverview({
                     ? totals?.grossProfit.knownSum
                     : null
                 )}
-              </Metric>
-              <Metric
-                label="Gross margin"
-                value={
-                  rate ? `${formatHqTargetRational(rate)}%` : "Unavailable"
-                }
-                note={`Weighted by booking value: profit divided by sales for confirmed bookings with both figures available · ${count(totals?.weightedMargin.coveredCount)} bookings covered, not all active sales.${completeMargin(totals) ? "" : " Incomplete margin coverage; exact target comparison unavailable."}`}
-              >
-                {targets(
-                  "grossMarginPct",
-                  completeMargin(totals) ? rate : null
-                )}
-              </Metric>
-              <Metric
-                label="Average booking value"
-                value={hqOverviewMoney(abv)}
-                note={abvNote}
-              >
-                {targets("averageBookingValue")}
+                <dl className="mt-3 border-t pt-3">
+                  <Metric
+                    compact
+                    label="Gross margin"
+                    value={
+                      rate ? `${formatHqTargetRational(rate)}%` : "Unavailable"
+                    }
+                    note={
+                      completeMargin(totals)
+                        ? "Matching confirmed-booking margin"
+                        : "Matching confirmed-booking margin · incomplete coverage"
+                    }
+                    detailsNote={`Weighted by booking value: profit divided by sales for confirmed bookings with both figures available · ${count(totals?.weightedMargin.coveredCount)} bookings covered, not all active sales.${completeMargin(totals) ? "" : " Incomplete margin coverage; exact target comparison unavailable."}`}
+                  >
+                    {targets(
+                      "grossMarginPct",
+                      completeMargin(totals) ? rate : null
+                    )}
+                  </Metric>
+                </dl>
               </Metric>
               <Metric
                 label="Agents assigned to active bookings"
                 value={count(data?.provisionalActiveBookingOwnerCount)}
-                note="Provisional count of current booking owners, not verified original sellers. Each agent is counted once."
+                note="Provisional current owners · not verified sellers"
+                detailsNote="Provisional count of current booking owners, not verified original sellers. Each agent is counted once."
               >
                 {targets(
                   "bookingAgents",
                   data?.provisionalActiveBookingOwnerCount
                 )}
               </Metric>
+            </dl>
+            <dl
+              className="mt-4 border-t pt-3"
+              aria-label="Commercial supporting driver"
+            >
               <Metric
-                label="Agents who quoted or booked"
-                value="Unavailable"
-                note="Not supplied: the Orbit feed does not include quote activity, so this combined count is unavailable."
+                compact
+                label="Average booking value"
+                value={hqOverviewMoney(abv)}
+                note={abvNote}
               >
-                {targets("activeAgents")}
+                {targets("averageBookingValue", abv)}
               </Metric>
             </dl>
-            <div className="mt-5 overflow-x-auto">
-              <table className="w-full min-w-[520px] text-left text-sm">
-                <caption className="mb-3 text-left font-medium">
-                  Monthly commercial trend · available amounts only; incomplete
-                  coverage means partial totals
-                </caption>
-                <thead className="border-b text-xs text-muted-foreground">
-                  <tr>
-                    <th className="p-2" scope="col">
-                      Month
-                    </th>
-                    <th className="p-2" scope="col">
-                      Gross sales
-                    </th>
-                    <th className="p-2" scope="col">
-                      Booking gross profit
-                    </th>
-                    <th className="p-2" scope="col">
-                      Bookings
-                    </th>
-                    <th className="p-2" scope="col">
-                      Sales target
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {report.monthly.map(row => (
-                    <tr className="border-b last:border-0" key={row.month}>
-                      <th scope="row" className="p-2 font-normal">
-                        {new Date(
-                          Date.UTC(year, row.month - 1, 1)
-                        ).toLocaleString("en-GB", {
-                          month: "short",
-                          timeZone: "UTC",
-                        })}
+            <details
+              className="mt-5"
+              data-overview-detail="Monthly commercial trend"
+            >
+              <summary className="cursor-pointer rounded text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+                Monthly commercial detail
+              </summary>
+              <div className="mt-5 overflow-x-auto">
+                <table className="w-full min-w-[520px] text-left text-sm">
+                  <caption className="mb-3 text-left font-medium">
+                    Monthly commercial trend · available amounts only;
+                    incomplete coverage means partial totals
+                  </caption>
+                  <thead className="border-b text-xs text-muted-foreground">
+                    <tr>
+                      <th className="p-2" scope="col">
+                        Month
                       </th>
-                      <td className="p-2 tabular-nums">
-                        {covered(row.totals.grossSales)}
-                        <span className="block text-xs text-muted-foreground">
-                          {coverageNote(row.totals.grossSales)}
-                        </span>
-                      </td>
-                      <td className="p-2 tabular-nums">
-                        {covered(row.totals.grossProfit)}
-                        <span className="block text-xs text-muted-foreground">
-                          {coverageNote(row.totals.grossProfit)}
-                        </span>
-                      </td>
-                      <td className="p-2 tabular-nums">
-                        {count(row.totals.bookingCount)}
-                      </td>
-                      <td className="p-2 tabular-nums">
-                        {selectedPlan?.months[row.month - 1]?.grossSales == null
-                          ? "Unset"
-                          : hqOverviewMoney(
-                              selectedPlan.months[row.month - 1].grossSales
-                            )}
-                      </td>
+                      <th className="p-2" scope="col">
+                        Gross sales
+                      </th>
+                      <th className="p-2" scope="col">
+                        Booking gross profit
+                      </th>
+                      <th className="p-2" scope="col">
+                        Bookings
+                      </th>
+                      <th className="p-2" scope="col">
+                        Sales target
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {report.monthly.map(row => (
+                      <tr className="border-b last:border-0" key={row.month}>
+                        <th scope="row" className="p-2 font-normal">
+                          {new Date(
+                            Date.UTC(year, row.month - 1, 1)
+                          ).toLocaleString("en-GB", {
+                            month: "short",
+                            timeZone: "UTC",
+                          })}
+                        </th>
+                        <td className="p-2 tabular-nums">
+                          {covered(row.totals.grossSales)}
+                          <span className="block text-xs text-muted-foreground">
+                            {coverageNote(row.totals.grossSales)}
+                          </span>
+                        </td>
+                        <td className="p-2 tabular-nums">
+                          {covered(row.totals.grossProfit)}
+                          <span className="block text-xs text-muted-foreground">
+                            {coverageNote(row.totals.grossProfit)}
+                          </span>
+                        </td>
+                        <td className="p-2 tabular-nums">
+                          {count(row.totals.bookingCount)}
+                        </td>
+                        <td className="p-2 tabular-nums">
+                          {selectedPlan?.months[row.month - 1]?.grossSales ==
+                          null
+                            ? "Unset"
+                            : hqOverviewMoney(
+                                selectedPlan.months[row.month - 1].grossSales
+                              )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
           </>
         )}
+        <div
+          id="hq-targets"
+          className="mt-5 scroll-mt-6 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm"
+        >
+          {(targetsLoading ||
+            targetsError ||
+            !selectedPlan ||
+            selectedPlan.revision === null) && (
+            <p role="status" className="w-full text-xs text-muted-foreground">
+              {targetsLoading
+                ? "Loading saved targets…"
+                : targetsError || !selectedPlan
+                  ? "Saved targets unavailable — target progress cannot be assessed."
+                  : "No saved targets — target progress cannot be assessed."}
+            </p>
+          )}
+          <details>
+            <summary className="cursor-pointer rounded font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+              Saved targets and definitions
+            </summary>
+            <p className="mt-2 text-xs text-muted-foreground">
+              {targetsLoading
+                ? "Loading saved targets…"
+                : targetsError
+                  ? "Saved targets unavailable. No suggested targets have been substituted."
+                  : selectedPlan
+                    ? selectedPlan.revision === null
+                      ? "No saved targets. Manually enter a plan using Edit targets."
+                      : `Saved targets · revision ${selectedPlan.revision} · ${selectedPlan.updatedAt ? new Date(selectedPlan.updatedAt).toLocaleString() : "date unavailable"}`
+                    : "Saved targets unavailable."}
+            </p>
+            <p className="mt-2 max-w-3xl text-xs text-muted-foreground">
+              Targets are for the full selected calendar month or year, never
+              prorated. Sales and booking counts include eligible active
+              registered pending bookings; profit and its matching margin use
+              the narrower confirmed-booking population. Agents assigned to
+              active bookings are provisional current owners, not verified
+              original sellers.
+            </p>
+            <p className="mt-2 max-w-3xl text-xs text-muted-foreground">
+              Agents who quoted or booked: unavailable because the Orbit feed
+              does not include quote activity. The active-agent target has no
+              supported comparable actual. Its quoted-or-booked /
+              monthly-average basis is not an annual distinct count of
+              provisional owners or memberships. No replacement count is
+              inferred.
+            </p>
+            {targets("activeAgents")}
+          </details>
+          {onCompare && (
+            <Button variant="ghost" onClick={onCompare} disabled={compare}>
+              Show full {year - 1} calendar period
+            </Button>
+          )}
+        </div>
         {compare && (
           <div
             className="mt-4 rounded border p-3 text-sm"
             aria-label="Prior year comparison"
           >
+            <p className="mb-3 font-medium">
+              Full same calendar {month ? "month" : "year"} in {year - 1} — not
+              an elapsed-to-date comparison. No percentage change is assessed.
+            </p>
             {priorLoading ? (
-              <p role="status">Loading comparable {year - 1} period…</p>
+              <p role="status">Loading full {year - 1} calendar period…</p>
             ) : !priorReport || !report ? (
               <p>
-                Comparable prior-year summary unavailable. No difference has
-                been invented.
+                Full prior-year calendar-period summary unavailable. No
+                difference has been invented.
               </p>
             ) : (
               <dl className="grid gap-3 sm:grid-cols-3">
@@ -739,9 +889,38 @@ export function HqBusinessOverview({
           </div>
         )}
       </Section>
-      <div className="grid gap-6 lg:grid-cols-2">
+      <HqNeedsAttention
+        input={{
+          year,
+          month,
+          now,
+          data,
+          isLoading,
+          error,
+          plan,
+          targetsLoading,
+          targetsError,
+          portal,
+        }}
+        onRetry={onRefresh}
+        isRefreshing={isRefreshing}
+      />
+      <h2 className="text-xl font-semibold">Explore the detail</h2>
+      {unavailableSupporting.length > 0 && (
+        <p role="status" className="text-sm text-amber-800 dark:text-amber-300">
+          Supporting summaries have loading or unavailable sections:{" "}
+          {unavailableSupporting.join(", ")}. Open the sections for details;
+          missing values are not zero.
+        </p>
+      )}
+      <p className="text-sm text-muted-foreground">
+        Period results and current positions are labelled separately. Open a
+        section to review all supporting figures.
+      </p>
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         <Section
           title="Money and membership"
+          disclosure
           action={link("/crm/memberships", "Memberships")}
         >
           <h3 className="mb-3 text-sm font-medium">
@@ -817,7 +996,7 @@ export function HqBusinessOverview({
             )}
           </PortalSection>
         </Section>
-        <Section title="People and growth">
+        <Section title="People and growth" disclosure>
           <div className="mb-3 flex items-center justify-between">
             <h3 className="text-sm font-medium">
               Recruitment · selected-period recorded events
@@ -888,7 +1067,7 @@ export function HqBusinessOverview({
           </PortalSection>
         </Section>
       </div>
-      <Section title="Operational pressure now">
+      <Section title="Operational pressure now" disclosure>
         <div className="grid gap-6 lg:grid-cols-2">
           <div>
             <h3 className="mb-3 text-sm font-medium">
@@ -1007,7 +1186,7 @@ export function HqBusinessOverview({
           <HqOperationalTrends state={portal.workload} />
         </div>
       </Section>
-      <Section title="Data checks and call follow-up">
+      <Section title="Data checks and call follow-up" disclosure>
         <ul className="space-y-3 text-sm">
           {report && (
             <>

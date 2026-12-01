@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
-import { Link, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -18,12 +18,26 @@ export default function AdminAmendments() {
   const query = trpc.amendments.all.useQuery(undefined, { staleTime: 60000, refetchOnMount: "always", refetchOnWindowFocus: true });
   const [filters, setFilters] = useState<Filters>(() => ({ ...DEFAULT_AMENDMENT_FILTERS }));
   const routeSearch = useSearch();
+  const [location, navigate] = useLocation();
   const [attention, setAttention] = useState(() => hqAttentionParam(routeSearch, HQ_AMENDMENT_ATTENTION));
   useEffect(() => {
     const preset = hqAttentionParam(routeSearch, HQ_AMENDMENT_ATTENTION);
     setAttention(preset);
     setFilters({ ...DEFAULT_AMENDMENT_FILTERS, ...(preset ? { stage: "pending" as const } : {}), ...(preset === "unassigned" ? { assignee: "unassigned" } : {}) });
   }, [routeSearch]);
+  const clearFilters = () => {
+    setFilters({ ...DEFAULT_AMENDMENT_FILTERS });
+    setAttention(null);
+    const params = new URLSearchParams(routeSearch);
+    if (params.has("attention")) {
+      params.delete("attention");
+      const search = params.toString();
+      navigate(
+        `${location}${search ? `?${search}` : ""}${window.location.hash}`,
+        { replace: true, state: window.history.state }
+      );
+    }
+  };
   const now = useAmendmentFilterClock();
   // Never expose stale records or interpret a query failure as an empty work queue.
   const amendments = useMemo(() => query.isError ? [] : (query.data ?? []).filter(a => !a.isReimbursementDoc), [query.data, query.isError]);
@@ -85,14 +99,15 @@ export default function AdminAmendments() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h1 className="text-2xl font-bold">Amendments</h1><p className="text-sm text-muted-foreground">{query.isError ? "Amendments unavailable" : `${totalPending} pending, ${totalActioned} actioned${totalRejected ? `, ${totalRejected} rejected` : ""}`}</p></div>
+        <div><h1 className="text-2xl font-bold">Amendments</h1><p className="text-sm text-muted-foreground">{query.isError ? "Amendments unavailable" : query.isLoading ? "Loading amendments" : `Overall before filters: ${totalPending} pending, ${totalActioned} actioned${totalRejected ? `, ${totalRejected} rejected` : ""} amendments`}</p></div>
         <Link href="/amendments/pipeline"><Button style={{ background: "#70FFE8", color: "#414141" }} className="gap-1.5 text-sm">Amendment Pipeline <ArrowRight size={14} /></Button></Link>
       </div>
       {query.isLoading ? <div className="flex justify-center py-12" role="status"><Loader2 className="animate-spin h-8 w-8 text-[#02BFAE]" /><span className="sr-only">Loading amendments</span></div> : query.isError ? (
         <Card><CardContent className="py-8 text-center space-y-3"><p role="alert">Could not load amendments. No amendment records are being shown.</p><Button variant="outline" onClick={() => query.refetch()}>Retry amendments</Button></CardContent></Card>
       ) : <>
-        {attention === "urgent" && <p className="text-sm" role="status">HQ urgent view: outstanding departures today through 7 days ahead, inclusive (London). <Button size="sm" variant="ghost" onClick={() => setAttention(null)}>Clear HQ urgent view</Button></p>}
-        <AmendmentListFilters filters={filters} onChange={setFilters} rows={amendments} currentUserId={user?.id} matchedCount={visible.length} totalCount={amendments.length} />
+        <p className="text-sm" role="status">{attention === "urgent" ? "HQ attention preset: outstanding departures today through 7 days ahead, inclusive (London). Ordinary filters below further narrow this preset. Clear filters also removes the preset and its initial pending-stage selection." : attention === "unassigned" ? "Opened with HQ attention preset: unassigned pending amendments. Stage and assignment selections below control the current scope. Clear filters also removes the preset and its initial selections." : "Normal amendment view: no HQ attention preset applied."}</p>
+        <AmendmentListFilters filters={filters} onChange={setFilters} onClear={clearFilters} hasExternalFilters={!!attention} rows={amendments} currentUserId={user?.id} matchedCount={visible.length} totalCount={amendments.length} />
+        <p className="text-xs text-muted-foreground">Section badges count matching amendments after all applied filters, not the overall counts above.</p>
         {!visible.length ? <Card><CardContent className="py-10 text-center text-muted-foreground"><p className="font-medium">{amendments.length ? "No amendments match these filters" : "No amendments yet"}</p><p className="text-sm mt-1">{amendments.length ? "Adjust or clear the filters to see other requests." : "New requests will appear here."}</p></CardContent></Card> : <>
           {(filters.stage === "all" || filters.stage === "pending" || filters.stage === "To Do" || filters.stage === "In Progress") && <Card><CardHeader><CardTitle className="text-base flex items-center gap-2"><Clock size={16} className="text-amber-600" />Pending Amendments <Badge variant="outline">{pending.length}</Badge></CardTitle></CardHeader><CardContent><div className="space-y-3">{pending.length ? pending.map(a => rowCard(a, "pending")) : <p className="text-sm text-muted-foreground py-4">No pending amendments match these filters</p>}</div></CardContent></Card>}
           {(filters.stage === "all" || filters.stage === "Actioned") && <Card><CardHeader><CardTitle className="text-base flex items-center gap-2"><CheckCircle size={16} className="text-emerald-600" />Actioned Amendments <Badge variant="outline">{actioned.length}</Badge></CardTitle></CardHeader><CardContent><div className="space-y-3">{actioned.length ? actioned.map(a => rowCard(a, "actioned")) : <p className="text-sm text-muted-foreground py-4">No actioned amendments match these filters</p>}</div></CardContent></Card>}

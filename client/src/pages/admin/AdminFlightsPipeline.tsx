@@ -26,7 +26,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Plane, Loader2, Search, AlertTriangle, Clock, CheckCircle2, Trash2, TrendingUp } from "lucide-react";
 import { format, differenceInHours } from "date-fns";
 import { toast } from "sonner";
-import { Link, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { HQ_FLIGHT_ATTENTION, hqAttentionParam, hqUrgentFlight } from "@shared/management-hq-attention-links";
 
 type FlightStatus = "pending" | "ticketed" | "cancelled" | "query" | "completed" | "price_increase_pending";
@@ -81,6 +81,7 @@ export default function AdminFlightsPipeline() {
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const routeSearch = useSearch();
+  const [location, navigate] = useLocation();
   const [attention, setAttention] = useState(() => hqAttentionParam(routeSearch, HQ_FLIGHT_ATTENTION));
   const [tab, setTab] = useState("active");
   useEffect(() => {
@@ -88,14 +89,37 @@ export default function AdminFlightsPipeline() {
     setSearch(""); setFilterStatus("all"); setTab("active");
   }, [routeSearch]);
 
+  const clearFilters = () => {
+    setAttention(null);
+    setSearch("");
+    setFilterStatus("all");
+    const params = new URLSearchParams(routeSearch);
+    if (params.has("attention")) {
+      params.delete("attention");
+      const search = params.toString();
+      navigate(
+        `${location}${search ? `?${search}` : ""}${window.location.hash}`,
+        { replace: true, state: window.history.state }
+      );
+    }
+  };
+
   // Query dialog state
   const [queryDialogOpen, setQueryDialogOpen] = useState(false);
   const [queryTargetId, setQueryTargetId] = useState<number | null>(null);
   const [queryMessage, setQueryMessage] = useState("");
 
-  const { data: requests, isLoading } = trpc.flightRequests.adminList.useQuery(undefined, {
+  const query = trpc.flightRequests.adminList.useQuery(undefined, {
     staleTime: 0,
+    retry: false,
+    retryOnMount: false,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
+  const { isLoading } = query;
+  const unavailable =
+    query.isError || (!isLoading && !Array.isArray(query.data));
 
   const updateStatus = trpc.flightRequests.updateStatus.useMutation({
     onSuccess: () => {
@@ -194,7 +218,9 @@ export default function AdminFlightsPipeline() {
     );
   }
 
-  const allRequests = requests ?? [];
+  // A failed refetch must not expose retained records or imply a clear queue.
+  const allRequests =
+    !unavailable && Array.isArray(query.data) ? query.data : [];
 
   // Split into active and completed
   const activeRequests = allRequests.filter((r) => r.status !== "completed");
@@ -492,7 +518,7 @@ export default function AdminFlightsPipeline() {
             Manage ticketing and cancellation requests from agents.
             {pendingCount > 0 && (
               <span className="ml-2 inline-flex items-center gap-1 text-amber-700 font-semibold">
-                {pendingCount} pending
+                {pendingCount} pending requests overall
               </span>
             )}
           </p>
@@ -501,7 +527,11 @@ export default function AdminFlightsPipeline() {
 
       {/* Filters */}
       <div className="flex flex-wrap gap-3 items-end">
-        {attention && <p className="w-full text-sm" role="status">HQ urgent view: outstanding requests with either applicable ticketing deadline overdue or within 24 hours. <Button size="sm" variant="ghost" onClick={() => setAttention(null)}>Clear HQ urgent view</Button></p>}
+        <p className="w-full text-sm" role="status">
+          {attention
+            ? "HQ attention preset: outstanding flight requests with an applicable ticketing deadline overdue or within 24 hours, including cancellation ticketing for combined requests. Ordinary filters below further narrow this preset."
+            : "Normal flight view: no HQ attention preset applied."}
+        </p>
         <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
@@ -523,7 +553,21 @@ export default function AdminFlightsPipeline() {
             <SelectItem value="completed">Completed</SelectItem>
           </SelectContent>
         </Select>
+        {(attention || search || filterStatus !== "all") && (
+          <Button size="sm" variant="outline" onClick={clearFilters}>
+            Clear filters
+          </Button>
+        )}
       </div>
+
+      {!isLoading && !unavailable && (
+        <p className="text-xs text-muted-foreground">
+          Tab badges and pending counts are overall flight requests before the
+          HQ preset and ordinary filters, not matching results.{" "}
+          {tab === "active" ? filteredActive.length : filteredCompleted.length}{" "}
+          matching {tab} flight requests.
+        </p>
+      )}
 
       {/* Tabs: Active / Completed */}
       <Tabs value={tab} onValueChange={setTab}>
@@ -545,14 +589,35 @@ export default function AdminFlightsPipeline() {
 
         {/* Active tab */}
         <TabsContent value="active" className="mt-4">
-          {isLoading ? (
-            <div className="flex justify-center py-16">
+          {unavailable ? (
+            <Card>
+              <CardContent className="py-12 text-center space-y-3">
+                <p role="alert">
+                  Flight requests unavailable. No flight request records or
+                  counts are being shown.
+                </p>
+                <Button
+                  variant="outline"
+                  disabled={query.isFetching}
+                  onClick={() => void query.refetch()}
+                >
+                  Retry flight requests
+                </Button>
+              </CardContent>
+            </Card>
+          ) : isLoading ? (
+            <div className="flex justify-center py-16" role="status">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              <span className="sr-only">Loading flight requests</span>
             </div>
           ) : filteredActive.length === 0 ? (
             <Card>
               <CardContent className="py-16 text-center text-muted-foreground text-sm">
-                {search || filterStatus !== "all" ? "No requests match your filters." : "No active flight requests."}
+                {activeRequests.length === 0
+                  ? "No active flight requests."
+                  : attention
+                    ? "No active flight requests match the HQ attention preset and current filters."
+                    : "No active flight requests match the current filters."}
               </CardContent>
             </Card>
           ) : (
@@ -564,14 +629,41 @@ export default function AdminFlightsPipeline() {
 
         {/* Completed tab */}
         <TabsContent value="completed" className="mt-4">
-          {isLoading ? (
-            <div className="flex justify-center py-16">
+          {unavailable ? (
+            <Card>
+              <CardContent className="py-12 text-center space-y-3">
+                <p role="alert">
+                  Flight requests unavailable. No flight request records or
+                  counts are being shown.
+                </p>
+                <Button
+                  variant="outline"
+                  disabled={query.isFetching}
+                  onClick={() => void query.refetch()}
+                >
+                  Retry flight requests
+                </Button>
+              </CardContent>
+            </Card>
+          ) : isLoading ? (
+            <div className="flex justify-center py-16" role="status">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              <span className="sr-only">Loading flight requests</span>
             </div>
           ) : filteredCompleted.length === 0 ? (
             <Card>
               <CardContent className="py-16 text-center text-muted-foreground text-sm">
-                No completed flight requests yet. Use the <strong>Mark Complete</strong> button on active requests once the invoice has been added to PTS.
+                {completedRequests.length === 0 ? (
+                  <>
+                    No completed flight requests yet. Use the{" "}
+                    <strong>Mark Complete</strong> button on active requests
+                    once the invoice has been added to PTS.
+                  </>
+                ) : attention ? (
+                  "No completed flight requests match the HQ attention preset and current filters."
+                ) : (
+                  "No completed flight requests match the current filters."
+                )}
               </CardContent>
             </Card>
           ) : (

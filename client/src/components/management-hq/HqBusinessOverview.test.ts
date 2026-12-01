@@ -30,6 +30,7 @@ beforeEach(() => {
   props = {
     data: testOverview(),
     year: 2026,
+    now: "2026-12-01T10:00:00Z",
     plan: testPlan(),
     portal: Object.fromEntries(
       HQ_PORTAL_SECTIONS.map(section => [
@@ -46,6 +47,198 @@ afterEach(async () => {
   await dom.destroy();
 });
 describe("owner business overview", () => {
+  it("puts the commercial headline before current risks and supporting disclosures", async () => {
+    await render();
+    const headings = [...dom.container.querySelectorAll("h2")].map(
+      node => node.textContent
+    );
+    expect(headings.slice(0, 3)).toEqual([
+      "Commercial performance",
+      "Needs attention",
+      "Explore the detail",
+    ]);
+    const headline = dom.container.querySelector(
+      '[aria-label="Commercial headline"]'
+    )!;
+    expect(headline.children).toHaveLength(4);
+    expect(headline.textContent).toContain("Provisional current owners");
+    expect(headline.textContent).toContain("Confirmed bookings only");
+    expect(
+      [...dom.container.querySelectorAll("dt")].some(
+        node => node.textContent === "Agents who quoted or booked"
+      )
+    ).toBe(false);
+    const definitions = document
+      .getElementById("hq-targets")!
+      .querySelector("details")!;
+    expect(definitions.open).toBe(false);
+    expect(definitions.textContent).toContain(
+      "does not include quote activity"
+    );
+    expect(definitions.textContent).toContain("monthly-average");
+    expect(definitions.textContent).toContain("not an annual distinct count");
+  });
+  it("keeps all supporting figures mounted behind closed, focusable native disclosures", async () => {
+    await render();
+    const panels = [
+      ...dom.container.querySelectorAll<HTMLDetailsElement>(
+        "details[data-overview-detail]"
+      ),
+    ];
+    expect(panels.map(node => node.dataset.overviewDetail)).toEqual([
+      "Monthly commercial trend",
+      "Money and membership",
+      "People and growth",
+      "Operational pressure now",
+      "Data checks and call follow-up",
+    ]);
+    for (const panel of panels) {
+      expect(panel.open).toBe(false);
+      const summary = panel.querySelector("summary")!;
+      summary.focus();
+      expect(document.activeElement).toBe(summary);
+      expect(summary.className).toContain("focus-visible:ring-2");
+    }
+    expect(panels[0].querySelector("table tbody")!.textContent).toContain(
+      "£1,000.00"
+    );
+    expect(panels[1].textContent).toContain("Active memberships123");
+    expect(panels[2].textContent).toContain("Completed enrolments8");
+    expect(panels[3].textContent).toContain("Scheduled sessions20");
+    expect(panels[4].textContent).toContain("Undated booking records: 2");
+    await React.act(async () => panels[0].querySelector("summary")!.click());
+    expect(panels[0].open).toBe(true);
+    expect(panels[0].querySelector('th[scope="row"]')!.textContent).toBe("Jan");
+  });
+  it("leaves stale and incomplete consequences visible while technical source metadata is collapsed", async () => {
+    props.data!.report!.stale = true;
+    props.data!.report!.sourceObservationWindow = {
+      from: "2026-11-30T10:00:00Z",
+      to: "2026-12-01T09:30:00Z",
+    };
+    props.data!.report!.totals.grossSales.missingCount = 1;
+    await render();
+    const trust = dom.container.querySelector(
+      '[aria-label="Commercial source freshness"]'
+    )!;
+    expect(trust.querySelector("p")!.textContent).toContain(
+      "Source observed as of: 1 December 2026 at 09:30 (London)"
+    );
+    expect(trust.querySelector("details")!.open).toBe(false);
+    expect(
+      [...trust.children]
+        .filter(node => node.tagName === "P")
+        .map(node => node.textContent)
+        .join(" ")
+    ).toContain("Orbit data is out of date");
+    const warning = dom.container.querySelector(
+      '[aria-label="Partial financial totals"]'
+    )!;
+    expect(warning.closest("details")).toBeNull();
+    expect(warning.textContent).toContain(
+      "cannot assess target progress reliably"
+    );
+    expect(warning.querySelector("details")!.open).toBe(false);
+  });
+  it.each([
+    [
+      2026,
+      12,
+      "2026-12-01T12:00:00Z",
+      "Progress toward full-month goal — pace not assessed",
+    ],
+    [
+      2026,
+      undefined,
+      "2026-12-01T12:00:00Z",
+      "Progress toward full-year goal — pace not assessed",
+    ],
+    [2026, 11, "2026-12-01T12:00:00Z", "Completed calendar month"],
+    [2025, undefined, "2026-12-01T12:00:00Z", "Completed calendar year"],
+    [
+      2027,
+      1,
+      "2026-12-01T12:00:00Z",
+      "Selected calendar period has not started",
+    ],
+    [
+      2026,
+      7,
+      "2026-06-30T23:30:00Z",
+      "Progress toward full-month goal — pace not assessed",
+    ],
+  ] as const)(
+    "labels full-calendar progress safely for %s/%s at %s",
+    async (year, month, now, expected) => {
+      await render({
+        year,
+        month,
+        now,
+        data: testOverview(year, month ?? null),
+        plan: testPlan(year),
+      });
+      expect(
+        dom.container.querySelector('[aria-label="Target progress basis"]')!
+          .textContent
+      ).toContain(expected);
+      expect(dom.text()).toContain("not an elapsed-to-date report or forecast");
+      expect(dom.text()).not.toMatch(/MTD|YTD|behind schedule|off track/i);
+    }
+  );
+  it("uses the existing complete ABV actual in exact target comparison", async () => {
+    props.plan!.annual.averageBookingValue = "400.00";
+    await render();
+    const card = [...dom.container.querySelectorAll("dt")].find(
+      node => node.textContent === "Average booking value"
+    )!.parentElement!;
+    expect(card.querySelector("dd")!.textContent).toBe("£500.00");
+    expect(card.textContent).toContain("100.00 vs target (25.00%)");
+  });
+  it("retains exact penny and confirmed-margin target differences commercially, never as queue risks", async () => {
+    props.plan!.annual.grossSales = "1000.01";
+    props.plan!.annual.grossMarginPct = "11.00";
+    await render();
+    const commercial = dom.container.querySelector(
+      '[aria-label="Commercial headline"]'
+    )!;
+    expect(commercial.textContent).toContain("-0.01 vs target");
+    expect(commercial.textContent).toContain(
+      "-1.00 percentage points vs target"
+    );
+    expect(
+      dom.container.querySelector('[aria-label="Needs attention"]')!.textContent
+    ).not.toContain("target");
+    expect(
+      dom.container.querySelector('[data-attention^="target-"]')
+    ).toBeNull();
+  });
+  it("never divides an active-agent target by an unrelated membership or current-owner population", async () => {
+    props.plan!.annual.activeAgents = 350;
+    await render();
+    const definitions = document
+      .getElementById("hq-targets")!
+      .querySelector("details")!;
+    expect(definitions.textContent).toContain("Annual target: 350");
+    expect(definitions.textContent).toContain(
+      "Exact target comparison unavailable"
+    );
+    expect(definitions.textContent).not.toContain("vs target");
+  });
+  it("labels full prior-year scope without an elapsed comparison or calculated percentage change", async () => {
+    await render({
+      month: 12,
+      data: testOverview(2026, 12),
+      compare: true,
+      prior: testOverview(2025, 12),
+    });
+    const prior = dom.container.querySelector(
+      '[aria-label="Prior year comparison"]'
+    )!;
+    expect(prior.textContent).toContain("Full same calendar month in 2025");
+    expect(prior.textContent).toContain("not an elapsed-to-date comparison");
+    expect(prior.textContent).toContain("No percentage change is assessed");
+    expect(prior.textContent).not.toContain("%");
+  });
   it("keeps verified saved figures visible while a newer update is being prepared", async () => {
     props.data!.updateState = "updating";
     await render();
@@ -191,7 +384,7 @@ describe("owner business overview", () => {
     props.plan!.annual.grossSales = "12000.00";
     props.data = testOverview(2026, 1);
     await render({ month: 1 });
-    expect(dom.text()).toContain("Monthly target: Unset");
+    expect(dom.text()).toContain("Monthly target: Target not set");
     expect(dom.text()).not.toContain("Monthly target: £1,000.00");
   });
   it("shows only the selected monthly target", async () => {
@@ -316,13 +509,15 @@ describe("owner business overview", () => {
   it("requires explicit prior comparison action", async () => {
     const callback = vi.fn();
     await render({ onCompare: callback });
-    await dom.click("Compare with 2025");
+    await dom.click("Show full 2025 calendar period");
     expect(callback).toHaveBeenCalledOnce();
     expect(dom.text()).not.toContain("Prior year comparison");
   });
   it("labels missing prior-year data unavailable", async () => {
     await render({ compare: true, prior: null });
-    expect(dom.text()).toContain("Comparable prior-year summary unavailable");
+    expect(dom.text()).toContain(
+      "Full prior-year calendar-period summary unavailable"
+    );
   });
   it("does not accept a noncomparable prior period", async () => {
     await render({ compare: true, prior: testOverview(2024) });
@@ -330,7 +525,7 @@ describe("owner business overview", () => {
   });
   it("loads prior-year data independently", async () => {
     await render({ compare: true, priorLoading: true });
-    expect(dom.text()).toContain("Loading comparable 2025 period");
+    expect(dom.text()).toContain("Loading full 2025 calendar period");
     expect(dom.text()).toContain("123");
   });
   it("shows explicit comparable prior-year values", async () => {

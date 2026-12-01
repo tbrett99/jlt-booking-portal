@@ -3,17 +3,7 @@ import type {
   HqPortalOverviewResult,
   HqPortalSection,
 } from "./management-hq-portal-overview";
-import type { HqMoneyCoverage } from "./management-hq-report";
-import {
-  formatHqTargetRational,
-  hqTargetRate,
-  hqTargetVariance,
-  HQ_TARGET_METRICS,
-  type HqTargetPlan,
-  type HqTargetMetric,
-  type HqTargetRational,
-} from "./management-hq-targets";
-import { staffWorkLondonDate } from "./staff-workload-periods";
+import type { HqTargetPlan } from "./management-hq-targets";
 
 export const HQ_ATTENTION_KEYS = [
   "flight-deadline",
@@ -27,20 +17,13 @@ export const HQ_ATTENTION_KEYS = [
   "academy-marking",
   "academy-inactive",
   "academy-no-activity",
-  "target-grossSales",
-  "target-bookingCount",
-  "target-grossProfit",
-  "target-grossMarginPct",
-  "target-averageBookingValue",
-  "target-bookingAgents",
-  "target-activeAgents",
 ] as const;
 export type HqAttentionKey = (typeof HQ_ATTENTION_KEYS)[number];
 export interface HqAttentionItem {
   key: HqAttentionKey;
   severity: "high" | "medium" | "low";
   title: string;
-  /** Null for a metric such as oldest age or an exact monetary shortfall, never a fabricated count. */
+  /** Null for an oldest-age observation, never a fabricated queue count. */
   count: number | null;
   detail: string;
   basis: string;
@@ -56,7 +39,7 @@ export type HqAttentionPortalStates = {
 export interface HqAttentionInput {
   year: number;
   month?: number;
-  /** Explicit clock keeps this function deterministic and makes future-period handling testable. */
+  /** Retained caller context; queue recency comes from each returned snapshot, not period arithmetic. */
   now: Date | string;
   data?: HqBusinessOverview | null;
   isLoading?: boolean;
@@ -73,38 +56,16 @@ export interface HqAttentionModel {
 }
 const validCount = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
-const amount = /^-?(0|[1-9][0-9]{0,14})\.[0-9]{2}$/;
 const number = (v: number) => v.toLocaleString("en-GB");
-const complete = (
-  v?: HqMoneyCoverage
-): v is HqMoneyCoverage & { knownSum: string } =>
-  !!v &&
-  typeof v.knownSum === "string" &&
-  amount.test(v.knownSum) &&
-  validCount(v.eligibleCount) &&
-  validCount(v.coveredCount) &&
-  v.coveredCount === v.eligibleCount &&
-  v.missingCount === 0 &&
-  v.estimatedCount === 0;
-const labels: Record<HqTargetMetric, string> = {
-  grossSales: "Gross sales",
-  bookingCount: "Bookings",
-  grossProfit: "Booking gross profit",
-  grossMarginPct: "Gross margin",
-  averageBookingValue: "Average booking value",
-  bookingAgents: "Agents assigned to active bookings (provisional)",
-  activeAgents: "Agents who quoted or booked",
-};
 
 /** Uses only already loaded summaries. Current queues are never inferred from period activity.
- * Categories overlap; deliberately no total is returned. Caller renders one existing HQ slot. */
+ * Categories overlap; deliberately no total is returned. No target or commercial-source state can turn a queue check into a risk. */
 export function buildHqAttention(input: HqAttentionInput): HqAttentionModel {
   const items: HqAttentionItem[] = [],
     notices: string[] = [];
   const notice = (message: string) => {
     if (!notices.includes(message)) notices.push(message);
   };
-  const now = new Date(input.now);
   const periodValid =
     Number.isInteger(input.year) &&
     input.year >= 2000 &&
@@ -262,7 +223,7 @@ export function buildHqAttention(input: HqAttentionInput): HqAttentionModel {
       "medium",
       "Academy assessments awaiting marking",
       academy.assessments.awaitingMarking,
-      "Current assessment marking queue; opens the existing assessments workspace.",
+      "Current assessment marking queue; opens a wider assessment-action review that also includes feedback and support locks, not only awaiting marking.",
       "/admin/academy/insights?attention=marking"
     );
     add(
@@ -283,121 +244,7 @@ export function buildHqAttention(input: HqAttentionInput): HqAttentionModel {
     );
   }
 
-  const plan = input.plan;
-  if (input.targetsLoading) notice("Saved target checks loading…");
-  else if (
-    input.targetsError ||
-    !plan ||
-    plan.year !== input.year ||
-    !periodValid
-  )
-    notice(
-      "Saved target checks unavailable. No suggested targets have been substituted."
-    );
-  else if (plan.revision === null)
-    notice("No saved targets; target shortfall checks are unavailable.");
-  else {
-    const londonDate = Number.isFinite(now.getTime())
-      ? staffWorkLondonDate(now)
-      : null;
-    const periodStart = `${input.year}-${String(input.month ?? 1).padStart(2, "0")}-01`;
-    if (!londonDate || periodStart > londonDate)
-      notice(
-        "Target shortfall checks unavailable: the selected period has not started yet or its date is unavailable."
-      );
-    else {
-      const report = input.data?.report;
-      const available =
-        !input.isLoading &&
-        !input.error &&
-        input.data?.status === "available" &&
-        report?.status === "available" &&
-        report.filters.year === input.year &&
-        report.filters.month === (input.month ?? null);
-      const targets = input.month ? plan.months[input.month - 1] : plan.annual;
-      const specified = HQ_TARGET_METRICS.filter(
-        metric => targets?.[metric] != null
-      );
-      if (
-        specified.length &&
-        (!available ||
-          report?.stale !== false ||
-          input.data?.updateState === "attention")
-      )
-        notice(
-          "Commercial target comparisons unavailable: a matching, current verified summary is required. Portal checks remain independent."
-        );
-      else if (available && report && targets) {
-        for (const metric of specified) {
-          const totals = report.totals;
-          let actual: string | number | HqTargetRational | null = null;
-          if (metric === "grossSales" || metric === "grossProfit")
-            actual = complete(totals[metric]) ? totals[metric].knownSum : null;
-          else if (metric === "bookingCount")
-            actual = validCount(totals.bookingCount)
-              ? totals.bookingCount
-              : null;
-          else if (metric === "bookingAgents")
-            actual = validCount(input.data?.provisionalActiveBookingOwnerCount)
-              ? input.data.provisionalActiveBookingOwnerCount
-              : null;
-          else if (
-            metric === "grossMarginPct" &&
-            complete(totals.grossProfit) &&
-            totals.weightedMargin?.coveredCount ===
-              totals.grossProfit.eligibleCount
-          ) {
-            const weighted = totals.weightedMargin;
-            if (
-              weighted.fraction !== null &&
-              weighted.coveredProfit &&
-              weighted.coveredGross &&
-              amount.test(weighted.coveredProfit) &&
-              amount.test(weighted.coveredGross)
-            ) {
-              try {
-                actual = hqTargetRate(
-                  weighted.coveredProfit.replace(".", ""),
-                  weighted.coveredGross.replace(".", "")
-                );
-              } catch {
-                /* Unavailable, never zero. */
-              }
-            }
-          }
-          // No quote data, ABV approximation, proration, Orbit financial recalculation, or annual-to-month inference.
-          if (actual === null) {
-            notice(
-              `${labels[metric]} target comparison unavailable: complete comparable actuals are not supplied.`
-            );
-            continue;
-          }
-          try {
-            const variance = hqTargetVariance(metric, actual, targets[metric]);
-            const negative =
-              variance.delta?.startsWith("-") ||
-              variance.percentagePoints?.numerator.startsWith("-");
-            if (!negative) continue;
-            const difference = variance.percentagePoints
-              ? `${formatHqTargetRational({ ...variance.percentagePoints, numerator: variance.percentagePoints.numerator.replace("-", "") })} percentage points`
-              : `${["grossSales", "grossProfit", "averageBookingValue"].includes(metric) ? "£" : ""}${variance.delta!.slice(1)}`;
-            items.push({
-              key: `target-${metric}`,
-              severity: "low",
-              title: `${labels[metric]} below saved target`,
-              count: null,
-              detail: `${difference} below ${input.month ? "monthly" : "annual"} target`,
-              basis: `Selected full calendar period actual versus its explicitly saved target; not a pace forecast or a current queue.${metric === "bookingAgents" ? " Actual is provisional current booking owners, not verified original sellers." : ""}${metric === "grossProfit" ? " Booking gross profit is not retained income or business profit." : ""}`,
-              href: "/admin/management-hq#hq-targets",
-            });
-          } catch {
-            notice(
-              `${labels[metric]} target comparison unavailable: complete comparable actuals are not supplied.`
-            );
-          }
-        }
-      }
-    }
-  }
+  // Commercial target differences belong with the full-period scorecard, never current-risk queues.
+
   return { items, notices, incomplete: notices.length > 0 };
 }

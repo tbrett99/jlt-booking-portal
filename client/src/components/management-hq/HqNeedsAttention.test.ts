@@ -92,6 +92,45 @@ afterEach(async () => {
 });
 
 describe("Needs Attention actual React DOM", () => {
+  it("retains every queue category behind More checks and opens the native disclosure", async () => {
+    flagAll();
+    await render();
+    expect(dom.container.querySelectorAll("[data-attention]")).toHaveLength(11);
+    const shortlist = dom.container.querySelector(
+      'ol[aria-label="Current risk shortlist"]'
+    )!;
+    expect(shortlist.children).toHaveLength(3);
+    expect(shortlist.querySelector("details")!.open).toBe(false);
+    const more = dom.container.querySelector<HTMLDetailsElement>(
+      "details[data-attention-more]"
+    )!;
+    expect(more.open).toBe(false);
+    expect(more.querySelectorAll("[data-attention]")).toHaveLength(8);
+    await React.act(async () => more.querySelector("summary")!.click());
+    expect(more.open).toBe(true);
+    expect(card("academy-no-activity")).not.toBeNull();
+    expect(dom.text()).toContain("not a calculated priority score");
+  });
+  it("keeps consequential missing checks visible ahead of the shortlist with explanation on demand", async () => {
+    flagAll();
+    input.portal!.workload!.error = new Error("PRIVATE");
+    await render();
+    const availability = dom.container.querySelector(
+      '[aria-label="Attention check availability"]'
+    )!;
+    expect(availability.closest("details")).toBeNull();
+    expect(availability.querySelector("p")!.textContent).toContain(
+      "Affected: Workload"
+    );
+    expect(availability.querySelector("p")!.textContent).toContain(
+      "not an all-clear"
+    );
+    const detail = availability.querySelector("details")!;
+    expect(detail.open).toBe(false);
+    expect(detail.textContent).toContain("Workload checks unavailable");
+    expect(dom.text()).not.toContain("PRIVATE");
+    expect(card("membership-failure")).not.toBeNull();
+  });
   it("has one named compact section and no giant warning banner", async () => {
     await render();
     expect(
@@ -181,18 +220,19 @@ describe("Needs Attention actual React DOM", () => {
       "reimbursement-followup",
     ]);
   });
-  it("caps primary cards at six and collapses later categories", async () => {
+  it("caps primary cards at three and collapses later categories", async () => {
     flagAll();
     await render();
     expect(
-      dom.container.querySelector(
-        'ol[aria-label="Prioritised attention checks"]'
-      )?.children
-    ).toHaveLength(6);
-    const details = dom.container.querySelector("details")!;
+      dom.container.querySelector('ol[aria-label="Current risk shortlist"]')
+        ?.children
+    ).toHaveLength(3);
+    const details = dom.container.querySelector(
+      "details[data-attention-more]"
+    ) as HTMLDetailsElement;
     expect(details.open).toBe(false);
     expect(details.querySelector("summary")?.textContent).toBe(
-      "More checks (5 categories)"
+      "More checks (8 categories)"
     );
   });
   it("links exact supported urgency filters", async () => {
@@ -222,6 +262,12 @@ describe("Needs Attention actual React DOM", () => {
     ).toBe("/admin/academy/insights?attention=inactive");
     expect(card("membership-failure")?.textContent).toContain(
       "Review payment issues"
+    );
+    expect(card("membership-failure")?.textContent).toContain(
+      "wider account review"
+    );
+    expect(card("academy-marking")?.textContent).toContain(
+      "Open wider assessment review"
     );
     expect(card("academy-inactive")?.textContent).toContain(
       "Open wider learner review"
@@ -284,18 +330,12 @@ describe("Needs Attention actual React DOM", () => {
       expect(dom.text()).toContain("not an all-clear");
     }
   );
-  it("shows exact complete sales shortfall from saved target helper", async () => {
+  it("keeps whole-calendar sales gaps out of current-risk attention", async () => {
     input.plan!.annual.grossSales = "1200.00";
     await render();
-    expect(card("target-grossSales")?.textContent).toContain(
-      "£200.00 below annual target"
-    );
-    expect(
-      card("target-grossSales")?.querySelector("a")?.getAttribute("href")
-    ).toBe("/admin/management-hq#hq-targets");
-    expect(card("target-grossSales")?.textContent).toContain(
-      "not a pace forecast"
-    );
+    expect(card("target-grossSales")).toBeNull();
+    expect(dom.text()).not.toContain("below annual target");
+    expect(dom.text()).toContain("No flagged items in these checks");
   });
   it("withholds sales shortfall for incomplete money without suppressing queue checks", async () => {
     input.plan!.annual.grossSales = "1200.00";
@@ -304,9 +344,7 @@ describe("Needs Attention actual React DOM", () => {
     await render();
     expect(card("target-grossSales")).toBeNull();
     expect(card("membership-failure")).not.toBeNull();
-    expect(dom.text()).toContain(
-      "complete comparable actuals are not supplied"
-    );
+    expect(dom.text()).not.toContain("target comparison");
   });
   it("withholds target comparisons for stale source and retains portal checks", async () => {
     input.plan!.annual.bookingCount = 10;
@@ -315,37 +353,31 @@ describe("Needs Attention actual React DOM", () => {
     await render();
     expect(card("target-bookingCount")).toBeNull();
     expect(card("academy-overdue")).not.toBeNull();
-    expect(dom.text()).toContain(
-      "matching, current verified summary is required"
-    );
+    expect(dom.text()).not.toContain("target comparison");
   });
   it("does not substitute suggested or absent targets", async () => {
     input.plan!.revision = null;
     await render();
-    expect(dom.text()).toContain("No saved targets");
+    expect(dom.text()).toContain("No flagged items in these checks");
     expect(
       [...dom.container.querySelectorAll("[data-attention]")].some(node =>
         node.getAttribute("data-attention")!.startsWith("target-")
       )
     ).toBe(false);
   });
-  it("labels booking-owner target comparison provisional", async () => {
+  it("leaves provisional owner target differences in commercial performance", async () => {
     input.plan!.annual.bookingAgents = 10;
     await render();
-    expect(card("target-bookingAgents")?.textContent).toContain("provisional");
-    expect(card("target-bookingAgents")?.textContent).toContain(
-      "not verified original sellers"
-    );
+    expect(card("target-bookingAgents")).toBeNull();
+    expect(dom.text()).toContain("No flagged items in these checks");
   });
-  it("does not promise unsupported quote or ABV target actuals", async () => {
+  it("does not duplicate quote or ABV target comparisons in queue checks", async () => {
     input.plan!.annual.activeAgents = 10;
     input.plan!.annual.averageBookingValue = "1000.00";
     await render();
     expect(card("target-activeAgents")).toBeNull();
     expect(card("target-averageBookingValue")).toBeNull();
-    expect(dom.text()).toContain(
-      "complete comparable actuals are not supplied"
-    );
+    expect(dom.text()).not.toContain("target comparison");
   });
   it("does not expose provider warnings, personal details or injected hrefs", async () => {
     flagAll();

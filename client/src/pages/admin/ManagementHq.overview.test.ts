@@ -135,6 +135,7 @@ import { HQ_TARGET_LABELS } from "@/components/management-hq/HqTargetEditor";
 import { HQ_PORTAL_SECTIONS } from "@shared/management-hq-portal-overview";
 import {
   clearManagementHqViewState,
+  getManagementHqCurrentPeriod,
   getManagementHqViewState,
   setManagementHqViewState,
 } from "@/lib/management-hq-view-state";
@@ -163,7 +164,7 @@ function wait<T>() {
 }
 beforeEach(() => {
   clearManagementHqViewState();
-  setManagementHqViewState(47, { year: 2026 });
+  setManagementHqViewState(47, { year: 2026, month: undefined });
   mock.user = { ...testActor };
   mock.loading = false;
   mock.authError = null;
@@ -237,6 +238,60 @@ afterEach(async () => {
   clearManagementHqViewState();
   document.body.innerHTML = "";
   window.history.replaceState({}, "", "/");
+});
+describe("manager results-period starting view", () => {
+  it("starts in London's current month rather than an annual report at a summer UTC boundary", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-06-30T23:30:00Z"));
+    try {
+      clearManagementHqViewState();
+      await render();
+      expect(enabled("managementHq.businessOverview").at(-1)!.input).toEqual({
+        year: 2026,
+        month: 7,
+      });
+      expect(
+        (document.querySelector('[aria-label="Month"]') as HTMLSelectElement)
+          .value
+      ).toBe("7");
+      expect(dom.text()).toContain("Results period · London calendar");
+      expect(enabled("managementHq.report")).toHaveLength(0);
+      expect(mock.regularSave).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("offers only supported month and full-calendar-year shortcuts, including January rollover", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-01T00:30:00Z"));
+    try {
+      await render();
+      await dom.click("Last month");
+      expect(enabled("managementHq.businessOverview").at(-1)!.input).toEqual({
+        year: 2026,
+        month: 12,
+      });
+      await dom.click("This month");
+      expect(enabled("managementHq.businessOverview").at(-1)!.input).toEqual({
+        year: 2027,
+        month: 1,
+      });
+      await dom.click("Full current year");
+      expect(enabled("managementHq.businessOverview").at(-1)!.input).toEqual({
+        year: 2027,
+      });
+      expect(
+        (document.querySelector('[aria-label="Month"]') as HTMLSelectElement)
+          .value
+      ).toBe("");
+      expect(dom.text()).toContain("Full calendar year");
+      expect(dom.text()).not.toContain("Year to date");
+      expect(mock.regularSave).not.toHaveBeenCalled();
+      expect(mock.save).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 describe("default HQ overview wrapper", () => {
   it("defaults to business overview, never enables legacy report", async () => {
@@ -404,7 +459,9 @@ describe("default HQ overview wrapper", () => {
     mock.data["auth.me"] = null;
     await render();
     expect(dom.text()).toContain("Access denied");
-    expect(getManagementHqViewState(47).month).toBeUndefined();
+    expect(getManagementHqViewState(47).month).toBe(
+      getManagementHqCurrentPeriod().month
+    );
   });
   it("switches actor without retaining previous filters or editor", async () => {
     await openDirty();
@@ -415,8 +472,10 @@ describe("default HQ overview wrapper", () => {
     expect(
       (document.querySelector('[aria-label="Month"]') as HTMLSelectElement)
         .value
-    ).toBe("");
-    expect(getManagementHqViewState(47).month).toBeUndefined();
+    ).toBe(String(getManagementHqCurrentPeriod().month));
+    expect(getManagementHqViewState(47).month).toBe(
+      getManagementHqCurrentPeriod().month
+    );
   });
   it("remount requires auth freshness even with cached DTOs", async () => {
     await render();
@@ -434,7 +493,7 @@ describe("default HQ overview wrapper", () => {
         hook => hook.input.year === 2026
       )
     ).toBe(true);
-    await dom.click("Compare with 2025");
+    await dom.click("Show full 2025 calendar period");
     expect(
       enabled("managementHq.businessOverview").some(
         hook => hook.input.year === 2025
@@ -825,7 +884,7 @@ describe("HQ attention and operational trends integration", () => {
   const trends = () =>
     document.querySelector('[aria-label="Operational trends"]');
 
-  it("puts current attention before commercial figures and adds operational trends", async () => {
+  it("puts commercial figures before current attention and retains operational detail", async () => {
     evidence();
     await render();
     expect(attention()).not.toBeNull();
@@ -833,7 +892,7 @@ describe("HQ attention and operational trends integration", () => {
     const headings = Array.from(document.querySelectorAll("h2,h3")).map(
       n => n.textContent
     );
-    expect(headings.indexOf("Needs attention")).toBeLessThan(
+    expect(headings.indexOf("Needs attention")).toBeGreaterThan(
       headings.indexOf("Commercial performance")
     );
     expect(trends()!.textContent).toContain("Recorded staff example");

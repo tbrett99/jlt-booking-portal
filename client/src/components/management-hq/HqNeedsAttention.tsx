@@ -25,13 +25,6 @@ const DESTINATIONS: Record<HqAttentionKey, string> = {
   "academy-marking": "/admin/academy/insights?attention=marking",
   "academy-inactive": "/admin/academy/insights?attention=inactive",
   "academy-no-activity": "/admin/academy/insights?attention=inactive",
-  "target-grossSales": "/admin/management-hq#hq-targets",
-  "target-bookingCount": "/admin/management-hq#hq-targets",
-  "target-grossProfit": "/admin/management-hq#hq-targets",
-  "target-grossMarginPct": "/admin/management-hq#hq-targets",
-  "target-averageBookingValue": "/admin/management-hq#hq-targets",
-  "target-bookingAgents": "/admin/management-hq#hq-targets",
-  "target-activeAgents": "/admin/management-hq#hq-targets",
 };
 const TITLES: Record<HqAttentionKey, string> = {
   "flight-deadline": "Flight ticketing deadlines overdue or within 24 hours",
@@ -45,14 +38,6 @@ const TITLES: Record<HqAttentionKey, string> = {
   "academy-marking": "Academy assessments awaiting marking",
   "academy-inactive": "Academy learning inactive for 7+ days",
   "academy-no-activity": "Academy learning with no recorded activity",
-  "target-grossSales": "Gross sales below saved target",
-  "target-bookingCount": "Bookings below saved target",
-  "target-grossProfit": "Booking gross profit below saved target",
-  "target-grossMarginPct": "Gross margin below saved target",
-  "target-averageBookingValue": "Average booking value below saved target",
-  "target-bookingAgents":
-    "Agents assigned to active bookings (provisional) below saved target",
-  "target-activeAgents": "Agents who quoted or booked below saved target",
 };
 const known = (item: HqAttentionItem) =>
   Object.prototype.hasOwnProperty.call(DESTINATIONS, item.key);
@@ -74,9 +59,11 @@ export function HqNeedsAttention({
     model.incomplete ||
     model.notices.length > 0 ||
     valid.length !== model.items.length;
+  // Only safe, known labels are surfaced; raw provider errors never reach the UI.
+  const missingSections = ["Workload", "Membership", "Academy"].filter(label =>
+    model.notices.some(notice => notice.startsWith(`${label} checks`))
+  );
   function card(item: HqAttentionItem) {
-    const target = item.key.startsWith("target-");
-    const ReviewLink = target ? "a" : Link;
     return (
       <li
         key={item.key}
@@ -86,42 +73,41 @@ export function HqNeedsAttention({
         <p
           className={`text-xs font-medium ${item.severity === "high" ? "text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`}
         >
-          {target
-            ? "Saved target comparison"
-            : item.severity === "high"
-              ? "Deadline risk"
-              : item.key.startsWith("academy-")
-                ? "Learning"
-                : item.key === "membership-failure"
-                  ? "Payment"
-                  : "Follow-up"}
+          {item.severity === "high"
+            ? "Deadline risk"
+            : item.key.startsWith("academy-")
+              ? "Learning"
+              : item.key === "membership-failure"
+                ? "Payment"
+                : "Follow-up"}
         </p>
-        <ReviewLink
+        <Link
           href={DESTINATIONS[item.key]}
           className="mt-1 block rounded text-emerald-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-emerald-400"
         >
-          <span
-            className={`block font-semibold tabular-nums ${item.count === null ? "text-base" : "text-2xl"}`}
-          >
+          <span className="font-semibold tabular-nums">
             {item.count === null
               ? item.detail
               : item.count.toLocaleString("en-GB")}
-          </span>
-          <span className="mt-1 block text-sm font-medium">
-            {TITLES[item.key]}
-          </span>
-          <span className="mt-2 block text-xs underline">
-            {target
-              ? "Review saved targets"
-              : item.key === "membership-failure"
-                ? "Review payment issues"
+          </span>{" "}
+          <span className="text-sm font-medium">{TITLES[item.key]}</span>
+          <span className="mt-1 block text-xs underline">
+            {item.key === "membership-failure"
+              ? "Review payment issues (wider account review)"
+              : item.key === "academy-marking"
+                ? "Open wider assessment review"
                 : item.key === "academy-inactive" ||
                     item.key === "academy-no-activity"
                   ? "Open wider learner review"
                   : "Open matching review"}
           </span>
-        </ReviewLink>
-        <p className="mt-2 text-xs text-muted-foreground">{item.basis}</p>
+        </Link>
+        <details className="mt-2 text-xs text-muted-foreground">
+          <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+            Check scope
+          </summary>
+          <p className="mt-1">{item.basis}</p>
+        </details>
       </li>
     );
   }
@@ -146,30 +132,59 @@ export function HqNeedsAttention({
         )}
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
-        Current queues and saved target shortfalls. Categories can overlap; do
-        not add them together. Queue checks are current snapshots, not
-        selected-period activity. Target checks compare the full selected
-        calendar period, not expected pace.
+        Now · current snapshots, not selected-period activity. Categories can
+        overlap; do not add them together. Deadline checks first, then follow-up
+        checks — not a calculated priority score.
       </p>
+      {unknown && (
+        <div
+          aria-label="Attention check availability"
+          role="status"
+          className="mt-3 text-sm text-amber-800 dark:text-amber-300"
+        >
+          <p>
+            Some checks unavailable or loading — not an all-clear.
+            {missingSections.length > 0
+              ? ` Affected: ${missingSections.join(", ")}.`
+              : " A queue count or age could not be verified."}
+          </p>
+          <details className="mt-1 text-xs">
+            <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+              Missing check details
+            </summary>
+            {model.notices.map((notice, index) => (
+              <p className="mt-1" key={index}>
+                {notice}
+              </p>
+            ))}
+            {valid.length !== model.items.length && (
+              <p>
+                Some attention checks could not be verified. Refresh attention
+                checks to retry.
+              </p>
+            )}
+          </details>
+        </div>
+      )}
       {items.length > 0 ? (
         <>
           <ol
             className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
-            aria-label="Prioritised attention checks"
+            aria-label="Current risk shortlist"
           >
-            {items.slice(0, 6).map(card)}
+            {items.slice(0, 3).map(card)}
           </ol>
-          {items.length > 6 && (
-            <details className="mt-3 text-sm">
+          {items.length > 3 && (
+            <details className="mt-3 text-sm" data-attention-more>
               <summary className="cursor-pointer rounded font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
-                More checks ({items.length - 6} categories)
+                More checks ({items.length - 3} categories)
               </summary>
               <ol
-                start={7}
+                start={4}
                 className="mt-3 grid gap-3 sm:grid-cols-2"
                 aria-label="Further attention checks"
               >
-                {items.slice(6).map(card)}
+                {items.slice(3).map(card)}
               </ol>
             </details>
           )}
@@ -180,23 +195,6 @@ export function HqNeedsAttention({
             ? "No flagged items in the available checks. Some checks are unknown; this is not an all-clear."
             : "No flagged items in these checks."}
         </p>
-      )}
-      {unknown && (
-        <div
-          aria-label="Attention check availability"
-          role="status"
-          className="mt-3 space-y-1 text-xs text-muted-foreground"
-        >
-          {model.notices.map((notice, index) => (
-            <p key={index}>{notice}</p>
-          ))}
-          {valid.length !== model.items.length && (
-            <p>
-              Some attention checks could not be verified. Refresh attention
-              checks to retry.
-            </p>
-          )}
-        </div>
       )}
       <p className="mt-3 text-xs text-muted-foreground">
         Flight assignment is not tracked; unassigned flights are unknown, not

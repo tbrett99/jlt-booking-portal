@@ -14,7 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
 import { ReimbursementAwaitingAgentDialog } from "@/components/ReimbursementAwaitingAgentDialog";
-import { useSearch } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { HQ_REIMBURSEMENT_ATTENTION, hqAttentionParam, hqReimbursementMatches } from "@shared/management-hq-attention-links";
 
 type StatusFilter = "all" | "pending" | "awaiting_agent" | "scheduled" | "paid" | "overdue_scheduled" | "follow_up_overdue";
@@ -42,6 +42,7 @@ export default function AdminReimbursements() {
   const [awaitingTarget, setAwaitingTarget] = useState<any | null>(null);
   const utils = trpc.useUtils();
   const routeSearch = useSearch();
+  const [location, navigate] = useLocation();
   const [attention, setAttention] = useState(() => hqAttentionParam(routeSearch, HQ_REIMBURSEMENT_ATTENTION));
   useEffect(() => {
     setAttention(hqAttentionParam(routeSearch, HQ_REIMBURSEMENT_ATTENTION));
@@ -49,8 +50,45 @@ export default function AdminReimbursements() {
     setClientSearch(""); setMinAmount(""); setMaxAmount(""); setSortOrder("oldest"); setCurrentPage(1);
   }, [routeSearch]);
 
-  const { data: allItems = [], isLoading, refetch } = trpc.reimbursements.list.useQuery({});
-  const { data: stats } = trpc.reimbursements.dashboardStats.useQuery();
+  const clearFilters = () => {
+    setAttention(null);
+    setStatusFilter("all");
+    setLateOnly(false);
+    setCardFilter("all");
+    setAgentFilter("all");
+    setClientSearch("");
+    setMinAmount("");
+    setMaxAmount("");
+    setSortOrder("oldest");
+    setCurrentPage(1);
+    const params = new URLSearchParams(routeSearch);
+    if (params.has("attention")) {
+      params.delete("attention");
+      const search = params.toString();
+      navigate(
+        `${location}${search ? `?${search}` : ""}${window.location.hash}`,
+        { replace: true, state: window.history.state }
+      );
+    }
+  };
+
+  const query = trpc.reimbursements.list.useQuery(
+    {},
+    {
+      retry: false,
+      retryOnMount: false,
+      refetchOnMount: true,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+    }
+  );
+  const { isLoading, refetch } = query;
+  const unavailable =
+    query.isError || (!isLoading && !Array.isArray(query.data));
+  // Suppress retained records after a failed refetch, including counts and export.
+  const allItems = !unavailable && Array.isArray(query.data) ? query.data : [];
+  const statsQuery = trpc.reimbursements.dashboardStats.useQuery();
+  const stats = statsQuery.isError ? undefined : statsQuery.data;
   const { data: adminUsersForAssign = [] } = trpc.reimbursements.listAdminsForAssign.useQuery();
   const refreshReimbursements = async () => {
     await Promise.all([
@@ -127,7 +165,16 @@ export default function AdminReimbursements() {
   const safeCurrentPage = Math.min(currentPage, totalPages);
   const pageStart = (safeCurrentPage - 1) * REIMBURSEMENTS_PER_PAGE;
   const paginatedItems = filteredItems.slice(pageStart, pageStart + REIMBURSEMENTS_PER_PAGE);
-  const hasActiveFilters = statusFilter !== "all" || lateOnly || !!clientSearch.trim() || cardFilter !== "all" || agentFilter !== "all" || !!minAmount || !!maxAmount;
+  const hasActiveFilters =
+    !!attention ||
+    statusFilter !== "all" ||
+    lateOnly ||
+    !!clientSearch ||
+    cardFilter !== "all" ||
+    agentFilter !== "all" ||
+    !!minAmount ||
+    !!maxAmount ||
+    sortOrder !== "oldest";
 
   useEffect(() => {
     setCurrentPage(1);
@@ -188,14 +235,37 @@ export default function AdminReimbursements() {
           <h1 className="text-2xl font-bold">Reimbursements</h1>
           <p className="text-sm text-muted-foreground">Track and manage all agent reimbursements</p>
         </div>
-        <Button variant="outline" size="sm" className="gap-2" onClick={exportCsv}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="gap-2"
+          onClick={exportCsv}
+          disabled={isLoading || unavailable}
+        >
           <Download size={14} />
           Export CSV
         </Button>
       </div>
-      {attention && <p className="text-sm" role="status">HQ view: {attention === "followup" ? "current pending/awaiting-agent items with follow-up earlier than now" : attention === "unassigned" ? "unassigned current pending/awaiting-agent items" : "current pending/awaiting-agent items at least 7 elapsed days since recorded intake"}. Queue counts can change after the HQ snapshot. <Button size="sm" variant="ghost" onClick={() => setAttention(null)}>Clear HQ view</Button></p>}
+      <p className="text-sm" role="status">
+        {attention ? (
+          <>
+            HQ attention preset:{" "}
+            {attention === "followup"
+              ? "Follow-ups due before now · pending or awaiting agent"
+              : attention === "unassigned"
+                ? "Unassigned · pending or awaiting agent"
+                : "At least 7 elapsed days since recorded intake · pending or awaiting agent"}
+            . Ordinary filters below further narrow this preset. Queue counts
+            can change after the HQ snapshot.
+          </>
+        ) : (
+          "Normal reimbursement view: no HQ attention preset applied."
+        )}
+      </p>
 
       {/* Summary cards */}
+      {!isLoading && !unavailable && <>
+      <p className="text-xs text-muted-foreground">Summary cards show overall reimbursement item counts and amounts before the HQ preset and ordinary filters, not matching results. Ordinary follow-up overdue means awaiting-agent items due before today (local midnight), not all HQ follow-ups due before now.</p>
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
         <button
           onClick={() => setStatusFilter("pending")}
@@ -250,7 +320,7 @@ export default function AdminReimbursements() {
             <span className="text-xs text-muted-foreground font-medium">Follow-up overdue</span>
           </div>
           <p className="text-2xl font-bold" style={{ color: followUpOverdue.length > 0 ? "#be123c" : "#414141" }}>{followUpOverdue.length}</p>
-          <p className="text-xs" style={{ color: followUpOverdue.length > 0 ? "#be123c" : "#6b7280", opacity: 0.8 }}>Agent chases due</p>
+          <p className="text-xs" style={{ color: followUpOverdue.length > 0 ? "#be123c" : "#6b7280", opacity: 0.8 }}>Awaiting agent · due before today</p>
         </button>
 
         <button
@@ -281,16 +351,23 @@ export default function AdminReimbursements() {
           <p className="text-xs" style={{ color: overdueScheduled.length > 0 ? "#be123c" : "#6b7280", opacity: 0.8 }}>£{overdueScheduledTotal.toFixed(2)} unpaid</p>
         </button>
       </div>
+      </>}
 
       {/* Filter tabs */}
       <div className="flex gap-2 flex-wrap">
-        {(["all", "pending", "awaiting_agent", "follow_up_overdue", "scheduled", "overdue_scheduled", "paid"] as StatusFilter[]).map((f) => (
+        {(["all", "pending", "awaiting_agent", "follow_up_overdue", "scheduled", "overdue_scheduled", "paid"] as StatusFilter[]).map(f => (
           <button
             key={f}
             onClick={() => setStatusFilter(f)}
             className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${statusFilter === f ? "border-[#70FFE8] bg-[#70FFE8]/20 text-[#414141]" : "border-border text-muted-foreground hover:bg-muted"}`}
           >
-            {f === "all" ? "All" : f === "awaiting_agent" ? "Awaiting agent" : f === "follow_up_overdue" ? "Follow-up overdue" : f === "overdue_scheduled" ? "Scheduled 5+ days" : f.charAt(0).toUpperCase() + f.slice(1)}
+            {f === "all"
+              ? "All statuses"
+              : f === "awaiting_agent"
+                ? "Awaiting agent"
+                : f === "follow_up_overdue"
+                  ? "Awaiting agent · follow-up due before today"
+                  : f === "overdue_scheduled" ? "Scheduled 5+ days" : f.charAt(0).toUpperCase() + f.slice(1)}
           </button>
         ))}
         <button
@@ -361,15 +438,42 @@ export default function AdminReimbursements() {
         <Input type="number" placeholder="Max £" value={maxAmount} onChange={(e) => setMaxAmount(e.target.value)} className="h-7 text-xs w-20" />
         {hasActiveFilters && (
           <>
-            <button onClick={() => { setStatusFilter("all"); setLateOnly(false); setClientSearch(""); setCardFilter("all"); setAgentFilter("all"); setMinAmount(""); setMaxAmount(""); }} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground underline ml-1"><X size={11} /> Clear filters</button>
-            <span className="text-xs text-muted-foreground">({filteredItems.length} of {items.length})</span>
+            <button
+              onClick={clearFilters}
+              className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground underline ml-1"
+            >
+              <X size={11} /> Clear filters
+            </button>
           </>
         )}
       </div>
+      {!isLoading && !unavailable && (
+        <p className="text-xs text-muted-foreground">
+          {filteredItems.length} of {allItems.length} reimbursement items match
+          the current scope.
+        </p>
+      )}
 
       {/* Table */}
-      {isLoading ? (
-        <div className="space-y-2">
+      {unavailable ? (
+        <Card>
+          <CardContent className="py-12 text-center space-y-3">
+            <p role="alert">
+              Reimbursements unavailable. No reimbursement records or counts are
+              being shown.
+            </p>
+            <Button
+              variant="outline"
+              disabled={query.isFetching}
+              onClick={() => void refetch()}
+            >
+              Retry reimbursements
+            </Button>
+          </CardContent>
+        </Card>
+      ) : isLoading ? (
+        <div className="space-y-2" role="status">
+          <span className="sr-only">Loading reimbursements</span>
           {[...Array(5)].map((_, i) => (
             <div key={i} className="h-16 rounded-lg bg-muted animate-pulse" />
           ))}
@@ -378,7 +482,13 @@ export default function AdminReimbursements() {
         <Card>
           <CardContent className="py-12 text-center">
             <PoundSterling size={32} className="mx-auto text-muted-foreground mb-3" />
-            <p className="text-muted-foreground">No reimbursements match the current filters.</p>
+            <p className="text-muted-foreground">
+              {allItems.length === 0
+                ? "No reimbursement items yet."
+                : attention
+                  ? "No reimbursement items match the HQ attention preset and current filters."
+                  : "No reimbursement items match the current filters."}
+            </p>
           </CardContent>
         </Card>
       ) : (

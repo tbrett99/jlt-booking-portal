@@ -86,6 +86,7 @@ import {
 import { HQ_PORTAL_SECTIONS } from "@shared/management-hq-portal-overview";
 import {
   clearManagementHqViewState,
+  getManagementHqGrowthFilters,
   getManagementHqViewState,
   setManagementHqViewState,
 } from "@/lib/management-hq-view-state";
@@ -214,7 +215,7 @@ async function openGrowth() {
 }
 beforeEach(() => {
   clearManagementHqViewState();
-  setManagementHqViewState(47, { year: 2026 });
+  setManagementHqViewState(47, { year: 2026, month: undefined });
   mock.user = { ...testActor };
   mock.errors = {};
   mock.fetching = {};
@@ -381,6 +382,7 @@ describe("actual Management HQ growth-tab integration", () => {
     expect(dom.text()).toContain("Access denied");
     expect(dom.text()).not.toContain("Growth-only agent");
     expect(getManagementHqViewState(47).tab).toBe("business-overview");
+    expect(getManagementHqGrowthFilters(47)).toEqual({ page: 0 });
     mock.user = { ...testActor, id: 48 };
     mock.hooks = [];
     await render();
@@ -420,5 +422,59 @@ describe("actual Management HQ growth-tab integration", () => {
     expect(mock.refetch.mock.calls).toEqual([
       ["managementHq.status", undefined],
     ]);
+  });
+  it("restores applied shortlist context after a profile return without reusing results or skipping fresh reads", async () => {
+    const storage = vi.spyOn(Storage.prototype, "setItem");
+    await openGrowth();
+    await dom.field("Search agents", "Reviewed shortlist");
+    await dom.click("Apply filters");
+    expect(getManagementHqGrowthFilters(47)).toEqual({
+      page: 0,
+      search: "Reviewed shortlist",
+    });
+    mock.data[PATH] = {
+      ...growthData(),
+      filters: { page: 0, search: "Reviewed shortlist" },
+    };
+    await render();
+    expect(dom.text()).toContain("Growth-only agent");
+    await dom.destroy();
+    dom = new HqDom();
+    mock.hooks = [];
+    mock.fresh[PATH] = false;
+    await render();
+    expect(enabled(PATH).at(-1)!.input).toEqual({
+      page: 0,
+      search: "Reviewed shortlist",
+    });
+    expect(
+      (
+        document.querySelector(
+          '[aria-label="Search agents"]'
+        ) as HTMLInputElement
+      ).value
+    ).toBe("Reviewed shortlist");
+    expect(dom.text()).not.toContain("Growth-only agent");
+    mock.fresh[PATH] = true;
+    await render();
+    expect(dom.text()).toContain("Growth-only agent");
+    expect(storage).not.toHaveBeenCalled();
+    expect(mock.refetch).not.toHaveBeenCalled();
+    storage.mockRestore();
+  });
+  it("discards unapplied drafts when leaving the growth view", async () => {
+    await openGrowth();
+    await dom.field("Search agents", "Unapplied draft");
+    await dom.click("Business overview");
+    await dom.click("Agent growth");
+    expect(getManagementHqGrowthFilters(47)).toEqual({ page: 0 });
+    expect(
+      (
+        document.querySelector(
+          '[aria-label="Search agents"]'
+        ) as HTMLInputElement
+      ).value
+    ).toBe("");
+    expect(enabled(PATH).at(-1)!.input).toEqual({ page: 0 });
   });
 });

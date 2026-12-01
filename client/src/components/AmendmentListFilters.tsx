@@ -17,9 +17,11 @@ export function useAmendmentFilterClock(): Date {
   return now;
 }
 const selectClass = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50";
-export default function AmendmentListFilters({ filters, onChange, rows, currentUserId, matchedCount, totalCount }: {
+export default function AmendmentListFilters({ filters, onChange, onClear, hasExternalFilters, rows, currentUserId, matchedCount, totalCount }: {
   filters: Filters;
   onChange: (filters: Filters) => void;
+  onClear?: () => void;
+  hasExternalFilters?: boolean;
   rows: readonly AmendmentListRow[];
   currentUserId?: number;
   matchedCount: number;
@@ -78,7 +80,7 @@ export default function AmendmentListFilters({ filters, onChange, rows, currentU
           <p aria-live="polite">{matchedCount} of {totalCount} amendments shown</p>
           <p>{filters.sort === "departure_soonest" ? "Upcoming departures first; already departed and missing dates follow. Ties show oldest requests first." : "Missing or invalid dates are shown last. Departure windows use your local calendar date."}</p>
         </div>
-        <Button type="button" variant="outline" size="sm" className="gap-1.5" disabled={!changed} onClick={() => onChange({ ...DEFAULT_AMENDMENT_FILTERS })}><RotateCcw size={13} />Clear filters</Button>
+        <Button type="button" variant="outline" size="sm" className="gap-1.5" disabled={!changed && !hasExternalFilters} onClick={() => onClear ? onClear() : onChange({ ...DEFAULT_AMENDMENT_FILTERS })}><RotateCcw size={13} />Clear filters</Button>
       </div>
     </section>
   );

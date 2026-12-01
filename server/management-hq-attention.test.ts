@@ -307,20 +307,24 @@ describe("pure Management HQ attention model", () => {
       expect(HQ_ATTENTION_KEYS).toContain(item.key);
     }
   });
-  it("compares exact money without float rounding", () => {
+  it("leaves even exact one-penny commercial differences out of current risks", () => {
     const i = input();
     i.plan!.annual.grossSales = "100.01";
-    expect(buildHqAttention(i).items[0]).toMatchObject({
-      key: "target-grossSales",
-      count: null,
-      detail: "£0.01 below annual target",
+    expect(buildHqAttention(i)).toEqual({
+      items: [],
+      notices: [],
+      incomplete: false,
     });
   });
   it("keeps actual zero distinct from unavailable", () => {
     const i = input();
     i.data!.report!.totals.bookingCount = 0;
     i.plan!.annual.bookingCount = 5;
-    expect(buildHqAttention(i).items[0].detail).toBe("5 below annual target");
+    expect(buildHqAttention(i)).toEqual({
+      items: [],
+      notices: [],
+      incomplete: false,
+    });
   });
   it("zero target does not invent a shortfall or divide by zero", () => {
     const i = input();
@@ -335,9 +339,7 @@ describe("pure Management HQ attention model", () => {
       i.plan!.annual[metric] = "1000.00";
       i.data!.report!.totals[metric].missingCount = 1;
       expect(keys(i)).toEqual([]);
-      expect(buildHqAttention(i).notices.join()).toContain(
-        "complete comparable actuals"
-      );
+      expect(buildHqAttention(i).notices).toEqual([]);
     }
   );
   it("does not compare estimated financial coverage", () => {
@@ -352,16 +354,14 @@ describe("pure Management HQ attention model", () => {
     i.data!.report!.stale = true;
     work(i, "flight").urgent = 3;
     expect(keys(i)).toEqual(["flight-deadline"]);
-    expect(buildHqAttention(i).notices.join()).toContain(
-      "current verified summary"
-    );
+    expect(buildHqAttention(i).notices).toEqual([]);
   });
   it("unknown source freshness does not masquerade as current target attainment", () => {
     const i = input();
     i.plan!.annual.bookingCount = 10;
     delete i.data!.report!.stale;
     expect(keys(i)).toEqual([]);
-    expect(buildHqAttention(i).incomplete).toBe(true);
+    expect(buildHqAttention(i).incomplete).toBe(false);
   });
   it("does not compare a cached wrong-period commercial report", () => {
     const i = input();
@@ -374,7 +374,7 @@ describe("pure Management HQ attention model", () => {
     i.plan!.revision = null;
     i.plan!.annual.bookingCount = 99;
     expect(keys(i)).toEqual([]);
-    expect(buildHqAttention(i).notices.join()).toContain("No saved targets");
+    expect(buildHqAttention(i).notices).toEqual([]);
   });
   it("does not infer monthly targets from the annual plan", () => {
     const i = input();
@@ -389,28 +389,32 @@ describe("pure Management HQ attention model", () => {
     i.now = "2025-12-01T12:00:00Z";
     i.plan!.annual.bookingCount = 10;
     expect(keys(i)).toEqual([]);
-    expect(buildHqAttention(i).notices.join()).toContain("has not started");
+    expect(buildHqAttention(i).notices).toEqual([]);
   });
   it("does not fabricate combined quote-or-booked activity or ABV actuals", () => {
     const i = input();
     i.plan!.annual.activeAgents = 10;
     i.plan!.annual.averageBookingValue = "200.00";
     expect(keys(i)).toEqual([]);
-    expect(buildHqAttention(i).notices).toHaveLength(2);
+    expect(buildHqAttention(i).notices).toEqual([]);
   });
-  it("compares complete weighted margin in percentage points only", () => {
+  it("leaves complete weighted-margin target differences in commercial performance", () => {
     const i = input();
     i.plan!.annual.grossMarginPct = "11.00";
-    expect(buildHqAttention(i).items[0].detail).toBe(
-      "1.00 percentage points below annual target"
-    );
+    expect(buildHqAttention(i)).toEqual({
+      items: [],
+      notices: [],
+      incomplete: false,
+    });
   });
-  it("retains provisional owner basis for agent targets", () => {
+  it("leaves provisional owner target differences out of queue checks", () => {
     const i = input();
     i.plan!.annual.bookingAgents = 5;
-    expect(buildHqAttention(i).items[0].basis).toContain(
-      "not verified original sellers"
-    );
+    expect(buildHqAttention(i)).toEqual({
+      items: [],
+      notices: [],
+      incomplete: false,
+    });
   });
   it("never mutates loaded summaries or target plans", () => {
     const i = input();
