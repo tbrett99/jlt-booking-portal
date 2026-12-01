@@ -501,9 +501,13 @@ export function createHqLiveStore(
     cooperativeYieldGuard?: () => Promise<void>;
     /** Parent-only accelerated initial profile; SHA of raw settings + DB URL. */
     validatedInitialReuseScope?: string;
+    /** Protected worker only: retain owned committed publications in this store, never globally. */
+    reuseCommittedPublicationWrites?: boolean;
   } = {}
 ): HqLiveStore {
   const initialReuseScope = options.validatedInitialReuseScope;
+  const reuseCommittedPublicationWrites =
+    options.reuseCommittedPublicationWrites === true;
   function sharedResult(): VerifiedV2 | undefined {
     if (
       initialVerifiedV2 &&
@@ -525,6 +529,8 @@ export function createHqLiveStore(
     const s = config.status(),
       f = config.sourceFingerprint();
     if (
+      (reuseCommittedPublicationWrites &&
+        typeof options.cooperativeGuard !== "function") ||
       !s.configured ||
       !f ||
       (write ? !s.syncEnabled : !s.syncEnabled && !s.readEnabled)
@@ -560,9 +566,10 @@ export function createHqLiveStore(
   // old authorization deadline even if held validation renews more than once.
   const renewalDeadlines = new WeakMap<PoolConnection, number>();
   // Default callers retain their original single-store snapshot slot. Opt-in
-  // callers use only the one bounded module result above. The persisted root is
-  // compared canonically (wrapper key order is immaterial); every referenced
-  // chunk is compared by exact decoded bytes returned by its validator.
+  // initial-scope callers use only the one bounded module result above; committed
+  // publication write reuse populates only the existing default store-local slot.
+  // The persisted root is compared canonically (wrapper key order is immaterial);
+  // every referenced chunk is compared by exact decoded bytes from its validator.
   // Cooperative copies own the state; no mutable return value or Buffer view
   // aliases the slot. Candidates become reusable only after their SQL commit.
   // This is a validation result, never lease authority: acquisition may reuse
@@ -1605,7 +1612,11 @@ export function createHqLiveStore(
             !integer(next.version, 1, MAX_VERSION) ||
             next.version !== (expected ?? 0) + 1
           ) {
-            if (initialReuseScope !== undefined) clearVerifiedV2();
+            if (
+              initialReuseScope !== undefined ||
+              reuseCommittedPublicationWrites
+            )
+              clearVerifiedV2();
             fail("INVALID_PERSISTED_STATE");
           }
           const nextVersion = next.version;
@@ -1628,7 +1639,10 @@ export function createHqLiveStore(
             transaction(c => renewCpuLease(c, lease))
           );
           try {
-            if (initialReuseScope === undefined) {
+            if (
+              initialReuseScope === undefined &&
+              !reuseCommittedPublicationWrites
+            ) {
               encoded = await encodeHqLiveV2SyncAsync(
                 next,
                 lease.sourceFingerprint,
@@ -1643,8 +1657,12 @@ export function createHqLiveStore(
               encoded = owned;
               envelope.sync = owned.candidate.state;
               if (
-                owned.candidate.state.published === null &&
-                owned.candidate.state.stage
+                (initialReuseScope !== undefined &&
+                  owned.candidate.state.published === null &&
+                  owned.candidate.state.stage) ||
+                (initialReuseScope === undefined &&
+                  reuseCommittedPublicationWrites &&
+                  owned.candidate.state.published !== null)
               ) {
                 preparedCandidate = {
                   sourceFingerprint: lease.sourceFingerprint,
@@ -1654,6 +1672,7 @@ export function createHqLiveStore(
                 };
               }
               if (
+                initialReuseScope !== undefined &&
                 owned.candidate.state.stage === null &&
                 owned.candidate.state.published !== null
               ) {
@@ -1685,7 +1704,11 @@ export function createHqLiveStore(
             if (encoded.manifest.expandedBytes + wrapperBytes < V1_WRITE_BYTES)
               legacy = JSON.stringify(envelope);
           } catch (error) {
-            if (initialReuseScope !== undefined) clearVerifiedV2();
+            if (
+              initialReuseScope !== undefined ||
+              reuseCommittedPublicationWrites
+            )
+              clearVerifiedV2();
             if (cpu.denial()) throw cpu.denial();
             if (error instanceof HqLiveError) throw error;
             if (isHqLiveV2CapacityError(error)) fail("STATE_BYTE_CAP_EXCEEDED");

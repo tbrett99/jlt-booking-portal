@@ -8,7 +8,10 @@ import {
   createHqRegularUpdatesController,
   hqRegularUpdatesEnabled,
 } from "../server/management-hq-regular-updates";
-import { HqLiveError } from "../server/management-hq-live-store";
+import {
+  HqLiveError,
+  safeHqLiveErrorCode,
+} from "../server/management-hq-live-store";
 import { hqReadDeadline } from "../server/management-hq-read-deadline";
 
 /** Dedicated Railway Cron start command. No web-server import, schema migration,
@@ -69,7 +72,11 @@ async function main() {
         result.status === "full_backfill_required"
       )
         process.exitCode = 1;
-      console.log(`[HQ regular updates] ${result.status}.`);
+      const diagnostic =
+        result.errorCode === undefined
+          ? ""
+          : `; code: ${safeHqLiveErrorCode(result.errorCode)}`;
+      console.log(`[HQ regular updates] ${result.status}${diagnostic}.`);
     }
     if (initialResult) {
       console.log(
@@ -84,10 +91,21 @@ async function main() {
     await pool.end();
   }
 }
-main().catch(() => {
+main().catch(error => {
   // Never log arbitrary database/provider errors, credential-bearing URIs, or data.
+  // Inspect only an own data property: never invoke an arbitrary code getter.
+  let code = "STORE_UNAVAILABLE";
+  try {
+    code = safeHqLiveErrorCode(
+      error !== null && typeof error === "object"
+        ? Object.getOwnPropertyDescriptor(error, "code")?.value
+        : undefined
+    );
+  } catch {
+    // Even a hostile Proxy must not prevent the fixed safe shutdown message.
+  }
   console.error(
-    "[HQ initial background] stopped; check protected Management HQ status."
+    `[HQ background worker] stopped; code: ${code}; check protected Management HQ status.`
   );
   process.exitCode = 1;
 });

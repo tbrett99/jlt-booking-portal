@@ -285,6 +285,8 @@ export interface HqLiveServiceOptions {
   initialImportGuard?: () => Promise<void>;
   /** Server-only controlled catch-up authority; never activates a native trigger. */
   controlledCatchupGuard?: () => Promise<void>;
+  /** CPU handoffs only, with an explicit full controlledCatchupGuard for all I/O. */
+  controlledCatchupCpuGuard?: () => Promise<void>;
   /** Protected initial-run profile only; no native/manual-default changes. */
   acceleratedInitialImport?: boolean;
   /** Synchronous raw settings guard; CPU-only yields cannot perform side effects. */
@@ -344,6 +346,15 @@ export function createHqLiveService(
       typeof options.initialImportCpuBindingGuard !== "function")
   )
     throw new HqLiveError("CONFIG_INVALID");
+  const controlledCpu = options.controlledCatchupCpuGuard !== undefined;
+  if (
+    controlledCpu &&
+    (typeof options.controlledCatchupCpuGuard !== "function" ||
+      typeof options.controlledCatchupGuard !== "function" ||
+      !!options.onlyInitialPublication ||
+      accelerated)
+  )
+    throw new HqLiveError("CONFIG_INVALID");
   // Action-local rather than a global/cache latch: a concurrent invocation
   // cannot clear the first denial observed by a suspended action.
   const cpuActions = new AsyncLocalStorage<{
@@ -376,19 +387,25 @@ export function createHqLiveService(
   };
   let lastCpuAuthorityAt = -Infinity;
   const cpuYieldGuard = async () => {
-    if (!accelerated) return cpuGuard();
+    if (!accelerated && !controlledCpu) return cpuGuard();
     const action = cpuActions.getStore();
     if (action?.denial) throw action.denial.error;
     try {
       if (!options.createStore) currentDatabaseBinding();
-      options.initialImportCpuBindingGuard!();
-      // CPU-only work has no source/storage side effects. Source methods,
-      // CAS and transaction commit retain the independent fresh cpuGuard.
-      if (performance.now() - lastCpuAuthorityAt >= 1000) {
-        await cpuGuard();
-        lastCpuAuthorityAt = performance.now();
+      if (controlledCpu) {
+        // The regular controller owns cadence and synchronous denial/settings
+        // checks. Never substitute this callback in guarded() or any I/O gate.
+        await options.controlledCatchupCpuGuard!();
+      } else {
+        options.initialImportCpuBindingGuard!();
+        // CPU-only work has no source/storage side effects. Source methods,
+        // CAS and transaction commit retain the independent fresh cpuGuard.
+        if (performance.now() - lastCpuAuthorityAt >= 1000) {
+          await cpuGuard();
+          lastCpuAuthorityAt = performance.now();
+        }
+        options.initialImportCpuBindingGuard!();
       }
-      options.initialImportCpuBindingGuard!();
       if (!options.createStore) currentDatabaseBinding();
     } catch (error) {
       if (action) action.denial ??= { error };
@@ -422,7 +439,9 @@ export function createHqLiveService(
     // Read-only pool construction requires read-enabled; a client is constructed ONLY by invoke after acquire.
     return createHqLiveStore(await getSharedHqPool(), config, {
       cooperativeGuard: cpuGuard,
-      ...(accelerated ? { cooperativeYieldGuard: cpuYieldGuard } : {}),
+      ...(accelerated || controlledCpu
+        ? { cooperativeYieldGuard: cpuYieldGuard }
+        : {}),
       ...(accelerated
         ? {
             // Only an opaque identity crosses request boundaries, never this
@@ -783,7 +802,7 @@ export function createHqLiveService(
             measureStateBytesAsync: (value, maximum) =>
               hqJsonUtf8BytesAsync(value, maximum, cpu),
             shouldContinue: async () => {
-              if (accelerated && dataStartedAt !== null) {
+              if ((accelerated || controlledCpu) && dataStartedAt !== null) {
                 largestDataWorkMs = Math.max(
                   largestDataWorkMs,
                   now() - dataStartedAt
@@ -804,7 +823,8 @@ export function createHqLiveService(
               await guarded(() => store.renew(lease.lease));
               if (now() - started >= deadlineMs) return false;
               methods++;
-              if (accelerated && methods >= 3) dataStartedAt = now();
+              if ((accelerated || controlledCpu) && methods >= 3)
+                dataStartedAt = now();
               return true;
             },
           }

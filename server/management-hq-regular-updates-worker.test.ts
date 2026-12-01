@@ -210,6 +210,68 @@ describe("finite regular-update worker lifecycle", () => {
       /secret|raw SQL|mysql:/
     );
   });
+  it.each(["LEASE_LOST", "TIMEOUT", "AUTH_DENIED", "CONFIG_INVALID"])(
+    "records the fixed %s code for a settled regular failure without retries",
+    async errorCode => {
+      m.regular.mockResolvedValue({ status: "needs_attention", errorCode });
+      await load();
+      await done();
+      expect(info).toHaveBeenCalledWith(
+        `[HQ regular updates] needs_attention; code: ${errorCode}.`
+      );
+      expect(m.regular).toHaveBeenCalledTimes(1);
+      expect(process.exitCode).toBe(1);
+    }
+  );
+  it("logs a safe transient code even when the bounded check returns progress", async () => {
+    m.regular.mockResolvedValue({ status: "progress", errorCode: "TIMEOUT" });
+    await load();
+    await done();
+    expect(info).toHaveBeenCalledWith(
+      "[HQ regular updates] progress; code: TIMEOUT."
+    );
+    expect(process.exitCode).toBeUndefined();
+  });
+  it.each(["secret mysql://private@database", { message: "PRIVATE SQL" }])(
+    "never logs an arbitrary returned diagnostic value %j",
+    async errorCode => {
+      m.regular.mockResolvedValue({ status: "needs_attention", errorCode });
+      await load();
+      await done();
+      expect(info).toHaveBeenCalledWith(
+        "[HQ regular updates] needs_attention; code: STORE_UNAVAILABLE."
+      );
+      expect(JSON.stringify([info.mock.calls, errors.mock.calls])).not.toMatch(
+        /secret|private|PRIVATE SQL|mysql:/
+      );
+    }
+  );
+  it("retains an allowlisted top-level failure code with a worker-neutral label", async () => {
+    const { HqLiveError } = await import("./management-hq-live-store");
+    m.regular.mockRejectedValue(new HqLiveError("LEASE_LOST"));
+    await load();
+    await done();
+    await vi.waitFor(() => expect(process.exitCode).toBe(1));
+    expect(errors).toHaveBeenCalledWith(
+      "[HQ background worker] stopped; code: LEASE_LOST; check protected Management HQ status."
+    );
+  });
+  it("never reads a hostile raw error code getter at the top-level diagnostic boundary", async () => {
+    const raw = new Error("PRIVATE PROVIDER ERROR");
+    const getter = vi.fn(() => {
+      throw new Error("PRIVATE GETTER");
+    });
+    Object.defineProperty(raw, "code", { get: getter });
+    m.regular.mockRejectedValue(raw);
+    await load();
+    await done();
+    await vi.waitFor(() => expect(process.exitCode).toBe(1));
+    expect(getter).not.toHaveBeenCalled();
+    expect(errors).toHaveBeenCalledWith(
+      "[HQ background worker] stopped; code: STORE_UNAVAILABLE; check protected Management HQ status."
+    );
+    expect(JSON.stringify(errors.mock.calls)).not.toContain("PRIVATE");
+  });
   it.each([undefined, "false"])(
     "default-off %s preserves legacy smoke message with no pool",
     async flag => {

@@ -81,7 +81,7 @@ describe("finite background worker entry", () => {
     await vi.waitFor(() => expect(process.exitCode).toBe(1));
     expect(m.createPool).not.toHaveBeenCalled();
     expect(errors).toHaveBeenCalledWith(
-      "[HQ initial background] stopped; check protected Management HQ status."
+      "[HQ background worker] stopped; code: CONFIG_INVALID; check protected Management HQ status."
     );
   });
   it("closes the bounded private pool after a normal finite run", async () => {

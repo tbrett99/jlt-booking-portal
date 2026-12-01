@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { performance } from "node:perf_hooks";
 import type {
   Pool,
   PoolConnection,
@@ -65,7 +66,11 @@ export type HqRegularUpdatesOptions = {
   createStore?: (
     pool: Pool,
     config: HqLiveConfig,
-    options: { cooperativeGuard: () => Promise<void> }
+    options: {
+      cooperativeGuard: () => Promise<void>;
+      cooperativeYieldGuard: () => Promise<void>;
+      reuseCommittedPublicationWrites: true;
+    }
   ) => HqLiveStore | Promise<HqLiveStore>;
   createReader?: HqLiveServiceOptions["createReader"];
   createService?: (options: HqLiveServiceOptions) => HqLiveService;
@@ -313,14 +318,23 @@ export function createHqRegularUpdatesController(
     pin?: () => HqRegularUpdatesIntent
   ) => {
     let denial: unknown;
-    const synchronous = () => {
-      stopGuard();
-      if (!integer(actorId, 1)) throw new HqLiveError("AUTH_DENIED");
-      if (hqRegularUpdatesBinding(env) !== binding || (live && !ready()))
-        throw new HqLiveError("CONFIG_INVALID");
+    const retain = (error: unknown): never => {
+      denial ??=
+        error instanceof HqLiveError ? error : new HqLiveError("AUTH_DENIED");
+      throw denial;
     };
-    return async () => {
+    const synchronous = () => {
       if (denial) throw denial;
+      try {
+        stopGuard();
+        if (!integer(actorId, 1)) throw new HqLiveError("AUTH_DENIED");
+        if (hqRegularUpdatesBinding(env) !== binding || (live && !ready()))
+          throw new HqLiveError("CONFIG_INVALID");
+      } catch (error) {
+        retain(error);
+      }
+    };
+    const fresh = async () => {
       try {
         synchronous();
         await options.authorize(actorId);
@@ -341,11 +355,12 @@ export function createHqRegularUpdatesController(
           synchronous();
         }
       } catch (error) {
-        denial =
-          error instanceof HqLiveError ? error : new HqLiveError("AUTH_DENIED");
-        throw denial;
+        retain(error);
       }
     };
+    // CPU callbacks may check a prior denial and raw settings without SQL.
+    // Existing callers keep the same independently fresh awaitable function.
+    return Object.assign(fresh, { synchronous });
   };
   const bracket =
     (guard: () => Promise<void>) =>
@@ -535,9 +550,32 @@ export function createHqRegularUpdatesController(
         fullBackfill = true;
         throw new HqLiveError("SOURCE_EXPIRED");
       };
+      let cpuDenial: { error: unknown } | undefined;
       const gate = async () => {
+        if (cpuDenial) throw cpuDenial.error;
         await auth();
         if (fullBackfill) throw new HqLiveError("SOURCE_EXPIRED");
+      };
+      let lastCpuAuthorityAt = -Infinity;
+      const cpuGate = async () => {
+        const synchronous = () => {
+          if (cpuDenial) throw cpuDenial.error;
+          auth.synchronous(); // stop, raw settings/binding, permanent authority denial
+          if (fullBackfill) throw new HqLiveError("SOURCE_EXPIRED");
+        };
+        try {
+          synchronous();
+          // Pure CPU only. Every source request, SQL await, CAS and COMMIT
+          // still uses gate independently, including inside this same second.
+          if (performance.now() - lastCpuAuthorityAt >= 1000) {
+            await gate();
+            lastCpuAuthorityAt = performance.now();
+          }
+          synchronous();
+        } catch (error) {
+          cpuDenial ??= { error };
+          throw cpuDenial.error;
+        }
       };
       const around = bracket(gate);
       const existing = (sync: HqImplementedSyncState | null) => {
@@ -558,7 +596,11 @@ export function createHqRegularUpdatesController(
             (options.createStore ?? createHqLiveStore)(
               guardPool(pool(), around),
               config,
-              { cooperativeGuard: gate }
+              {
+                cooperativeGuard: gate,
+                cooperativeYieldGuard: cpuGate,
+                reuseCommittedPublicationWrites: true,
+              }
             )
           )
         );
@@ -608,6 +650,7 @@ export function createHqRegularUpdatesController(
           config,
           createStore: () => store,
           controlledCatchupGuard: gate,
+          controlledCatchupCpuGuard: cpuGate,
           createReader: c => {
             const source = (options.createReader ?? (c => c.createReader()))(c);
             const call = <T>(work: () => Promise<T>) =>

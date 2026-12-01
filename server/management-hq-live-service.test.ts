@@ -20,6 +20,7 @@ import { HqOrbitClient } from "./management-hq-orbit-client";
 import { HQ_LIVE_V2_VALIDATION_OPTIONS } from "./management-hq-storage-v2";
 import { HQ_PROGRESS_SQL } from "./management-hq-progress";
 import { projectHqProgressFixture } from "./management-hq-progress-fixtures";
+import * as cooperation from "./management-hq-cooperative";
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 function liveConfig(overrides: Record<string, string> = {}) {
   return createHqLiveConfig({
@@ -695,6 +696,167 @@ describe("finite external-triggered live runner", () => {
     });
     expect(createReader).not.toHaveBeenCalled();
   });
+});
+
+describe("protected controlled catchup CPU opt-in", () => {
+  it.each(["native", "protected-default", "optimized"])(
+    "keeps original ceilings and regular progress delay with predictive headroom only for %s",
+    async profile => {
+      const s = setup();
+      expect(await s.service.invoke()).toEqual({ status: "applied" });
+      s.fixture.advance(300000);
+      const published = await s.store.readPublished();
+      const base = createHqImplementedSampleReader("amended");
+      const page = await base.changes(published!.resumeCursor);
+      let methods = 0;
+      const work = async <T>(run: () => Promise<T>) => {
+        methods++;
+        s.fixture.advance(15000);
+        return run();
+      };
+      const result = await createHqLiveService({
+        config: s.config,
+        createStore: () => s.store,
+        now: s.fixture.now,
+        ...(profile === "native"
+          ? {}
+          : { controlledCatchupGuard: async () => {} }),
+        ...(profile === "optimized"
+          ? { controlledCatchupCpuGuard: async () => {} }
+          : {}),
+        createReader: () => ({
+          ...base,
+          status: () => work(() => base.status()),
+          capabilities: () => work(() => base.capabilities()),
+          changes: () =>
+            work(async () => ({
+              ...page,
+              items: [],
+              complete: false,
+              nextCursor: `offline-pending-${methods}`,
+            })),
+        }),
+      }).invoke();
+      expect(result).toEqual({ status: "progress" });
+      expect(methods).toBe(profile === "optimized" ? 4 : 5);
+      expect((await s.store.readSnapshot()).control).toMatchObject({
+        stageStatus: "progress",
+        leaseToken: null,
+        nextDueAtMs: s.fixture.now() + 60000,
+      });
+      expect(await s.store.readPublished()).toEqual(published);
+    }
+  );
+
+  it.each([
+    { controlledCatchupCpuGuard: async () => {} },
+    { controlledCatchupCpuGuard: null, controlledCatchupGuard: async () => {} },
+    {
+      controlledCatchupCpuGuard: "not-a-guard",
+      controlledCatchupGuard: async () => {},
+    },
+    {
+      controlledCatchupCpuGuard: async () => {},
+      controlledCatchupGuard: "not-authority",
+    },
+    {
+      onlyInitialPublication: true,
+      initialImportGuard: async () => {},
+      controlledCatchupGuard: async () => {},
+      controlledCatchupCpuGuard: async () => {},
+    },
+    {
+      onlyInitialPublication: true,
+      acceleratedInitialImport: true,
+      initialImportGuard: async () => {},
+      initialImportCpuBindingGuard: () => {},
+      controlledCatchupGuard: async () => {},
+      controlledCatchupCpuGuard: async () => {},
+    },
+  ])("rejects malformed opt-in before dependencies: %j", malformed => {
+    const createStore = vi.fn(),
+      createReader = vi.fn();
+    expect(() =>
+      createHqLiveService({
+        config: liveConfig(),
+        createStore,
+        createReader,
+        ...malformed,
+      } as any)
+    ).toThrow("CONFIG_INVALID");
+    expect(createStore).not.toHaveBeenCalled();
+    expect(createReader).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    "uses the CPU hook only at CPU handoffs, and latches CPU failure=%s before any later I/O",
+    async fails => {
+      const s = setup();
+      const guard = vi.fn(async () => {});
+      let cpuFailed = false;
+      const cpu = vi.fn(async () => {
+        if (fails && !cpuFailed) {
+          cpuFailed = true;
+          throw Object.assign(new Error("offline CPU authority denied"), {
+            code: "AUTH_DENIED",
+          });
+        }
+      });
+      const callbacks: (() => Promise<void>)[] = [];
+      const checkpoint = vi
+        .spyOn(cooperation, "createHqCpuCheckpoint")
+        .mockImplementation(callback => {
+          if (callback) callbacks.push(callback);
+          return async () => {};
+        });
+      const engine = vi
+        .spyOn(ingestion, "createHqImplementedEngine")
+        .mockImplementation(
+          (_reader, _store, options) =>
+            ({
+              async sync() {
+                expect(options?.cooperativeCheckpoint).toBeTypeOf("function");
+                const before = guard.mock.calls.length;
+                try {
+                  await callbacks[0]();
+                } catch {
+                  /* emulate native sanitization */
+                }
+                expect(guard).toHaveBeenCalledTimes(before);
+                return { status: "yielded", state: null };
+              },
+            }) as any
+        );
+      const complete = vi.spyOn(s.store, "complete");
+      try {
+        const result = await createHqLiveService({
+          config: s.config,
+          createStore: () => s.store,
+          createReader: () => createHqImplementedSampleReader("initial"),
+          now: s.fixture.now,
+          controlledCatchupGuard: guard,
+          controlledCatchupCpuGuard: cpu,
+        }).invoke();
+        expect(cpu).toHaveBeenCalledTimes(1);
+        expect(guard.mock.calls.length).toBeGreaterThan(4);
+        expect(result).toEqual(
+          fails
+            ? { status: "needs_attention", errorCode: "AUTH_DENIED" }
+            : { status: "progress" }
+        );
+        if (fails) expect(complete).not.toHaveBeenCalled();
+        else
+          expect(complete).toHaveBeenCalledWith(expect.anything(), {
+            status: "progress",
+            delaySeconds: 60,
+          });
+      } finally {
+        checkpoint.mockRestore();
+        engine.mockRestore();
+        complete.mockRestore();
+      }
+    }
+  );
 });
 
 describe("safe live status source freshness projection", () => {

@@ -36,6 +36,9 @@ import { HqContractError } from "./management-hq-contract";
 import * as ingestion from "./management-hq-ingestion";
 import { encodeHqLiveV2Sync } from "./management-hq-storage-v2";
 import { readFileSync } from "node:fs";
+import { performance } from "node:perf_hooks";
+import * as cooperation from "./management-hq-cooperative";
+import { createHqLargeSyntheticReader } from "./management-hq-large-fixtures";
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 const forbiddenNetwork = vi.fn(() => {
@@ -1316,4 +1319,486 @@ describe("regular updates fresh revocation, rollback and uncertain commits", () 
     expect(s.createReader).not.toHaveBeenCalled();
     await expect(s.make().start(47)).rejects.toThrow("CONFIG_INVALID");
   });
+});
+
+describe("regular CPU-only authority handoffs", () => {
+  it.each(["Pause", "revision", "actor"])(
+    "independently refreshes %s authority after native root UPDATE and before COMMIT inside one CPU second",
+    async change => {
+      const s = await setup();
+      await s.controller.start(47);
+      vi.spyOn(performance, "now").mockReturnValue(0);
+      const saved = s.syncRows();
+      const code = change === "actor" ? "AUTH_DENIED" : "REVISION_CONFLICT";
+      let fired = false,
+        commitsAtRevocation = -1;
+      s.f.setAfterHook((sql, args) => {
+        if (fired || !sql.startsWith("UPDATE") || args[2] !== SYNC) return;
+        fired = true;
+        commitsAtRevocation = s.f.commits.mock.calls.length;
+        if (change === "actor")
+          s.authorize.mockRejectedValue(new HqLiveError(code));
+        else
+          s.changeIntent(v => {
+            if (change === "Pause") v.status = "paused";
+            else v.version++;
+          });
+      });
+      await expect(
+        s
+          .make({
+            createReader: () => createHqImplementedSampleReader("amended"),
+          })
+          .run()
+      ).rejects.toThrow(code);
+      expect(fired).toBe(true);
+      expect(s.f.commits.mock.calls.length).toBe(commitsAtRevocation);
+      expect(s.f.rollbacks.mock.calls.length).toBeGreaterThan(0);
+      expect(s.syncRows()).toEqual(saved);
+      expect(s.intent().lastOutcome).toBeNull();
+    }
+  );
+
+  it.each(["Pause", "revision", "config", "lease"])(
+    "actual native CPU handoff retains %s denial without publication or fake success",
+    async kind => {
+      const s = await setup(false);
+      vi.spyOn(performance, "now").mockReturnValue(0);
+      const source = createHqLargeSyntheticReader({
+        bookingCount: 12,
+        paddingBytes: 64,
+      });
+      expect(
+        await createHqLiveService({
+          config: s.config,
+          createStore: () => s.initialStore,
+          createReader: () => source,
+          now: s.f.now,
+        }).invoke()
+      ).toEqual({ status: "applied" });
+      s.f.advance(300000);
+      await s.controller.start(47);
+      const before = (await s.initialStore.readSnapshot()).sync!;
+      const encoded = encodeHqLiveV2Sync(before, s.config.sourceFingerprint()!);
+      s.f.rows.get(SYNC)!.state = JSON.stringify(encoded.manifest);
+      for (const chunk of encoded.chunks)
+        s.f.rows.set(chunk.id, {
+          datasetId: chunk.id,
+          mode: "live",
+          ownerUserId: 0,
+          stateVersion: 1,
+          state: chunk.serialized,
+          updatedAt: new Date(s.f.now()).toISOString(),
+        });
+      const saved = s.syncRows();
+      vi.spyOn(cooperation, "createHqCpuCheckpoint").mockImplementation(
+        guard => {
+          let fragments = 0;
+          return async () => {
+            if (++fragments % 16 !== 0) return;
+            await guard?.();
+            await new Promise<void>(resolve => setImmediate(resolve));
+            await guard?.();
+          };
+        }
+      );
+      let armed = false,
+        fired = false;
+      const changes = vi.spyOn(source, "changes");
+      const controller = s.make({
+        createReader: () => source,
+        createService: options =>
+          createHqLiveService({
+            ...options,
+            now: s.f.now,
+            controlledCatchupCpuGuard: async () => {
+              await options.controlledCatchupCpuGuard!();
+              if (armed) return;
+              armed = true;
+              setImmediate(() => {
+                fired = true;
+                if (kind === "Pause")
+                  s.changeIntent(v => {
+                    v.status = "paused";
+                  });
+                else if (kind === "revision")
+                  s.changeIntent(v => {
+                    v.version++;
+                  });
+                else if (kind === "config")
+                  s.env.HQ_PORTAL_SYNC_TOKEN = "rotated-offline";
+                else s.f.advance(30001);
+              });
+            },
+          }),
+      });
+      if (kind === "lease")
+        expect(await controller.run()).toEqual({
+          status: "needs_attention",
+          errorCode: "LEASE_LOST",
+        });
+      else
+        await expect(controller.run()).rejects.toThrow(
+          kind === "config" ? "CONFIG_INVALID" : "REVISION_CONFLICT"
+        );
+      expect(fired).toBe(true);
+      expect(changes).not.toHaveBeenCalled();
+      expect(s.syncRows()).toEqual(saved);
+      expect(s.intent().lastOutcome).not.toBe("applied");
+      expect(s.control().leaseToken).not.toBeNull();
+    }
+  );
+
+  it("actual controller/service/store chain avoids per-handoff intent SQL and publishes exact tiny-page results", async () => {
+    const s = await setup(false);
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    const base = createHqLargeSyntheticReader({
+      bookingCount: 40,
+      paddingBytes: 128,
+    });
+    expect(
+      await createHqLiveService({
+        config: s.config,
+        createStore: () => s.initialStore,
+        createReader: () => base,
+        now: s.f.now,
+      }).invoke()
+    ).toEqual({ status: "applied" });
+    s.f.advance(300000);
+    await s.controller.start(47);
+    const before = (await s.initialStore.readSnapshot()).sync!;
+    const encoded = encodeHqLiveV2Sync(before, s.config.sourceFingerprint()!);
+    s.f.rows.get(SYNC)!.state = JSON.stringify(encoded.manifest);
+    for (const chunk of encoded.chunks)
+      s.f.rows.set(chunk.id, {
+        datasetId: chunk.id,
+        mode: "live",
+        ownerUserId: 0,
+        stateVersion: 1,
+        state: chunk.serialized,
+        updatedAt: new Date(s.f.now()).toISOString(),
+      });
+    expect(JSON.parse(s.f.rows.get(SYNC)!.state).format).toBe(
+      "hq-live-sync-manifest-v2"
+    );
+    const originalCursor = before.published!.resumeCursor;
+    const empty = await base.changes(originalCursor);
+    const source: HqWireReader = {
+      ...base,
+      changes: async cursor => {
+        const page =
+          cursor === originalCursor
+            ? 0
+            : Number(cursor.slice("tiny-page-".length));
+        return {
+          ...empty,
+          items: [],
+          complete: page === 3,
+          nextCursor: page === 3 ? null : `tiny-page-${page + 1}`,
+          resumeCursor: "offline-regular-final-checkpoint",
+        };
+      },
+    };
+    const memory = createHqImplementedMemoryStore(before);
+    expect(
+      (await createHqImplementedEngine(source, memory).sync()).status
+    ).toBe("applied");
+    // Force real event-loop handoffs deterministically, without consuming any
+    // wall/lease budget or replacing engine/store algorithms and SQL fixtures.
+    vi.spyOn(cooperation, "createHqCpuCheckpoint").mockImplementation(guard => {
+      let fragments = 0;
+      return async () => {
+        if (++fragments % 64 !== 0) return;
+        await guard?.();
+        await new Promise<void>(resolve => setImmediate(resolve));
+        await guard?.();
+      };
+    });
+    let cpuCallbacks = 0,
+      cpuIntentReads = 0,
+      cpuAuthorityCalls = 0;
+    const pinnedReads = () =>
+      s.sql.execute.mock.calls.filter(([, args]) => args?.[0] === REGULAR)
+        .length;
+    const sampleCpu = async (guard: () => Promise<void>) => {
+      cpuCallbacks++;
+      const reads = pinnedReads(),
+        calls = s.authorize.mock.calls.length;
+      await guard();
+      cpuIntentReads += pinnedReads() - reads;
+      cpuAuthorityCalls += s.authorize.mock.calls.length - calls;
+    };
+    const seenMethods: string[] = [];
+    let lastReads = pinnedReads();
+    const record = <T>(name: string, work: () => Promise<T>) => {
+      expect(pinnedReads()).toBeGreaterThan(lastReads);
+      lastReads = pinnedReads();
+      seenMethods.push(name);
+      return work();
+    };
+    const fullBefore = s.authorize.mock.calls.length;
+    const result = await s
+      .make({
+        createStore: (pool, config, options) =>
+          createHqLiveStore(pool, config, {
+            ...options,
+            cooperativeYieldGuard: () =>
+              sampleCpu(options.cooperativeYieldGuard),
+          }),
+        createService: options =>
+          createHqLiveService({
+            ...options,
+            now: s.f.now,
+            controlledCatchupCpuGuard: () =>
+              sampleCpu(options.controlledCatchupCpuGuard!),
+          }),
+        createReader: () => ({
+          ...source,
+          status: () => record("status", () => source.status()),
+          capabilities: () =>
+            record("capabilities", () => source.capabilities()),
+          changes: (cursor, limit) =>
+            record("changes", () => source.changes(cursor, limit)),
+        }),
+      })
+      .run();
+    expect(result).toEqual({ status: "applied" });
+    expect(seenMethods).toEqual([
+      "status",
+      "capabilities",
+      "changes",
+      "changes",
+      "changes",
+      "changes",
+    ]);
+    expect(cpuCallbacks).toBeGreaterThan(100);
+    expect(cpuIntentReads).toBe(1);
+    expect(cpuAuthorityCalls).toBe(2);
+    expect(s.authorize.mock.calls.length - fullBefore).toBeGreaterThan(
+      cpuAuthorityCalls + 100
+    );
+    const actual = (await s.initialStore.readSnapshot()).sync!;
+    expect(actual).toEqual(await memory.readSync());
+    expect(actual.stage).toBeNull();
+    expect(actual.published!.resumeCursor).toBe(
+      "offline-regular-final-checkpoint"
+    );
+    expect(actual.published!.entities).toEqual(before.published!.entities);
+    console.info(
+      "regular CPU actual-chain evidence",
+      JSON.stringify({
+        cpuCallbacks,
+        cpuIntentReads,
+        cpuAuthorityCalls,
+        fullAuthorityCalls: s.authorize.mock.calls.length - fullBefore,
+        sourceMethods: seenMethods.length,
+        publishedEntities: Object.keys(actual.published!.entities).length,
+      })
+    );
+  });
+
+  it("wires distinct CPU/full guards without shared initial reuse and bounds full CPU authority by monotonic seconds", async () => {
+    const s = await setup();
+    await s.controller.start(47);
+    let elapsed = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => elapsed);
+    const storeOptions: any[] = [];
+    const authorityDeltas: number[] = [],
+      readDeltas: number[] = [];
+    const controller = s.make({
+      createStore: (pool, config, options) => {
+        storeOptions.push(options);
+        return createHqLiveStore(pool, config, options);
+      },
+      createService: options => ({
+        ...createHqLiveService(options),
+        async invoke() {
+          const cpu = options.controlledCatchupCpuGuard!;
+          expect(cpu).toBeTypeOf("function");
+          expect(cpu).not.toBe(options.controlledCatchupGuard);
+          expect(storeOptions[0]).toMatchObject({
+            cooperativeGuard: options.controlledCatchupGuard,
+            cooperativeYieldGuard: cpu,
+            reuseCommittedPublicationWrites: true,
+          });
+          expect(storeOptions[0].validatedInitialReuseScope).toBeUndefined();
+          for (const time of [0, 0, 999, 1000, 1999, 2000]) {
+            elapsed = time;
+            const authorityBefore = s.authorize.mock.calls.length;
+            const readsBefore = s.sql.execute.mock.calls.length;
+            for (let n = 0; n < 1000; n++) await cpu();
+            authorityDeltas.push(
+              s.authorize.mock.calls.length - authorityBefore
+            );
+            readDeltas.push(s.sql.execute.mock.calls.length - readsBefore);
+          }
+          return { status: "notdue" };
+        },
+      }),
+    });
+    expect(await controller.run()).toEqual({ status: "notdue" });
+    expect(authorityDeltas).toEqual([2, 0, 0, 2, 0, 2]);
+    expect(readDeltas).toEqual([1, 0, 0, 1, 0, 1]);
+  });
+
+  it.each([...HQ_REGULAR_REQUIRED_SETTINGS, "stop"])(
+    "checks %s at every CPU callback and permanently latches synchronous failure without SQL",
+    async key => {
+      const s = await setup();
+      await s.controller.start(47);
+      vi.spyOn(performance, "now").mockReturnValue(0);
+      let controller!: ReturnType<typeof s.make>;
+      const code = key === "stop" ? "AUTH_DENIED" : "CONFIG_INVALID";
+      controller = s.make({
+        createService: options => ({
+          ...createHqLiveService(options),
+          async invoke() {
+            const cpu = options.controlledCatchupCpuGuard!;
+            expect(cpu).toBeTypeOf("function");
+            await cpu();
+            const readsBefore = s.sql.execute.mock.calls.length;
+            const authorityBefore = s.authorize.mock.calls.length;
+            const old = s.env[key];
+            if (key === "stop") controller.stop();
+            else s.env[key] = "rotated-offline";
+            await expect(cpu()).rejects.toThrow(code);
+            if (key !== "stop") s.env[key] = old;
+            await expect(cpu()).rejects.toThrow(code);
+            await expect(options.controlledCatchupGuard!()).rejects.toThrow(
+              code
+            );
+            expect(s.sql.execute).toHaveBeenCalledTimes(readsBefore);
+            expect(s.authorize).toHaveBeenCalledTimes(authorityBefore);
+            return { status: "notdue" };
+          },
+        }),
+      });
+      await expect(controller.run()).rejects.toThrow(code);
+      expect(s.intent().version).toBe(1);
+    }
+  );
+
+  it.each(["actor", "version", "status", "actorId", "sourceBinding"])(
+    "CPU immediately observes a prior full-gate %s denial even after restoration",
+    async field => {
+      const s = await setup();
+      await s.controller.start(47);
+      vi.spyOn(performance, "now").mockReturnValue(0);
+      const code = field === "actor" ? "AUTH_DENIED" : "REVISION_CONFLICT";
+      const controller = s.make({
+        createService: options => ({
+          ...createHqLiveService(options),
+          async invoke() {
+            const cpu = options.controlledCatchupCpuGuard!;
+            expect(cpu).toBeTypeOf("function");
+            await cpu();
+            const old = s.intent();
+            if (field === "actor")
+              s.authorize.mockRejectedValueOnce(new HqLiveError(code));
+            else
+              s.changeIntent(v => {
+                if (field === "version") v.version++;
+                else if (field === "status") v.status = "paused";
+                else if (field === "actorId") v.actorId++;
+                else v.sourceBinding = "f".repeat(64);
+              });
+            await expect(options.controlledCatchupGuard!()).rejects.toThrow(
+              code
+            );
+            s.changeIntent(v => Object.assign(v, old));
+            const readsBefore = s.sql.execute.mock.calls.length;
+            const authorityBefore = s.authorize.mock.calls.length;
+            await expect(cpu()).rejects.toThrow(code);
+            expect(s.sql.execute).toHaveBeenCalledTimes(readsBefore);
+            expect(s.authorize).toHaveBeenCalledTimes(authorityBefore);
+            return { status: "notdue" };
+          },
+        }),
+      });
+      await expect(controller.run()).rejects.toThrow(code);
+      expect(s.intent().version).toBe(1);
+    }
+  );
+
+  it.each(
+    ["source", "sql", "cas"].flatMap(boundary =>
+      ["Pause", "revision", "actor"].map(change => [boundary, change])
+    )
+  )(
+    "does not let a same-millisecond CPU approval authorize a subsequent %s after %s revocation",
+    async (boundary, change) => {
+      const s = await setup();
+      await s.controller.start(47);
+      vi.spyOn(performance, "now").mockReturnValue(0);
+      const sourceStatus = vi.spyOn(s.reader, "status");
+      const readsBefore = s.f.trace.length;
+      const code = change === "actor" ? "AUTH_DENIED" : "REVISION_CONFLICT";
+      const revoke = () => {
+        if (change === "actor")
+          s.authorize.mockRejectedValue(new HqLiveError(code));
+        else
+          s.changeIntent(v => {
+            if (change === "Pause") v.status = "paused";
+            else v.version++;
+          });
+      };
+      const controller = s.make({
+        createStore: async (pool, config, options) => {
+          const raw = createHqLiveStore(pool, config, options);
+          if (boundary === "sql") {
+            const original = raw.readSnapshot.bind(raw);
+            let first = true;
+            raw.readSnapshot = async () => {
+              if (first) {
+                first = false;
+                return original();
+              }
+              await options.cooperativeYieldGuard();
+              revoke();
+              return original();
+            };
+          }
+          return raw;
+        },
+        createService: options => ({
+          ...createHqLiveService(options),
+          async invoke() {
+            const cpu = options.controlledCatchupCpuGuard!;
+            expect(cpu).toBeTypeOf("function");
+            const store = await options.createStore!(s.config);
+            if (boundary === "sql") await store.readSnapshot();
+            else {
+              let cas: ReturnType<HqLiveStore["fencedSyncStore"]> | undefined;
+              let sync: HqImplementedSyncState | null = null;
+              if (boundary === "cas") {
+                const lease = await store.acquire();
+                if (lease.status !== "acquired")
+                  throw new Error("offline lease required");
+                cas = store.fencedSyncStore(lease.lease);
+                sync = await cas.readSync();
+              }
+              await cpu();
+              revoke();
+              if (boundary === "source")
+                await options.createReader!(s.config).status();
+              else
+                await cas!.compareAndSwapSync(sync!.version, {
+                  ...sync!,
+                  version: sync!.version + 1,
+                });
+            }
+            return { status: "notdue" };
+          },
+        }),
+      });
+      await expect(controller.run()).rejects.toThrow(code);
+      expect(sourceStatus).not.toHaveBeenCalled();
+      expect(
+        s.f.trace
+          .slice(readsBefore)
+          .filter(t => t.sql.startsWith("UPDATE") && t.args[2] === SYNC)
+      ).toHaveLength(0);
+      expect(s.intent().version).toBe(change === "revision" ? 2 : 1);
+    }
+  );
 });

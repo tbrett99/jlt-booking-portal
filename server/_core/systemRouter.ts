@@ -75,6 +75,7 @@ export const systemRouter = router({
       managementHqAttentionAndOperationalTrends: 1,
       managementHqIndependentReadsAndAccess: 1,
       managementHqPublicationStableOverview: 1,
+      managementHqRegularCatchupEfficiency: 1,
     })),
 
   notifyOwner: adminProcedure
