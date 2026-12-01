@@ -15,6 +15,7 @@ import { HqTargetEditorDialog, type HqTargetEditorSave } from "@/components/mana
 import type { HqTargetPlan, HqTargetHistoryPage } from "@shared/management-hq-targets";
 import type { HqBusinessOverview as HqOverviewData } from "@shared/management-hq-business-overview";
 import type { HqPortalOverviewResult, HqPortalSection } from "@shared/management-hq-portal-overview";
+import { hqHistoricalBaselineSchema, type HqHistoricalBaseline } from "@shared/management-hq-history";
 import {
   clearManagementHqViewState,
   getManagementHqCurrentPeriod,
@@ -964,6 +965,7 @@ type OverviewRpc = {
   businessOverview: OverviewRead<{ year: number; month?: number }, HqOverviewData>;
   portalOverview: OverviewRead<{ year: number; month?: number; section: HqPortalSection }, HqPortalOverviewResult>;
   targets: OverviewRead<{ year: number }, HqTargetPlan>;
+  historicalBaseline: OverviewRead<{ year: 2026 }, HqHistoricalBaseline>;
   targetHistory: OverviewRead<{ year: number; page: number }, HqTargetHistoryPage>;
   saveTargets: { useMutation: () => { isPending: boolean; mutateAsync: (input: HqTargetEditorSave) => Promise<HqTargetPlan> } };
 };
@@ -992,6 +994,7 @@ function VerifiedManagementHq({ actorId, isCurrent }: { actorId: number; isCurre
   const period = useMemo(() => ({ year, ...(month ? { month } : {}) }), [year, month]);
   const priorPeriod = useMemo(() => ({ year: year - 1, ...(month ? { month } : {}) }), [year, month]);
   const targetInput = useMemo(() => ({ year }), [year]);
+  const manualInput = useMemo(() => ({ year: 2026 as const }), []);
   const historyInput = useMemo(() => ({ year, page: historyPage ?? 1 }), [year, historyPage]);
   const sectionInputs = useMemo(() => ({
     workload: { ...period, section: "workload" as const }, membership: { ...period, section: "membership" as const },
@@ -1007,6 +1010,13 @@ function VerifiedManagementHq({ actorId, isCurrent }: { actorId: number; isCurre
   // Prior year is an explicit owner request, never a cold multi-year build.
   const prior = overviewRpc.businessOverview.useQuery(priorPeriod, { ...options, enabled: enabled && published && compare && year > 2000 });
   const targets = overviewRpc.targets.useQuery(targetInput, options);
+  // Saved history is a separate protected read, not an Orbit publication or booking overlay.
+  const manual = overviewRpc.historicalBaseline.useQuery(manualInput, { ...options, enabled: enabled && year === 2026 });
+  const manualResult = freshOverview(manual);
+  const checkedManual = useMemo(() => hqHistoricalBaselineSchema.safeParse(manualResult), [manualResult]);
+  const manualBaseline = checkedManual.success ? checkedManual.data as HqHistoricalBaseline : undefined;
+  const manualLoading = year === 2026 && !manual.error && (manual.isLoading || manual.isFetching || !manual.isFetchedAfterMount);
+  const manualError = year === 2026 && (manual.error || (!manualLoading && !checkedManual.success));
   const workload = overviewRpc.portalOverview.useQuery(sectionInputs.workload, options);
   const membership = overviewRpc.portalOverview.useQuery(sectionInputs.membership, options);
   const income = overviewRpc.portalOverview.useQuery(sectionInputs.income, options);
@@ -1027,7 +1037,7 @@ function VerifiedManagementHq({ actorId, isCurrent }: { actorId: number; isCurre
   const targetUtils = utils.managementHq as unknown as { targets: { invalidate: (input: { year: number }) => Promise<unknown> }; targetHistory: { invalidate: (input: { year: number }) => Promise<unknown> } };
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const accessDenied = insightsDenied || [growth, overview, prior, targets, workload, membership, income, recruitment, academy, calls, history, regular].some(query => isAuthorityError(query.error));
+  const accessDenied = insightsDenied || [growth, overview, prior, targets, manual, workload, membership, income, recruitment, academy, calls, history, regular].some(query => isAuthorityError(query.error));
   const route = `${actorId}|${year}|${month ?? "annual"}|${tab}|${editing}|${location}|${JSON.stringify({ ready, accessDenied, reportMode: status.data?.reportMode, liveConfigured: status.data?.liveConfigured, configured: live?.configured, readEnabled: live?.readEnabled, hasPublished: live?.hasPublished, configurationCode: live?.configurationCode, lastErrorCode: live?.lastErrorCode })}`;
   const insightsAuthorityKey = `${actorId}|${location}|${JSON.stringify({ reportMode: status.data?.reportMode, liveConfigured: status.data?.liveConfigured, configured: live?.configured, readEnabled: live?.readEnabled, configurationCode: live?.configurationCode })}`;
   const boundary = useRef(route);
@@ -1086,7 +1096,7 @@ function VerifiedManagementHq({ actorId, isCurrent }: { actorId: number; isCurre
       if (alive.current && identity.current(actorId) && captured === boundary.current && href === window.location.href) { setRegularUnverified(true); setRegularMessage("Update intent could not be verified. Refresh saved status before trying again. No automatic retry is performed."); }
     } finally { regularLock.current = false; if (alive.current) setRegularBusy(false); }
   }
-  const refresh = () => { void overview.refetch(); void targets.refetch(); [workload, membership, income, recruitment, academy, calls].forEach(query => void query.refetch()); if (compare) void prior.refetch(); };
+  const refresh = () => { void overview.refetch(); void targets.refetch(); if (year === 2026) void manual.refetch(); [workload, membership, income, recruitment, academy, calls].forEach(query => void query.refetch()); if (compare) void prior.refetch(); };
   const chooseCurrentPeriod = (kind: "current" | "previous" | "annual") => {
     const current = getManagementHqCurrentPeriod();
     const previous = new Date(Date.UTC(current.year, current.month - 2, 1));
@@ -1113,6 +1123,7 @@ function VerifiedManagementHq({ actorId, isCurrent }: { actorId: number; isCurre
     </> : <>
       {!published && <p className="mb-4 rounded border p-4 text-sm">Commercial summary unavailable until a verified live publication is readable. Portal summaries and manually saved targets remain separate. <button className="underline" onClick={() => setTab("detailed-booking-reports")}>Open HQ setup and detailed reports</button></p>}
       <HqBusinessOverview data={published ? freshOverview(overview) : undefined} year={year} month={month} isLoading={published && !overview.error && (overview.isLoading || !overview.isFetchedAfterMount)} isRefreshing={overview.isFetching} error={overview.error} plan={safePlan} targetsLoading={targets.isLoading || targets.isFetching || (!targets.isFetchedAfterMount && !targets.error)} targetsError={targets.error}
+        manualBaseline={year === 2026 ? manualBaseline : undefined} manualLoading={manualLoading} manualError={manualError}
         portal={{ workload: sectionState(workload, "workload"), membership: sectionState(membership, "membership"), income: sectionState(income, "income"), recruitment: sectionState(recruitment, "recruitment"), academy: sectionState(academy, "academy"), calls: sectionState(calls, "calls") }}
         onRefresh={refresh} onOpenReports={() => setTab("detailed-booking-reports")} onEditTargets={() => { if (safePlan) { setEditorPlan(safePlan); setEditing(true); setHistoryPage(null); } }} compare={compare} onCompare={year > 2000 ? () => setCompare(true) : undefined} prior={freshOverview(prior)} priorLoading={prior.isLoading || prior.isFetching} priorError={prior.error}
         commercialInsights={<HqManagementInsights key={insightsAuthorityKey} actorId={actorId} authorityKey={insightsAuthorityKey} isCurrent={isCurrent} year={year} month={month} published={published} onAccessError={error => { if (isAuthorityError(error)) setInsightsDenied(true); }} />} />

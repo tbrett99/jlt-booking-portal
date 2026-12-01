@@ -13,6 +13,10 @@ import type {
   HqAgentGrowth,
   HqAgentGrowthFilters,
 } from "@shared/management-hq-agent-growth";
+import {
+  emptyHqHistoricalBaseline,
+  HQ_HISTORY_DEFINITIONS,
+} from "@shared/management-hq-history";
 import ManagementHq from "./ManagementHq";
 import {
   testActor,
@@ -127,80 +131,94 @@ function transport() {
   let auth: unknown = testActor;
   let settings: unknown = status;
   let growth: (input: HqAgentGrowthFilters) => unknown = growthData;
+  let history: unknown = emptyHqHistoricalBaseline();
+  let historySave: unknown;
+  let overview: (input: { year: number; month?: number }) => unknown = input =>
+    testOverview(input.year, input.month ?? null);
   let reportVersion = 1;
   let reportCertified = false;
   let reportTransform: (data: any) => unknown = data => data;
-  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
-    const url = new URL(String(input), "http://hq.test");
-    const paths = url.pathname.split("/api/trpc/")[1].split(",");
-    const batched = url.searchParams.get("batch") === "1";
-    const inputs = JSON.parse(url.searchParams.get("input") ?? "{}");
-    const values = await Promise.all(
-      paths.map(async (path, index) => {
-        const serialized = batched ? inputs[index] : inputs;
-        const args = serialized
-          ? superjson.deserialize<any>(serialized)
-          : undefined;
-        calls.push({ path, input: args });
-        if (path === "auth.me") return auth;
-        if (path === "managementHq.status") return settings;
-        if (path === "managementHq.agentGrowth") return growth(args);
-        if (path === "managementHq.businessOverview")
-          return testOverview(args.year, args.month ?? null);
-        if (path === "managementHq.targets") return testPlan(args.year);
-        if (path === "managementHq.portalOverview")
-          return testPortal(args.section, args.year, args.month ?? null);
-        if (path === "managementHq.regularUpdatesStatus")
-          return {
-            enabledByConfiguration: true,
-            configured: true,
-            revision: 1,
-            enabled: true,
-            actorId: testActor.id,
-            lastRunAt: null,
-            lastOutcome: null,
-            requiredSettings: [],
-          };
-        if (path === "managementHq.report")
-          return reportTransform({
-            ...testOverview(args.year, args.month ?? null).report,
-            sourceMode: "live",
-            stateVersion: reportVersion,
-            ...(reportCertified
-              ? { publicationConsistency: "validated_publication_anchor_v1" }
-              : {}),
-            exportComplete: false,
-            detailMode: "page",
-            detailPage: {
-              page: args.detailPage ?? 0,
-              pageSize: 25,
-              totalRows: 0,
-              totalsComplete: true,
-            },
-          });
-        throw new Error("Unexpected RPC or mutation: " + path);
-      })
-    );
-    const results = values.map(value =>
-      (value as any)?.__rpcError
-        ? {
-            error: superjson.serialize({
-              message:
-                "Management HQ data or access could not be verified. Values are unavailable, not zero. No partial totals have been returned.",
-              code: -32012,
-              data: {
-                code: "PRECONDITION_FAILED",
-                httpStatus: 412,
-                path: "managementHq.report",
-              },
-            }),
+  const fetcher = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://hq.test");
+      const paths = url.pathname.split("/api/trpc/")[1].split(",");
+      const batched = url.searchParams.get("batch") === "1";
+      const inputs = JSON.parse(
+        url.searchParams.get("input") ??
+          (typeof init?.body === "string" ? init.body : "{}")
+      );
+      const values = await Promise.all(
+        paths.map(async (path, index) => {
+          const serialized = batched ? inputs[index] : inputs;
+          const args = serialized
+            ? superjson.deserialize<any>(serialized)
+            : undefined;
+          calls.push({ path, input: args });
+          if (path === "auth.me") return auth;
+          if (path === "managementHq.status") return settings;
+          if (path === "managementHq.agentGrowth") return growth(args);
+          if (path === "managementHq.historicalBaseline") return history;
+          if (path === "managementHq.saveHistoricalBaseline") {
+            if (!historySave) throw new Error("Unexpected history save");
+            history = historySave;
+            return historySave;
           }
-        : { result: { data: superjson.serialize(value) } }
-    );
-    return new Response(JSON.stringify(batched ? results : results[0]), {
-      headers: { "content-type": "application/json" },
-    });
-  });
+          if (path === "managementHq.businessOverview") return overview(args);
+          if (path === "managementHq.targets") return testPlan(args.year);
+          if (path === "managementHq.portalOverview")
+            return testPortal(args.section, args.year, args.month ?? null);
+          if (path === "managementHq.regularUpdatesStatus")
+            return {
+              enabledByConfiguration: true,
+              configured: true,
+              revision: 1,
+              enabled: true,
+              actorId: testActor.id,
+              lastRunAt: null,
+              lastOutcome: null,
+              requiredSettings: [],
+            };
+          if (path === "managementHq.report")
+            return reportTransform({
+              ...testOverview(args.year, args.month ?? null).report,
+              sourceMode: "live",
+              stateVersion: reportVersion,
+              ...(reportCertified
+                ? { publicationConsistency: "validated_publication_anchor_v1" }
+                : {}),
+              exportComplete: false,
+              detailMode: "page",
+              detailPage: {
+                page: args.detailPage ?? 0,
+                pageSize: 25,
+                totalRows: 0,
+                totalsComplete: true,
+              },
+            });
+          throw new Error("Unexpected RPC or mutation: " + path);
+        })
+      );
+      const results = values.map(value =>
+        (value as any)?.__rpcError
+          ? {
+              error: superjson.serialize({
+                message:
+                  "Management HQ data or access could not be verified. Values are unavailable, not zero. No partial totals have been returned.",
+                code: -32012,
+                data: {
+                  code: "PRECONDITION_FAILED",
+                  httpStatus: 412,
+                  path: "managementHq.report",
+                },
+              }),
+            }
+          : { result: { data: superjson.serialize(value) } }
+      );
+      return new Response(JSON.stringify(batched ? results : results[0]), {
+        headers: { "content-type": "application/json" },
+      });
+    }
+  );
   return {
     calls,
     setAuth: (value: unknown) => {
@@ -211,6 +229,12 @@ function transport() {
     },
     setGrowth: (value: typeof growth) => {
       growth = value;
+    },
+    setOverview: (value: typeof overview) => {
+      overview = value;
+    },
+    setHistorySave: (value: unknown) => {
+      historySave = value;
     },
     setReportTransform: (value: typeof reportTransform) => {
       reportTransform = value;
@@ -837,5 +861,92 @@ describe("Management HQ real shared-query access transitions", () => {
     await until(() => v.host.textContent?.includes("read approval") === true);
     expect(t.count("managementHq.report")).toBe(0);
     expect(v.host.textContent).not.toContain("£1,000");
+  });
+});
+
+describe("manual June totals with the real shared history query", () => {
+  it("updates the actual overview from a verified save without an extra render and reloads the canonical saved history", async () => {
+    setManagementHqViewState(47, { year: 2026, month: 6 });
+    const t = transport();
+    t.setOverview(input => {
+      const data = testOverview(input.year, input.month ?? null);
+      data.report!.totals.grossSales.knownSum = "1276906.46";
+      data.report!.monthly[0].month = 6;
+      return data;
+    });
+    const canonical = emptyHqHistoricalBaseline();
+    const timestamp = "2026-12-01T22:00:00.000Z";
+    Object.assign(canonical, {
+      revision: 1,
+      updatedAt: timestamp,
+      updatedBy: 47,
+      reason: "Updated manual 2026 monthly figures",
+    });
+    Object.assign(canonical.months[5].grossSales, {
+      value: "2408634.58",
+      status: "user_confirmed",
+      coverage: "full_month",
+      definitionVersion: HQ_HISTORY_DEFINITIONS.grossSales,
+      sourceReference: "Manually entered 2026 figures",
+      changedRevision: 1,
+      updatedAt: timestamp,
+      updatedBy: 47,
+    });
+    t.setHistorySave(canonical);
+    const v = renderPage(t);
+    const headline = () =>
+      v.host.querySelector('[aria-label="Commercial headline"]')?.textContent ??
+      "";
+    await until(() => headline().includes("£1,276,906.46"));
+    await click(v, "Enter or review 2026 figures");
+    await until(
+      () => !!v.host.querySelector('[aria-label="Your 2026 figures"]')
+    );
+    const month = v.host.querySelector(
+      '[aria-label="Edit baseline month"]'
+    ) as HTMLSelectElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLSelectElement.prototype,
+        "value"
+      )!.set!.call(month, "5");
+      month.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await field(v, "Gross sales (£)", "2408634.58");
+    await click(v, "Save figures");
+    await until(() => headline().includes("£2,408,634.58"));
+    expect(headline()).not.toContain("£1,276,906.46");
+    expect(headline()).toContain("Manual 2026");
+    expect(t.count("managementHq.saveHistoricalBaseline")).toBe(1);
+    expect(t.count("managementHq.report")).toBe(0);
+    expect(
+      v.query.getQueryData(
+        getQueryKey(
+          trpc.managementHq.historicalBaseline,
+          { year: 2026 },
+          "query"
+        )
+      )
+    ).toEqual(canonical);
+    const readsBefore = t.count("managementHq.historicalBaseline");
+    views.splice(views.indexOf(v), 1);
+    act(() => v.root.unmount());
+    v.query.clear();
+    v.host.remove();
+    const reloaded = renderPage(t);
+    await until(
+      () =>
+        reloaded.host
+          .querySelector('[aria-label="Commercial headline"]')
+          ?.textContent?.includes("£2,408,634.58") === true
+    );
+    expect(
+      reloaded.host.querySelector('[aria-label="Commercial headline"]')
+        ?.textContent
+    ).not.toContain("£1,276,906.46");
+    expect(t.count("managementHq.historicalBaseline")).toBeGreaterThan(
+      readsBefore
+    );
+    expect(t.count("managementHq.saveHistoricalBaseline")).toBe(1);
   });
 });

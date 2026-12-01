@@ -15,6 +15,8 @@ const mock = vi.hoisted(() => ({
   regularSave: vi.fn(),
   invalidate: vi.fn(),
   refetch: vi.fn(),
+  cacheBaseline: vi.fn(),
+  historyListeners: new Set<() => void>(),
   location: "/admin/management-hq",
   autoPeriod: true,
 }));
@@ -29,7 +31,8 @@ vi.mock("wouter", async original => ({
   ...(await original<any>()),
   useLocation: () => [mock.location, vi.fn()],
 }));
-vi.mock("@/lib/trpc", () => {
+vi.mock("@/lib/trpc", async () => {
+  const React = await import("react");
   const nodes = new Map<string, any>();
   function read(path: string, input: any) {
     if (path === "managementHq.report")
@@ -81,8 +84,24 @@ vi.mock("@/lib/trpc", () => {
           if (key === "cancel") return async () => undefined;
           if (key === "invalidate")
             return (input: any) => mock.invalidate(path, input);
+          if (key === "setData")
+            return (input: any, data: any) => {
+              mock.cacheBaseline(path, input, data);
+              if (path === "utils.managementHq.historicalBaseline") {
+                mock.data["managementHq.historicalBaseline"] = data;
+                for (const update of mock.historyListeners) update();
+              }
+            };
           if (key === "useQuery")
             return (input: any, options: any = {}) => {
+              const [, update] = React.useReducer(value => value + 1, 0);
+              React.useEffect(() => {
+                if (path !== "managementHq.historicalBaseline") return;
+                mock.historyListeners.add(update);
+                return () => {
+                  mock.historyListeners.delete(update);
+                };
+              }, []);
               mock.hooks.push({ path, input, options });
               const qkey =
                 path === "managementHq.portalOverview"
@@ -133,6 +152,16 @@ import {
 } from "@/components/management-hq/hq-test-support";
 import { HQ_TARGET_LABELS } from "@/components/management-hq/HqTargetEditor";
 import { HQ_PORTAL_SECTIONS } from "@shared/management-hq-portal-overview";
+import {
+  emptyHqHistoricalBaseline,
+  HQ_HISTORY_METRICS,
+  type HqHistoricalBaseline,
+  type HqHistoricalBaselineSave,
+} from "@shared/management-hq-history";
+import {
+  hqHistoryDraft,
+  parseHqHistoryDraft,
+} from "@/components/management-hq/HqHistoricalBaseline";
 import {
   clearManagementHqViewState,
   getManagementHqCurrentPeriod,
@@ -199,6 +228,7 @@ beforeEach(() => {
       },
     },
     "managementHq.businessOverview": testOverview(),
+    "managementHq.historicalBaseline": emptyHqHistoricalBaseline(),
     "managementHq.targets": testPlan(),
     "managementHq.targetHistory": {
       year: 2026,
@@ -223,6 +253,8 @@ beforeEach(() => {
   mock.save.mockReset();
   mock.invalidate.mockReset();
   mock.refetch.mockReset();
+  mock.cacheBaseline.mockReset();
+  mock.historyListeners.clear();
   mock.save.mockImplementation(async input => ({
     ...testPlan(input.year),
     annual: input.annual,
@@ -1013,5 +1045,191 @@ describe("verified publication continuity during automatic updates", () => {
     expect(dom.text()).toContain("123");
     expect(enabled("managementHq.portalOverview")).toHaveLength(6);
     expect(mock.regularSave).not.toHaveBeenCalled();
+  });
+});
+
+function savedManual2026(
+  input?: HqHistoricalBaselineSave
+): HqHistoricalBaseline {
+  const baseline = emptyHqHistoricalBaseline();
+  if (!input) {
+    const draft = hqHistoryDraft(baseline);
+    draft[5].grossSales.value = "2408634.58";
+    input = {
+      year: 2026,
+      expectedRevision: null,
+      months: parseHqHistoryDraft(draft, baseline)!,
+      reason: "Updated manual 2026 monthly figures",
+    };
+  }
+  const timestamp = "2026-12-01T22:00:00.000Z";
+  const revision = (input.expectedRevision ?? 0) + 1;
+  return {
+    ...baseline,
+    revision,
+    reason: input.reason,
+    updatedBy: 47,
+    updatedAt: timestamp,
+    months: input.months.map(month => ({
+      ...month,
+      ...Object.fromEntries(
+        HQ_HISTORY_METRICS.map(metric => [
+          metric,
+          {
+            ...month[metric],
+            changedRevision:
+              month[metric].status === "missing" ? null : revision,
+            updatedBy: month[metric].status === "missing" ? null : 47,
+            updatedAt: month[metric].status === "missing" ? null : timestamp,
+          },
+        ])
+      ),
+    })) as HqHistoricalBaseline["months"],
+  };
+}
+function juneOrbit() {
+  const data = testOverview(2026, 6);
+  data.report!.totals!.grossSales.knownSum = "1276906.46";
+  data.report!.monthly[0].month = 6;
+  mock.data["managementHq.businessOverview"] = data;
+  setManagementHqViewState(47, { year: 2026, month: 6 });
+  return data;
+}
+describe("saved manual 2026 figures in the main overview", () => {
+  it("automatically reads saved 2026 history and displays the entered June figure instead of Orbit's figure", async () => {
+    const source = juneOrbit();
+    const before = structuredClone(source);
+    mock.data["managementHq.historicalBaseline"] = savedManual2026();
+    await render();
+    expect(enabled("managementHq.historicalBaseline")).toHaveLength(1);
+    expect(enabled("managementHq.historicalBaseline")[0].input).toEqual({
+      year: 2026,
+    });
+    expect(dom.text()).toContain("£2,408,634.58");
+    expect(dom.text()).not.toContain("£1,276,906.46");
+    expect(dom.text()).toContain("Manual 2026");
+    expect(source).toEqual(before);
+    expect(mock.cacheBaseline).not.toHaveBeenCalled();
+    expect(mock.regularSave).not.toHaveBeenCalled();
+  });
+  it("updates the overview as soon as a canonical save returns and uses the saved baseline on remount", async () => {
+    juneOrbit();
+    let persisted: HqHistoricalBaseline | undefined;
+    mock.regularSave.mockImplementation(async (path, input) => {
+      expect(path).toBe("managementHq.saveHistoricalBaseline");
+      persisted = savedManual2026(input);
+      return persisted;
+    });
+    await render();
+    expect(dom.text()).toContain("£1,276,906.46");
+    await dom.click("Enter or review 2026 figures");
+    await dom.field("Edit baseline month", "5");
+    await dom.field("Gross sales (£)", "2408634.58");
+    await dom.click("Save figures");
+    const commercial = [...dom.container.querySelectorAll("section")].find(
+      section =>
+        section.querySelector("h2")?.textContent === "Commercial performance"
+    );
+    expect(commercial?.textContent).toContain("£2,408,634.58");
+    expect(commercial?.textContent).not.toContain("£1,276,906.46");
+    expect(mock.cacheBaseline).toHaveBeenCalledWith(
+      "utils.managementHq.historicalBaseline",
+      { year: 2026 },
+      persisted
+    );
+    expect(mock.regularSave).toHaveBeenCalledOnce();
+    await dom.destroy();
+    dom = new HqDom();
+    mock.data["managementHq.historicalBaseline"] = structuredClone(persisted);
+    await render();
+    expect(dom.text()).toContain("£2,408,634.58");
+    expect(dom.text()).not.toContain("£1,276,906.46");
+    expect(mock.regularSave).toHaveBeenCalledOnce();
+  });
+  it("does not replace the current display optimistically while a save is pending", async () => {
+    juneOrbit();
+    const pending = wait<HqHistoricalBaseline>();
+    mock.regularSave.mockReturnValue(pending.promise);
+    await render();
+    await dom.click("Enter or review 2026 figures");
+    await dom.field("Edit baseline month", "5");
+    await dom.field("Gross sales (£)", "2408634.58");
+    await dom.click("Save figures");
+    expect(mock.cacheBaseline).not.toHaveBeenCalled();
+    expect(dom.text()).toContain("£1,276,906.46");
+    await act(async () =>
+      pending.resolve(savedManual2026(mock.regularSave.mock.calls[0][1]))
+    );
+    expect(dom.text()).toContain("£2,408,634.58");
+  });
+  it("can show entered June totals even when no Orbit publication is readable", async () => {
+    juneOrbit();
+    mock.data["managementHq.status"].live.hasPublished = false;
+    mock.data["managementHq.historicalBaseline"] = savedManual2026();
+    await render();
+    expect(enabled("managementHq.businessOverview")).toHaveLength(0);
+    expect(enabled("managementHq.historicalBaseline")).toHaveLength(1);
+    expect(dom.text()).toContain("£2,408,634.58");
+    expect(dom.text()).toContain("123");
+    expect(dom.text()).not.toContain("£1,276,906.46");
+  });
+  it.each(["fetching", "not-fresh", "failed", "malformed"])(
+    "never quietly substitutes conflicting Orbit figures when manual history is %s",
+    async kind => {
+      juneOrbit();
+      mock.data["managementHq.historicalBaseline"] = savedManual2026();
+      if (kind === "fetching")
+        mock.fetching["managementHq.historicalBaseline"] = true;
+      if (kind === "not-fresh")
+        mock.fresh["managementHq.historicalBaseline"] = false;
+      if (kind === "failed")
+        mock.errors["managementHq.historicalBaseline"] = new Error(
+          "PRIVATE SAVED VALUES READ ERROR"
+        );
+      if (kind === "malformed")
+        mock.data["managementHq.historicalBaseline"].months = [];
+      await render();
+      expect(dom.text()).not.toContain("£2,408,634.58");
+      expect(dom.text()).not.toContain("£1,276,906.46");
+      expect(dom.text()).not.toContain("PRIVATE SAVED VALUES READ ERROR");
+      expect(dom.text()).toContain("123");
+      expect(mock.cacheBaseline).not.toHaveBeenCalled();
+      expect(mock.regularSave).not.toHaveBeenCalled();
+    }
+  );
+  it("treats a manual-history authority denial as a denial for the entire overview", async () => {
+    juneOrbit();
+    mock.data["managementHq.historicalBaseline"] = savedManual2026();
+    mock.errors["managementHq.historicalBaseline"] = {
+      data: { code: "FORBIDDEN" },
+    };
+    await render();
+    expect(dom.text()).toContain("Management HQ access could not be verified");
+    expect(dom.text()).not.toContain("£2,408,634.58");
+    expect(dom.text()).not.toContain("123");
+  });
+  it("refreshes the saved manual baseline as well as Orbit and does not query manual 2026 automatically for another year", async () => {
+    juneOrbit();
+    await render();
+    await dom.click("Refresh overview");
+    expect(mock.refetch).toHaveBeenCalledWith(
+      "managementHq.historicalBaseline",
+      { year: 2026 }
+    );
+    mock.hooks = [];
+    await dom.field("Year", "2027");
+    expect(enabled("managementHq.historicalBaseline")).toHaveLength(0);
+    expect(dom.text()).not.toContain("£2,408,634.58");
+    expect(dom.text()).toContain("£1,276,906.46");
+  });
+  it("disables automatic history reads outside overview and never overlays manual values on booking details", async () => {
+    juneOrbit();
+    mock.data["managementHq.historicalBaseline"] = savedManual2026();
+    await render();
+    mock.hooks = [];
+    await dom.click("Detailed booking reports");
+    expect(enabled("managementHq.historicalBaseline")).toHaveLength(0);
+    expect(dom.text()).not.toContain("£2,408,634.58");
+    expect(mock.cacheBaseline).not.toHaveBeenCalled();
   });
 });

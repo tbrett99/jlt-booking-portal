@@ -13,6 +13,14 @@ import {
 } from "./HqBusinessOverview";
 import { HQ_PORTAL_SECTIONS } from "@shared/management-hq-portal-overview";
 import {
+  emptyHqHistoricalBaseline,
+  hqHistoricalBaselineSchema,
+  HQ_HISTORY_DEFINITIONS,
+  hqHistoryMonthBounds,
+  type HqHistoricalBaseline as Baseline,
+  type HqHistoryMetric,
+} from "@shared/management-hq-history";
+import {
   HqDom,
   testCoverage,
   testOverview,
@@ -45,6 +53,570 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await dom.destroy();
+});
+function manualBaseline(
+  entries: [number, HqHistoryMetric, string | number][] = [
+    [6, "grossSales", "2408634.58"],
+  ]
+): Baseline {
+  const baseline = emptyHqHistoricalBaseline();
+  Object.assign(baseline, {
+    revision: 1,
+    reason: "Saved legacy figures",
+    updatedAt: "2026-12-01T10:00:00.000Z",
+    updatedBy: 47,
+  });
+  for (const [month, metric, value] of entries) {
+    const bounds = hqHistoryMonthBounds(month);
+    Object.assign(baseline.months[month - 1][metric], {
+      value,
+      status: "provisional",
+      coverage: "full_month",
+      coveredFrom: bounds.from,
+      coveredToExclusive: bounds.toExclusive,
+      definitionVersion: HQ_HISTORY_DEFINITIONS[metric],
+      sourceReference: "Legacy monthly report",
+      changedRevision: 1,
+      updatedAt: baseline.updatedAt,
+      updatedBy: baseline.updatedBy,
+    });
+  }
+  expect(hqHistoricalBaselineSchema.safeParse(baseline).success).toBe(true);
+  return baseline;
+}
+function commercialCard(label: string) {
+  return [...dom.container.querySelectorAll("dt")].find(node =>
+    node.textContent?.startsWith(label)
+  )!.parentElement!;
+}
+function juneOverview() {
+  const overview = testOverview(2026, 6);
+  overview.report!.totals.grossSales = testCoverage("1276906.46");
+  overview.report!.monthly[0].month = 6;
+  return overview;
+}
+function annualOverview() {
+  const overview = testOverview();
+  overview.report!.monthly = Array.from({ length: 12 }, (_, index) => {
+    const row = structuredClone(testOverview().report!.monthly[0]);
+    row.month = index + 1;
+    row.totals.grossSales.knownSum = row.month === 6 ? "1276906.46" : "1000.01";
+    return row;
+  });
+  overview.report!.totals.grossSales.knownSum = "1287906.57";
+  overview.report!.totals.grossProfit.knownSum = "1200.00";
+  overview.report!.totals.bookingCount = 24;
+  return overview;
+}
+describe("recorded manual 2026 overview", () => {
+  it("shows June's entered £2,408,634.58 instead of Orbit's £1,276,906.46 in both headline and monthly table", async () => {
+    const data = juneOverview();
+    const original = structuredClone(data);
+    const baseline = manualBaseline();
+    const saved = structuredClone(baseline);
+    await render({ data, month: 6, manualBaseline: baseline });
+    const sales = commercialCard("Gross sales");
+    expect(sales.querySelector("dd")!.textContent).toBe("£2,408,634.58");
+    expect(sales.textContent).toContain("Manual 2026");
+    const june = [...dom.container.querySelectorAll("tbody tr")].find(
+      row => row.querySelector("th")?.textContent === "Jun"
+    )!;
+    expect(june.children[1].textContent).toContain("£2,408,634.58");
+    expect(june.children[1].textContent).not.toContain("£1,276,906.46");
+    expect(june.children[1].textContent).toContain("Manual 2026");
+    expect(commercialCard("Bookings").textContent).toContain("Orbit");
+    expect(commercialCard("Booking gross profit").textContent).toContain(
+      "Orbit"
+    );
+    expect(data).toEqual(original);
+    expect(baseline).toEqual(saved);
+  });
+  it.each([
+    ["grossSales", "0.00", "Gross sales", "£0.00"],
+    ["grossProfit", "-0.01", "Booking gross profit", "£-0.01"],
+    ["bookingCount", 0, "Bookings", "0"],
+  ] as const)(
+    "uses explicit manual %s independently, including zero and signed profit",
+    async (metric, value, label, formatted) => {
+      await render({
+        data: juneOverview(),
+        month: 6,
+        manualBaseline: manualBaseline([[6, metric, value]]),
+      });
+      expect(commercialCard(label).querySelector("dd")!.textContent).toBe(
+        formatted
+      );
+      expect(commercialCard(label).textContent).toContain("Manual 2026");
+      for (const [other, otherLabel] of [
+        ["grossSales", "Gross sales"],
+        ["grossProfit", "Booking gross profit"],
+        ["bookingCount", "Bookings"],
+      ])
+        if (other !== metric)
+          expect(commercialCard(otherLabel).textContent).toContain("Orbit");
+      expect(
+        commercialCard("Gross margin").querySelector("dd")!.textContent
+      ).toBe("Unavailable");
+      expect(
+        commercialCard("Average booking value").querySelector("dd")!.textContent
+      ).toBe("Unavailable");
+    }
+  );
+  it("treats blank/cleared cells as Orbit fallback after a settled valid read", async () => {
+    const baseline = manualBaseline();
+    const june = baseline.months[5].grossSales;
+    Object.assign(june, {
+      value: null,
+      status: "withdrawn",
+      coverage: "missing",
+      coveredFrom: null,
+      coveredToExclusive: null,
+    });
+    expect(hqHistoricalBaselineSchema.safeParse(baseline).success).toBe(true);
+    await render({
+      data: juneOverview(),
+      month: 6,
+      manualBaseline: baseline,
+      manualLoading: false,
+    });
+    expect(commercialCard("Gross sales").querySelector("dd")!.textContent).toBe(
+      "£1,276,906.46"
+    );
+    expect(commercialCard("Gross sales").textContent).toContain("Orbit");
+    await render({ manualBaseline: emptyHqHistoricalBaseline() });
+    expect(commercialCard("Gross sales").querySelector("dd")!.textContent).toBe(
+      "£1,276,906.46"
+    );
+  });
+  it("does not replace unchanged annual Orbit totals when the valid manual baseline is empty", async () => {
+    await render({
+      manualBaseline: emptyHqHistoricalBaseline(),
+      manualLoading: false,
+    });
+    expect(commercialCard("Gross sales").querySelector("dd")!.textContent).toBe(
+      "£1,000.00"
+    );
+    expect(commercialCard("Gross sales").textContent).toContain("Orbit");
+    expect(
+      commercialCard("Gross margin").querySelector("dd")!.textContent
+    ).toBe("10.00%");
+    expect(
+      commercialCard("Average booking value").querySelector("dd")!.textContent
+    ).toBe("£500.00");
+  });
+  it("replaces June once in annual sales with an exact £1,131,728.12 change, retaining unrelated profit and count", async () => {
+    const data = annualOverview();
+    const original = structuredClone(data);
+    await render({ data, manualBaseline: manualBaseline() });
+    const sales = commercialCard("Gross sales");
+    expect(sales.querySelector("dd")!.textContent).toBe("£2,419,634.69");
+    expect(sales.textContent).toContain("Manual 2026 + Orbit");
+    expect(sales.textContent).toContain(
+      "1 entered month; 11 complete Orbit months"
+    );
+    expect(sales.textContent).toContain("Each month counted once");
+    expect(sales.textContent).not.toContain("partial total");
+    expect(
+      commercialCard("Booking gross profit").querySelector("dd")!.textContent
+    ).toBe("£1,200.00");
+    expect(commercialCard("Bookings").querySelector("dd")!.textContent).toBe(
+      "24"
+    );
+    const june = [...dom.container.querySelectorAll("tbody tr")].find(
+      row => row.querySelector("th")?.textContent === "Jun"
+    )!;
+    expect(june.children[1].textContent).toContain("£2,408,634.58");
+    expect(june.children[2].textContent).toContain("£100.00");
+    expect(june.children[2].textContent).toContain("Orbit");
+    expect(data).toEqual(original);
+  });
+  it("chooses manual or Orbit independently for every annual metric and month, never adding both", async () => {
+    const data = annualOverview();
+    const original = structuredClone(data);
+    await render({
+      data,
+      manualBaseline: manualBaseline([
+        [6, "grossSales", "0.00"],
+        [7, "grossSales", "0.02"],
+        [6, "grossProfit", "-0.01"],
+        [7, "bookingCount", 0],
+      ]),
+    });
+    expect(commercialCard("Gross sales").querySelector("dd")!.textContent).toBe(
+      "£10,000.12"
+    );
+    expect(commercialCard("Gross sales").textContent).toContain(
+      "2 entered months; 10 complete Orbit months"
+    );
+    expect(
+      commercialCard("Booking gross profit").querySelector("dd")!.textContent
+    ).toBe("£1,099.99");
+    expect(commercialCard("Booking gross profit").textContent).toContain(
+      "1 entered month; 11 complete Orbit months"
+    );
+    expect(commercialCard("Bookings").querySelector("dd")!.textContent).toBe(
+      "22"
+    );
+    expect(commercialCard("Bookings").textContent).toContain(
+      "1 entered month; 11 complete Orbit months"
+    );
+    expect(data).toEqual(original);
+  });
+  it("sums annual manual money and counts without binary precision loss or unsafe integer overflow", async () => {
+    await render({
+      data: null,
+      manualBaseline: manualBaseline([
+        [1, "grossSales", "999999999999999.99"],
+        [2, "grossSales", "0.02"],
+        [1, "grossProfit", "-0.02"],
+        [2, "grossProfit", "0.01"],
+        [1, "bookingCount", Number.MAX_SAFE_INTEGER],
+        [2, "bookingCount", Number.MAX_SAFE_INTEGER],
+      ]),
+    });
+    expect(commercialCard("Gross sales").querySelector("dd")!.textContent).toBe(
+      "£1,000,000,000,000,000.01"
+    );
+    expect(
+      commercialCard("Booking gross profit").querySelector("dd")!.textContent
+    ).toBe("£-0.01");
+    expect(commercialCard("Bookings").querySelector("dd")!.textContent).toBe(
+      "18,014,398,509,481,982"
+    );
+    expect(commercialCard("Gross sales").textContent).toContain(
+      "partial total"
+    );
+  });
+  it.each(["missing", "partial", "estimated", "unknown"] as const)(
+    "marks the annual subtotal partial when an Orbit fallback month is %s",
+    async mode => {
+      const data = annualOverview();
+      if (mode === "missing")
+        data.report!.monthly = data.report!.monthly.filter(
+          row => row.month !== 1
+        );
+      else if (mode === "partial")
+        data.report!.monthly[0].totals.grossSales.missingCount = 1;
+      else if (mode === "estimated")
+        data.report!.monthly[0].totals.grossSales.estimatedCount = 1;
+      else data.report!.monthly[0].totals.grossSales.knownSum = null;
+      props.plan!.annual.grossSales = "2419634.69";
+      await render({ data, manualBaseline: manualBaseline() });
+      const sales = commercialCard("Gross sales");
+      expect(sales.querySelector("dd")!.textContent).toBe("£2,418,634.68");
+      expect(sales.textContent).toContain("partial total");
+      expect(sales.textContent).toContain("1 month unavailable or incomplete");
+      expect(sales.textContent).toContain(
+        "Exact target comparison unavailable"
+      );
+      expect(sales.textContent).not.toContain("vs target");
+    }
+  );
+  it("mounts all 12 manual month rows and shows manual data even without an Orbit report", async () => {
+    await render({
+      data: null,
+      manualBaseline: manualBaseline(),
+      commercialInsights: React.createElement(
+        "div",
+        null,
+        "Independent manual editor"
+      ),
+    });
+    expect(commercialCard("Gross sales").querySelector("dd")!.textContent).toBe(
+      "£2,408,634.58"
+    );
+    expect(commercialCard("Bookings").querySelector("dd")!.textContent).toBe(
+      "Unavailable"
+    );
+    expect(
+      commercialCard("Booking gross profit").querySelector("dd")!.textContent
+    ).toBe("Unavailable");
+    expect(
+      commercialCard("Agents assigned").querySelector("dd")!.textContent
+    ).toBe("Unavailable");
+    expect(
+      dom.container.querySelectorAll(
+        '[data-overview-detail="Monthly commercial trend"] tbody tr'
+      )
+    ).toHaveLength(12);
+    expect(dom.text()).toContain("Orbit commercial data unavailable");
+    expect(dom.text()).toContain("Independent manual editor");
+    expect(dom.text()).toContain("Active memberships123");
+    expect(
+      dom.container.querySelector('[aria-label="Commercial source freshness"]')
+    ).toBeNull();
+    await render({ month: 6 });
+    expect(commercialCard("Gross sales").querySelector("dd")!.textContent).toBe(
+      "£2,408,634.58"
+    );
+    expect(
+      dom.container.querySelectorAll(
+        '[data-overview-detail="Monthly commercial trend"] tbody tr'
+      )
+    ).toHaveLength(1);
+  });
+  it.each([
+    { manualLoading: true },
+    { manualError: new Error("SECRET MANUAL TOKEN") },
+    { manualBaseline: null, manualLoading: false },
+    {
+      manualBaseline: {
+        ...emptyHqHistoricalBaseline(),
+        revision: 1,
+      } as Baseline,
+    },
+  ])(
+    "withholds conflicting figures for unsettled or invalid manual reads (%j), not independent panels",
+    async patch => {
+      await render({
+        data: juneOverview(),
+        month: 6,
+        manualBaseline: manualBaseline(),
+        commercialInsights: React.createElement(
+          "div",
+          null,
+          "Independent manual editor"
+        ),
+        ...patch,
+      });
+      expect(
+        dom.container.querySelector('[aria-label="Commercial headline"]')
+      ).toBeNull();
+      expect(dom.text()).toContain(
+        patch.manualLoading
+          ? "Loading Manual 2026 figures"
+          : "Manual 2026 figures unavailable"
+      );
+      expect(dom.text()).not.toContain("£1,276,906.46");
+      expect(dom.text()).not.toContain("£2,408,634.58");
+      expect(dom.text()).not.toContain("SECRET MANUAL TOKEN");
+      expect(dom.text()).toContain("Independent manual editor");
+      expect(dom.text()).toContain("Active memberships123");
+    }
+  );
+  it("recovers from manual loading and error only when a valid read settles", async () => {
+    await render({
+      data: juneOverview(),
+      month: 6,
+      manualBaseline: manualBaseline(),
+      manualLoading: true,
+    });
+    expect(
+      dom.container.querySelector('[aria-label="Commercial headline"]')
+    ).toBeNull();
+    await render({ manualLoading: false, manualError: true });
+    expect(
+      dom.container.querySelector('[aria-label="Commercial headline"]')
+    ).toBeNull();
+    await render({ manualError: undefined });
+    expect(commercialCard("Gross sales").querySelector("dd")!.textContent).toBe(
+      "£2,408,634.58"
+    );
+  });
+  it("does not apply a different month's manual values, or any manual values/flags in 2027", async () => {
+    await render({
+      data: testOverview(2026, 7),
+      month: 7,
+      manualBaseline: manualBaseline(),
+    });
+    expect(commercialCard("Gross sales").querySelector("dd")!.textContent).toBe(
+      "£1,000.00"
+    );
+    expect(commercialCard("Gross sales").textContent).toContain("Orbit");
+    await render({
+      year: 2027,
+      month: 6,
+      data: testOverview(2027, 6),
+      manualLoading: true,
+      manualError: true,
+    });
+    expect(commercialCard("Gross sales").querySelector("dd")!.textContent).toBe(
+      "£1,000.00"
+    );
+    expect(dom.text()).not.toContain("Manual 2026");
+    expect(
+      commercialCard("Gross margin").querySelector("dd")!.textContent
+    ).toBe("10.00%");
+    expect(
+      commercialCard("Average booking value").querySelector("dd")!.textContent
+    ).toBe("£500.00");
+  });
+  it("withholds Orbit-weighted margin and a mixed-basis average when any headline cell is overridden", async () => {
+    await render({
+      data: juneOverview(),
+      month: 6,
+      manualBaseline: manualBaseline(),
+    });
+    expect(
+      commercialCard("Gross margin").querySelector("dd")!.textContent
+    ).toBe("Unavailable");
+    expect(commercialCard("Gross margin").textContent).toContain(
+      "Orbit booking-level margin is not recalculated from manual totals"
+    );
+    expect(commercialCard("Gross margin").textContent).not.toContain(
+      "Matching confirmed-booking margin"
+    );
+    expect(
+      commercialCard("Average booking value").querySelector("dd")!.textContent
+    ).toBe("Unavailable");
+    expect(commercialCard("Average booking value").textContent).toContain(
+      "No mixed manual/Orbit average"
+    );
+  });
+  it("derives a manual monthly ABV only from full, known-basis manual sales and a positive same-month manual count", async () => {
+    const baseline = manualBaseline([
+      [6, "grossSales", "100.01"],
+      [6, "bookingCount", 3],
+    ]);
+    await render({ data: null, month: 6, manualBaseline: baseline });
+    expect(
+      commercialCard("Average booking value").querySelector("dd")!.textContent
+    ).toBe("£33.34");
+    expect(commercialCard("Average booking value").textContent).toContain(
+      "Manual 2026"
+    );
+    await render({
+      manualBaseline: manualBaseline([
+        [6, "grossSales", "0.00"],
+        [6, "bookingCount", 3],
+      ]),
+    });
+    expect(
+      commercialCard("Average booking value").querySelector("dd")!.textContent
+    ).toBe("£0.00");
+    await render({
+      manualBaseline: manualBaseline([
+        [6, "grossSales", "100.01"],
+        [6, "bookingCount", 0],
+      ]),
+    });
+    expect(
+      commercialCard("Average booking value").querySelector("dd")!.textContent
+    ).toBe("Unavailable");
+    const partial = structuredClone(baseline);
+    partial.months[5].grossSales.coverage = "partial_month";
+    await render({ manualBaseline: partial });
+    expect(
+      commercialCard("Average booking value").querySelector("dd")!.textContent
+    ).toBe("Unavailable");
+    const unknown = structuredClone(baseline);
+    unknown.months[5].grossSales.definitionVersion = "basis_unknown";
+    await render({ manualBaseline: unknown });
+    expect(
+      commercialCard("Average booking value").querySelector("dd")!.textContent
+    ).toBe("Unavailable");
+    await render({ month: undefined, manualBaseline: baseline });
+    expect(
+      commercialCard("Average booking value").querySelector("dd")!.textContent
+    ).toBe("Unavailable");
+  });
+  it("uses labelled full-month manual actuals for exact targets without upgrading provisional source metadata", async () => {
+    const baseline = manualBaseline();
+    props.plan!.months[5].grossSales = "2408634.59";
+    await render({ data: juneOverview(), month: 6, manualBaseline: baseline });
+    expect(commercialCard("Gross sales").textContent).toContain(
+      "-0.01 vs target"
+    );
+    expect(commercialCard("Gross sales").textContent).toContain(
+      "recorded provisional"
+    );
+    const basis = dom.container.querySelector(
+      '[aria-label="2026 display basis"]'
+    )!;
+    expect(basis.textContent).toContain(
+      "Your saved 2026 figures are used where entered"
+    );
+    expect(basis.textContent).toContain(
+      "Underlying booking records are unchanged"
+    );
+    expect(basis.textContent).toContain(
+      "not Orbit-verified financial coverage"
+    );
+    expect(dom.container.querySelector("tbody tr")!.textContent).not.toContain(
+      "Orbit-verified"
+    );
+    expect(baseline.months[5].grossSales.status).toBe("provisional");
+  });
+  it("displays legacy partial/unknown provisional cells as recorded partials without silently changing their metadata", async () => {
+    const baseline = manualBaseline();
+    const cell = baseline.months[5].grossSales;
+    Object.assign(cell, {
+      coverage: "unknown",
+      coveredFrom: null,
+      coveredToExclusive: null,
+      definitionVersion: "basis_unknown",
+    });
+    expect(hqHistoricalBaselineSchema.safeParse(baseline).success).toBe(true);
+    const original = structuredClone(baseline);
+    props.plan!.months[5].grossSales = "2408634.58";
+    await render({ data: juneOverview(), month: 6, manualBaseline: baseline });
+    const sales = commercialCard("Gross sales");
+    expect(sales.querySelector("dt")!.textContent).toContain("partial total");
+    expect(sales.querySelector("dd")!.textContent).toBe("£2,408,634.58");
+    expect(sales.textContent).toContain("recorded provisional");
+    expect(sales.textContent).toContain("coverage unknown");
+    expect(sales.textContent).toContain("definition unknown");
+    expect(sales.textContent).toContain("Exact target comparison unavailable");
+    expect(sales.textContent).not.toContain("vs target");
+    expect(baseline).toEqual(original);
+  });
+  it("labels the independent prior-year block as Orbit only rather than a manual comparison", async () => {
+    await render({
+      data: juneOverview(),
+      month: 6,
+      manualBaseline: manualBaseline(),
+      compare: true,
+      prior: testOverview(2025, 6),
+    });
+    const prior = dom.container.querySelector(
+      '[aria-label="Prior year comparison"]'
+    )!;
+    expect(prior.textContent).toContain(
+      "Prior-year figures below are Orbit only, not Manual 2026"
+    );
+    expect(prior.textContent).toContain(
+      "No difference from the manual/mixed headline is calculated"
+    );
+    expect(prior.textContent).not.toContain("£2,408,634.58");
+  });
+  it("does not assign manual figures to agent counts when the Orbit report cannot be used", async () => {
+    await render({
+      data: juneOverview(),
+      year: 2026,
+      month: 7,
+      manualBaseline: manualBaseline([[7, "grossSales", "2408634.58"]]),
+    });
+    expect(commercialCard("Gross sales").querySelector("dd")!.textContent).toBe(
+      "£2,408,634.58"
+    );
+    expect(
+      commercialCard("Agents assigned").querySelector("dd")!.textContent
+    ).toBe("Unavailable");
+    expect(commercialCard("Agents assigned").textContent).toContain(
+      "no manual totals assigned to agents"
+    );
+  });
+  it("keeps dated Orbit staleness/failure notices explicitly separate from manual provenance", async () => {
+    const data = juneOverview();
+    data.updateState = "attention";
+    data.report!.stale = true;
+    data.report!.sourceObservationWindow = {
+      from: "2026-11-24T17:00:00.000Z",
+      to: "2026-11-24T18:00:00.000Z",
+    };
+    await render({ data, month: 6, manualBaseline: manualBaseline() });
+    const source = dom.container.querySelector(
+      '[aria-label="Commercial source freshness"]'
+    )!;
+    expect(source.textContent).toContain("Orbit source metadata only");
+    expect(source.textContent).toContain("does not verify Manual 2026 entries");
+    expect(source.textContent).toContain("Orbit data is out of date");
+    expect(source.textContent).toContain("The latest update needs attention");
+    expect(source.textContent).toContain("24 November 2026 at 18:00 (London)");
+    expect(commercialCard("Gross sales").querySelector("dd")!.textContent).toBe(
+      "£2,408,634.58"
+    );
+  });
 });
 describe("owner business overview", () => {
   it("puts the commercial headline before current risks and supporting disclosures", async () => {

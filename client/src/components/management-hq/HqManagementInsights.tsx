@@ -299,8 +299,8 @@ function EntryPanel({
       <h2 className="text-lg font-semibold">Compare performance</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         Compare completed weeks and calendar months, or enter your missing 2026
-        monthly history. Historical entries stay separate from Orbit and
-        targets.
+        monthly history. Saved entries replace the matching 2026 overview
+        figures; Orbit booking records and targets stay unchanged.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button
@@ -384,6 +384,7 @@ function Insights({
     enabled: (historyOpen || manualSelected) && historyPage !== null,
   });
   const mutation = rpc.saveHistoricalBaseline.useMutation();
+  const historyUtils = trpc.useUtils().managementHq.historicalBaseline;
   const identity = useRef(isCurrent);
   identity.current = isCurrent;
   const alive = useRef(true),
@@ -454,6 +455,11 @@ function Insights({
         ) !== JSON.stringify(owned.months)
       )
         throw { code: "SAVE_UNAVAILABLE" };
+      // A prior read must not replace a later canonical save. Publish only after
+      // validating the returned revision, actor and every editable value above.
+      await historyUtils.cancel(year2026);
+      if (!valid(captured, href)) throw { code: "SAVE_UNAVAILABLE" };
+      historyUtils.setData(year2026, result);
       setLoadedBaseline(result);
       setHistoryPage(null);
       return result;

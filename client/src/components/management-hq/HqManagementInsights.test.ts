@@ -18,11 +18,21 @@ const mock = vi.hoisted(() => ({
   calls: [] as Array<{ name: string; input: unknown; options: any }>,
   reads: {} as Record<string, any>,
   mutate: vi.fn(),
+  cancelBaseline: vi.fn(),
+  cacheBaseline: vi.fn(),
   comparisonProps: null as any,
   editorProps: null as any,
 }));
 vi.mock("@/lib/trpc", () => ({
   trpc: {
+    useUtils: () => ({
+      managementHq: {
+        historicalBaseline: {
+          cancel: mock.cancelBaseline,
+          setData: mock.cacheBaseline,
+        },
+      },
+    }),
     managementHq: {
       comparisons: {
         useQuery: (input: unknown, options: unknown) => {
@@ -228,6 +238,9 @@ beforeEach(() => {
   mock.comparisonProps = null;
   mock.editorProps = null;
   mock.mutate.mockReset();
+  mock.cancelBaseline.mockReset();
+  mock.cancelBaseline.mockResolvedValue(undefined);
+  mock.cacheBaseline.mockReset();
   mock.reads = {
     comparisons: read(comparisons()),
     baseline: read(emptyHqHistoricalBaseline()),
@@ -306,6 +319,11 @@ describe("commercial insight integration", () => {
     expect(mock.editorProps.baseline.revision).toBe(1);
     expect(mock.mutate.mock.calls[0][0]).toEqual(input());
     expect(mock.mutate.mock.calls[0][0]).not.toHaveProperty("actorId");
+    expect(mock.cancelBaseline).toHaveBeenCalledWith({ year: 2026 });
+    expect(mock.cacheBaseline).toHaveBeenCalledWith({ year: 2026 }, saved());
+    expect(mock.cancelBaseline.mock.invocationCallOrder[0]).toBeLessThan(
+      mock.cacheBaseline.mock.invocationCallOrder[0]
+    );
   });
   it("accepts numbers-only monthly drafts and makes the saved figures usable for 2027 comparisons", async () => {
     const { hqHistoryDraft, parseHqHistoryDraft } = await vi.importActual<
@@ -367,6 +385,8 @@ describe("commercial insight integration", () => {
       code: "SAVE_UNAVAILABLE",
     });
     expect(mock.editorProps.baseline.revision).toBeNull();
+    expect(mock.cacheBaseline).not.toHaveBeenCalled();
+    expect(mock.cancelBaseline).not.toHaveBeenCalled();
   });
   it("rejects late saves after actor authority is lost", async () => {
     let finish!: (v: HqHistoricalBaseline) => void;
@@ -388,7 +408,54 @@ describe("commercial insight integration", () => {
       await rejection;
     });
     expect(mock.editorProps.baseline.revision).toBeNull();
+    expect(mock.cacheBaseline).not.toHaveBeenCalled();
+    expect(mock.cancelBaseline).not.toHaveBeenCalled();
   });
+  it("rechecks authority after cancellation before publishing saved values to the overview", async () => {
+    let finish!: () => void;
+    mock.cancelBaseline.mockImplementation(
+      () =>
+        new Promise<void>(resolve => {
+          finish = resolve;
+        })
+    );
+    mock.mutate.mockResolvedValue(saved());
+    await render();
+    await click("Enter or review 2026 figures");
+    const promise = mock.editorProps.onSave(input());
+    const rejection = expect(promise).rejects.toMatchObject({
+      code: "SAVE_UNAVAILABLE",
+    });
+    await React.act(async () => {
+      await Promise.resolve();
+    });
+    expect(mock.cancelBaseline).toHaveBeenCalledWith({ year: 2026 });
+    expect(mock.cacheBaseline).not.toHaveBeenCalled();
+    allowed = false;
+    await React.act(async () => {
+      finish();
+      await rejection;
+    });
+    expect(mock.cacheBaseline).not.toHaveBeenCalled();
+    expect(mock.editorProps.baseline.revision).toBeNull();
+  });
+  it.each(["actor", "revision", "reason"])(
+    "never updates the overview cache from an unverified save %s",
+    async kind => {
+      const result = saved();
+      if (kind === "actor") result.updatedBy = 48;
+      if (kind === "revision") result.revision = 2;
+      if (kind === "reason") result.reason = "Different saved reason";
+      mock.mutate.mockResolvedValue(result);
+      await render();
+      await click("Enter or review 2026 figures");
+      await expect(mock.editorProps.onSave(input())).rejects.toMatchObject({
+        code: "SAVE_UNAVAILABLE",
+      });
+      expect(mock.cacheBaseline).not.toHaveBeenCalled();
+      expect(mock.cancelBaseline).not.toHaveBeenCalled();
+    }
+  );
   it("remounts feature state and abandons in-flight callbacks for a new authority key", async () => {
     let finish!: (v: HqHistoricalBaseline) => void;
     mock.mutate.mockImplementation(
