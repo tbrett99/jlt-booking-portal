@@ -20,6 +20,8 @@ import {
 import { HQ_TARGET_LABELS } from "./HqTargetEditor";
 import { Button } from "@/components/ui/button";
 import { Link } from "wouter";
+import { HqAttentionPanel } from "./HqAttentionPanel";
+import { HqOperationalTrends } from "./HqOperationalTrends";
 
 export type HqPortalSectionState<S extends HqPortalSection = HqPortalSection> =
   {
@@ -361,29 +363,11 @@ export function HqBusinessOverview({
   const lastOrbitUpdate = hasOrbitObservation
     ? orbitObservedAt
     : report?.publishedAt;
-  const membership =
-    !portal.membership?.isLoading &&
-    !portal.membership?.error &&
-    portal.membership?.data?.status === "available"
-      ? portal.membership.data.data
-      : null;
-  const academy =
-    !portal.academy?.isLoading &&
-    !portal.academy?.error &&
-    portal.academy?.data?.status === "available"
-      ? portal.academy.data.data
-      : null;
   const calls =
     !portal.calls?.isLoading &&
     !portal.calls?.error &&
     portal.calls?.data?.status === "available"
       ? portal.calls.data.data.counts
-      : null;
-  const workload =
-    !portal.workload?.isLoading &&
-    !portal.workload?.error &&
-    portal.workload?.data?.status === "available"
-      ? portal.workload.data.data
       : null;
   const priorReport =
     !priorLoading &&
@@ -442,6 +426,7 @@ export function HqBusinessOverview({
           </Button>
         </div>
       </header>
+      <HqAttentionPanel portal={portal} />
       {isLoading && (
         <p role="status">
           Loading commercial summary… Other sections load independently.
@@ -982,8 +967,11 @@ export function HqBusinessOverview({
             </PortalSection>
           </div>
         </div>
+        <div className="mt-6 border-t border-border pt-6">
+          <HqOperationalTrends state={portal.workload} />
+        </div>
       </Section>
-      <Section title="Attention list">
+      <Section title="Data checks and call follow-up">
         <ul className="space-y-3 text-sm">
           {report && (
             <>
@@ -1018,37 +1006,12 @@ export function HqBusinessOverview({
               )}
             </>
           )}
-          {membership && membership.accountsWithPaymentFailures > 0 && (
-            <li>
-              Membership accounts with payment failures:{" "}
-              {count(membership.accountsWithPaymentFailures)}.{" "}
-              {link("/crm/memberships", "Review memberships")}
-            </li>
-          )}
-          {academy &&
-            (academy.due.overdue > 0 ||
-              academy.assessments.awaitingMarking > 0) && (
-              <li>
-                Academy overdue: {count(academy.due.overdue)} · awaiting
-                marking: {count(academy.assessments.awaitingMarking)}.{" "}
-                {link("/admin/academy/actions", "Review academy actions")}
-              </li>
-            )}
           {calls &&
             (calls.recoverySessions > 0 || calls.awaitingOutcome > 0) && (
               <li>
                 Calls needing recovery: {count(calls.recoverySessions)} ·
                 awaiting outcome: {count(calls.awaitingOutcome)}.{" "}
                 {link("/admin/staff-calls", "Review calls")}
-              </li>
-            )}
-          {workload &&
-            workload.summaries.some(
-              row => row.urgent > 0 || row.overdueFollowUps > 0
-            ) && (
-              <li>
-                Urgent or overdue work is waiting in operational queues.{" "}
-                {link("/admin/tasks", "Review tasks")}
               </li>
             )}
           {Object.entries(portal)

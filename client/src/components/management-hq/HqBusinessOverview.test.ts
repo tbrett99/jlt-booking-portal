@@ -53,7 +53,7 @@ describe("owner business overview", () => {
       "Money and membership",
       "People and growth",
       "Operational pressure now",
-      "Attention list",
+      "Data checks and call follow-up",
     ])
       expect(dom.text()).toContain(title);
   });

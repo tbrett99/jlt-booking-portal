@@ -18,9 +18,17 @@ import {
   addStaffWorkDays,
   staffWorkLondonDate,
   staffWorkLondonMidnight,
+  validateStaffWorkRange,
 } from "../shared/staff-workload-periods";
+import {
+  STAFF_WORK_DOMAINS,
+  type StaffWorkloadReport,
+} from "../shared/staff-workload";
 import { hqReadDeadline } from "./management-hq-read-deadline";
-import { getStaffWorkloadSummary } from "./staff-workload-report";
+import {
+  getStaffWorkloadSummary,
+  STAFF_WORK_HISTORY_LIMIT,
+} from "./staff-workload-report";
 import { readFinancialsIncome } from "./financials-income";
 import { getStaffCallReport } from "./staff-calls-reporting";
 import { notSupersededRecruitmentProspect } from "./recruitment-signup-link-integration";
@@ -70,10 +78,136 @@ function label(value: unknown, fallback: string): string {
   return value.trim() || fallback;
 }
 function validateBody<T>(body: T): T {
-  // This is a small summary response, never a private report or partial page.
+  // This is a bounded overview, never a private request-detail report.
   if (Buffer.byteLength(JSON.stringify(body), "utf8") > 65_536)
     throw new Error("SECTION_UNAVAILABLE");
   return body;
+}
+const workloadCount = z.number().int().min(0).max(100_000_000);
+const workloadText = (max: number) =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .regex(/^[^\u0000-\u001f\u007f]*$/);
+const workloadWarnings = z.array(workloadText(2_048)).max(20);
+const workloadSummary = z.object({
+  domain: z.enum(STAFF_WORK_DOMAINS),
+  received: workloadCount,
+  completed: workloadCount,
+  reprocessed: workloadCount,
+  paid: workloadCount,
+  rejected: workloadCount,
+  touched: workloadCount,
+  outstanding: workloadCount,
+  waiting: workloadCount,
+  unassigned: workloadCount.nullable(),
+  urgent: workloadCount,
+  overdueFollowUps: workloadCount,
+  oldestDays: workloadCount.nullable(),
+  medianTurnaroundHours: z.number().min(0).max(100_000_000).nullable(),
+  turnaroundSampleCount: workloadCount,
+});
+const workloadDay = z.object({
+  date: z.string().length(10),
+  received: workloadCount,
+  completed: workloadCount,
+  reprocessed: workloadCount,
+});
+const workloadStaff = z.object({
+  actorId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullable(),
+  actorName: workloadText(255),
+  amendmentsCompleted: workloadCount,
+  flightsCompleted: workloadCount,
+  reimbursementsProcessed: workloadCount,
+  reprocessed: workloadCount,
+  touched: workloadCount,
+  recordedPaid: workloadCount,
+});
+/** Reuse one report snapshot, retaining its definitions, ordering and coverage.
+ * Explicit schemas strip incidental detail fields; no second source read is needed.
+ */
+function workloadMetrics(
+  report: StaffWorkloadReport,
+  period: HqPortalPeriod,
+  asOf: Date
+): HqPortalSectionData["workload"] {
+  if (
+    report.rangeStart !== period.rangeStart ||
+    report.rangeEnd !== period.rangeEnd ||
+    report.timezone !== period.timezone ||
+    report.asOf !== asOf.toISOString()
+  )
+    throw new Error("SECTION_UNAVAILABLE");
+  const summaries = z.array(workloadSummary).length(3).parse(report.summaries);
+  const coverage = z
+    .array(
+      z.object({
+        domain: z.enum(STAFF_WORK_DOMAINS),
+        earliestRecordedAction: z
+          .string()
+          .max(24)
+          .refine(value => {
+            const at = new Date(value);
+            return (
+              Number.isFinite(at.getTime()) &&
+              at.toISOString() === value &&
+              at <= asOf
+            );
+          })
+          .nullable(),
+        unknownCompletionDate: workloadCount,
+        unknownCompletionActor: workloadCount,
+        warnings: workloadWarnings,
+      })
+    )
+    .length(3)
+    .parse(report.coverage);
+  if (
+    new Set(summaries.map(row => row.domain)).size !== 3 ||
+    new Set(coverage.map(row => row.domain)).size !== 3
+  )
+    throw new Error("SECTION_UNAVAILABLE");
+  const dates = validateStaffWorkRange(period, asOf).dates;
+  const daily = z.array(workloadDay).min(1).max(366).parse(report.daily);
+  if (
+    daily.length !== dates.length ||
+    daily.some((row, index) => row.date !== dates[index])
+  )
+    throw new Error("SECTION_UNAVAILABLE");
+  for (const metric of ["received", "completed", "reprocessed"] as const) {
+    if (
+      daily.reduce((total, row) => total + row[metric], 0) !==
+      summaries.reduce((total, row) => total + row[metric], 0)
+    )
+      throw new Error("SECTION_UNAVAILABLE");
+  }
+  // The report's involved-actor lookup is already capped at the history limit;
+  // null attribution can add one more row. Validate before clipping the preview.
+  if (
+    !Array.isArray(report.staff) ||
+    report.staff.length > STAFF_WORK_HISTORY_LIMIT + 1
+  )
+    throw new Error("SECTION_UNAVAILABLE");
+  const staff: HqPortalSectionData["workload"]["staff"] = [];
+  const actorIds = new Set<number | null>();
+  for (const row of report.staff) {
+    const projected = workloadStaff.parse(row);
+    if (actorIds.has(projected.actorId)) throw new Error("SECTION_UNAVAILABLE");
+    actorIds.add(projected.actorId);
+    // Preserve the service's alphabetical ordering, including unknown last.
+    // Unknown attribution may be outside this explicitly partial preview.
+    if (staff.length < 20) staff.push(projected);
+  }
+  return {
+    summaries,
+    coverage,
+    daily,
+    staff,
+    staffTotal: report.staff.length,
+    historyTrackingReady: z.boolean().parse(report.historyTrackingReady),
+    warnings: workloadWarnings.parse(report.warnings),
+  };
 }
 export interface HqPortalOverviewOptions {
   db: any;
@@ -320,7 +454,9 @@ function academyMetrics(value: unknown): HqPortalSectionData["academy"] {
 }
 /** One independent section per RPC: a slow Academy read never holds up money or operations.
  * Current queues are explicitly separate from event-dated selected-period counts.
- * No source providers, booking/payment actions, scheduled tasks, private notes or people are exposed.
+ * No source providers, booking/payment actions, scheduled tasks or private request
+ * details are exposed. Workload includes only existing report staff attribution,
+ * behind the same fresh SuperAdmin HQ guard supplied by the router.
  */
 export async function readHqPortalOverview<S extends HqPortalSection>(
   raw: Input & { section: S },
@@ -367,12 +503,7 @@ export async function readHqPortalOverview<S extends HqPortalSection>(
     if (injected) result = await injected(period, asOf);
     else if (input.section === "workload") {
       const report = await getStaffWorkloadSummary(options.db, period, asOf);
-      result = {
-        summaries: report.summaries,
-        coverage: report.coverage,
-        historyTrackingReady: report.historyTrackingReady,
-        warnings: report.warnings,
-      };
+      result = workloadMetrics(report, period, asOf);
     } else if (input.section === "membership")
       result = await readMembership(options.db);
     else if (input.section === "income")

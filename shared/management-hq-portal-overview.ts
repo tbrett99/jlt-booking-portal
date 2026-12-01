@@ -1,5 +1,10 @@
 import type { FinancialsIncome } from "./financials-income";
-import type { StaffWorkCoverage, StaffWorkSummary } from "./staff-workload";
+import type {
+  StaffWorkCoverage,
+  StaffWorkDay,
+  StaffWorkStaffRow,
+  StaffWorkSummary,
+} from "./staff-workload";
 import type { StaffCallReportCounts } from "./staff-call-reporting";
 
 export const HQ_PORTAL_SECTIONS = [
@@ -22,6 +27,12 @@ export interface HqPortalSectionData {
   workload: {
     summaries: StaffWorkSummary[];
     coverage: StaffWorkCoverage[];
+    /** Complete elapsed London calendar; activity is not historical backlog. */
+    daily?: StaffWorkDay[];
+    /** First 20 rows in the existing report's name order, not a ranking. */
+    staff?: StaffWorkStaffRow[];
+    /** Exact full report row count before the staff preview is clipped. */
+    staffTotal?: number;
     historyTrackingReady: boolean;
     warnings: string[];
   };

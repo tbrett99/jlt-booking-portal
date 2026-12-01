@@ -796,3 +796,116 @@ describe("default HQ overview wrapper", () => {
     ).toBe("7");
   });
 });
+
+describe("HQ attention and operational trends integration", () => {
+  function evidence() {
+    const work = mock.data["managementHq.portalOverview.workload"];
+    work.period.rangeStart = "2026-01-01";
+    work.period.rangeEnd = "2026-01-03";
+    work.data.daily = [
+      { date: "2026-01-01", received: 7, completed: 5, reprocessed: 0 },
+      { date: "2026-01-02", received: 0, completed: 0, reprocessed: 0 },
+    ];
+    work.data.staff = [
+      {
+        actorId: 91,
+        actorName: "Recorded staff example",
+        amendmentsCompleted: 5,
+        flightsCompleted: 0,
+        reimbursementsProcessed: 0,
+        reprocessed: 0,
+        touched: 5,
+        recordedPaid: 0,
+      },
+    ];
+    work.data.staffTotal = 1;
+  }
+  const attention = () =>
+    document.querySelector('[aria-label="Needs attention"]');
+  const trends = () =>
+    document.querySelector('[aria-label="Operational trends"]');
+
+  it("puts current attention before commercial figures and adds operational trends", async () => {
+    evidence();
+    await render();
+    expect(attention()).not.toBeNull();
+    expect(trends()).not.toBeNull();
+    const headings = Array.from(document.querySelectorAll("h2,h3")).map(
+      n => n.textContent
+    );
+    expect(headings.indexOf("Needs attention")).toBeLessThan(
+      headings.indexOf("Commercial performance")
+    );
+    expect(trends()!.textContent).toContain("Recorded staff example");
+    expect(
+      document.querySelector('a[href="/super-admin?view=workload"]')
+    ).not.toBeNull();
+  });
+  it("reuses the six section requests and does not save targets, start workers or mutate work", async () => {
+    evidence();
+    await render();
+    expect(enabled("managementHq.portalOverview")).toHaveLength(6);
+    expect(enabled("managementHq.report")).toHaveLength(0);
+    expect(mock.save).not.toHaveBeenCalled();
+    expect(mock.regularSave).not.toHaveBeenCalled();
+    expect(mock.refetch).not.toHaveBeenCalled();
+    expect(mock.invalidate).not.toHaveBeenCalled();
+  });
+  it("keeps Portal attention useful when commercial figures are unavailable", async () => {
+    evidence();
+    mock.errors["managementHq.businessOverview"] = new Error(
+      "PRIVATE SOURCE FAILURE"
+    );
+    await render();
+    expect(attention()).not.toBeNull();
+    expect(trends()!.textContent).toContain("Recorded staff example");
+    expect(dom.text()).not.toContain("PRIVATE SOURCE FAILURE");
+  });
+  it("withholds cached staff evidence during workload refresh without hiding independent attention", async () => {
+    evidence();
+    mock.fetching["managementHq.portalOverview.workload"] = true;
+    await render();
+    expect(attention()).not.toBeNull();
+    expect(dom.text()).not.toContain("Recorded staff example");
+    expect(dom.text()).toContain("123");
+  });
+  it("does not render stale workload evidence from another selected year", async () => {
+    evidence();
+    mock.autoPeriod = false;
+    mock.data["managementHq.portalOverview.workload"].period.year = 2025;
+    await render();
+    expect(dom.text()).not.toContain("Recorded staff example");
+    expect(dom.text()).toContain("123");
+  });
+  it("hides both new panels until the fresh account check succeeds", async () => {
+    evidence();
+    mock.fresh["auth.me"] = false;
+    await render();
+    expect(attention()).toBeNull();
+    expect(trends()).toBeNull();
+    expect(dom.text()).not.toContain("Recorded staff example");
+  });
+  it("hides every panel on fresh workload authority denial", async () => {
+    evidence();
+    mock.errors["managementHq.portalOverview.workload"] = {
+      data: { code: "FORBIDDEN" },
+      message: "PRIVATE AUTHORITY ERROR",
+    };
+    await render();
+    expect(attention()).toBeNull();
+    expect(trends()).toBeNull();
+    expect(dom.text()).not.toContain("Recorded staff example");
+    expect(dom.text()).not.toContain("PRIVATE AUTHORITY ERROR");
+  });
+  it("removes operational staff evidence immediately on logout", async () => {
+    evidence();
+    await render();
+    expect(trends()!.textContent).toContain("Recorded staff example");
+    mock.user = null;
+    mock.data["auth.me"] = null;
+    await render();
+    expect(attention()).toBeNull();
+    expect(trends()).toBeNull();
+    expect(dom.text()).not.toContain("Recorded staff example");
+  });
+});

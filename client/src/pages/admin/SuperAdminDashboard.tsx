@@ -5,6 +5,7 @@ import GoCardlessIncomeReport from "./GoCardlessIncomeReport";
 import FinancialsIncomeCard from "./FinancialsIncomeCard";
 import StaffWorkloadReport from "@/components/StaffWorkloadReport";
 import { useAuth } from "@/_core/hooks/useAuth";
+import { initialSuperAdminView } from "@/lib/super-admin-view";
 import { Link, useLocation } from "wouter";
 import {
   ChevronLeft, ChevronRight, TrendingUp, TrendingDown,
@@ -1462,7 +1463,7 @@ function DiscountCodesTab() {
 // ─── Main Component ───────────────────────────────────────────────────────────
 export default function SuperAdminDashboard() {
   const { user } = useAuth();
-  const [viewMode, setViewMode] = useState<"week" | "month" | "comparison" | "payouts" | "workload">("week");
+  const [viewMode, setViewMode] = useState<"week" | "month" | "comparison" | "payouts" | "workload">(() => initialSuperAdminView(typeof window === "undefined" ? "" : window.location.search));
   const [currentMonday, setCurrentMonday] = useState(() => getMondayOfWeek(new Date()));
   const [currentMonth, setCurrentMonth] = useState(() => getFirstOfMonth(new Date()));
   const [comparisonYear, setComparisonYear] = useState(() => new Date().getFullYear());
