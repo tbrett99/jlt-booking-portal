@@ -313,6 +313,8 @@ export interface HqLiveService {
     state: HqImplementedState;
     syncVersion: number;
     manifestHash: string;
+    publishedSkeletonHash?: string;
+    publishedGroupsHash?: string;
   } | null>;
   /** Server-only acceptance snapshot; only configured sync-on/read-off is permitted. */
   readValidationSnapshot(): Promise<HqImplementedState | null>;

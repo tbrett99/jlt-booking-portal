@@ -4,9 +4,10 @@ import type {
 } from "@shared/management-hq-regular-updates";
 import { Button } from "@/components/ui/button";
 const OUTCOME: Record<Exclude<HqRegularUpdatesOutcome, null>, string> = {
-  applied: "Latest reporting changes saved",
+  applied:
+    "Last recorded check completed successfully (including no-change checks)",
   progress:
-    "The last check made progress; the last complete figures remain visible",
+    "The last check made progress or deferred for retry; the last complete figures remain visible",
   notdue: "Waiting until the next update is due",
   busy: "Another reporting job was already working; this check did not update the figures",
   needs_attention: "An update could not complete; reporting needs attention",
@@ -37,15 +38,21 @@ function needsAttention(data: HqRegularUpdatesStatusDto): boolean {
 function updateState(data: HqRegularUpdatesStatusDto): string {
   if (!data.enabledByConfiguration)
     return "Automatic updates are switched off in Railway";
+  if (data.currentBindingMatches === false)
+    return "Automatic-update settings have changed";
   if (!data.configured) return "Automatic updates need configuration";
   if (needsAttention(data)) return "Automatic updates need attention";
   if (!data.enabled)
     return data.revision === null
       ? "Ready — automatic updates have not been started"
       : "Automatic updates are paused";
-  return data.lastRunAt && Number.isFinite(Date.parse(data.lastRunAt))
-    ? "Automatic updates are on"
-    : "Automatic updates are on — waiting for the first scheduled run";
+  if (!data.lastRunAt || !Number.isFinite(Date.parse(data.lastRunAt)))
+    return "Automatic updates are on — waiting for the first scheduled run";
+  if (data.lastCheck?.recency === "recent")
+    return "Automatic updates are on — recent completed check recorded";
+  if (data.lastCheck?.recency === "overdue")
+    return "Automatic updates are on — last recorded check is overdue";
+  return "Automatic updates are on — last check is unproven";
 }
 export function HqRegularUpdatesPanel({
   data,
@@ -89,6 +96,16 @@ export function HqRegularUpdatesPanel({
               the production Portal web service and the existing HQ worker, then
               deploy both.
             </p>
+          ) : data.currentBindingMatches === false ? (
+            <p role="alert" className="text-sm text-muted-foreground">
+              The saved request does not match the current reporting settings.
+              {data.enabled
+                ? " Pause regular updates, then"
+                : " When settings are ready,"}{" "}
+              explicitly Start regular updates to use the current settings.
+              Historical results below do not verify these settings. The last
+              complete figures remain available.
+            </p>
           ) : !data.configured ? (
             <p className="text-sm text-muted-foreground">
               The automatic-update switch is on, but other reporting settings
@@ -96,10 +113,11 @@ export function HqRegularUpdatesPanel({
               configuration.
             </p>
           ) : needsAttention(data) ? (
-            <p className="text-sm text-muted-foreground">
+            <p role="alert" className="text-sm text-muted-foreground">
               Review the last result below before starting updates again. The
-              last complete figures remain available; this panel does not reset
-              or repair a stopped import.
+              last verified complete figures remain available; this failed
+              update does not replace them. This panel does not reset or repair
+              a stopped import.
             </p>
           ) : !data.enabled ? (
             <p className="text-sm text-muted-foreground">
@@ -125,6 +143,44 @@ export function HqRegularUpdatesPanel({
               ? OUTCOME[data.lastOutcome]
               : "No result recorded"}
             .
+          </p>
+          {data.lastRunAt && Number.isFinite(Date.parse(data.lastRunAt)) && (
+            <p className="text-sm text-muted-foreground">
+              Historical record only: this saved check is not proven to have
+              used the current settings. Matching the saved request to current
+              settings does not prove which settings produced this result.
+            </p>
+          )}
+          {data.enabled &&
+            data.lastRunAt &&
+            Number.isFinite(Date.parse(data.lastRunAt)) &&
+            data.lastCheck?.recency !== "recent" &&
+            data.lastCheck?.recency !== "overdue" && (
+              <p role="alert" className="text-sm text-muted-foreground">
+                A recent completed check for the current request has not been
+                verified. Wait for a scheduled run, then refresh this saved
+                status.
+              </p>
+            )}
+          {data.enabled && data.lastCheck?.recency === "overdue" && (
+            <p role="alert" className="text-sm text-muted-foreground">
+              The last recorded completed check is older than the configured
+              interval. A later successful scheduled check has not been
+              verified. The worker may be waiting or retrying; check the
+              existing worker before relying on automatic updates.
+            </p>
+          )}
+          {data.lastOutcome === "progress" && (
+            <p role="alert" className="text-sm text-muted-foreground">
+              This result does not verify a completed update. The last verified
+              complete figures remain visible while changes are incomplete or
+              waiting for retry.
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            Not-due and busy worker visits do not advance this timestamp; it is
+            not a worker heartbeat. A completed check is separate from source
+            freshness and does not prove that Orbit data is current.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button

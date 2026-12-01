@@ -192,7 +192,29 @@ function safeDto(result: unknown) {
   expect(JSON.stringify(result)).not.toMatch(
     /resumeCursor|sourceBinding|sourceFingerprint|leaseToken|canonicalPayload|private_payload|customer@|https:|mysql:|offline-regular-updates|secret-provider/
   );
-  expect(Object.keys(result as object).sort()).toEqual([
+  const { currentBindingMatches, lastCheck, ...legacy } = result as any;
+  if (lastCheck !== undefined) {
+    expect(
+      currentBindingMatches === null ||
+        typeof currentBindingMatches === "boolean"
+    ).toBe(true);
+    expect(Object.keys(lastCheck).sort()).toEqual([
+      "bindingEvidence",
+      "intervalSeconds",
+      "recency",
+    ]);
+    expect(lastCheck.bindingEvidence).toBe("historical_unverified");
+    expect(["none", "recent", "overdue", "unverified"]).toContain(
+      lastCheck.recency
+    );
+    expect(
+      lastCheck.intervalSeconds === null ||
+        (Number.isInteger(lastCheck.intervalSeconds) &&
+          lastCheck.intervalSeconds >= 60 &&
+          lastCheck.intervalSeconds <= 3600)
+    ).toBe(true);
+  }
+  expect(Object.keys(legacy).sort()).toEqual([
     "actorId",
     "configured",
     "enabled",

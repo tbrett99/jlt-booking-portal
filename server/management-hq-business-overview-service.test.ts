@@ -651,6 +651,59 @@ describe("HQ durable company overview", () => {
       (await h.create().read(period)).report?.totals.grossSales.knownSum
     ).toBe("10000.00");
   });
+  it("reuses the exact complete publication through real staging and no-op sync versions without heavy reads", async () => {
+    const h = harness();
+    const first = await h.create().read(period);
+    expect(first.status).toBe("available");
+    const saved = h.pool.saved.get(hqOverviewCacheId(period)).state;
+    h.live.readPublished.mockClear();
+    h.db.select.mockClear();
+    const stage = {
+      kind: "catchup" as const,
+      phase: "changes" as const,
+      basePublishedVersion: h.state.version,
+      metadata: structuredClone(h.state.metadata),
+      cursor: "resume-working",
+      pendingResumeCursor: "resume-next",
+      entities: structuredClone(h.state.entities),
+      seqProofs: {},
+      feedKeys: { booking: [], business: [] },
+      catalogueKeys: { booking: [], business: [] },
+      cursors: ["changes:cursor-one"],
+      pages: 1,
+      recordsRead: 0,
+      lastSeq: null,
+    };
+    for (const sync of [
+      { version: 2, published: h.state, stage },
+      { version: 3, published: h.state, stage: { ...stage, pages: 2 } },
+      { version: 4, published: h.state, stage: null },
+    ]) {
+      h.pool.root = encodeHqLiveV2Sync(sync, fingerprint).manifest;
+      h.status = {
+        ...h.status,
+        stateVersion: sync.version,
+        stageStatus: sync.stage ? "progress" : "idle",
+      };
+      const r = await h.create().read(period);
+      expect(r).toMatchObject({
+        status: "available",
+        cache: "saved",
+        sourceVersion: 1,
+      });
+      expect(r.report?.totals).toEqual(first.report?.totals);
+      expect(r.summaryBuiltAt).toBe(first.summaryBuiltAt);
+      expect(r.updateState).toBe(sync.stage ? "updating" : "idle");
+      expect(r.report?.generationId).toBe(first.report?.generationId);
+      expect(r.report?.sourceObservationWindow).toEqual(
+        first.report?.sourceObservationWindow
+      );
+      expect(h.pool.saved.get(hqOverviewCacheId(period)).state).toBe(saved);
+    }
+    expect(h.live.readPublished).not.toHaveBeenCalled();
+    expect(h.db.select).not.toHaveBeenCalled();
+    expect(h.pool.c.commit).toHaveBeenCalledOnce();
+  });
   it("requires the real Portal directory and non-agent owners do not become sellers", async () => {
     const h = harness("confirmed", "staff");
     const r = await h.create().read(period);
@@ -683,15 +736,18 @@ describe("HQ durable company overview", () => {
     expect((await h.create().read(period)).cache).toBe("saved");
     expect(h.live.readPublished).toHaveBeenCalledTimes(2);
   });
-  it.each(["root", "version", "settings", "database", "mode"])(
+  it.each(["skeleton", "publication-version", "settings", "database", "mode"])(
     "invalidates saved reuse for %s drift",
     async kind => {
       const h = harness();
       await h.create().read(period);
       h.live.readPublished.mockClear();
-      if (kind === "root")
-        h.pool.root = { ...h.pool.root, sha256: "c".repeat(64) };
-      if (kind === "version") {
+      if (kind === "skeleton" || kind === "publication-version") {
+        h.state = {
+          ...h.state,
+          version: kind === "publication-version" ? 2 : 1,
+          resumeCursor: "a-new-published-cursor",
+        };
         h.pool.root = encodeHqLiveV2Sync(
           { version: 2, published: h.state, stage: null },
           fingerprint
@@ -701,8 +757,7 @@ describe("HQ durable company overview", () => {
       if (["settings", "database", "mode"].includes(kind))
         h.binding = { ...h.binding, privateBindingHash: "c".repeat(64) };
       const r = await h.create().read(period);
-      // Same-version root is rebuilt from strongly validated content, not admitted
-      // from previous values. New version similarly rebuilds rather than stale UI.
+      expect(r.status).toBe("available");
       expect(r.cache).toBe("built");
       expect(h.live.readPublished).toHaveBeenCalledOnce();
     }
@@ -717,6 +772,366 @@ describe("HQ durable company overview", () => {
     expect((await h.create().read(period)).status).toBe("unavailable");
     expect(h.pool.saved.size).toBe(0);
   });
+  it("rebuilds changed published entities and auxiliary commitments even with identical skeleton metadata", async () => {
+    const h = harness();
+    const first = await h.create().read(period);
+    const originalSkeleton = hqOverviewHash(h.pool.root.sync.published);
+    for (const kind of ["entities", "aux"] as const) {
+      const state = structuredClone(h.state);
+      if (kind === "entities") {
+        const record = state.entities["booking:1"];
+        (record.entity.payload as HqWireBookingPayload).bookingRef =
+          "DIFFERENT-PUBLICATION";
+        record.canonicalPayload = canonicalHqJson(record.entity);
+      } else state.seqProofs["1"] = "c".repeat(64);
+      h.state = state;
+      h.pool.root = encodeHqLiveV2Sync(
+        { version: 1, published: state, stage: null },
+        fingerprint
+      ).manifest;
+      expect(hqOverviewHash(h.pool.root.sync.published)).toBe(originalSkeleton);
+      h.live.readPublished.mockClear();
+      const result = await h.create().read(period);
+      expect(result).toMatchObject({ status: "available", cache: "built" });
+      expect(result.report?.totals).toEqual(first.report?.totals);
+      expect(h.live.readPublished).toHaveBeenCalledOnce();
+    }
+  });
+  it("rebuilds a genuinely replaced publication's financial values and never falls back across publications", async () => {
+    const h = harness();
+    const original = await h.create().read(period);
+    expect(original.report?.totals.grossProfit.knownSum).toBe("1500.00");
+    const originalSaved = h.pool.saved.get(hqOverviewCacheId(period)).state;
+    h.state = { ...stateFor("pending-zero"), version: 2 };
+    h.pool.root = encodeHqLiveV2Sync(
+      { version: 2, published: h.state, stage: null },
+      fingerprint
+    ).manifest;
+    h.status = { ...h.status, stateVersion: 2 };
+    h.live.readPublished.mockRejectedValueOnce(
+      new Error("new publication unavailable")
+    );
+    expect((await h.create().read(period)).status).toBe("unavailable");
+    expect(h.pool.saved.get(hqOverviewCacheId(period)).state).toBe(
+      originalSaved
+    );
+    h.live.readPublished.mockClear();
+    const replacement = await h.create().read(period);
+    expect(replacement).toMatchObject({
+      status: "available",
+      cache: "built",
+      sourceVersion: 2,
+    });
+    expect(replacement.report?.stateVersion).toBe(2);
+    expect(replacement.report?.totals.grossSales.knownSum).toBe("0.00");
+    expect(replacement.report?.totals.grossProfit.knownSum).toBeNull();
+    expect(h.live.readPublished).toHaveBeenCalledOnce();
+    expect((await h.create().read(period)).cache).toBe("saved");
+  });
+  it.each([
+    "root-grammar",
+    "compact-bytes",
+    "group-order",
+    "missing-aux",
+    "fingerprint",
+    "missing-published",
+  ])(
+    "rejects %s in the current manifest instead of reusing or rebuilding saved totals",
+    async kind => {
+      const h = harness();
+      await h.create().read(period);
+      const original = h.pool.saved.get(hqOverviewCacheId(period)).state;
+      const root = structuredClone(h.pool.root);
+      if (kind === "root-grammar") root.sha256 = "not-a-hash";
+      if (kind === "compact-bytes") root.compactBytes++;
+      if (kind === "group-order") root.groups.reverse();
+      if (kind === "missing-aux")
+        root.groups = root.groups.filter(g => g.kind !== "aux");
+      if (kind === "fingerprint") root.sourceFingerprint = "c".repeat(64);
+      h.pool.root =
+        kind === "missing-published"
+          ? encodeHqLiveV2Sync(
+              { version: 2, published: null, stage: null },
+              fingerprint
+            ).manifest
+          : root;
+      h.live.readPublished.mockClear();
+      expect((await h.create().read(period)).status).toBe("unavailable");
+      expect(h.live.readPublished).not.toHaveBeenCalled();
+      expect(h.pool.saved.get(hqOverviewCacheId(period)).state).toBe(original);
+    }
+  );
+  it("does not invalidate stable publication totals for irrelevant valid root digest changes", async () => {
+    const h = harness();
+    await h.create().read(period);
+    h.pool.root = { ...h.pool.root, sha256: "c".repeat(64) };
+    h.live.readPublished.mockClear();
+    h.db.select.mockClear();
+    expect(await h.create().read(period)).toMatchObject({
+      status: "available",
+      cache: "saved",
+      sourceVersion: 1,
+    });
+    expect(h.live.readPublished).not.toHaveBeenCalled();
+    expect(h.db.select).not.toHaveBeenCalled();
+  });
+  it("uses stable atomic commitments during a concurrent no-op without falling back to exact root or re-reading", async () => {
+    const h = harness();
+    const readOverviewPublication = vi.fn(async () => {
+      h.pool.root = encodeHqLiveV2Sync(
+        { version: 2, published: h.state, stage: null },
+        fingerprint
+      ).manifest;
+      h.status = { ...h.status, stateVersion: 2 };
+      return {
+        state: structuredClone(h.state),
+        syncVersion: 2,
+        manifestHash: hqOverviewHash(h.pool.root),
+        publishedSkeletonHash: hqOverviewHash(h.pool.root.sync.published),
+        publishedGroupsHash: hqOverviewHash(
+          h.pool.root.groups.filter(g => g.part === "published")
+        ),
+      };
+    });
+    const result = await h
+      .create({ live: { ...h.live, readOverviewPublication } })
+      .read(period);
+    expect(result).toMatchObject({
+      status: "available",
+      cache: "built",
+      sourceVersion: 1,
+    });
+    expect(result.report?.stateVersion).toBe(1);
+    expect(readOverviewPublication).toHaveBeenCalledOnce();
+    expect(h.live.readPublished).not.toHaveBeenCalled();
+  });
+  it.each(["skeleton", "groups", "missing-skeleton", "missing-groups"])(
+    "rejects an atomic stable proof with %s mismatch even when old exact-root proof matches",
+    async kind => {
+      const h = harness();
+      const readOverviewPublication = vi.fn(async () => ({
+        state: structuredClone(h.state),
+        syncVersion: 1,
+        manifestHash: hqOverviewHash(h.pool.root),
+        publishedSkeletonHash:
+          kind === "missing-skeleton"
+            ? undefined
+            : kind === "skeleton"
+              ? "c".repeat(64)
+              : hqOverviewHash(h.pool.root.sync.published),
+        publishedGroupsHash:
+          kind === "missing-groups"
+            ? undefined
+            : kind === "groups"
+              ? "c".repeat(64)
+              : hqOverviewHash(h.pool.root.groups),
+      }));
+      expect(
+        (
+          await h
+            .create({ live: { ...h.live, readOverviewPublication } })
+            .read(period)
+        ).status
+      ).toBe("unavailable");
+      expect(h.live.readPublished).not.toHaveBeenCalled();
+      expect(h.pool.saved.size).toBe(0);
+    }
+  );
+  it("migrates a fully valid released v1 document once under the same bounded ID then reuses across no-op updates", async () => {
+    const h = harness();
+    h.pool.root = encodeHqLiveV2Sync(
+      { version: 5, published: h.state, stage: null },
+      fingerprint
+    ).manifest;
+    h.status = { ...h.status, stateVersion: 5 };
+    await h.create().read(period);
+    const id = hqOverviewCacheId(period);
+    const saved = h.pool.saved.get(id);
+    const legacy = JSON.parse(saved.state);
+    legacy.format = "hq-business-overview-envelope-v1";
+    legacy.body.format = "hq-business-overview-v1";
+    legacy.body.anchor.sourceVersion = 5;
+    legacy.body.anchor.rootHash = hqOverviewHash(h.pool.root);
+    legacy.body.report.stateVersion = 5;
+    for (const month of legacy.body.months) month.report.stateVersion = 5;
+    legacy.bodyHash = hqOverviewHash(legacy.body);
+    saved.state = JSON.stringify(legacy);
+    saved.bytes = Buffer.byteLength(saved.state);
+    expect((await h.store.read(period, fingerprint)).document).toBeNull();
+    h.live.readPublished.mockClear();
+    expect(await h.create().read(period)).toMatchObject({
+      status: "available",
+      cache: "built",
+      sourceVersion: 1,
+    });
+    expect(h.live.readPublished).toHaveBeenCalledOnce();
+    expect(JSON.parse(h.pool.saved.get(id).state).format).toBe(
+      "hq-business-overview-envelope-v2"
+    );
+    expect(h.pool.saved.size).toBe(1);
+    h.pool.root = encodeHqLiveV2Sync(
+      { version: 6, published: h.state, stage: null },
+      fingerprint
+    ).manifest;
+    h.status = { ...h.status, stateVersion: 6 };
+    h.live.readPublished.mockClear();
+    h.db.select.mockClear();
+    expect(await h.create().read(period)).toMatchObject({
+      status: "available",
+      cache: "saved",
+      sourceVersion: 1,
+    });
+    expect(h.live.readPublished).not.toHaveBeenCalled();
+    expect(h.db.select).not.toHaveBeenCalled();
+  });
+  it.each(["hash", "unknown", "consistency", "anchor"])(
+    "rejects malformed v1 %s rather than silently treating corruption as migration",
+    async kind => {
+      const h = harness();
+      await h.create().read(period);
+      const saved = h.pool.saved.get(hqOverviewCacheId(period));
+      const legacy = JSON.parse(saved.state);
+      legacy.format = "hq-business-overview-envelope-v1";
+      legacy.body.format = "hq-business-overview-v1";
+      legacy.body.anchor.sourceVersion = 1;
+      legacy.body.anchor.rootHash = hqOverviewHash(h.pool.root);
+      if (kind === "unknown") legacy.body.hidden = true;
+      if (kind === "consistency") legacy.body.months[0].report.stateVersion = 2;
+      if (kind === "anchor") legacy.body.anchor.sourceVersion = 0;
+      legacy.bodyHash =
+        kind === "hash" ? "0".repeat(64) : hqOverviewHash(legacy.body);
+      saved.state = JSON.stringify(legacy);
+      saved.bytes = Buffer.byteLength(saved.state);
+      h.live.readPublished.mockClear();
+      expect((await h.create().read(period)).status).toBe("unavailable");
+      expect(h.live.readPublished).not.toHaveBeenCalled();
+      expect(h.pool.saved.get(hqOverviewCacheId(period)).state).toBe(
+        saved.state
+      );
+    }
+  );
+  it.each([
+    "TIMEOUT",
+    "RATE_LIMITED",
+    "LEASE_LOST",
+    "TRANSPORT_FAILURE",
+  ] as const)(
+    "keeps the unchanged complete publication readable with a labelled %s update failure",
+    async code => {
+      const h = harness();
+      const first = await h.create().read(period);
+      h.live.readPublished.mockClear();
+      h.db.select.mockClear();
+      h.status = {
+        ...h.status,
+        health: "needs_attention",
+        stageStatus: "needs_attention",
+        lastErrorCode: code,
+      };
+      const result = await h.create().read(period);
+      expect(result).toMatchObject({
+        status: "available",
+        cache: "saved",
+        updateState: "attention",
+      });
+      expect(result.report?.totals).toEqual(first.report?.totals);
+      expect(result.report?.stale).toBe(first.report?.stale);
+      expect(result.report?.limitations.join(" ")).toContain(
+        "Freshness is not certified"
+      );
+      expect(h.live.readPublished).not.toHaveBeenCalled();
+      expect(h.db.select).not.toHaveBeenCalled();
+    }
+  );
+  it("does not return the old publication during a failed update after genuine replacement", async () => {
+    const h = harness();
+    const first = await h.create().read(period);
+    h.state = { ...stateFor("pending-zero"), version: 2 };
+    h.pool.root = encodeHqLiveV2Sync(
+      { version: 2, published: h.state, stage: null },
+      fingerprint
+    ).manifest;
+    h.status = {
+      ...h.status,
+      stateVersion: 2,
+      health: "backoff",
+      stageStatus: "backoff",
+      lastErrorCode: "TIMEOUT",
+    };
+    h.live.readPublished.mockRejectedValueOnce(new Error("new read failed"));
+    expect((await h.create().read(period)).report).toBeNull();
+    const replacement = await h.create().read(period);
+    expect(replacement).toMatchObject({
+      status: "available",
+      cache: "built",
+      sourceVersion: 2,
+      updateState: "attention",
+    });
+    expect(replacement.report?.totals).not.toEqual(first.report?.totals);
+    expect(replacement.report?.totals.grossSales.knownSum).toBe("0.00");
+  });
+  it.each([
+    "STORE_UNAVAILABLE",
+    "INVALID_PERSISTED_STATE",
+    "SOURCE_BINDING_CHANGED",
+    "CONFIG_INVALID",
+    "CONFIG_INCOMPLETE",
+    "SOURCE_OR_STORE_UNAVAILABLE",
+    "INVALID_SEMANTICS",
+  ] as const)(
+    "does not bypass fatal %s using a previous saved publication",
+    async code => {
+      const h = harness();
+      await h.create().read(period);
+      h.live.readPublished.mockClear();
+      h.status = {
+        ...h.status,
+        health: "needs_attention",
+        lastErrorCode: code,
+      };
+      expect((await h.create().read(period)).status).toBe("unavailable");
+      expect(h.live.readPublished).not.toHaveBeenCalled();
+    }
+  );
+  it.each(["authority", "settings"])(
+    "latches %s drift during a warm staged reuse without leaking saved values",
+    async kind => {
+      const h = harness();
+      await h.create().read(period);
+      h.pool.root = encodeHqLiveV2Sync(
+        { version: 2, published: h.state, stage: null },
+        fingerprint
+      ).manifest;
+      h.status = { ...h.status, stateVersion: 2, stageStatus: "progress" };
+      h.live.readPublished.mockClear();
+      let n = 0;
+      let revoked = false;
+      h.live.getDashboardStatus.mockImplementation(async () => {
+        if (++n === 2) {
+          if (kind === "settings")
+            h.binding = { ...h.binding, privateBindingHash: "c".repeat(64) };
+          else revoked = true;
+        }
+        return structuredClone(h.status);
+      });
+      const result = await h
+        .create({
+          guard: async () => {
+            if (revoked) {
+              revoked = false;
+              throw new Error("denied once");
+            }
+          },
+        })
+        .read(period);
+      expect(result).toMatchObject({
+        status: "unavailable",
+        report: null,
+        reason: "AUTHORITY_OR_SETTINGS_CHANGED",
+      });
+      expect(h.live.readPublished).not.toHaveBeenCalled();
+    }
+  );
   it.each(["configured", "readEnabled", "hasPublished", "error", "version"])(
     "checks %s before warm read and does not call strong read",
     async kind => {
@@ -725,7 +1140,7 @@ describe("HQ durable company overview", () => {
       h.live.readPublished.mockClear();
       if (kind === "error")
         h.status = { ...h.status, lastErrorCode: "SOURCE_BINDING_CHANGED" };
-      else if (kind === "version") h.status = { ...h.status, stateVersion: 2 };
+      else if (kind === "version") h.status = { ...h.status, stateVersion: 0 };
       else h.status = { ...h.status, [kind]: false };
       const r = await h.create().read(period);
       expect(r.status).toBe("unavailable");
@@ -799,25 +1214,32 @@ describe("HQ durable company overview", () => {
     );
     expect(h.pool.saved.size).toBe(0);
   });
-  it("checks version/status after warm cache reads", async () => {
+  it("rejects a regressed status version after warm cache reads", async () => {
     const h = harness();
     await h.create().read(period);
     h.live.readPublished.mockClear();
     let n = 0;
     h.live.getDashboardStatus.mockImplementation(async () => ({
       ...h.status,
-      stateVersion: ++n === 1 ? 1 : 2,
+      stateVersion: ++n === 1 ? 1 : 0,
     }));
     expect((await h.create().read(period)).status).toBe("unavailable");
     expect(h.live.readPublished).not.toHaveBeenCalled();
   });
-  it("blocks changed root during build and preserves the last good cache", async () => {
+  it("blocks changed publication during build and preserves the last good cache", async () => {
     const h = harness();
     await h.create().read(period);
     const original = h.pool.saved.get(hqOverviewCacheId(period)).state;
     h.binding = { ...h.binding, privateBindingHash: "c".repeat(64) };
     h.live.readPublished.mockImplementation(async () => {
-      h.pool.root = { ...h.pool.root, sha256: "d".repeat(64) };
+      h.pool.root = encodeHqLiveV2Sync(
+        {
+          version: 1,
+          published: { ...h.state, resumeCursor: "different-publication" },
+          stage: null,
+        },
+        fingerprint
+      ).manifest;
       return structuredClone(h.state);
     });
     expect((await h.create().read(period)).status).toBe("unavailable");
@@ -897,12 +1319,20 @@ describe("HQ durable company overview", () => {
     expect(r.reason).toBe("AUTHORITY_OR_SETTINGS_CHANGED");
     expect(h.pool.saved.size).toBe(0);
   });
-  it("rechecks the exact root after the final dashboard status await", async () => {
+  it("rechecks the exact publication after the final dashboard status await", async () => {
     const h = harness();
     await h.create().read(period);
     let n = 0;
     h.live.getDashboardStatus.mockImplementation(async () => {
-      if (++n === 2) h.pool.root = { ...h.pool.root, sha256: "c".repeat(64) };
+      if (++n === 2)
+        h.pool.root = encodeHqLiveV2Sync(
+          {
+            version: 1,
+            published: { ...h.state, resumeCursor: "different-publication" },
+            stage: null,
+          },
+          fingerprint
+        ).manifest;
       return structuredClone(h.status);
     });
     expect((await h.create().read(period)).status).toBe("unavailable");
@@ -1012,15 +1442,36 @@ describe("HQ strict derived cache storage", () => {
     );
     expect(h.pool.events.filter(s => s.startsWith("INSERT"))).toHaveLength(1);
   });
-  it("checks a freshly locked root before publication and refuses races", async () => {
+  it("checks the freshly locked publication before writing and refuses races", async () => {
     const h = harness();
     await h.create().read(period);
     const id = hqOverviewCacheId(period),
       doc = decodeHqOverviewDocument(h.pool.saved.get(id).state);
-    h.pool.root = { ...h.pool.root, sha256: "c".repeat(64) };
+    h.pool.root = encodeHqLiveV2Sync(
+      {
+        version: 1,
+        published: { ...h.state, resumeCursor: "different-publication" },
+        stage: null,
+      },
+      fingerprint
+    ).manifest;
     expect(await h.store.publish(period, doc, h.guard)).toBe(false);
     expect(h.pool.c.rollback).toHaveBeenCalled();
     expect(h.pool.c.commit).toHaveBeenCalledOnce();
+  });
+  it("allows a stable publication write under a freshly advanced no-op root lock", async () => {
+    const h = harness();
+    await h.create().read(period);
+    const id = hqOverviewCacheId(period);
+    const document = decodeHqOverviewDocument(h.pool.saved.get(id).state);
+    h.pool.root = encodeHqLiveV2Sync(
+      { version: 2, published: h.state, stage: null },
+      fingerprint
+    ).manifest;
+    expect(await h.store.publish(period, document, h.guard)).toBe(true);
+    expect(decodeHqOverviewDocument(h.pool.saved.get(id).state)).toEqual(
+      document
+    );
   });
   it("captures the publication candidate before awaits", async () => {
     const h = harness();

@@ -52,6 +52,16 @@ export type HqRegularUpdatesStatusDto = {
   /** Historical run/outcome, not evidence that a newly selected binding ran. */
   lastRunAt: string | null;
   lastOutcome: HqRegularUpdatesOutcome;
+  /** Current saved intent vs current settings, NOT the binding of lastRunAt.
+   * Optional for older clients/fixtures; production always supplies this fact. */
+  currentBindingMatches?: boolean | null;
+  /** Read-only v1 history projection, not a heartbeat, current-run claim,
+   * binding-specific execution proof or source freshness. */
+  lastCheck?: {
+    bindingEvidence: "historical_unverified";
+    recency: "none" | "recent" | "overdue" | "unverified";
+    intervalSeconds: number | null;
+  };
   requiredSettings: readonly string[];
 };
 

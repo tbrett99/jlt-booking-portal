@@ -199,19 +199,16 @@ const metadataSchema = z
 export type HqOverviewValidatedMetadata = z.infer<typeof metadataSchema>;
 const anchorSchema = z
   .object({
-    sourceVersion: version,
     publishedVersion: version,
     sourceFingerprint: hashSchema,
-    rootHash: hashSchema,
     publishedSkeletonHash: hashSchema,
     publishedGroupsHash: hashSchema,
   })
-  .strict()
-  .refine(a => a.publishedVersion <= a.sourceVersion);
+  .strict();
 export type HqOverviewPublicationAnchor = z.infer<typeof anchorSchema>;
-const documentSchema = z
+const documentBodySchema = z
   .object({
-    format: z.literal("hq-business-overview-v1"),
+    format: z.literal("hq-business-overview-v2"),
     calculationVersion: z.literal(HQ_OVERVIEW_CALCULATION_VERSION),
     bindingHash: hashSchema,
     anchor: anchorSchema,
@@ -232,57 +229,87 @@ const documentSchema = z
       )
       .length(12),
   })
-  .strict()
-  .refine(
-    d =>
-      d.report.stateVersion === d.anchor.sourceVersion &&
-      d.report.filters.month === null &&
-      d.provisionalActiveBookingOwnerCount <=
-        d.provisionalCurrentOwnerParticipationCount &&
-      d.provisionalActiveBookingOwnerCount <= d.report.totals.bookingCount &&
-      d.months.every(
-        (m, i) =>
-          m.report.filters.year === d.report.filters.year &&
-          m.report.filters.month === i + 1 &&
-          m.report.stateVersion === d.anchor.sourceVersion &&
-          m.report.generationId === d.metadata.generationId &&
-          m.report.publishedAt === d.metadata.publishedAt &&
-          canonicalHqJson(m.report.sourceObservationWindow) ===
-            canonicalHqJson(d.metadata.sourceObservationWindow) &&
-          m.report.sourceAgeSeconds === d.metadata.sourceAgeSeconds &&
-          m.report.freshnessTargetSeconds ===
-            d.metadata.freshnessTargetSeconds &&
-          m.report.stale === d.metadata.stale &&
-          m.provisionalActiveBookingOwnerCount <=
-            m.provisionalCurrentOwnerParticipationCount &&
-          m.provisionalActiveBookingOwnerCount <=
-            m.report.totals.bookingCount &&
-          canonicalHqJson(m.report.totals) ===
-            canonicalHqJson(d.report.monthly[i].totals) &&
-          m.report.cohorts.undatedCount === d.report.cohorts.undatedCount &&
-          m.report.cohorts.excludedDemoCount ===
-            d.report.cohorts.excludedDemoCount &&
-          m.report.cohorts.tombstoneCount === d.report.cohorts.tombstoneCount
-      ) &&
-      d.report.generationId === d.metadata.generationId &&
-      d.report.publishedAt === d.metadata.publishedAt &&
-      canonicalHqJson(d.report.sourceObservationWindow) ===
-        canonicalHqJson(d.metadata.sourceObservationWindow) &&
-      d.report.sourceAgeSeconds === d.metadata.sourceAgeSeconds &&
-      d.report.freshnessTargetSeconds === d.metadata.freshnessTargetSeconds &&
-      d.report.stale === d.metadata.stale &&
-      d.provisionalCurrentOwnerParticipationCount <=
-        d.report.totals.bookingCount +
-          d.report.cohorts.pendingCount +
-          d.report.cohorts.cancelledCount +
-          d.report.cohorts.exceptionCount
+  .strict();
+function documentConsistent(
+  d: z.infer<typeof documentBodySchema>,
+  sourceVersion: number
+): boolean {
+  return (
+    d.report.stateVersion === sourceVersion &&
+    d.report.filters.month === null &&
+    d.provisionalActiveBookingOwnerCount <=
+      d.provisionalCurrentOwnerParticipationCount &&
+    d.provisionalActiveBookingOwnerCount <= d.report.totals.bookingCount &&
+    d.months.every(
+      (m, i) =>
+        m.report.filters.year === d.report.filters.year &&
+        m.report.filters.month === i + 1 &&
+        m.report.stateVersion === sourceVersion &&
+        m.report.generationId === d.metadata.generationId &&
+        m.report.publishedAt === d.metadata.publishedAt &&
+        canonicalHqJson(m.report.sourceObservationWindow) ===
+          canonicalHqJson(d.metadata.sourceObservationWindow) &&
+        m.report.sourceAgeSeconds === d.metadata.sourceAgeSeconds &&
+        m.report.freshnessTargetSeconds === d.metadata.freshnessTargetSeconds &&
+        m.report.stale === d.metadata.stale &&
+        m.provisionalActiveBookingOwnerCount <=
+          m.provisionalCurrentOwnerParticipationCount &&
+        m.provisionalActiveBookingOwnerCount <= m.report.totals.bookingCount &&
+        canonicalHqJson(m.report.totals) ===
+          canonicalHqJson(d.report.monthly[i].totals) &&
+        m.report.cohorts.undatedCount === d.report.cohorts.undatedCount &&
+        m.report.cohorts.excludedDemoCount ===
+          d.report.cohorts.excludedDemoCount &&
+        m.report.cohorts.tombstoneCount === d.report.cohorts.tombstoneCount
+    ) &&
+    d.report.generationId === d.metadata.generationId &&
+    d.report.publishedAt === d.metadata.publishedAt &&
+    canonicalHqJson(d.report.sourceObservationWindow) ===
+      canonicalHqJson(d.metadata.sourceObservationWindow) &&
+    d.report.sourceAgeSeconds === d.metadata.sourceAgeSeconds &&
+    d.report.freshnessTargetSeconds === d.metadata.freshnessTargetSeconds &&
+    d.report.stale === d.metadata.stale &&
+    d.provisionalCurrentOwnerParticipationCount <=
+      d.report.totals.bookingCount +
+        d.report.cohorts.pendingCount +
+        d.report.cohorts.cancelledCount +
+        d.report.cohorts.exceptionCount
   );
+}
+const documentSchema = documentBodySchema.refine(d =>
+  documentConsistent(d, d.anchor.publishedVersion)
+);
 export type HqOverviewDocument = z.infer<typeof documentSchema>;
 const envelopeSchema = z
   .object({
-    format: z.literal("hq-business-overview-envelope-v1"),
+    format: z.literal("hq-business-overview-envelope-v2"),
     bodyHash: hashSchema,
     body: documentSchema,
+  })
+  .strict();
+// Supported released v1 documents must pass their ENTIRE original strict shape,
+// consistency checks and body hash before they may become a cold miss. Never
+// reinterpret old totals as publication-stable evidence or discard corruption.
+const legacyDocumentSchema = documentBodySchema
+  .extend({
+    format: z.literal("hq-business-overview-v1"),
+    anchor: anchorSchema
+      .extend({ sourceVersion: version, rootHash: hashSchema })
+      .strict()
+      .refine(a => a.publishedVersion <= a.sourceVersion),
+  })
+  .strict()
+  .refine(d =>
+    documentConsistent(
+      { ...d, format: "hq-business-overview-v2" },
+      d.anchor.sourceVersion
+    )
+  );
+const legacyEnvelopeSchema = z
+  .object({
+    format: z.literal("hq-business-overview-envelope-v1"),
+    bodyHash: hashSchema,
+    body: legacyDocumentSchema,
   })
   .strict();
 export function hqOverviewHash(value: unknown): string {
@@ -346,7 +373,7 @@ export function validateHqOverviewDocument(value: unknown): HqOverviewDocument {
 export function encodeHqOverviewDocument(value: HqOverviewDocument): string {
   const body = validateHqOverviewDocument(value);
   const text = JSON.stringify({
-    format: "hq-business-overview-envelope-v1",
+    format: "hq-business-overview-envelope-v2",
     bodyHash: hqOverviewHash(body),
     body,
   });
@@ -354,16 +381,33 @@ export function encodeHqOverviewDocument(value: HqOverviewDocument): string {
     throw new Error("HQ_OVERVIEW_INVALID_CACHE");
   return text;
 }
-export function decodeHqOverviewDocument(text: string): HqOverviewDocument {
+function decodeStoredDocument(text: string): HqOverviewDocument | null {
   if (
     typeof text !== "string" ||
     Buffer.byteLength(text) > HQ_OVERVIEW_MAX_BYTES
   )
     throw new Error("HQ_OVERVIEW_INVALID_CACHE");
-  const e = envelopeSchema.parse(ownedJson(JSON.parse(text)));
+  const value = ownedJson(JSON.parse(text));
+  if (
+    value &&
+    typeof value === "object" &&
+    "format" in value &&
+    value.format === "hq-business-overview-envelope-v1"
+  ) {
+    const legacy = legacyEnvelopeSchema.parse(value);
+    if (hqOverviewHash(legacy.body) !== legacy.bodyHash)
+      throw new Error("HQ_OVERVIEW_INVALID_CACHE");
+    return null;
+  }
+  const e = envelopeSchema.parse(value);
   if (hqOverviewHash(e.body) !== e.bodyHash)
     throw new Error("HQ_OVERVIEW_INVALID_CACHE");
   return validateHqOverviewDocument(e.body);
+}
+export function decodeHqOverviewDocument(text: string): HqOverviewDocument {
+  const document = decodeStoredDocument(text);
+  if (!document) throw new Error("HQ_OVERVIEW_INVALID_CACHE");
+  return document;
 }
 export function hqOverviewCacheId(input: HqBusinessOverviewInput): string {
   periodSchema.parse({ year: input.year, month: input.month ?? null });
@@ -372,6 +416,9 @@ export function hqOverviewCacheId(input: HqBusinessOverviewInput): string {
 export interface HqOverviewReadObservation {
   anchor: HqOverviewPublicationAnchor | null;
   document: HqOverviewDocument | null;
+  /** Mutable root observations are never persisted as publication identity. */
+  syncVersion: number | null;
+  manifestHash: string | null;
 }
 export interface HqBusinessOverviewStore {
   read(
@@ -421,22 +468,25 @@ function rowText(row: any): string {
 function anchorFromRow(
   row: any,
   fingerprint: string
-): HqOverviewPublicationAnchor | null {
+): Omit<HqOverviewReadObservation, "document"> {
   if (!rowValid(row, HQ_LIVE_SYNC_DATASET_ID))
     throw new Error("HQ_OVERVIEW_INVALID_PUBLICATION");
   const root: HqV2Manifest = JSON.parse(rowText(row));
   validateHqV2Manifest(root, Number(row.stateVersion), fingerprint);
-  if (!root.sync.published) return null;
-  return anchorSchema.parse({
-    sourceVersion: root.syncVersion,
-    publishedVersion: root.sync.published.version,
-    sourceFingerprint: fingerprint,
-    rootHash: hqOverviewHash(root),
-    publishedSkeletonHash: hqOverviewHash(root.sync.published),
-    publishedGroupsHash: hqOverviewHash(
-      root.groups.filter(g => g.part === "published")
-    ),
-  });
+  return {
+    syncVersion: root.syncVersion,
+    manifestHash: hqOverviewHash(root),
+    anchor: root.sync.published
+      ? anchorSchema.parse({
+          publishedVersion: root.sync.published.version,
+          sourceFingerprint: fingerprint,
+          publishedSkeletonHash: hqOverviewHash(root.sync.published),
+          publishedGroupsHash: hqOverviewHash(
+            root.groups.filter(g => g.part === "published")
+          ),
+        })
+      : null,
+  };
 }
 export function sameHqOverviewAnchor(
   a: HqOverviewPublicationAnchor | null,
@@ -447,9 +497,12 @@ export function sameHqOverviewAnchor(
 /** A durable VALIDATED DERIVED SNAPSHOT, not an assertion that current raw chunks
  * were revalidated. At build, readPublished cold-validates the complete source.
  * The manifest's content-addressed hashes identify those validated immutable
- * chunks. The body stores only the resulting engine totals, exact root hash,
+ * chunks. The body stores only the resulting engine totals, exact published
+ * skeleton and ALL published group commitments (including auxiliary proofs),
  * private binding and proven metadata. On reuse, its own strict schema/body hash
- * and exact current root comparison validate the saved derived snapshot; raw
+ * and exact current publication comparison validate the saved derived snapshot;
+ * stage, root digest and sync-version changes do not invalidate it. The entire
+ * bounded manifest is still strictly validated on every observation. Raw
  * chunk corruption cannot change these saved totals. Raw/detail endpoints still
  * perform full validation. This is not authentication against an attacker able
  * to rewrite both cache body and hash; use the existing protected DB boundary.
@@ -477,14 +530,16 @@ export function createHqBusinessOverviewStore(
       );
       if (roots.length > 1 || caches.length > 1)
         throw new Error("HQ_OVERVIEW_INVALID_CACHE");
-      const anchor = roots.length ? anchorFromRow(roots[0], fingerprint) : null;
+      const observation = roots.length
+        ? anchorFromRow(roots[0], fingerprint)
+        : { anchor: null, syncVersion: null, manifestHash: null };
       let document: HqOverviewDocument | null = null;
       if (caches.length) {
         if (!rowValid(caches[0], id) || Number(caches[0].stateVersion) !== 1)
           throw new Error("HQ_OVERVIEW_INVALID_CACHE");
-        document = decodeHqOverviewDocument(rowText(caches[0]));
+        document = decodeStoredDocument(rowText(caches[0]));
       }
-      return { anchor, document };
+      return { ...observation, document };
     },
     async publish(input, value, guard) {
       if (typeof guard !== "function")
@@ -516,7 +571,7 @@ export function createHqBusinessOverviewStore(
         await guard();
         const anchor =
           roots.length === 1
-            ? anchorFromRow(roots[0], document.anchor.sourceFingerprint)
+            ? anchorFromRow(roots[0], document.anchor.sourceFingerprint).anchor
             : null;
         if (!sameHqOverviewAnchor(document.anchor, anchor)) {
           await c.rollback();
@@ -532,6 +587,7 @@ export function createHqBusinessOverviewStore(
         )
           throw new Error("HQ_OVERVIEW_INVALID_CACHE");
         if (existing.length) {
+          decodeStoredDocument(rowText(existing[0]));
           const [result] = await c.execute(
             "UPDATE management_hq_datasets SET state = ?,updatedAt = UTC_TIMESTAMP(3) WHERE datasetId = ? AND mode = 'live' AND ownerUserId = 0 AND stateVersion = 1",
             [text, id]

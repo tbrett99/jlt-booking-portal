@@ -46,6 +46,46 @@ afterEach(async () => {
   await dom.destroy();
 });
 describe("owner business overview", () => {
+  it("keeps verified saved figures visible while a newer update is being prepared", async () => {
+    props.data!.updateState = "updating";
+    await render();
+    expect(dom.text()).toContain(
+      "An update is being prepared. These figures are from the last complete, verified publication."
+    );
+    expect(dom.text()).toContain("£1,000.00");
+    expect(dom.text()).toContain("Last Orbit update:");
+  });
+  it("labels a failed update without turning last verified values into zero or claiming freshness", async () => {
+    props.data!.updateState = "attention";
+    props.data!.report!.stale = true;
+    await render();
+    expect(dom.text()).toContain(
+      "The latest update needs attention. These figures are from the last complete, verified publication, not a successful new update."
+    );
+    expect(dom.text()).toContain("£1,000.00");
+    expect(dom.text()).toContain("Orbit data is out of date.");
+  });
+  it("does not affirm freshness after a failed update even when the saved source age is within its window", async () => {
+    props.data!.updateState = "attention";
+    props.data!.report!.stale = false;
+    await render();
+    expect(dom.text()).toContain("£1,000.00");
+    expect(dom.text()).toContain(
+      "The latest update needs attention; current source freshness has not been verified."
+    );
+    expect(dom.text()).not.toContain(
+      "Orbit data is within its expected update window."
+    );
+  });
+  it("never presents a saved-publication notice as a substitute for a missing verified report", async () => {
+    props.data!.updateState = "attention";
+    await render({ error: new Error("PRIVATE DATABASE FAILURE") });
+    expect(dom.text()).not.toContain("£1,000.00");
+    expect(dom.text()).not.toContain(
+      "These figures are from the last complete"
+    );
+    expect(dom.text()).not.toContain("PRIVATE DATABASE FAILURE");
+  });
   it("renders the five owner sections", async () => {
     await render();
     for (const title of [

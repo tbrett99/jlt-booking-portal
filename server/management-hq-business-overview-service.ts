@@ -81,6 +81,29 @@ const unavailable = (reason: string): HqBusinessOverview => ({
 });
 const timestamp = (s: unknown): s is string =>
   typeof s === "string" && Number.isFinite(Date.parse(s));
+// Only operational source-update failures may coexist with a complete saved
+// publication. Binding, authority, persisted-state and semantic errors reject.
+const safeUpdateErrors = new Set<HqLiveStatusDto["lastErrorCode"]>([
+  "RATE_LIMITED",
+  "TIMEOUT",
+  "UNAVAILABLE",
+  "TRANSPORT_FAILURE",
+  "SOURCE_NOT_READY",
+  "SOURCE_EXPIRED",
+  "LEASE_LOST",
+  "CAS_CONFLICT",
+]);
+function updatePending(status: HqLiveStatusDto): boolean {
+  return (
+    status.lastErrorCode !== null ||
+    status.health === "backoff" ||
+    status.health === "needs_attention" ||
+    status.stageStatus === "running" ||
+    status.stageStatus === "progress" ||
+    status.stageStatus === "backoff" ||
+    status.progress !== null
+  );
+}
 function statusAdmits(
   status: HqLiveStatusDto,
   anchor: HqOverviewPublicationAnchor
@@ -92,9 +115,14 @@ function statusAdmits(
     status.readEnabled === true &&
     status.configurationCode === null &&
     status.hasPublished === true &&
-    status.stateVersion === anchor.sourceVersion &&
-    status.lastErrorCode === null &&
-    status.health !== "needs_attention" &&
+    Number.isSafeInteger(status.stateVersion) &&
+    status.stateVersion! >= anchor.publishedVersion &&
+    (status.lastErrorCode === null ||
+      safeUpdateErrors.has(status.lastErrorCode)) &&
+    (status.health !== "needs_attention" ||
+      safeUpdateErrors.has(status.lastErrorCode)) &&
+    (status.stageStatus !== "needs_attention" ||
+      safeUpdateErrors.has(status.lastErrorCode)) &&
     status.health !== "disabled"
   );
 }
@@ -139,13 +167,30 @@ function resultFor(
   );
   if (!Number.isSafeInteger(age) || !Number.isSafeInteger(target) || target < 1)
     throw new Error("HQ_OVERVIEW_UNAVAILABLE");
+  const pending = updatePending(status);
   return {
     status: "available",
+    updateState:
+      status.lastErrorCode !== null ||
+      status.health === "backoff" ||
+      status.health === "needs_attention"
+        ? "attention"
+        : pending
+          ? "updating"
+          : "idle",
     report: {
       ...structuredClone(selected.report),
       sourceAgeSeconds: age,
       freshnessTargetSeconds: target,
       stale: metadata.stale || age > target,
+      limitations: [
+        ...selected.report.limitations,
+        ...(pending
+          ? [
+              "Source update is in progress or did not complete; showing the last complete, unchanged publication. Freshness is not certified.",
+            ]
+          : []),
+      ],
       // These are observations, not source metadata/financial certification.
       lastSuccessfulCheckAt: timestamp(status.lastSuccessfulCheckAt)
         ? status.lastSuccessfulCheckAt
@@ -155,7 +200,7 @@ function resultFor(
         : null,
     },
     summaryBuiltAt: d.summaryBuiltAt,
-    sourceVersion: d.anchor.sourceVersion,
+    sourceVersion: d.anchor.publishedVersion,
     cache,
     reason: null,
     provisionalCurrentOwnerParticipationCount:
@@ -269,7 +314,8 @@ export function createHqBusinessOverviewService(
           !beforeStatus.configured ||
           !beforeStatus.readEnabled ||
           !beforeStatus.hasPublished ||
-          beforeStatus.lastErrorCode !== null
+          (beforeStatus.lastErrorCode !== null &&
+            !safeUpdateErrors.has(beforeStatus.lastErrorCode))
         )
           return unavailable("SOURCE_UNAVAILABLE");
         const before = await read();
@@ -301,11 +347,19 @@ export function createHqBusinessOverviewService(
         const state = atomic
           ? (proof?.state ?? null)
           : await guarded(() => options.live.readPublished());
+        // New atomic readers bind the strongly read state to the exact stable
+        // publication commitments. Legacy injected readers remain fail-closed
+        // behind their original exact-root proof; neither path re-encodes state.
         if (
           atomic &&
           (!proof ||
-            proof.syncVersion !== before.anchor.sourceVersion ||
-            proof.manifestHash !== before.anchor.rootHash)
+            (proof.publishedSkeletonHash !== undefined ||
+            proof.publishedGroupsHash !== undefined
+              ? proof.publishedSkeletonHash !==
+                  before.anchor.publishedSkeletonHash ||
+                proof.publishedGroupsHash !== before.anchor.publishedGroupsHash
+              : proof.syncVersion !== before.syncVersion ||
+                proof.manifestHash !== before.manifestHash))
         )
           return unavailable("SOURCE_CHANGED");
         if (
@@ -325,14 +379,14 @@ export function createHqBusinessOverviewService(
         // every published group commitment, including auxiliary conflict proofs.
         // CPU-only cold build cost; no second SQL/raw-chunk read. Reuse never does
         // this work. The existing codec retains its own bounded capacity limits.
-        // The atomic capability instead returns the exact root hash alongside
-        // the owned strongly validated state under one source-store control lock.
+        // The atomic capability instead returns exact publication commitments
+        // alongside owned strongly validated state under one control lock.
         // That proof needs no second clone, re-encode or raw-source SQL call.
         if (!atomic) {
           const groupsHash = await guarded(async () => {
             const encoded = await encodeHqLiveV2SyncAsync(
               {
-                version: before.anchor!.sourceVersion,
+                version: before.anchor!.publishedVersion,
                 published: state,
                 stage: null,
               },
@@ -364,13 +418,13 @@ export function createHqBusinessOverviewService(
           stale: state.metadata.stale,
         };
         const document = validateHqOverviewDocument({
-          format: "hq-business-overview-v1",
+          format: "hq-business-overview-v2",
           calculationVersion: HQ_OVERVIEW_CALCULATION_VERSION,
           bindingHash: binding!.privateBindingHash,
           anchor: before.anchor,
           metadata,
           summaryBuiltAt: new Date(now()).toISOString(),
-          report: stripHqOverviewReport(report, before.anchor.sourceVersion),
+          report: stripHqOverviewReport(report, before.anchor.publishedVersion),
           provisionalCurrentOwnerParticipationCount:
             periods.annual.provisionalCurrentOwnerParticipationCount,
           provisionalActiveBookingOwnerCount:
@@ -385,7 +439,7 @@ export function createHqBusinessOverviewService(
                 monthly: p.monthly,
                 exportComplete: p.exportComplete,
               },
-              before.anchor!.sourceVersion
+              before.anchor!.publishedVersion
             ),
             provisionalCurrentOwnerParticipationCount:
               p.provisionalCurrentOwnerParticipationCount,

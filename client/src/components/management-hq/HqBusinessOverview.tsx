@@ -476,6 +476,22 @@ export function HqBusinessOverview({
               <p className="text-base font-semibold">
                 Last Orbit update: {stamp(lastOrbitUpdate)}
               </p>
+              {data?.updateState === "updating" && (
+                <p role="status" className="text-muted-foreground">
+                  An update is being prepared. These figures are from the last
+                  complete, verified publication.
+                </p>
+              )}
+              {data?.updateState === "attention" && (
+                <p
+                  role="status"
+                  className="font-medium text-amber-700 dark:text-amber-300"
+                >
+                  The latest update needs attention. These figures are from the
+                  last complete, verified publication, not a successful new
+                  update.
+                </p>
+              )}
               <p>
                 {hqOverviewSourceAge(report.sourceAgeSeconds)} ·{" "}
                 {hasOrbitObservation
@@ -484,16 +500,18 @@ export function HqBusinessOverview({
               </p>
               <p
                 className={
-                  report.stale
+                  report.stale || data?.updateState === "attention"
                     ? "font-medium text-amber-700 dark:text-amber-300"
                     : "text-muted-foreground"
                 }
               >
                 {report.stale === true
                   ? "Orbit data is out of date. Figures reflect the last source update, not when this overview was prepared."
-                  : report.stale === false
-                    ? "Orbit data is within its expected update window."
-                    : "We cannot confirm how current the Orbit data is."}
+                  : data?.updateState === "attention"
+                    ? "The latest update needs attention; current source freshness has not been verified."
+                    : report.stale === false
+                      ? "Orbit data is within its expected update window."
+                      : "We cannot confirm how current the Orbit data is."}
               </p>
               <p className="text-xs text-muted-foreground">
                 Orbit publication: {stamp(report.publishedAt)} · source

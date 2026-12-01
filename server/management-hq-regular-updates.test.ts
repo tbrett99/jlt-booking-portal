@@ -739,6 +739,35 @@ describe("regular updates use the actual incremental native service and strict s
       expect(s.createReader).not.toHaveBeenCalled();
     }
   );
+  it("a busy visit never writes a check heartbeat or revokes the active worker's pinned intent", async () => {
+    const s = await setup();
+    await s.controller.start(47);
+    const originalStatus = s.reader.status.bind(s.reader);
+    let release!: () => void;
+    let entered!: () => void;
+    const held = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const active = new Promise<void>(resolve => {
+      entered = resolve;
+    });
+    s.reader.status = async () => {
+      entered();
+      await held;
+      return originalStatus();
+    };
+    const running = s.controller.run();
+    await active;
+    const before = s.intent();
+    const contender = await s.make().run();
+    const after = s.intent();
+    release();
+    expect(await running).toEqual({ status: "applied" });
+    expect(contender).toEqual({ status: "busy" });
+    expect(after).toEqual(before);
+    expect(s.intent()).toMatchObject({ version: 2, lastOutcome: "applied" });
+    expect(s.createReader).toHaveBeenCalledTimes(1);
+  });
   it("partial catchup progresses, pins last-good version and resumes in a different controller", async () => {
     const s = await setup();
     await s.controller.start(47);

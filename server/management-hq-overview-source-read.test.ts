@@ -92,6 +92,62 @@ function setup(read = true, authority?: () => Promise<void>) {
 const saved = (f: ReturnType<typeof offlineHqV2Pool>) =>
   [...f.rows].map(([key, value]) => [key, { ...value }]);
 describe("strong publication source commitment for overview construction", () => {
+  it("returns published-only skeleton and group commitments from the strongly validated manifest", async () => {
+    const s = setup();
+    const result = await s.store.readOverviewPublication!();
+    const hash = (value: unknown) =>
+      createHash("sha256").update(canonicalHqJson(value)).digest("hex");
+    expect(result?.publishedSkeletonHash).toBe(
+      hash(s.encoded.manifest.sync.published)
+    );
+    expect(result?.publishedGroupsHash).toBe(
+      hash(s.encoded.manifest.groups.filter(g => g.part === "published"))
+    );
+    expect(s.f.trace.every(t => t.sql.startsWith("SELECT"))).toBe(true);
+    expect(s.forbiddenReader).not.toHaveBeenCalled();
+  });
+  it("keeps published commitments stable when only the enclosing sync version advances", async () => {
+    const s = setup();
+    const before = await s.store.readOverviewPublication!();
+    const advanced = structuredClone(publication);
+    advanced.version += 1;
+    const encoded = encodeHqLiveV2Sync(
+      advanced,
+      createHqLiveConfig(s.env).sourceFingerprint()!
+    );
+    s.put(SYNC, encoded.manifest, advanced.version);
+    for (const chunk of encoded.chunks) s.put(chunk.id, chunk.serialized);
+    const after = await s.service.readOverviewPublication!();
+    expect(after?.syncVersion).toBe(178);
+    expect(after?.manifestHash).not.toBe(before?.manifestHash);
+    expect(after?.publishedSkeletonHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(after?.publishedSkeletonHash).toBe(before?.publishedSkeletonHash);
+    expect(after?.publishedGroupsHash).toBe(before?.publishedGroupsHash);
+    expect(after?.state).toEqual(before?.state);
+    expect(s.forbiddenReader).not.toHaveBeenCalled();
+  });
+  it("changes the published skeleton commitment when publication metadata changes", async () => {
+    const s = setup();
+    const before = await s.store.readOverviewPublication!();
+    const advanced = structuredClone(publication);
+    advanced.version += 1;
+    advanced.published!.metadata.publishedAt = new Date(
+      Date.parse(advanced.published!.metadata.publishedAt) + 1
+    ).toISOString();
+    const encoded = encodeHqLiveV2Sync(
+      advanced,
+      createHqLiveConfig(s.env).sourceFingerprint()!
+    );
+    s.put(SYNC, encoded.manifest, advanced.version);
+    for (const chunk of encoded.chunks) s.put(chunk.id, chunk.serialized);
+    const after = await s.store.readOverviewPublication!();
+    expect(after?.publishedSkeletonHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(after?.publishedSkeletonHash).not.toBe(
+      before?.publishedSkeletonHash
+    );
+    expect(after?.publishedGroupsHash).toBe(before?.publishedGroupsHash);
+    expect(s.forbiddenReader).not.toHaveBeenCalled();
+  });
   it("returns the exact owned publication, container version and fully validated manifest hash", async () => {
     const s = setup(),
       before = saved(s.f);

@@ -1502,6 +1502,14 @@ export function createHqLiveStore(
           manifestHash: createHash("sha256")
             .update(canonicalHqJson(loaded.manifest))
             .digest("hex"),
+          // Exact published commitments come from this same fully validated
+          // manifest. Unpublished staging must not invalidate derived figures.
+          publishedSkeletonHash: createHash("sha256")
+            .update(canonicalHqJson(loaded.manifest.sync.published))
+            .digest("hex"),
+          publishedGroupsHash: createHash("sha256")
+            .update(canonicalHqJson(loaded.manifest.groups.filter(g => g.part === "published")))
+            .digest("hex"),
         };
       });
     },
@@ -1898,6 +1906,10 @@ export interface HqLiveStore {
     state: HqImplementedState;
     syncVersion: number;
     manifestHash: string;
+    /** Published-only commitments; supplied by the native strong read. Optional
+     * only for existing server-side injected capabilities, never public input. */
+    publishedSkeletonHash?: string;
+    publishedGroupsHash?: string;
   } | null>;
   recoverEmptyInitialImport?(
     expectedVersion: number,

@@ -14,6 +14,9 @@ export interface HqBusinessOverview {
   sourceVersion: number | null;
   cache: "saved" | "built";
   reason: string | null;
+  /** Update observation only; values still require the same exact validated
+   * publication commitment. Not proof that Orbit data is current. */
+  updateState?: "idle" | "updating" | "attention";
   /** Distinct resolved Portal identities in selected dated provisional agent rows
    * (all cohorts, including pending/cancelled, exactly the existing engine rows).
    * This is participation attributed to the current owner, NOT a verified seller

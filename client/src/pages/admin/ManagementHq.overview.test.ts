@@ -909,3 +909,50 @@ describe("HQ attention and operational trends integration", () => {
     expect(dom.text()).not.toContain("Recorded staff example");
   });
 });
+
+describe("verified publication continuity during automatic updates", () => {
+  it.each(["TIMEOUT", "LEASE_LOST", "RATE_LIMITED", "STATE_BYTE_CAP_EXCEEDED"])(
+    "allows a freshly verified saved summary with an explicit notice after %s",
+    async code => {
+      mock.data["managementHq.status"].live.lastErrorCode = code;
+      mock.data["managementHq.businessOverview"].updateState = "attention";
+      await render();
+      expect(enabled("managementHq.businessOverview")).toHaveLength(1);
+      expect(dom.text()).toContain("£1,000.00");
+      expect(dom.text()).toContain("The latest update needs attention.");
+      expect(dom.text()).not.toContain(code);
+      expect(mock.regularSave).not.toHaveBeenCalled();
+    }
+  );
+  it.each([
+    "STORE_UNAVAILABLE",
+    "INVALID_PERSISTED_STATE",
+    "SOURCE_BINDING_CHANGED",
+    "CONFIG_INVALID",
+    "CONFIG_INCOMPLETE",
+    "SOURCE_OR_STORE_UNAVAILABLE",
+  ])(
+    "does not use saved financial values when %s prevents verification",
+    async code => {
+      mock.data["managementHq.status"].live.lastErrorCode = code;
+      mock.data["managementHq.businessOverview"].updateState = "attention";
+      await render();
+      expect(enabled("managementHq.businessOverview")).toHaveLength(0);
+      expect(dom.text()).not.toContain("£1,000.00");
+      expect(dom.text()).not.toContain(
+        "These figures are from the last complete"
+      );
+      expect(dom.text()).toContain("123");
+    }
+  );
+  it("shows a preparing-update notice without blocking independent Portal summaries", async () => {
+    mock.data["managementHq.status"].live.stageStatus = "running";
+    mock.data["managementHq.businessOverview"].updateState = "updating";
+    await render();
+    expect(dom.text()).toContain("An update is being prepared.");
+    expect(dom.text()).toContain("£1,000.00");
+    expect(dom.text()).toContain("123");
+    expect(enabled("managementHq.portalOverview")).toHaveLength(6);
+    expect(mock.regularSave).not.toHaveBeenCalled();
+  });
+});

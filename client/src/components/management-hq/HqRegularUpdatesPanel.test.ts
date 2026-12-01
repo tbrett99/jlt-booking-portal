@@ -157,7 +157,8 @@ describe("regular update saved-intent panel", () => {
     await render();
     expect(dom.text()).toContain("Automatic updates are on");
     expect(dom.text()).toContain("Last worker check:");
-    expect(dom.text()).toContain("Latest reporting changes saved");
+    expect(dom.text()).toContain("Last recorded check completed successfully");
+    expect(dom.text()).toContain("including no-change checks");
     expect(dom.text()).toContain(
       "does not mean a job is running right now or that Orbit data is fresh"
     );

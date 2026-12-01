@@ -139,8 +139,12 @@ function parseIntent(row: RegularRow): HqRegularUpdatesIntent {
     !/^[a-f0-9]{64}$/.test(value.sourceBinding) ||
     !integer(value.actorId, 1) ||
     (value.status !== "enabled" && value.status !== "paused") ||
-    !integer(value.createdAtMs, 1) ||
-    !integer(value.updatedAtMs, value.createdAtMs as number) ||
+    !integer(value.createdAtMs, 1, 8_640_000_000_000_000) ||
+    !integer(
+      value.updatedAtMs,
+      value.createdAtMs as number,
+      8_640_000_000_000_000
+    ) ||
     (value.lastRunAtMs !== null &&
       !integer(
         value.lastRunAtMs,
@@ -221,18 +225,51 @@ export function createHqRegularUpdatesController(
   };
   const dto = (
     intent: HqRegularUpdatesIntent | null
-  ): HqRegularUpdatesStatusDto => ({
-    enabledByConfiguration: hqRegularUpdatesEnabled(env),
-    configured: ready(),
-    revision: intent?.version ?? null,
-    enabled: intent?.status === "enabled",
-    actorId: intent?.actorId ?? null,
-    lastRunAt: intent?.lastRunAtMs
-      ? new Date(intent.lastRunAtMs).toISOString()
-      : null,
-    lastOutcome: intent?.lastOutcome ?? null,
-    requiredSettings: [...HQ_REGULAR_REQUIRED_SETTINGS],
-  });
+  ): HqRegularUpdatesStatusDto => {
+    const configured = ready();
+    const currentBindingMatches = intent
+      ? intent.sourceBinding === hqRegularUpdatesBinding(env)
+      : null;
+    const intervalSeconds = configured
+      ? createHqLiveConfig(env).status().intervalSeconds
+      : null;
+    const now = Date.now();
+    const lastRun = intent?.lastRunAtMs ?? null;
+    // v1 deliberately retains history on Start/Pause, including rebinding.
+    // It cannot prove which binding produced this run. Time recency is a
+    // separate observation, never proof of current-binding success/fresh data.
+    const recency =
+      lastRun === null && !intent?.lastOutcome
+        ? "none"
+        : lastRun === null ||
+            !intent?.lastOutcome ||
+            !currentBindingMatches ||
+            intervalSeconds === null ||
+            !integer(now, 1) ||
+            lastRun > now ||
+            intent.updatedAtMs !== lastRun ||
+            intent.updatedAtMs > now
+          ? "unverified"
+          : now - lastRun <= intervalSeconds * 1000
+            ? "recent"
+            : "overdue";
+    return {
+      enabledByConfiguration: hqRegularUpdatesEnabled(env),
+      configured,
+      revision: intent?.version ?? null,
+      enabled: intent?.status === "enabled",
+      actorId: intent?.actorId ?? null,
+      lastRunAt: lastRun === null ? null : new Date(lastRun).toISOString(),
+      lastOutcome: intent?.lastOutcome ?? null,
+      currentBindingMatches,
+      lastCheck: {
+        bindingEvidence: "historical_unverified",
+        recency,
+        intervalSeconds,
+      },
+      requiredSettings: [...HQ_REGULAR_REQUIRED_SETTINGS],
+    };
+  };
   const read = async (connection?: PoolConnection, locked = false) => {
     const query = () =>
       (connection ?? pool()).execute<RegularRow[]>(
@@ -602,6 +639,9 @@ export function createHqRegularUpdatesController(
           },
         });
         const invocation = await around(() => service.invoke()); // exactly one bounded native invocation
+        // These are scheduling/lease decisions, not completed source checks.
+        // Advancing the intent here could revoke a concurrent pinned worker;
+        // retain its last completed history rather than write a fake heartbeat.
         if (invocation.status === "busy" || invocation.status === "notdue")
           return { status: invocation.status };
         result =
