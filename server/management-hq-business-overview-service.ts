@@ -92,6 +92,10 @@ const safeUpdateErrors = new Set<HqLiveStatusDto["lastErrorCode"]>([
   "SOURCE_EXPIRED",
   "LEASE_LOST",
   "CAS_CONFLICT",
+  // A rejected oversized update does not invalidate the last complete saved
+  // publication. Exact anchor, persisted-document and authority checks below
+  // still apply; this neither raises storage limits nor certifies freshness.
+  "STATE_BYTE_CAP_EXCEEDED",
 ]);
 function updatePending(status: HqLiveStatusDto): boolean {
   return (

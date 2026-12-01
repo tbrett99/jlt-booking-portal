@@ -1015,6 +1015,7 @@ describe("HQ durable company overview", () => {
     "RATE_LIMITED",
     "LEASE_LOST",
     "TRANSPORT_FAILURE",
+    "STATE_BYTE_CAP_EXCEEDED",
   ] as const)(
     "keeps the unchanged complete publication readable with a labelled %s update failure",
     async code => {
@@ -1041,6 +1042,91 @@ describe("HQ durable company overview", () => {
       );
       expect(h.live.readPublished).not.toHaveBeenCalled();
       expect(h.db.select).not.toHaveBeenCalled();
+    }
+  );
+  it.each(["cold", "saved"] as const)(
+    "serves only the exact validated %s publication after a capacity failure, without refreshing its age or financials",
+    async cache => {
+      const h = harness();
+      const clock = () => now + 901000;
+      const expectedAnnual = await h.create({ now: clock }).read(period);
+      const expectedMonth = await h
+        .create({ now: clock })
+        .read({ year: 2026, month: 1 });
+      if (cache === "cold") h.pool.saved.clear();
+      h.live.readPublished.mockClear();
+      h.db.select.mockClear();
+      h.pool.execute.mockClear();
+      h.pool.c.commit.mockClear();
+      // The background container can advance without replacing the publication.
+      h.pool.root = encodeHqLiveV2Sync(
+        { version: 217, published: h.state, stage: null },
+        fingerprint
+      ).manifest;
+      h.status = {
+        ...h.status,
+        stateVersion: 217,
+        health: "needs_attention",
+        stageStatus: "needs_attention",
+        lastErrorCode: "STATE_BYTE_CAP_EXCEEDED",
+        progress: {
+          kind: "catchup",
+          phase: "changes",
+          pages: 40,
+          recordsRead: 4000,
+        },
+        // Unchecked update headers cannot recertify the dated publication.
+        sourceAgeSeconds: 0,
+        isStale: false,
+        sourceObservationAt: "2099-01-01T00:00:00.000Z",
+      };
+      const readOverviewPublication = vi.fn(async () => ({
+        state: structuredClone(h.state),
+        syncVersion: h.pool.root.syncVersion,
+        manifestHash: hqOverviewHash(h.pool.root),
+        publishedSkeletonHash: hqOverviewHash(h.pool.root.sync.published),
+        publishedGroupsHash: hqOverviewHash(
+          h.pool.root.groups.filter(g => g.part === "published")
+        ),
+      }));
+      const invoke = vi.fn(async () => {
+        throw new Error("Import/provider/control actions are forbidden");
+      });
+      const live = { ...h.live, readOverviewPublication, invoke };
+      for (const [input, expected] of [
+        [period, expectedAnnual],
+        [{ year: 2026, month: 1 }, expectedMonth],
+      ] as const) {
+        const result = await h.create({ live, now: clock }).read(input);
+        expect(result).toMatchObject({
+          status: "available",
+          updateState: "attention",
+          sourceVersion: expected.sourceVersion,
+          reason: null,
+        });
+        const { limitations, ...report } = result.report!;
+        const { limitations: expectedLimitations, ...expectedReport } =
+          expected.report!;
+        expect(report).toEqual(expectedReport);
+        expect(result.report!.stale).toBe(true);
+        expect(limitations).toEqual([
+          ...expectedLimitations,
+          "Source update is in progress or did not complete; showing the last complete, unchanged publication. Freshness is not certified.",
+        ]);
+      }
+      expect(readOverviewPublication).toHaveBeenCalledTimes(
+        cache === "cold" ? 1 : 0
+      );
+      expect(h.live.readPublished).not.toHaveBeenCalled();
+      expect(invoke).not.toHaveBeenCalled();
+      expect(h.pool.c.commit).toHaveBeenCalledTimes(cache === "cold" ? 1 : 0);
+      if (cache === "saved") expect(h.db.select).not.toHaveBeenCalled();
+      for (const [sql, values] of h.pool.execute.mock.calls) {
+        if (sql.startsWith("INSERT") || sql.startsWith("UPDATE"))
+          expect(values[sql.startsWith("INSERT") ? 0 : 1]).toBe(
+            hqOverviewCacheId(period)
+          );
+      }
     }
   );
   it("does not return the old publication during a failed update after genuine replacement", async () => {
@@ -1070,6 +1156,88 @@ describe("HQ durable company overview", () => {
     expect(replacement.report?.totals).not.toEqual(first.report?.totals);
     expect(replacement.report?.totals.grossSales.knownSum).toBe("0.00");
   });
+  it.each([
+    ["cold", "anchor"],
+    ["saved", "anchor"],
+    ["cold", "replacement"],
+    ["saved", "replacement"],
+    ["cold", "state"],
+    ["saved", "state"],
+    ["cold", "settings"],
+    ["saved", "settings"],
+    ["cold", "authority"],
+    ["saved", "authority"],
+  ] as const)(
+    "capacity attention never bypasses %s %s validation",
+    async (cache, failure) => {
+      const h = harness();
+      await h.create().read(period);
+      const id = hqOverviewCacheId(period);
+      if (cache === "cold") h.pool.saved.clear();
+      h.live.readPublished.mockClear();
+      h.pool.c.commit.mockClear();
+      h.status = {
+        ...h.status,
+        health: "needs_attention",
+        stageStatus: "needs_attention",
+        lastErrorCode: "STATE_BYTE_CAP_EXCEEDED",
+      };
+      if (failure === "anchor")
+        h.pool.root = { ...h.pool.root, format: "invalid" } as any;
+      if (failure === "state" && cache === "saved") {
+        const saved = h.pool.saved.get(id);
+        const envelope = JSON.parse(saved.state);
+        envelope.body.report.stateVersion++;
+        envelope.bodyHash = hqOverviewHash(envelope.body);
+        saved.state = JSON.stringify(envelope);
+        saved.bytes = Buffer.byteLength(saved.state);
+      }
+      const original = h.pool.saved.get(id)?.state;
+      let statusCalls = 0;
+      h.live.getDashboardStatus.mockImplementation(async () => {
+        if (++statusCalls === 2 && failure === "replacement")
+          h.pool.root = encodeHqLiveV2Sync(
+            {
+              version: 1,
+              published: { ...h.state, resumeCursor: "replaced-after-read" },
+              stage: null,
+            },
+            fingerprint
+          ).manifest;
+        return structuredClone(h.status);
+      });
+      const readOverviewPublication = vi.fn(async () => {
+        if (failure === "state") throw new Error("INVALID_PERSISTED_STATE");
+        return {
+          state: structuredClone(h.state),
+          syncVersion: h.pool.root.syncVersion,
+          manifestHash: hqOverviewHash(h.pool.root),
+          publishedSkeletonHash: hqOverviewHash(h.pool.root.sync.published),
+          publishedGroupsHash: hqOverviewHash(
+            h.pool.root.groups.filter(g => g.part === "published")
+          ),
+        };
+      });
+      let guards = 0;
+      const result = await h
+        .create({
+          live: { ...h.live, readOverviewPublication },
+          guard: async () => {
+            if (++guards !== 2) return;
+            if (failure === "authority") throw new Error("revoked once");
+            if (failure === "settings")
+              h.binding = { ...h.binding, privateBindingHash: "c".repeat(64) };
+          },
+        })
+        .read(period);
+      expect(result).toMatchObject({ status: "unavailable", report: null });
+      if (failure === "authority" || failure === "settings")
+        expect(result.reason).toBe("AUTHORITY_OR_SETTINGS_CHANGED");
+      expect(h.pool.saved.get(id)?.state).toBe(original);
+      expect(h.pool.c.commit).not.toHaveBeenCalled();
+      expect(h.live.readPublished).not.toHaveBeenCalled();
+    }
+  );
   it.each([
     "STORE_UNAVAILABLE",
     "INVALID_PERSISTED_STATE",
