@@ -577,7 +577,7 @@ describe("Management HQ on actual DOM", () => {
     expect(agents.textContent).toContain("Synthetic Seller One");
     expect(agents.textContent).toContain("#101 · JLT101");
     expect(agents.textContent).toContain(
-      "Unattributed sellers: 1 · unmatched businesses: 1"
+      "Unattributed sellers: 1. Business-link verification not provided: 1 booking records."
     );
     expect(agents.textContent).not.toContain("Synthetic Admin Processor");
     expect(container.textContent).not.toContain("NEVER-RENDER");

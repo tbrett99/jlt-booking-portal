@@ -1,4 +1,5 @@
 import { trpc } from "@/lib/trpc";
+import { hqReadIsolationLink } from "@/lib/hq-read-transport";
 import { UNAUTHED_ERR_MSG } from "@shared/const";
 import { HydrationBoundary, QueryClient, QueryClientProvider, type DehydratedState } from "@tanstack/react-query";
 import { httpBatchLink, TRPCClientError } from "@trpc/client";
@@ -34,7 +35,7 @@ queryClient.getMutationCache().subscribe(event => {
 });
 
 const trpcClient = trpc.createClient({
-  links: [httpBatchLink({
+  links: [hqReadIsolationLink(httpBatchLink({
     url: "/api/trpc",
     transformer: superjson,
     async fetch(input, init) {
@@ -47,7 +48,7 @@ const trpcClient = trpc.createClient({
       }
       return response;
     },
-  })],
+  }), { url: "/api/trpc" })],
 });
 
 const root = document.getElementById("root")!;

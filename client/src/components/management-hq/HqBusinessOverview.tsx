@@ -985,8 +985,10 @@ export function HqBusinessOverview({
               )}
               {report.cohorts.unmatchedBusinessCount > 0 && (
                 <li>
-                  Unmatched businesses:{" "}
-                  {count(report.cohorts.unmatchedBusinessCount)}.
+                  Business-link verification not provided:{" "}
+                  {count(report.cohorts.unmatchedBusinessCount)} booking
+                  records. Not a count of separate businesses or failed agent
+                  matches; eligible bookings remain in company totals.
                 </li>
               )}
               {report.cohorts.unattributedCount > 0 && (

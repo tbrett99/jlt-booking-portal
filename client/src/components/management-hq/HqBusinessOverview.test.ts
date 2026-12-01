@@ -655,3 +655,32 @@ describe("owner business overview", () => {
     expect(dom.text()).not.toContain("SECRET PROVIDER ERROR");
   });
 });
+
+describe("business-link verification wording", () => {
+  it("labels 5,777 as booking records, not separate businesses or failed agents", async () => {
+    props.data!.report!.cohorts.unmatchedBusinessCount = 5777;
+    await render();
+    expect(dom.text()).toContain(
+      "Business-link verification not provided: 5,777 booking records"
+    );
+    expect(dom.text()).toContain(
+      "Not a count of separate businesses or failed agent matches"
+    );
+    expect(dom.text()).toContain("eligible bookings remain in company totals");
+    expect(dom.text()).not.toContain("Unmatched businesses:");
+  });
+  it("does not manufacture an attribution failure from business verification", async () => {
+    props.data!.report!.cohorts.unmatchedBusinessCount = 5777;
+    props.data!.report!.cohorts.unattributedCount = 0;
+    await render();
+    expect(dom.text()).not.toContain("Unattributed booking records:");
+    expect(dom.text()).toContain("£1,000");
+  });
+  it("retains an independent unresolved-attribution count", async () => {
+    props.data!.report!.cohorts.unmatchedBusinessCount = 5777;
+    props.data!.report!.cohorts.unattributedCount = 17;
+    await render();
+    expect(dom.text()).toContain("Unattributed booking records: 17");
+    expect(dom.text()).toContain("5,777 booking records");
+  });
+});

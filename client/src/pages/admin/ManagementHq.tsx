@@ -1079,7 +1079,10 @@ function VerifiedManagementHq({ actorId, isCurrent }: { actorId: number; isCurre
       <Button variant={tab === "detailed-booking-reports" ? "default" : "outline"} aria-pressed={tab === "detailed-booking-reports"} onClick={() => setTab("detailed-booking-reports")}>Detailed booking reports</Button>
       {tab === "business-overview" && <div className="ml-auto flex gap-3 text-sm"><label className="flex items-center gap-2">Year<select aria-label="Year" className="rounded-md border border-border bg-background p-2" value={year} onChange={event => setYear(Number(event.target.value))}>{Array.from({ length: 101 }, (_, index) => 2000 + index).map(value => <option key={value} value={value}>{value}</option>)}</select></label><label className="flex items-center gap-2">Month<select aria-label="Month" className="rounded-md border border-border bg-background p-2" value={month ?? ""} onChange={event => setMonth(event.target.value ? Number(event.target.value) : undefined)}><option value="">Annual</option>{MONTHS.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}</select></label></div>}
     </nav>
-    {tab === "detailed-booking-reports" ? <LegacyManagementHq initialPeriod={{ year, month }} onPeriodChange={period => { setYear(period.year); setMonth(period.month); setManagementHqViewState(actorId, { year: period.year, month: period.month, tab: "detailed-booking-reports" }); }} /> : !ready ? <section role={status.error ? "alert" : "status"} className="rounded border p-5">{status.error ? "Management HQ settings or access could not be verified. No overview values are shown." : "Checking current Management HQ settings…"}<Button variant="outline" onClick={() => void status.refetch()}>Retry settings</Button></section> : <>
+    {/* The parent owns fresh authority for both tabs. Mounting LegacyManagementHq here
+        would refetch shared auth.me, unmount this subtree at the parent gate, then
+        repeat on every remount. Standalone legacy entry still verifies independently. */}
+    {tab === "detailed-booking-reports" ? <ActorHq key={actorId} actorId={actorId} isCurrent={isCurrent} initialPeriod={{ year, month }} onPeriodChange={period => { setYear(period.year); setMonth(period.month); setManagementHqViewState(actorId, { year: period.year, month: period.month, tab: "detailed-booking-reports" }); }} /> : !ready ? <section role={status.error ? "alert" : "status"} className="rounded border p-5">{status.error ? "Management HQ settings or access could not be verified. No overview values are shown." : "Checking current Management HQ settings…"}<Button variant="outline" onClick={() => void status.refetch()}>Retry settings</Button></section> : <>
       {!published && <p className="mb-4 rounded border p-4 text-sm">Commercial summary unavailable until a verified live publication is readable. Portal summaries and manually saved targets remain separate. <button className="underline" onClick={() => setTab("detailed-booking-reports")}>Open HQ setup and detailed reports</button></p>}
       <HqBusinessOverview data={published ? freshOverview(overview) : undefined} year={year} month={month} isLoading={published && !overview.error && (overview.isLoading || !overview.isFetchedAfterMount)} isRefreshing={overview.isFetching} error={overview.error} plan={safePlan} targetsLoading={targets.isLoading || targets.isFetching || (!targets.isFetchedAfterMount && !targets.error)} targetsError={targets.error}
         portal={{ workload: sectionState(workload, "workload"), membership: sectionState(membership, "membership"), income: sectionState(income, "income"), recruitment: sectionState(recruitment, "recruitment"), academy: sectionState(academy, "academy"), calls: sectionState(calls, "calls") }}
@@ -3223,8 +3226,10 @@ function ReportView({
             Current-owner matches use existing numeric / JLT portal IDs and are
             provisional, not evidence of the original seller. Assigned staff and
             processing administrators are separate and are not treated as
-            sellers. Unattributed sellers: {data.cohorts.unattributedCount} ·
-            unmatched businesses: {data.cohorts.unmatchedBusinessCount}.
+            sellers. Unattributed sellers: {data.cohorts.unattributedCount}.
+            Business-link verification not provided: {data.cohorts.unmatchedBusinessCount} booking records.
+            Not a count of separate businesses or failed agent matches, and not
+            evidence of original sellers.
           </p>
           <div className="overflow-x-auto">
             <table className={tableClass}>
@@ -3276,8 +3281,8 @@ function ReportView({
                 {!data.agents.length && (
                   <tr>
                     <td colSpan={6} className={cell}>
-                      No attributed agents in this current result; unmatched
-                      records are not assigned to processors.
+                      No attributed agents in this current result; records without
+                      a current-owner match are not assigned to processors.
                     </td>
                   </tr>
                 )}
@@ -3488,11 +3493,13 @@ function ReportView({
         <p className="text-sm text-muted-foreground">
           Pending: {data.cohorts.pendingCount} · exceptions:{" "}
           {data.cohorts.exceptionCount} · undated: {data.cohorts.undatedCount} ·
-          unattributed: {data.cohorts.unattributedCount} · unmatched businesses:{" "}
-          {data.cohorts.unmatchedBusinessCount} · excluded demos:{" "}
+          unattributed: {data.cohorts.unattributedCount} · excluded demos:{" "}
           {data.cohorts.excludedDemoCount} · tombstones:{" "}
           {data.cohorts.tombstoneCount} · unsupported currency:{" "}
           {data.cohorts.unsupportedCurrencyCount}.
+          Business-link verification not provided: {data.cohorts.unmatchedBusinessCount} booking records.
+          Not a count of separate businesses or failed agent matches; eligible
+          bookings remain in company totals.
         </p>
         {data.limitations.map((note, index) => (
           <p className="text-xs text-muted-foreground" key={index}>
