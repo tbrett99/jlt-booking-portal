@@ -54,15 +54,16 @@ export function canonicalCrmMembership(value?: string | null): CrmMembershipFilt
   return CRM_MEMBERSHIP_OPTIONS.find(option => option.value !== "unknown" && option.value !== "unset" && option.value === key)?.value ?? "unknown";
 }
 
-/** Only current linked team / CRM fields are used. Never infer a tier from a signed join session or contract. */
+/** Match the editable agent record: saved CRM membership wins; a linked team is only a fallback when unset. Never infer from signed history. */
 export function currentCrmMembership(agent: CrmFilterAgent, teams: readonly CrmFilterTeam[] = []) {
   const team = agent.crmProfile?.teamId != null
     ? teams.find(item => item.id === agent.crmProfile!.teamId)
     : undefined;
-  const raw = team?.membershipTier?.trim() ? team.membershipTier : agent.crmProfile?.membershipTier;
+  const useTeam = !agent.crmProfile?.membershipTier?.trim() && !!team?.membershipTier?.trim();
+  const raw = useTeam ? team!.membershipTier : agent.crmProfile?.membershipTier;
   const value = canonicalCrmMembership(raw);
   const label = value === "unknown" ? raw!.trim() : CRM_MEMBERSHIP_OPTIONS.find(option => option.value === value)!.label;
-  return { value, label, source: team?.membershipTier?.trim() ? "team" as const : "crm" as const };
+  return { value, label, source: useTeam ? "team" as const : "crm" as const };
 }
 
 /** CRM lifecycle is authoritative; a missing status uses the portal lifecycle, then the legacy active default for onboarding. */

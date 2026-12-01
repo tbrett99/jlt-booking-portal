@@ -138,13 +138,52 @@ describe("rendered CRM multi-select filters", () => {
     expect(names()).toHaveLength(5);
   });
 
-  it("uses only the current linked team tier, falls back to CRM, and never infers from signed history", async () => {
+  it("uses a linked team only for an unset CRM membership and never infers from signed history", async () => {
     mock.teams = [{ id: 20, membershipTier: "First Class Duo" }, { id: 21, membershipTier: null }];
-    mock.agents = [agent(1, "Current team", "Business Class", "active", { crmProfile: { membershipTier: "Business Class", agentStatus: "active", teamId: 20 }, joinSession: { membershipTier: "business_class", membershipType: "solo" } }), agent(2, "Current solo", "first_class", "active", { joinSession: { membershipTier: "first_class", membershipType: "duo" } }), agent(3, "Historic only", null, null, { crmProfile: null, joinSession: { membershipTier: "first_class", membershipType: "duo" } }), agent(4, "CRM fallback", "First Class Duo", "active", { crmProfile: { membershipTier: "First Class Duo", agentStatus: "active", teamId: 21 } })];
+    mock.agents = [agent(1, "Current team", null, "active", { crmProfile: { membershipTier: null, agentStatus: "active", teamId: 20 }, joinSession: { membershipTier: "business_class", membershipType: "solo" } }), agent(2, "Current solo", "first_class", "active", { joinSession: { membershipTier: "first_class", membershipType: "duo" } }), agent(3, "Historic only", null, null, { crmProfile: null, joinSession: { membershipTier: "first_class", membershipType: "duo" } }), agent(4, "CRM fallback", "First Class Duo", "active", { crmProfile: { membershipTier: "First Class Duo", agentStatus: "active", teamId: 21 } })];
     await render();
     await toggleGroup("Membership"); await check("First Class Duo"); await toggleGroup("Membership");
     expect(names()).toEqual(["Current team", "CRM fallback"]);
     expect(container.querySelector('[title="Current linked team membership"]')?.textContent).toBe("First Class Duo");
+  });
+
+  it("shows a saved First Class upgrade despite a stale Business Duo team and filters by that same saved value", async () => {
+    mock.teams = [{ id: 20, membershipTier: "Business Duo" }];
+    mock.agents = [agent(1, "Upgraded agent", "First Class", "active", { crmProfile: { membershipTier: "First Class", agentStatus: "active", teamId: 20 } })];
+    const original = structuredClone({ agents: mock.agents, teams: mock.teams });
+    await render();
+    expect(container.querySelector('tbody [title="Saved CRM membership"]')?.textContent).toBe("First Class");
+    expect(container.querySelector('tbody [title="Current linked team membership"]')).toBeNull();
+    await toggleGroup("Membership"); await check("First Class"); await toggleGroup("Membership");
+    expect(names()).toEqual(["Upgraded agent"]);
+    await toggleGroup("Membership"); await check("First Class"); await check("Business Duo"); await toggleGroup("Membership");
+    expect(names()).toEqual([]);
+    expect({ agents: mock.agents, teams: mock.teams }).toEqual(original);
+  });
+
+  it("exports the saved membership rather than the stale team membership, including after an upgrade rerender", async () => {
+    mock.teams = [{ id: 20, membershipTier: "Business Duo" }];
+    mock.agents = [agent(1, "CSV upgrade", "Business Duo", "active", { crmProfile: { membershipTier: "Business Duo", agentStatus: "active", teamId: 20, monthlySub: "127" } })];
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:synthetic-crm-upgrade");
+    const revokeUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    try {
+      await render();
+      expect(container.querySelector('tbody [title="Saved CRM membership"]')?.textContent).toBe("Business Duo");
+      mock.agents = mock.agents.map(item => ({ ...item, crmProfile: { ...item.crmProfile, membershipTier: "First Class" } }));
+      await render();
+      await toggleGroup("Membership"); await check("First Class"); await toggleGroup("Membership");
+      expect(names()).toEqual(["CSV upgrade"]);
+      await clickButton("Export CSV (1)");
+      const csv = await (createUrl.mock.calls[0][0] as Blob).text();
+      expect(csv).toContain('"First Class","active"');
+      expect(csv).not.toContain('"Business Duo"');
+      expect(csv).toContain('"127"');
+      expect(mock.agents[0].crmProfile.monthlySub).toBe("127");
+      expect(mock.teams[0].membershipTier).toBe("Business Duo");
+    } finally {
+      createUrl.mockRestore(); revokeUrl.mockRestore(); anchorClick.mockRestore();
+    }
   });
 
   it("resets pagination for membership, status, search and clear, preserving original list order", async () => {

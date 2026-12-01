@@ -46,6 +46,7 @@ export const systemRouter = router({
       academyFirstClassConversionDiagnostics: 1,
       academyFirstClassLargeResourceConversion: 1,
       crmMembershipMultiFilters: 1,
+      crmSavedMembershipConsistency: 1,
       managementHqProductionWiring: 1,
       managementHqConnectionCheck: 1,
       managementHqInitialImport: 1,
