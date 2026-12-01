@@ -116,13 +116,13 @@ function input(): HqHistoricalBaselineSave {
     status: "user_confirmed",
     coverage: "full_month",
     definitionVersion: HQ_HISTORY_DEFINITIONS.grossSales,
-    sourceReference: "Legacy January sales report",
+    sourceReference: "Manually entered 2026 figures",
   };
   return {
     year: 2026,
     expectedRevision: null,
     months,
-    reason: "Enter verified historical sales",
+    reason: "Updated manual 2026 monthly figures",
   };
 }
 function saved(value = input(), actor = 47): HqHistoricalBaseline {
@@ -306,6 +306,56 @@ describe("commercial insight integration", () => {
     expect(mock.editorProps.baseline.revision).toBe(1);
     expect(mock.mutate.mock.calls[0][0]).toEqual(input());
     expect(mock.mutate.mock.calls[0][0]).not.toHaveProperty("actorId");
+  });
+  it("accepts numbers-only monthly drafts and makes the saved figures usable for 2027 comparisons", async () => {
+    const { hqHistoryDraft, parseHqHistoryDraft } = await vi.importActual<
+      typeof import("./HqHistoricalBaseline")
+    >("./HqHistoricalBaseline");
+    const baseline = emptyHqHistoricalBaseline();
+    const draft = hqHistoryDraft(baseline);
+    draft[0].grossSales.value = "1000";
+    draft[0].bookingCount.value = "0";
+    draft[0].grossProfit.value = "-40";
+    const months = parseHqHistoryDraft(draft, baseline);
+    expect(months).not.toBeNull();
+    const payload: HqHistoricalBaselineSave = {
+      year: 2026,
+      expectedRevision: null,
+      months: months!,
+      reason: input().reason,
+    };
+    const result = saved(payload);
+    for (const metric of [
+      "grossSales",
+      "bookingCount",
+      "grossProfit",
+    ] as const) {
+      Object.assign(result.months[0][metric], {
+        changedRevision: 1,
+        updatedAt: result.updatedAt,
+        updatedBy: 47,
+      });
+    }
+    mock.mutate.mockResolvedValue(result);
+    await render({ published: false });
+    await click("Enter or review 2026 figures");
+    let accepted: HqHistoricalBaseline | undefined;
+    await React.act(async () => {
+      accepted = await mock.editorProps.onSave(payload);
+    });
+    expect(accepted).toEqual(result);
+    expect(mock.mutate).toHaveBeenCalledTimes(1);
+    expect(mock.mutate.mock.calls[0][0]).not.toHaveProperty("actorId");
+    const comparison = manualHqComparison(
+      comparisons(2027, 1),
+      result,
+      2027,
+      1
+    )!;
+    expect(comparison.metrics.grossSales.delta).toBe("500.00");
+    expect(comparison.metrics.bookingCount.delta).toBe("1");
+    expect(comparison.metrics.grossProfit.delta).toBe("1540.00");
+    expect(result.months[1]).toEqual(baseline.months[1]);
   });
   it("rejects a successful transport containing different saved values", async () => {
     const wrong = saved();
