@@ -92,5 +92,5 @@ export type HqPortalOverviewResult<
       asOf: string;
       status: "unavailable";
       data: null;
-      reason: "SECTION_UNAVAILABLE";
+      reason: "SECTION_UNAVAILABLE" | "PERIOD_NOT_STARTED";
     };

@@ -14,7 +14,11 @@ import {
   type HqPortalSectionData,
   type HqPortalOverviewResult,
 } from "../shared/management-hq-portal-overview";
-import { staffWorkLondonMidnight } from "../shared/staff-workload-periods";
+import {
+  addStaffWorkDays,
+  staffWorkLondonDate,
+  staffWorkLondonMidnight,
+} from "../shared/staff-workload-periods";
 import { hqReadDeadline } from "./management-hq-read-deadline";
 import { getStaffWorkloadSummary } from "./staff-workload-report";
 import { readFinancialsIncome } from "./financials-income";
@@ -323,7 +327,7 @@ export async function readHqPortalOverview<S extends HqPortalSection>(
   options: HqPortalOverviewOptions
 ): Promise<HqPortalOverviewResult<S>> {
   const input = hqPortalOverviewInput.parse(raw);
-  const period = hqPortalPeriod(input);
+  let period = hqPortalPeriod(input);
   const asOf = options.now?.() ?? new Date();
   if (!Number.isFinite(asOf.getTime())) throw new Error("SECTION_UNAVAILABLE");
   let failure: { error: unknown } | null = null;
@@ -337,6 +341,27 @@ export async function readHqPortalOverview<S extends HqPortalSection>(
   };
   await guard();
   try {
+    // Operational activity cannot include future dates. Other sections retain
+    // their existing calendar periods, including future scheduled calls.
+    // Validation, counts and current queues remain owned by the workload service.
+    if (input.section === "workload") {
+      const tomorrow = addStaffWorkDays(staffWorkLondonDate(asOf), 1);
+      if (period.rangeStart >= tomorrow) {
+        await guard();
+        return {
+          section: raw.section,
+          period,
+          asOf: asOf.toISOString(),
+          status: "unavailable",
+          data: null,
+          reason: "PERIOD_NOT_STARTED",
+        };
+      }
+      period = {
+        ...period,
+        rangeEnd: period.rangeEnd < tomorrow ? period.rangeEnd : tomorrow,
+      };
+    }
     let result: HqPortalSectionData[HqPortalSection];
     const injected = options.readers?.[input.section];
     if (injected) result = await injected(period, asOf);

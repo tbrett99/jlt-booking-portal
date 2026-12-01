@@ -4,16 +4,19 @@ import type {
 } from "@shared/management-hq-regular-updates";
 import { Button } from "@/components/ui/button";
 const OUTCOME: Record<Exclude<HqRegularUpdatesOutcome, null>, string> = {
-  applied: "Saved reporting updates applied",
-  progress: "A reporting batch made progress",
-  notdue: "Not yet due",
-  busy: "Another reporting operation held the worker lock",
-  needs_attention: "Reporting needs attention",
-  full_backfill_required: "Full backfill required; automatic catch-up stopped",
-  disabled: "Worker updates disabled",
-  config_invalid: "Worker configuration needs attention",
-  initial_import_active: "Initial import still active",
-  noop: "No changes required",
+  applied: "Latest reporting changes saved",
+  progress:
+    "The last check made progress; the last complete figures remain visible",
+  notdue: "Waiting until the next update is due",
+  busy: "Another reporting job was already working; this check did not update the figures",
+  needs_attention: "An update could not complete; reporting needs attention",
+  full_backfill_required:
+    "Orbit requires a new full import; automatic updates have paused",
+  disabled: "Automatic updates are switched off",
+  config_invalid:
+    "Reporting settings need checking on the web service and worker",
+  initial_import_active: "The first import has not finished yet",
+  noop: "No reporting changes were applied in this check",
 };
 export interface HqRegularUpdatesPanelProps {
   data?: HqRegularUpdatesStatusDto;
@@ -24,6 +27,25 @@ export interface HqRegularUpdatesPanelProps {
   onRefresh: () => void;
   onStart: () => void;
   onPause: () => void;
+}
+function needsAttention(data: HqRegularUpdatesStatusDto): boolean {
+  return (
+    data.lastOutcome === "needs_attention" ||
+    data.lastOutcome === "full_backfill_required"
+  );
+}
+function updateState(data: HqRegularUpdatesStatusDto): string {
+  if (!data.enabledByConfiguration)
+    return "Automatic updates are switched off in Railway";
+  if (!data.configured) return "Automatic updates need configuration";
+  if (needsAttention(data)) return "Automatic updates need attention";
+  if (!data.enabled)
+    return data.revision === null
+      ? "Ready — automatic updates have not been started"
+      : "Automatic updates are paused";
+  return data.lastRunAt && Number.isFinite(Date.parse(data.lastRunAt))
+    ? "Automatic updates are on"
+    : "Automatic updates are on — waiting for the first scheduled run";
 }
 export function HqRegularUpdatesPanel({
   data,
@@ -52,33 +74,56 @@ export function HqRegularUpdatesPanel({
         </Button>
       </div>
       {loading ? (
-        <p role="status">Checking saved regular-update status…</p>
+        <p role="status">Checking automatic-update status…</p>
       ) : !verified ? (
         <p role="alert">
-          Regular-update status could not be verified. No action is available;
-          refresh status to retry.
+          Automatic-update status could not be verified. Use Refresh update
+          status to try again.
         </p>
       ) : (
         <>
-          <p className="text-sm font-medium">
-            {!data.enabled
-              ? "Regular updates are off"
-              : data.enabledByConfiguration && data.configured
-                ? "Waiting for next worker run"
-                : "Saved update intent is enabled; worker configuration is off or incomplete"}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Configuration switch: {data.enabledByConfiguration ? "on" : "off"} ·
-            settings: {data.configured ? "ready" : "not ready"} · saved
-            revision: {data.revision ?? "not saved"}. Last run:{" "}
+          <p className="text-sm font-medium">{updateState(data)}</p>
+          {!data.enabledByConfiguration ? (
+            <p className="text-sm text-muted-foreground">
+              Portal has not detected the automatic-update switch. Enable it on
+              the production Portal web service and the existing HQ worker, then
+              deploy both.
+            </p>
+          ) : !data.configured ? (
+            <p className="text-sm text-muted-foreground">
+              The automatic-update switch is on, but other reporting settings
+              are not ready. Check the existing web service and worker
+              configuration.
+            </p>
+          ) : needsAttention(data) ? (
+            <p className="text-sm text-muted-foreground">
+              Review the last result below before starting updates again. The
+              last complete figures remain available; this panel does not reset
+              or repair a stopped import.
+            </p>
+          ) : !data.enabled ? (
+            <p className="text-sm text-muted-foreground">
+              {data.revision === null
+                ? "The settings are ready. Click Start regular updates once to allow the existing scheduled worker to keep reporting up to date."
+                : "Scheduled checks are paused. Start regular updates resumes future checks; it does not refresh figures immediately."}
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              The existing scheduled worker can check for Orbit changes without
+              keeping this page open. This status does not mean a job is running
+              right now or that Orbit data is fresh.
+            </p>
+          )}
+          <p className="text-sm text-muted-foreground">
+            Last worker check:{" "}
             {data.lastRunAt && Number.isFinite(Date.parse(data.lastRunAt))
               ? new Date(data.lastRunAt).toLocaleString()
-              : "not recorded"}
-            . Outcome:{" "}
+              : "No run recorded"}
+            . Result:{" "}
             {data.lastOutcome &&
             Object.prototype.hasOwnProperty.call(OUTCOME, data.lastOutcome)
               ? OUTCOME[data.lastOutcome]
-              : "not recorded"}
+              : "No result recorded"}
             .
           </p>
           <div className="flex flex-wrap gap-2">
@@ -104,18 +149,23 @@ export function HqRegularUpdatesPanel({
         </>
       )}
       <p className="text-xs text-muted-foreground">
-        Default OFF. Owner Railway configuration: set{" "}
-        <code>HQ_REGULAR_BACKGROUND_SYNC_ENABLED=true</code> on both web and
-        worker, plus <code>HQ_LIVE_SYNC_ENABLED=true</code> and{" "}
-        <code>HQ_LIVE_READ_ENABLED=true</code>. Preserve the existing
-        first-import worker configuration and schedule.
+        Start allows future scheduled runs; it does not refresh figures
+        immediately. Refresh update status only checks the saved status. Pause
+        stops future work; an update already in progress may finish.
       </p>
-      <p className="text-xs text-muted-foreground">
-        Start saves intent for a future scheduled worker run. It does not start
-        an import, invoke a worker, or refresh reporting immediately. Refresh
-        status is read-only. Pause saves paused intent; a batch already in
-        flight may finish.
-      </p>
+      <details className="text-xs text-muted-foreground">
+        <summary className="cursor-pointer font-medium">
+          Railway setup details
+        </summary>
+        <p className="mt-2">
+          Set <code>HQ_REGULAR_BACKGROUND_SYNC_ENABLED=true</code> on both web
+          and worker, plus <code>HQ_LIVE_SYNC_ENABLED=true</code> and{" "}
+          <code>HQ_LIVE_READ_ENABLED=true</code>. Deploy both production
+          services. Keep the existing worker, credentials and schedule; do not
+          create another worker or repeat the first import. Then refresh this
+          status and click Start regular updates.
+        </p>
+      </details>
       {message && (
         <p role="status" className="text-sm">
           {message}

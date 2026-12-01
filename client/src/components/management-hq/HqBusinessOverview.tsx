@@ -51,17 +51,78 @@ export interface HqBusinessOverviewProps {
   onCompare?: () => void;
 }
 export const HQ_PORTAL_UNAVAILABLE: Record<HqPortalSection, string> = {
-  workload: "Workload summary unavailable. No zero has been substituted.",
-  membership: "Membership summary unavailable. No zero has been substituted.",
-  income: "Income summary unavailable. No zero has been substituted.",
-  recruitment: "Recruitment summary unavailable. No zero has been substituted.",
-  academy: "Academy summary unavailable. No zero has been substituted.",
-  calls: "Calls summary unavailable. No zero has been substituted.",
+  workload:
+    "We could not load the workload summary. Refresh overview to retry.",
+  membership:
+    "We could not load the membership summary. Refresh overview to retry.",
+  income: "We could not load the income summary. Refresh overview to retry.",
+  recruitment:
+    "We could not load the recruitment summary. Refresh overview to retry.",
+  academy: "We could not load the academy summary. Refresh overview to retry.",
+  calls: "We could not load the calls summary. Refresh overview to retry.",
 };
+export const HQ_WORKLOAD_NOT_STARTED =
+  "Workload activity for this period has not started yet.";
+function portalUnavailable(
+  section: HqPortalSection,
+  state?: HqPortalSectionState
+) {
+  return section === "workload" &&
+    !state?.error &&
+    state?.data?.section === "workload" &&
+    state.data.status === "unavailable" &&
+    state.data.reason === "PERIOD_NOT_STARTED"
+    ? HQ_WORKLOAD_NOT_STARTED
+    : HQ_PORTAL_UNAVAILABLE[section];
+}
 const stamp = (value: string | null | undefined) =>
   value && Number.isFinite(Date.parse(value))
-    ? new Date(value).toLocaleString()
+    ? `${new Date(value).toLocaleString("en-GB", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Europe/London",
+      })} (London)`
     : "unavailable";
+export function hqOverviewSourceAge(
+  seconds: number | null | undefined
+): string {
+  if (seconds == null || !Number.isSafeInteger(seconds) || seconds < 0)
+    return "Age unavailable";
+  const hours = Math.floor(seconds / 3600);
+  if (hours === 0) return "Less than 1 hour ago";
+  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+  const days = Math.floor(hours / 24);
+  return `${days} ${days === 1 ? "day" : "days"} ago`;
+}
+export function hqOverviewWorkloadDates(
+  start: string,
+  endExclusive: string
+): string {
+  const parse = (value: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return Number.isFinite(date.getTime()) &&
+      date.toISOString().slice(0, 10) === value
+      ? date
+      : null;
+  };
+  const from = parse(start),
+    end = parse(endExclusive);
+  if (!from || !end || end <= from) return "Activity dates unavailable";
+  const to = new Date(end);
+  to.setUTCDate(to.getUTCDate() - 1);
+  const pretty = (date: Date) =>
+    date.toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+  return `Activity: ${pretty(from)} to ${pretty(to)} (London dates)`;
+}
 const count = (value: number | null | undefined) =>
   value == null ? "Unavailable" : value.toLocaleString("en-GB");
 export const hqOverviewMoney = (value: string | null | undefined) => {
@@ -86,8 +147,16 @@ const complete = (value?: HqMoneyCoverage) =>
   value.estimatedCount === 0;
 const coverageNote = (value?: HqMoneyCoverage) =>
   value
-    ? `${count(value.coveredCount)} covered / ${count(value.eligibleCount)} eligible · ${count(value.missingCount)} missing · ${count(value.estimatedCount)} estimated${complete(value) ? "" : " · partial financial coverage; not exact target achievement"}`
-    : "Coverage unavailable";
+    ? value.eligibleCount === 0
+      ? "No eligible bookings in this period."
+      : `Financial data available for ${count(value.coveredCount)} of ${count(value.eligibleCount)} eligible bookings · ${count(value.missingCount)} missing · ${count(value.estimatedCount)} estimated.${complete(value) ? "" : " Incomplete coverage; exact target comparison unavailable."}`
+    : "Financial coverage unavailable";
+const financialLabel = (label: string, value?: HqMoneyCoverage) =>
+  value?.knownSum != null && !complete(value)
+    ? `${label} · partial total`
+    : label;
+const incompleteFinancials = (value?: HqMoneyCoverage) =>
+  !!value && value.eligibleCount > 0 && !complete(value);
 function Metric({
   label,
   value,
@@ -149,7 +218,7 @@ function PortalSection<S extends HqPortalSection>({
   )
     return (
       <p className="text-sm text-muted-foreground">
-        {HQ_PORTAL_UNAVAILABLE[section]}
+        {portalUnavailable(section, state)}
       </p>
     );
   return <>{children(state.data.data)}</>;
@@ -232,6 +301,7 @@ function average(
     !complete(sales) ||
     !sales?.knownSum ||
     !bookings ||
+    sales.eligibleCount !== bookings ||
     !Number.isSafeInteger(bookings)
   )
     return null;
@@ -279,6 +349,18 @@ export function HqBusinessOverview({
     plan?.year === year && !targetsError && !targetsLoading ? plan : null;
   const rate = margin(totals);
   const abv = average(totals?.grossSales, totals?.bookingCount);
+  const abvNote =
+    totals?.bookingCount === 0
+      ? "No qualifying bookings in this period."
+      : abv === null
+        ? "Unavailable because sales data is incomplete for the qualifying bookings. Missing amounts are not treated as zero."
+        : "Total sales divided by qualifying bookings; rounded for display.";
+  const orbitObservedAt = report?.sourceObservationWindow?.to;
+  const hasOrbitObservation =
+    !!orbitObservedAt && Number.isFinite(Date.parse(orbitObservedAt));
+  const lastOrbitUpdate = hasOrbitObservation
+    ? orbitObservedAt
+    : report?.publishedAt;
   const membership =
     !portal.membership?.isLoading &&
     !portal.membership?.error &&
@@ -367,8 +449,7 @@ export function HqBusinessOverview({
       )}
       {!!error && (
         <p role="alert" className="rounded border border-destructive/40 p-4">
-          Commercial summary could not be verified. Values are unavailable, not
-          zero.
+          We could not load the commercial summary. Refresh overview to retry.
         </p>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
@@ -399,7 +480,7 @@ export function HqBusinessOverview({
       >
         {!report ? (
           <p className="text-sm text-muted-foreground">
-            Commercial data unavailable. No zero has been substituted.
+            Commercial data unavailable. Refresh overview to retry.
           </p>
         ) : (
           <>
@@ -407,6 +488,15 @@ export function HqBusinessOverview({
               className="mb-4 space-y-2 rounded border p-3 text-sm"
               aria-label="Commercial source freshness"
             >
+              <p className="text-base font-semibold">
+                Last Orbit update: {stamp(lastOrbitUpdate)}
+              </p>
+              <p>
+                {hqOverviewSourceAge(report.sourceAgeSeconds)} ·{" "}
+                {hasOrbitObservation
+                  ? "Latest source observation"
+                  : "Source publication"}
+              </p>
               <p
                 className={
                   report.stale
@@ -415,33 +505,46 @@ export function HqBusinessOverview({
                 }
               >
                 {report.stale === true
-                  ? "Source data is stale. A newly built summary does not mean new source observations."
+                  ? "Orbit data is out of date. Figures reflect the last source update, not when this overview was prepared."
                   : report.stale === false
-                    ? "Source freshness is within its reporting threshold."
-                    : "Source freshness is unavailable; do not assume this is live data."}
+                    ? "Orbit data is within its expected update window."
+                    : "We cannot confirm how current the Orbit data is."}
               </p>
               <p className="text-xs text-muted-foreground">
-                Source publication:{" "}
-                {stamp(report.publishedAt ?? report.lastPublishedAt)} ·
-                observation window:{" "}
-                {stamp(report.sourceObservationWindow?.from)} to{" "}
-                {stamp(report.sourceObservationWindow?.to)} · source age:{" "}
-                {report.sourceAgeSeconds == null
-                  ? "unavailable"
-                  : `${count(report.sourceAgeSeconds)} seconds`}
-                . Portal sections are independently dated and are not blocked by
-                stale commercial data.
+                Orbit publication: {stamp(report.publishedAt)} · source
+                observations: {stamp(report.sourceObservationWindow?.from)} to{" "}
+                {stamp(report.sourceObservationWindow?.to)}. Portal sections
+                update separately.
               </p>
               <p>
                 Selected-period pending: {count(report.cohorts.pendingCount)} ·
                 cancelled: {count(report.cohorts.cancelledCount)} · exceptions:{" "}
                 {count(report.cohorts.exceptionCount)}. Eligible registered
-                pending bookings may also be in the active headline count.
+                pending bookings are also included in the active booking count;
+                do not add them again.
               </p>
             </div>
+            {(incompleteFinancials(totals?.grossSales) ||
+              incompleteFinancials(totals?.grossProfit)) && (
+              <div
+                className="mb-4 rounded border border-amber-400/50 bg-amber-50 p-3 text-sm dark:bg-amber-950/20"
+                aria-label="Partial financial totals"
+              >
+                <p className="font-semibold">
+                  Partial financial totals — not full sales or profit
+                </p>
+                <p>
+                  Some bookings have missing or estimated financial data in the
+                  Orbit feed. Sales amounts or complete cost and profit data may
+                  be unavailable. Totals include only available amounts; missing
+                  amounts are not treated as £0. Sales cover eligible active
+                  bookings; profit covers eligible confirmed bookings only.
+                </p>
+              </div>
+            )}
             <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <Metric
-                label="Gross sales"
+                label={financialLabel("Gross sales", totals?.grossSales)}
                 value={covered(totals?.grossSales)}
                 note={coverageNote(totals?.grossSales)}
               >
@@ -460,9 +563,12 @@ export function HqBusinessOverview({
                 {targets("bookingCount", totals?.bookingCount)}
               </Metric>
               <Metric
-                label="Gross profit"
+                label={financialLabel(
+                  "Booking gross profit",
+                  totals?.grossProfit
+                )}
                 value={covered(totals?.grossProfit)}
-                note={`${coverageNote(totals?.grossProfit)} · source booking margin, not business profit`}
+                note={`${coverageNote(totals?.grossProfit)} Booking gross profit is not JLT retained income or business profit.`}
               >
                 {targets(
                   "grossProfit",
@@ -476,7 +582,7 @@ export function HqBusinessOverview({
                 value={
                   rate ? `${formatHqTargetRational(rate)}%` : "Unavailable"
                 }
-                note={`Confirmed booking economics only; existing covered weighted-margin population, not expanded active sales · ${count(totals?.weightedMargin.coveredCount)} covered${completeMargin(totals) ? "" : " · partial economics coverage; not exact target achievement"}`}
+                note={`Weighted by booking value: profit divided by sales for confirmed bookings with both figures available · ${count(totals?.weightedMargin.coveredCount)} bookings covered, not all active sales.${completeMargin(totals) ? "" : " Incomplete margin coverage; exact target comparison unavailable."}`}
               >
                 {targets(
                   "grossMarginPct",
@@ -486,14 +592,14 @@ export function HqBusinessOverview({
               <Metric
                 label="Average booking value"
                 value={hqOverviewMoney(abv)}
-                note="Complete sales / headline bookings; rounded for display, no exact achievement claim"
+                note={abvNote}
               >
                 {targets("averageBookingValue")}
               </Metric>
               <Metric
-                label="Booking participants — provisional current-owner mapping"
+                label="Agents assigned to active bookings"
                 value={count(data?.provisionalActiveBookingOwnerCount)}
-                note="Distinct resolved current-owner agents with active headline bookings; not proven original sellers or business identities"
+                note="Provisional count of current booking owners, not verified original sellers. Each agent is counted once."
               >
                 {targets(
                   "bookingAgents",
@@ -501,9 +607,9 @@ export function HqBusinessOverview({
                 )}
               </Metric>
               <Metric
-                label="Quoting or booking agents — actual not yet available"
+                label="Agents who quoted or booked"
                 value="Unavailable"
-                note="Quote activity is not present in this source"
+                note="Not supplied: the Orbit feed does not include quote activity, so this combined count is unavailable."
               >
                 {targets("activeAgents")}
               </Metric>
@@ -511,8 +617,8 @@ export function HqBusinessOverview({
             <div className="mt-5 overflow-x-auto">
               <table className="w-full min-w-[520px] text-left text-sm">
                 <caption className="mb-3 text-left font-medium">
-                  Monthly commercial trend · known financial amounts, not
-                  inferred targets
+                  Monthly commercial trend · available amounts only; incomplete
+                  coverage means partial totals
                 </caption>
                 <thead className="border-b text-xs text-muted-foreground">
                   <tr>
@@ -523,7 +629,7 @@ export function HqBusinessOverview({
                       Gross sales
                     </th>
                     <th className="p-2" scope="col">
-                      Gross profit
+                      Booking gross profit
                     </th>
                     <th className="p-2" scope="col">
                       Bookings
@@ -552,6 +658,9 @@ export function HqBusinessOverview({
                       </td>
                       <td className="p-2 tabular-nums">
                         {covered(row.totals.grossProfit)}
+                        <span className="block text-xs text-muted-foreground">
+                          {coverageNote(row.totals.grossProfit)}
+                        </span>
                       </td>
                       <td className="p-2 tabular-nums">
                         {count(row.totals.bookingCount)}
@@ -585,12 +694,18 @@ export function HqBusinessOverview({
             ) : (
               <dl className="grid gap-3 sm:grid-cols-3">
                 <Metric
-                  label={`${year - 1} gross sales`}
+                  label={financialLabel(
+                    `${year - 1} gross sales`,
+                    priorReport.totals.grossSales
+                  )}
                   value={covered(priorReport.totals.grossSales)}
                   note={coverageNote(priorReport.totals.grossSales)}
                 />
                 <Metric
-                  label={`${year - 1} gross profit`}
+                  label={financialLabel(
+                    `${year - 1} booking gross profit`,
+                    priorReport.totals.grossProfit
+                  )}
                   value={covered(priorReport.totals.grossProfit)}
                   note={coverageNote(priorReport.totals.grossProfit)}
                 />
@@ -756,11 +871,26 @@ export function HqBusinessOverview({
         <div className="grid gap-6 lg:grid-cols-2">
           <div>
             <h3 className="mb-3 text-sm font-medium">
-              Work queues · current backlog / selected-period actions
+              Workload · current queues and selected-period activity
             </h3>
             <PortalSection section="workload" state={portal.workload}>
               {work => (
                 <>
+                  <p className="mb-3 text-xs text-muted-foreground">
+                    Queues show what is outstanding now, regardless of the
+                    selected period. Received and completed counts show activity
+                    in the dates below.
+                  </p>
+                  <p
+                    className="mb-3 text-sm font-medium"
+                    aria-label="Workload activity dates"
+                  >
+                    {portal.workload?.data &&
+                      hqOverviewWorkloadDates(
+                        portal.workload.data.period.rangeStart,
+                        portal.workload.data.period.rangeEnd
+                      )}
+                  </p>
                   <div className="space-y-3">
                     {work.summaries.map(row => (
                       <dl
@@ -774,19 +904,19 @@ export function HqBusinessOverview({
                               ? "Flights"
                               : "Reimbursements"}
                         </dt>
-                        <dt>Outstanding / waiting</dt>
+                        <dt>Outstanding / waiting now</dt>
                         <dd>
                           {count(row.outstanding)} / {count(row.waiting)}
                         </dd>
-                        <dt>Received / completed</dt>
+                        <dt>Received / completed in activity period</dt>
                         <dd>
                           {count(row.received)} / {count(row.completed)}
                         </dd>
-                        <dt>Urgent / overdue follow-ups</dt>
+                        <dt>Urgent / overdue follow-ups now</dt>
                         <dd>
                           {count(row.urgent)} / {count(row.overdueFollowUps)}
                         </dd>
-                        <dt>Unassigned</dt>
+                        <dt>Unassigned now</dt>
                         <dd>{count(row.unassigned)}</dd>
                       </dl>
                     ))}
@@ -878,11 +1008,12 @@ export function HqBusinessOverview({
                   verified sellers.
                 </li>
               )}
-              {(!complete(totals?.grossSales) ||
-                !complete(totals?.grossProfit)) && (
+              {(incompleteFinancials(totals?.grossSales) ||
+                incompleteFinancials(totals?.grossProfit)) && (
                 <li>
-                  Financial evidence is incomplete. Do not read known sums as
-                  exact target achievement.
+                  Financial data is missing or estimated for some bookings.
+                  Review detailed reports before comparing partial totals with
+                  targets.
                 </li>
               )}
             </>
@@ -928,7 +1059,10 @@ export function HqBusinessOverview({
             )
             .map(([section]) => (
               <li key={section}>
-                {HQ_PORTAL_UNAVAILABLE[section as HqPortalSection]}
+                {portalUnavailable(
+                  section as HqPortalSection,
+                  portal[section as HqPortalSection]
+                )}
               </li>
             ))}
           {!report && (
@@ -937,18 +1071,11 @@ export function HqBusinessOverview({
               summary is available.
             </li>
           )}
-          <li className="text-xs text-muted-foreground">
-            Only verified summary counts are shown. No raw provider errors,
-            personal details or full booking table are included.
-          </li>
         </ul>
       </Section>
       <p className="text-xs text-muted-foreground">
-        {report && data?.summaryBuiltAt
-          ? `Commercial summary built ${new Date(data.summaryBuiltAt).toLocaleString()}.`
-          : "Commercial summary build time unavailable."}{" "}
-        Portal sections have independent availability. Current snapshots and
-        selected-period events are intentionally separate.
+        Portal sections update separately. Current positions and selected-period
+        activity are shown separately.
       </p>
     </div>
   );

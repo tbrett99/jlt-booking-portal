@@ -71,6 +71,7 @@ export const systemRouter = router({
       managementHqPortalSummaries: 1,
       managementHqSparseCatchup: 1,
       managementHqRegularWorker: 1,
+      managementHqOverviewClarityAndWorkloadDates: 1,
     })),
 
   notifyOwner: adminProcedure

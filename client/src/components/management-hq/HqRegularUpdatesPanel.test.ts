@@ -36,7 +36,9 @@ afterEach(async () => {
 describe("regular update saved-intent panel", () => {
   it("is honestly default-off and never auto-starts", async () => {
     await render();
-    expect(dom.text()).toContain("Regular updates are off");
+    expect(dom.text()).toContain(
+      "Automatic updates are switched off in Railway"
+    );
     expect(dom.button("Start regular updates").disabled).toBe(true);
     expect(props.onStart).not.toHaveBeenCalled();
     expect(dom.text()).toContain("HQ_REGULAR_BACKGROUND_SYNC_ENABLED=true");
@@ -51,7 +53,7 @@ describe("regular update saved-intent panel", () => {
       revision: 3,
     };
     await render();
-    expect(dom.text()).toContain("Waiting for next worker run");
+    expect(dom.text()).toContain("waiting for the first scheduled run");
     expect(dom.text()).not.toContain("Currently running");
   });
   it("keeps pause available if saved intent is enabled while configuration is off", async () => {
@@ -71,7 +73,7 @@ describe("regular update saved-intent panel", () => {
     expect(props.onStart).not.toHaveBeenCalled();
     await dom.click("Start regular updates");
     expect(props.onStart).toHaveBeenCalledOnce();
-    expect(dom.text()).toContain("does not start an import, invoke a worker");
+    expect(dom.text()).toContain("does not refresh figures immediately");
   });
   it("refresh is read-only and does not invoke Start or Pause", async () => {
     await render();
@@ -98,9 +100,9 @@ describe("regular update saved-intent panel", () => {
       },
     });
     expect(dom.text()).toContain(
-      "Full backfill required; automatic catch-up stopped"
+      "Orbit requires a new full import; automatic updates have paused"
     );
-    expect(dom.text()).not.toContain("Last run: not recorded");
+    expect(dom.text()).not.toContain("Last worker check: No run recorded");
   });
   it("does not expose unsupported outcome or requiredSettings fields", async () => {
     await render({
@@ -115,7 +117,124 @@ describe("regular update saved-intent panel", () => {
   });
   it("loading hides cached values and disables actions", async () => {
     await render({ loading: true });
-    expect(dom.text()).toContain("Checking saved regular-update status");
+    expect(dom.text()).toContain("Checking automatic-update status");
     expect(document.querySelector("button:not([disabled])")).toBeNull();
+  });
+  it("configuration alone is not a saved start or an executed update", async () => {
+    props.data = {
+      ...props.data!,
+      enabledByConfiguration: true,
+      configured: true,
+    };
+    await render();
+    expect(dom.text()).toContain(
+      "Ready — automatic updates have not been started"
+    );
+    expect(dom.text()).toContain("No run recorded");
+    expect(dom.button("Start regular updates").disabled).toBe(false);
+    expect(props.onStart).not.toHaveBeenCalled();
+    expect(props.onRefresh).not.toHaveBeenCalled();
+  });
+  it("an enabled switch with incomplete settings does not offer Start", async () => {
+    props.data = {
+      ...props.data!,
+      enabledByConfiguration: true,
+      configured: false,
+    };
+    await render();
+    expect(dom.text()).toContain("Automatic updates need configuration");
+    expect(dom.button("Start regular updates").disabled).toBe(true);
+  });
+  it("a saved start and recorded check do not claim currently-running or fresh data", async () => {
+    props.data = {
+      ...props.data!,
+      enabledByConfiguration: true,
+      configured: true,
+      enabled: true,
+      lastRunAt: "2026-12-01T14:00:00Z",
+      lastOutcome: "applied",
+    };
+    await render();
+    expect(dom.text()).toContain("Automatic updates are on");
+    expect(dom.text()).toContain("Last worker check:");
+    expect(dom.text()).toContain("Latest reporting changes saved");
+    expect(dom.text()).toContain(
+      "does not mean a job is running right now or that Orbit data is fresh"
+    );
+    expect(props.onStart).not.toHaveBeenCalled();
+  });
+  it.each(["needs_attention", "full_backfill_required"] as const)(
+    "surfaces %s rather than promising the next run is healthy",
+    async lastOutcome => {
+      props.data = {
+        ...props.data!,
+        enabledByConfiguration: true,
+        configured: true,
+        enabled: true,
+        lastOutcome,
+      };
+      await render();
+      expect(dom.text()).toContain("Automatic updates need attention");
+      expect(props.onStart).not.toHaveBeenCalled();
+      expect(props.onPause).not.toHaveBeenCalled();
+    }
+  );
+  it("never presents an invalid historical worker timestamp as an executed run", async () => {
+    props.data = {
+      ...props.data!,
+      enabledByConfiguration: true,
+      configured: true,
+      enabled: true,
+      lastRunAt: "not a timestamp",
+    };
+    await render();
+    expect(dom.text()).toContain("waiting for the first scheduled run");
+    expect(dom.text()).toContain("No run recorded");
+  });
+  it("distinguishes a manually paused saved request from never-started updates", async () => {
+    props.data = {
+      ...props.data!,
+      enabledByConfiguration: true,
+      configured: true,
+      enabled: false,
+      revision: 4,
+      lastOutcome: "applied",
+    };
+    await render();
+    expect(dom.text()).toContain("Automatic updates are paused");
+    expect(dom.text()).not.toContain("have not been started");
+    expect(props.onStart).not.toHaveBeenCalled();
+  });
+  it("a worker-paused full-backfill requirement remains attention, not a fresh ready state", async () => {
+    props.data = {
+      ...props.data!,
+      enabledByConfiguration: true,
+      configured: true,
+      enabled: false,
+      revision: 4,
+      lastOutcome: "full_backfill_required",
+    };
+    await render();
+    expect(dom.text()).toContain("Automatic updates need attention");
+    expect(dom.text()).toContain(
+      "Review the last result below before starting updates again"
+    );
+    expect(dom.text()).not.toContain("The settings are ready");
+    expect(props.onStart).not.toHaveBeenCalled();
+  });
+  it("a historical progress outcome never claims an update is currently running", async () => {
+    props.data = {
+      ...props.data!,
+      enabledByConfiguration: true,
+      configured: true,
+      enabled: true,
+      revision: 4,
+      lastRunAt: "2026-11-24T12:00:00Z",
+      lastOutcome: "progress",
+    };
+    await render();
+    expect(dom.text()).toContain("The last check made progress");
+    expect(dom.text()).not.toContain("Updates are in progress");
+    expect(props.onStart).not.toHaveBeenCalled();
   });
 });

@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   HqBusinessOverview,
   HQ_PORTAL_UNAVAILABLE,
+  HQ_WORKLOAD_NOT_STARTED,
   hqOverviewMoney,
+  hqOverviewSourceAge,
+  hqOverviewWorkloadDates,
   type HqBusinessOverviewProps,
   type HqPortalStates,
 } from "./HqBusinessOverview";
@@ -83,24 +86,27 @@ describe("owner business overview", () => {
   });
   it("labels active-agent actual unavailable", async () => {
     await render();
+    expect(dom.text()).toContain("Agents who quoted or booked");
     expect(dom.text()).toContain(
-      "Quoting or booking agents — actual not yet available"
+      "the Orbit feed does not include quote activity"
     );
-    expect(dom.text()).toContain("Quote activity is not present");
   });
   it("uses only active booking-owner count, not all-cohort participant count", async () => {
     await render();
     const card = [...document.querySelectorAll("dt")].find(node =>
-      node.textContent?.startsWith("Booking participants")
+      node.textContent?.startsWith("Agents assigned to active bookings")
     )!.parentElement!;
     expect(card.querySelector("dd")?.textContent).toBe("3");
-    expect(card.textContent).toContain("not proven original sellers");
+    expect(card.textContent).toContain(
+      "Provisional count of current booking owners"
+    );
+    expect(card.textContent).toContain("not verified original sellers");
   });
   it("does not infer booking owners from empty agent arrays", async () => {
     props.data!.provisionalActiveBookingOwnerCount = null;
     await render();
     const card = [...document.querySelectorAll("dt")].find(node =>
-      node.textContent?.startsWith("Booking participants")
+      node.textContent?.startsWith("Agents assigned to active bookings")
     )!.parentElement!;
     expect(card.querySelector("dd")?.textContent).toBe("Unavailable");
   });
@@ -115,13 +121,13 @@ describe("owner business overview", () => {
     });
     await render();
     expect(dom.text()).toContain(
-      "partial financial coverage; not exact target achievement"
+      "Incomplete coverage; exact target comparison unavailable"
     );
     const metric = [...document.querySelectorAll("dt")].find(
       node => node.textContent === "Gross margin"
     )!.parentElement!;
     expect(metric.textContent).toContain(
-      "partial economics coverage; not exact target achievement"
+      "Incomplete margin coverage; exact target comparison unavailable"
     );
   });
   it("does not claim target achievement from estimated money", async () => {
@@ -323,7 +329,12 @@ describe("owner business overview", () => {
       node => node.textContent === "Gross margin"
     )!.parentElement!;
     expect(card.querySelector("dd")!.textContent).toBe("20.00%");
-    expect(card.textContent).toContain("not expanded active sales");
+    expect(card.textContent).toContain(
+      "confirmed bookings with both figures available"
+    );
+    expect(card.textContent).toContain(
+      "2 bookings covered, not all active sales"
+    );
   });
   it("does not invent a rate when the weighted source population is missing", async () => {
     props.data!.report!.totals.weightedMargin = {
@@ -347,10 +358,300 @@ describe("owner business overview", () => {
     };
     props.data!.report!.sourceAgeSeconds = 345600;
     await render();
-    expect(dom.text()).toContain("Source data is stale");
-    expect(dom.text()).toContain("345,600 seconds");
+    expect(dom.text()).toContain("Orbit data is out of date");
+    expect(dom.text()).toContain("4 days ago");
+    expect(dom.text()).not.toContain("345,600 seconds");
     expect(dom.text()).toContain("Selected-period pending: 4 · cancelled: 1");
     expect(dom.text()).toContain("123");
     expect(dom.text()).toContain("including eligible pending");
+  });
+  it("explains the screenshot's partial totals without inventing an average or full-period achievement", async () => {
+    const totals = props.data!.report!.totals;
+    totals.bookingCount = 5598;
+    totals.grossSales = testCoverage("13939555.12", {
+      coveredCount: 3606,
+      eligibleCount: 5598,
+      missingCount: 1992,
+      actualRecordedCount: 3606,
+    });
+    totals.grossProfit = testCoverage("1054724.93", {
+      coveredCount: 3213,
+      eligibleCount: 5469,
+      missingCount: 2256,
+      actualRecordedCount: 3213,
+    });
+    props.plan!.annual.grossSales = "20000000.00";
+    await render();
+    const card = (label: string) =>
+      [...document.querySelectorAll("dt")].find(
+        node => node.textContent === label
+      )!.parentElement!;
+    const sales = card("Gross sales · partial total");
+    expect(sales.querySelector("dd")?.textContent).toBe("£13,939,555.12");
+    expect(sales.textContent).toContain(
+      "Financial data available for 3,606 of 5,598 eligible bookings · 1,992 missing"
+    );
+    expect(sales.textContent).toContain("Exact target comparison unavailable");
+    const profit = card("Booking gross profit · partial total");
+    expect(profit.querySelector("dd")?.textContent).toBe("£1,054,724.93");
+    expect(profit.textContent).toContain(
+      "Financial data available for 3,213 of 5,469 eligible bookings · 2,256 missing"
+    );
+    expect(profit.textContent).toContain("not JLT retained income");
+    expect(dom.text()).toContain(
+      "Partial financial totals — not full sales or profit"
+    );
+    expect(dom.text()).toContain("missing amounts are not treated as £0");
+    expect(dom.text()).toContain(
+      "profit covers eligible confirmed bookings only"
+    );
+    const abv = card("Average booking value");
+    expect(abv.querySelector("dd")?.textContent).toBe("Unavailable");
+    expect(abv.textContent).toContain("sales data is incomplete");
+    expect(document.querySelector("table tbody")?.textContent).toContain(
+      "3,213 of 5,469"
+    );
+  });
+  it("keeps explicit zero financial amounts and a zero average for qualifying bookings", async () => {
+    props.data!.report!.totals.grossSales = testCoverage("0.00");
+    props.data!.report!.totals.grossProfit = testCoverage("0.00");
+    await render();
+    for (const label of [
+      "Gross sales",
+      "Booking gross profit",
+      "Average booking value",
+    ]) {
+      const card = [...document.querySelectorAll("dt")].find(
+        node => node.textContent === label
+      )!.parentElement!;
+      expect(card.querySelector("dd")?.textContent).toBe("£0.00");
+    }
+    expect(
+      document.querySelector('[aria-label="Partial financial totals"]')
+    ).toBeNull();
+  });
+  it("explains no qualifying bookings without inventing an average or missing-data warning", async () => {
+    props.data!.report!.totals.bookingCount = 0;
+    props.data!.report!.totals.grossSales = testCoverage(null, {
+      eligibleCount: 0,
+      coveredCount: 0,
+      actualRecordedCount: 0,
+    });
+    props.data!.report!.totals.grossProfit = testCoverage(null, {
+      eligibleCount: 0,
+      coveredCount: 0,
+      actualRecordedCount: 0,
+    });
+    await render();
+    const card = [...document.querySelectorAll("dt")].find(
+      node => node.textContent === "Average booking value"
+    )!.parentElement!;
+    expect(card.querySelector("dd")?.textContent).toBe("Unavailable");
+    expect(card.textContent).toContain("No qualifying bookings in this period");
+    expect(
+      document.querySelector('[aria-label="Partial financial totals"]')
+    ).toBeNull();
+  });
+  it("shows the correct average only for complete sales across the qualifying booking population", async () => {
+    await render();
+    const card = [...document.querySelectorAll("dt")].find(
+      node => node.textContent === "Average booking value"
+    )!.parentElement!;
+    expect(card.querySelector("dd")?.textContent).toBe("£500.00");
+    expect(card.textContent).toContain(
+      "Total sales divided by qualifying bookings"
+    );
+  });
+  it("does not divide complete sales for a smaller population by all active bookings", async () => {
+    props.data!.report!.totals.bookingCount = 3;
+    await render();
+    const card = [...document.querySelectorAll("dt")].find(
+      node => node.textContent === "Average booking value"
+    )!.parentElement!;
+    expect(card.querySelector("dd")?.textContent).toBe("Unavailable");
+    expect(card.textContent).toContain(
+      "sales data is incomplete for the qualifying bookings"
+    );
+  });
+  it("does not turn missing sales for qualifying bookings into a zero average", async () => {
+    props.data!.report!.totals.grossSales = testCoverage(null, {
+      coveredCount: 0,
+      actualRecordedCount: 0,
+      missingCount: 2,
+    });
+    await render();
+    const card = [...document.querySelectorAll("dt")].find(
+      node => node.textContent === "Average booking value"
+    )!.parentElement!;
+    expect(card.querySelector("dd")?.textContent).toBe("Unavailable");
+    expect(card.textContent).toContain(
+      "Missing amounts are not treated as zero"
+    );
+  });
+  it("uses the exact source observation date, not Portal publication or summary build, as the last Orbit update", async () => {
+    props.data!.summaryBuiltAt = "2026-12-01T14:00:59.000Z";
+    props.data!.report!.lastPublishedAt = "2026-12-01T13:00:58.000Z";
+    props.data!.report!.publishedAt = "2026-11-25T20:00:57.000Z";
+    props.data!.report!.sourceObservationWindow = {
+      from: "2026-11-24T17:00:55.000Z",
+      to: "2026-11-24T18:30:56.000Z",
+    };
+    props.data!.report!.sourceAgeSeconds = 345600;
+    await render();
+    const freshness = document.querySelector(
+      '[aria-label="Commercial source freshness"]'
+    )!;
+    expect(freshness.textContent).toContain(
+      "Last Orbit update: 24 November 2026 at 18:30 (London)"
+    );
+    expect(freshness.textContent).toContain(
+      "4 days ago · Latest source observation"
+    );
+    expect(freshness.textContent).toContain(
+      "Orbit publication: 25 November 2026 at 20:00 (London)"
+    );
+    expect(freshness.textContent).not.toContain("1 December");
+    expect(freshness.textContent).not.toContain("18:30:56");
+    expect(dom.text()).not.toContain("Commercial summary built");
+  });
+  it("labels the source publication fallback without claiming it is a source observation", async () => {
+    props.data!.report!.publishedAt = "2026-11-24T18:00:09.000Z";
+    props.data!.report!.sourceAgeSeconds = 3600;
+    await render();
+    const freshness = document.querySelector(
+      '[aria-label="Commercial source freshness"]'
+    )!;
+    expect(freshness.textContent).toContain(
+      "Last Orbit update: 24 November 2026 at 18:00 (London)"
+    );
+    expect(freshness.textContent).toContain("1 hour ago · Source publication");
+    expect(freshness.textContent).not.toContain("Latest source observation");
+  });
+  it("does not use Portal lastPublishedAt or summaryBuiltAt when Orbit metadata is absent", async () => {
+    props.data!.report!.lastPublishedAt = "2026-12-01T14:00:00.000Z";
+    await render();
+    const freshness = document.querySelector(
+      '[aria-label="Commercial source freshness"]'
+    )!;
+    expect(freshness.textContent).toContain("Last Orbit update: unavailable");
+    expect(freshness.textContent).toContain("Age unavailable");
+    expect(freshness.textContent).not.toContain("1 December");
+    expect(freshness.textContent).not.toContain("28 November");
+  });
+  it("formats source timestamps in London time without seconds", async () => {
+    props.data!.report!.publishedAt = "2026-07-01T23:30:59.000Z";
+    props.data!.report!.stale = false;
+    await render();
+    expect(dom.text()).toContain(
+      "Last Orbit update: 2 July 2026 at 00:30 (London)"
+    );
+    expect(dom.text()).toContain(
+      "Orbit data is within its expected update window"
+    );
+  });
+  it.each([
+    [undefined, "Age unavailable"],
+    [null, "Age unavailable"],
+    [-1, "Age unavailable"],
+    [NaN, "Age unavailable"],
+    [Infinity, "Age unavailable"],
+    [0, "Less than 1 hour ago"],
+    [3599, "Less than 1 hour ago"],
+    [3600, "1 hour ago"],
+    [86399, "23 hours ago"],
+    [86400, "1 day ago"],
+    [345600, "4 days ago"],
+  ])(
+    "formats source age %s without using the local clock",
+    (seconds, expected) => {
+      expect(hqOverviewSourceAge(seconds)).toBe(expected);
+    }
+  );
+  it.each([
+    [
+      "2026-01-01",
+      "2026-12-02",
+      "Activity: 1 January 2026 to 1 December 2026 (London dates)",
+    ],
+    [
+      "2026-12-01",
+      "2026-12-02",
+      "Activity: 1 December 2026 to 1 December 2026 (London dates)",
+    ],
+    [
+      "2026-11-01",
+      "2026-12-01",
+      "Activity: 1 November 2026 to 30 November 2026 (London dates)",
+    ],
+    [
+      "2024-02-01",
+      "2024-03-01",
+      "Activity: 1 February 2024 to 29 February 2024 (London dates)",
+    ],
+    ["2026-12-02", "2026-12-02", "Activity dates unavailable"],
+    ["2026-12-03", "2026-12-02", "Activity dates unavailable"],
+    ["2026-02-30", "2026-03-03", "Activity dates unavailable"],
+    ["unsafe", "2026-12-02", "Activity dates unavailable"],
+  ])(
+    "formats workload dates %s–%s from the exclusive backend end",
+    (from, to, expected) => {
+      expect(hqOverviewWorkloadDates(from, to)).toBe(expected);
+    }
+  );
+  it("distinguishes current queues from workload activity up to the backend's returned end date", async () => {
+    const workload = testPortal("workload");
+    workload.period.rangeEnd = "2026-12-02";
+    await render({ portal: { ...props.portal, workload: { data: workload } } });
+    expect(dom.text()).toContain(
+      "Workload · current queues and selected-period activity"
+    );
+    expect(dom.text()).toContain(
+      "Queues show what is outstanding now, regardless of the selected period"
+    );
+    expect(
+      document.querySelector('[aria-label="Workload activity dates"]')
+        ?.textContent
+    ).toBe("Activity: 1 January 2026 to 1 December 2026 (London dates)");
+    expect(dom.text()).toContain("Outstanding / waiting now");
+    expect(dom.text()).toContain("Received / completed in activity period");
+    expect(dom.text()).toContain(
+      "full selected calendar period, scheduled basis"
+    );
+  });
+  it("distinguishes a future workload period from a load failure without inventing zero queues", async () => {
+    const workload = {
+      ...testPortal("workload", 2027),
+      status: "unavailable" as const,
+      data: null,
+      reason: "PERIOD_NOT_STARTED" as const,
+    };
+    await render({ portal: { ...props.portal, workload: { data: workload } } });
+    expect(dom.text()).toContain(HQ_WORKLOAD_NOT_STARTED);
+    expect(dom.text()).not.toContain(HQ_PORTAL_UNAVAILABLE.workload);
+    expect(dom.text()).not.toContain("Outstanding / waiting now");
+    expect(
+      document.querySelector('[aria-label="Workload activity dates"]')
+    ).toBeNull();
+    expect(dom.text()).toContain("123");
+    expect(dom.text()).toContain("£1,000.00");
+  });
+  it("shows a load error rather than future-period wording when the workload request fails", async () => {
+    await render({
+      portal: {
+        ...props.portal,
+        workload: { error: new Error("SELECT secret FROM private") },
+      },
+    });
+    expect(dom.text()).toContain(
+      "We could not load the workload summary. Refresh overview to retry."
+    );
+    expect(dom.text()).not.toContain(HQ_WORKLOAD_NOT_STARTED);
+    expect(dom.text()).not.toContain("SELECT secret");
+  });
+  it("omits developer implementation disclaimers without exposing raw booking or provider data", async () => {
+    await render();
+    expect(dom.text()).not.toContain("raw provider errors");
+    expect(dom.text()).not.toContain("personal details");
+    expect(dom.text()).not.toContain("SECRET PROVIDER ERROR");
   });
 });

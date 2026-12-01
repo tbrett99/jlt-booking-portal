@@ -357,7 +357,9 @@ describe("default HQ overview wrapper", () => {
   it("ordinary section error leaves other cards available", async () => {
     mock.errors["managementHq.portalOverview.academy"] = new Error("SECRET");
     await render();
-    expect(dom.text()).toContain("Academy summary unavailable");
+    expect(dom.text()).toContain(
+      "We could not load the academy summary. Refresh overview to retry."
+    );
     expect(dom.text()).toContain("123");
     expect(dom.text()).not.toContain("SECRET");
   });
