@@ -68,12 +68,13 @@ export function HqRegularUpdatesPanel({
   return (
     <section
       aria-label="Regular reporting updates"
-      className="mb-6 space-y-3 rounded-xl border border-border bg-card p-5"
+      className="mb-6 space-y-2 rounded-lg border border-border/60 bg-muted/20 p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">Regular reporting updates</h2>
+        <h2 className="text-sm font-semibold">Regular reporting updates</h2>
         <Button
           variant="outline"
+          size="sm"
           disabled={loading || busy}
           onClick={onRefresh}
         >
@@ -90,138 +91,165 @@ export function HqRegularUpdatesPanel({
       ) : (
         <>
           <p className="text-sm font-medium">{updateState(data)}</p>
-          {!data.enabledByConfiguration ? (
-            <p className="text-sm text-muted-foreground">
-              Portal has not detected the automatic-update switch. Enable it on
-              the production Portal web service and the existing HQ worker, then
-              deploy both.
-            </p>
-          ) : data.currentBindingMatches === false ? (
-            <p role="alert" className="text-sm text-muted-foreground">
-              The saved request does not match the current reporting settings.
-              {data.enabled
-                ? " Pause regular updates, then"
-                : " When settings are ready,"}{" "}
-              explicitly Start regular updates to use the current settings.
-              Historical results below do not verify these settings. The last
-              complete figures remain available.
-            </p>
-          ) : !data.configured ? (
-            <p className="text-sm text-muted-foreground">
-              The automatic-update switch is on, but other reporting settings
-              are not ready. Check the existing web service and worker
-              configuration.
-            </p>
-          ) : needsAttention(data) ? (
-            <p role="alert" className="text-sm text-muted-foreground">
-              Review the last result below before starting updates again. The
-              last verified complete figures remain available; this failed
-              update does not replace them. This panel does not reset or repair
-              a stopped import.
-            </p>
-          ) : !data.enabled ? (
-            <p className="text-sm text-muted-foreground">
-              {data.revision === null
-                ? "The settings are ready. Click Start regular updates once to allow the existing scheduled worker to keep reporting up to date."
-                : "Scheduled checks are paused. Start regular updates resumes future checks; it does not refresh figures immediately."}
-            </p>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              The existing scheduled worker can check for Orbit changes without
-              keeping this page open. This status does not mean a job is running
-              right now or that Orbit data is fresh.
-            </p>
-          )}
-          <p className="text-sm text-muted-foreground">
-            Last worker check:{" "}
-            {data.lastRunAt && Number.isFinite(Date.parse(data.lastRunAt))
-              ? new Date(data.lastRunAt).toLocaleString()
-              : "No run recorded"}
-            . Result:{" "}
-            {data.lastOutcome &&
-            Object.prototype.hasOwnProperty.call(OUTCOME, data.lastOutcome)
-              ? OUTCOME[data.lastOutcome]
-              : "No result recorded"}
-            .
-          </p>
-          {data.lastRunAt && Number.isFinite(Date.parse(data.lastRunAt)) && (
-            <p className="text-sm text-muted-foreground">
-              Historical record only: this saved check is not proven to have
-              used the current settings. Matching the saved request to current
-              settings does not prove which settings produced this result.
-            </p>
-          )}
-          {data.enabled &&
-            data.lastRunAt &&
-            Number.isFinite(Date.parse(data.lastRunAt)) &&
-            data.lastCheck?.recency !== "recent" &&
-            data.lastCheck?.recency !== "overdue" && (
-              <p role="alert" className="text-sm text-muted-foreground">
-                A recent completed check for the current request has not been
-                verified. Wait for a scheduled run, then refresh this saved
-                status.
-              </p>
-            )}
-          {data.enabled && data.lastCheck?.recency === "overdue" && (
-            <p role="alert" className="text-sm text-muted-foreground">
-              The last recorded completed check is older than the configured
-              interval. A later successful scheduled check has not been
-              verified. The worker may be waiting or retrying; check the
-              existing worker before relying on automatic updates.
-            </p>
-          )}
-          {data.lastOutcome === "progress" && (
-            <p role="alert" className="text-sm text-muted-foreground">
-              This result does not verify a completed update. The last verified
-              complete figures remain visible while changes are incomplete or
-              waiting for retry.
+          {needsAttention(data) && (
+            <p
+              role="alert"
+              className="text-sm text-amber-800 dark:text-amber-300"
+            >
+              Updates could not finish. The last verified complete figures
+              remain available; this failed update does not replace them.
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            Not-due and busy worker visits do not advance this timestamp; it is
-            not a worker heartbeat. A completed check is separate from source
-            freshness and does not prove that Orbit data is current.
+            Last recorded check:{" "}
+            {data.lastRunAt && Number.isFinite(Date.parse(data.lastRunAt))
+              ? new Date(data.lastRunAt).toLocaleString()
+              : "No run recorded"}
           </p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              onClick={onStart}
-              disabled={
-                busy ||
-                data.enabled ||
-                !data.enabledByConfiguration ||
-                !data.configured
-              }
-            >
-              Start regular updates
-            </Button>
-            <Button
-              variant="outline"
-              onClick={onPause}
-              disabled={busy || !data.enabled}
-            >
-              Pause regular updates
-            </Button>
-          </div>
+          <details className="text-sm" data-update-details>
+            <summary className="cursor-pointer rounded font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+              Update settings and details
+            </summary>
+            <div className="mt-3 space-y-3 border-t pt-3">
+              {!data.enabledByConfiguration ? (
+                <p className="text-sm text-muted-foreground">
+                  Portal has not detected the automatic-update switch. Enable it
+                  on the production Portal web service and the existing HQ
+                  worker, then deploy both.
+                </p>
+              ) : data.currentBindingMatches === false ? (
+                <p role="alert" className="text-sm text-muted-foreground">
+                  The saved request does not match the current reporting
+                  settings.
+                  {data.enabled
+                    ? " Pause regular updates, then"
+                    : " When settings are ready,"}{" "}
+                  explicitly Start regular updates to use the current settings.
+                  Historical results below do not verify these settings. The
+                  last complete figures remain available.
+                </p>
+              ) : !data.configured ? (
+                <p className="text-sm text-muted-foreground">
+                  The automatic-update switch is on, but other reporting
+                  settings are not ready. Check the existing web service and
+                  worker configuration.
+                </p>
+              ) : needsAttention(data) ? (
+                <p role="alert" className="text-sm text-muted-foreground">
+                  Review the last result below before starting updates again.
+                  The last verified complete figures remain available; this
+                  failed update does not replace them. This panel does not reset
+                  or repair a stopped import.
+                </p>
+              ) : !data.enabled ? (
+                <p className="text-sm text-muted-foreground">
+                  {data.revision === null
+                    ? "The settings are ready. Click Start regular updates once to allow the existing scheduled worker to keep reporting up to date."
+                    : "Scheduled checks are paused. Start regular updates resumes future checks; it does not refresh figures immediately."}
+                </p>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  The existing scheduled worker can check for Orbit changes
+                  without keeping this page open. This status does not mean a
+                  job is running right now or that Orbit data is fresh.
+                </p>
+              )}
+              <p className="text-sm text-muted-foreground">
+                Last worker check:{" "}
+                {data.lastRunAt && Number.isFinite(Date.parse(data.lastRunAt))
+                  ? new Date(data.lastRunAt).toLocaleString()
+                  : "No run recorded"}
+                . Result:{" "}
+                {data.lastOutcome &&
+                Object.prototype.hasOwnProperty.call(OUTCOME, data.lastOutcome)
+                  ? OUTCOME[data.lastOutcome]
+                  : "No result recorded"}
+                .
+              </p>
+              {data.lastRunAt &&
+                Number.isFinite(Date.parse(data.lastRunAt)) && (
+                  <p className="text-sm text-muted-foreground">
+                    Historical record only: this saved check is not proven to
+                    have used the current settings. Matching the saved request
+                    to current settings does not prove which settings produced
+                    this result.
+                  </p>
+                )}
+              {data.enabled &&
+                data.lastRunAt &&
+                Number.isFinite(Date.parse(data.lastRunAt)) &&
+                data.lastCheck?.recency !== "recent" &&
+                data.lastCheck?.recency !== "overdue" && (
+                  <p role="alert" className="text-sm text-muted-foreground">
+                    A recent completed check for the current request has not
+                    been verified. Wait for a scheduled run, then refresh this
+                    saved status.
+                  </p>
+                )}
+              {data.enabled && data.lastCheck?.recency === "overdue" && (
+                <p role="alert" className="text-sm text-muted-foreground">
+                  The last recorded completed check is older than the configured
+                  interval. A later successful scheduled check has not been
+                  verified. The worker may be waiting or retrying; check the
+                  existing worker before relying on automatic updates.
+                </p>
+              )}
+              {data.lastOutcome === "progress" && (
+                <p role="alert" className="text-sm text-muted-foreground">
+                  This result does not verify a completed update. The last
+                  verified complete figures remain visible while changes are
+                  incomplete or waiting for retry.
+                </p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Not-due and busy worker visits do not advance this timestamp; it
+                is not a worker heartbeat. A completed check is separate from
+                source freshness and does not prove that Orbit data is current.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  onClick={onStart}
+                  disabled={
+                    busy ||
+                    data.enabled ||
+                    !data.enabledByConfiguration ||
+                    !data.configured
+                  }
+                >
+                  Start regular updates
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={onPause}
+                  disabled={busy || !data.enabled}
+                >
+                  Pause regular updates
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Start allows future scheduled runs; it does not refresh figures
+                immediately. Refresh update status only checks the saved status.
+                Pause stops future work; an update already in progress may
+                finish.
+              </p>
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer font-medium">
+                  Railway setup details
+                </summary>
+                <p className="mt-2">
+                  Set <code>HQ_REGULAR_BACKGROUND_SYNC_ENABLED=true</code> on
+                  both web and worker, plus{" "}
+                  <code>HQ_LIVE_SYNC_ENABLED=true</code> and{" "}
+                  <code>HQ_LIVE_READ_ENABLED=true</code>. Deploy both production
+                  services. Keep the existing worker, credentials and schedule;
+                  do not create another worker or repeat the first import. Then
+                  refresh this status and click Start regular updates.
+                </p>
+              </details>
+            </div>
+          </details>
         </>
       )}
-      <p className="text-xs text-muted-foreground">
-        Start allows future scheduled runs; it does not refresh figures
-        immediately. Refresh update status only checks the saved status. Pause
-        stops future work; an update already in progress may finish.
-      </p>
-      <details className="text-xs text-muted-foreground">
-        <summary className="cursor-pointer font-medium">
-          Railway setup details
-        </summary>
-        <p className="mt-2">
-          Set <code>HQ_REGULAR_BACKGROUND_SYNC_ENABLED=true</code> on both web
-          and worker, plus <code>HQ_LIVE_SYNC_ENABLED=true</code> and{" "}
-          <code>HQ_LIVE_READ_ENABLED=true</code>. Deploy both production
-          services. Keep the existing worker, credentials and schedule; do not
-          create another worker or repeat the first import. Then refresh this
-          status and click Start regular updates.
-        </p>
-      </details>
       {message && (
         <p role="status" className="text-sm">
           {message}

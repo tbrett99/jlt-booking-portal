@@ -675,16 +675,13 @@ export function HqBusinessOverview({
         ? `Completed calendar ${month ? "month" : "year"} · actuals against full-period targets.`
         : `Progress toward full-${month ? "month" : "year"} goal — pace not assessed.`;
   return (
-    <div className="space-y-6" aria-label="HQ business overview">
+    <div className="space-y-5" aria-label="HQ business overview">
       <header className="flex flex-col justify-between gap-4 sm:flex-row">
         <div>
-          <p className="text-sm font-medium text-emerald-600">Management HQ</p>
           <h1 className="mt-1 text-3xl font-semibold tracking-tight">
             Business overview
           </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {period} · company summary · GBP
-          </p>
+          <p className="mt-2 text-sm text-muted-foreground">{period} · GBP</p>
         </div>
         <div className="flex flex-wrap items-start gap-2">
           <Button
@@ -712,14 +709,46 @@ export function HqBusinessOverview({
           We could not load the commercial summary. Refresh overview to retry.
         </p>
       )}
-      <Section
-        title="Commercial performance"
-        action={
-          <span className="text-xs text-muted-foreground">
-            Full selected calendar period · reporting dates
-          </span>
-        }
-      >
+      {report && !manualBlocked && (
+        <div
+          className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-border bg-card px-4 py-3 text-xs"
+          aria-label="Commercial source freshness"
+        >
+          <p className="text-muted-foreground">
+            {hasOrbitObservation
+              ? "Orbit source as of"
+              : "Orbit publication (source cutoff unavailable)"}
+            : {stamp(lastOrbitUpdate)} ·{" "}
+            {hqOverviewSourceAge(report.sourceAgeSeconds)}
+          </p>
+          <p
+            role={
+              report.stale ||
+              data?.updateState === "attention" ||
+              data?.updateState === "updating"
+                ? "status"
+                : undefined
+            }
+            className={
+              report.stale || data?.updateState === "attention"
+                ? "font-medium text-amber-700 dark:text-amber-300"
+                : "text-muted-foreground"
+            }
+          >
+            {data?.updateState === "attention"
+              ? `The latest update needs attention.${report.stale ? " Orbit data is out of date." : " Current source freshness has not been verified."} Showing the last verified publication.`
+              : data?.updateState === "updating"
+                ? `An update is being prepared.${report.stale ? " Orbit data is out of date." : ""} Showing the last verified publication.`
+                : report.stale === true
+                  ? "Orbit data is out of date. Showing the last verified publication."
+                  : report.stale === false
+                    ? "Orbit data is within its expected update window."
+                    : "Orbit freshness unconfirmed."}
+            {manualEnabled && " Manual 2026 entries are separate."}
+          </p>
+        </div>
+      )}
+      <Section title="Commercial performance">
         {manualBlocked ? (
           <p
             role={manualLoading ? "status" : "alert"}
@@ -735,242 +764,50 @@ export function HqBusinessOverview({
           </p>
         ) : (
           <>
-            {manualEnabled && (
-              <p className="mb-3 text-sm" aria-label="2026 display basis">
-                Your saved 2026 figures are used where entered. Other values
-                come from Orbit. Underlying booking records are unchanged.
-                Manual entries are recorded figures, not Orbit-verified
-                financial coverage.
-              </p>
-            )}
-            {report && (
-              <div
-                className="mb-4 space-y-2 rounded border p-3 text-sm"
-                aria-label="Commercial source freshness"
-              >
-                {manualEnabled && (
-                  <p>
-                    Orbit source metadata only — does not verify Manual 2026
-                    entries. Update notices below apply only to Orbit figures.
-                  </p>
-                )}
-                <p className="font-medium">
-                  {hasOrbitObservation
-                    ? "Source observed as of"
-                    : "Source observation cutoff unavailable · publication"}
-                  : {stamp(lastOrbitUpdate)}
-                  <span className="font-normal text-muted-foreground">
-                    {" "}
-                    · {hqOverviewSourceAge(report.sourceAgeSeconds)}
-                  </span>
-                </p>
-                {data?.updateState === "updating" && (
-                  <p role="status" className="text-muted-foreground">
-                    An update is being prepared. These figures are from the last
-                    complete, verified publication.
-                  </p>
-                )}
-                {data?.updateState === "attention" && (
-                  <p
-                    role="status"
-                    className="font-medium text-amber-700 dark:text-amber-300"
-                  >
-                    The latest update needs attention. These figures are from
-                    the last complete, verified publication, not a successful
-                    new update.
-                  </p>
-                )}
-                <p
-                  className={
-                    report.stale || data?.updateState === "attention"
-                      ? "font-medium text-amber-700 dark:text-amber-300"
-                      : "text-muted-foreground"
-                  }
-                >
-                  {report.stale === true
-                    ? "Orbit data is out of date. Figures reflect the last source update, not when this overview was prepared."
-                    : data?.updateState === "attention"
-                      ? "The latest update needs attention; current source freshness has not been verified."
-                      : report.stale === false
-                        ? "Orbit data is within its expected update window."
-                        : "We cannot confirm how current the Orbit data is."}
-                </p>
-                <details className="text-xs text-muted-foreground">
-                  <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
-                    Source details and booking scope
-                  </summary>
-                  <p className="mt-2">
-                    Last Orbit update: {stamp(lastOrbitUpdate)} ·{" "}
-                    {hqOverviewSourceAge(report.sourceAgeSeconds)} ·{" "}
-                    {hasOrbitObservation
-                      ? "Latest source observation"
-                      : "Source publication"}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Orbit publication: {stamp(report.publishedAt)} · source
-                    observations: {stamp(report.sourceObservationWindow?.from)}{" "}
-                    to {stamp(report.sourceObservationWindow?.to)}. Portal
-                    sections update separately.
-                  </p>
-                  <p>
-                    Selected-period pending:{" "}
-                    {count(report.cohorts.pendingCount)} · cancelled:{" "}
-                    {count(report.cohorts.cancelledCount)} · exceptions:{" "}
-                    {count(report.cohorts.exceptionCount)}. Eligible registered
-                    pending bookings are also included in the active booking
-                    count; do not add them again.
-                  </p>
-                </details>
-              </div>
-            )}
             {!report && hasManual && (
               <p className="mb-3 text-sm text-muted-foreground">
-                Orbit commercial data unavailable. Manual 2026 entries remain
-                visible; no missing Orbit metrics have been inferred.
+                Orbit commercial data unavailable. Showing saved Manual 2026
+                entries only.
               </p>
             )}
             {(incompleteFinancials(totals?.grossSales) ||
               incompleteFinancials(totals?.grossProfit)) && (
-              <div
-                className="mb-4 rounded border border-amber-400/50 bg-amber-50 p-3 text-sm dark:bg-amber-950/20"
+              <p
+                className="mb-4 rounded-lg border border-amber-400/50 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:bg-amber-950/20 dark:text-amber-200"
                 aria-label="Partial financial totals"
               >
-                <p className="font-semibold">
-                  {hasManual && "Orbit source: "}
-                  Partial financial totals — not full sales or profit
-                </p>
-                <p>
-                  Incomplete coverage — cannot assess target progress reliably.
-                  Missing amounts are not zero.
-                </p>
-                {hasManual && (
-                  <p>
-                    This coverage warning applies only to Orbit financials.
-                    Manual 2026 entries and their target basis are labelled
-                    separately.
-                  </p>
-                )}
-                <details className="mt-1 text-xs">
-                  <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
-                    Financial coverage details
-                  </summary>
-                  <p className="mt-2">
-                    Some bookings have missing or estimated financial data in
-                    the Orbit feed. Sales amounts or complete cost and profit
-                    data may be unavailable. Totals include only available
-                    amounts; missing amounts are not treated as £0. Sales cover
-                    eligible active bookings; profit covers eligible confirmed
-                    bookings only.
-                  </p>
-                </details>
-              </div>
+                {hasManual ? "Orbit source: " : ""}Partial financial totals —
+                not full sales or profit. Missing amounts are not zero; cannot
+                assess target progress reliably.
+                {hasManual && " Manual entries are labelled separately."}
+              </p>
             )}
-            <p
-              className="mb-3 text-sm font-medium"
-              aria-label="Target progress basis"
-            >
-              {targetProgress}
-              {hasManual &&
-                " Targets use each metric's labelled manual/Orbit display basis, not verified manual financial coverage."}
-            </p>
-            <p className="mb-3 text-xs text-muted-foreground">
-              {hasManual
-                ? "Recorded results for the selected calendar period; manual coverage is labelled per metric. Orbit source cutoff applies only to Orbit figures — not an elapsed-to-date report or forecast."
-                : "Recorded results for the full selected calendar period at the source cutoff above — not an elapsed-to-date report or forecast."}
-            </p>
             <dl
-              className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+              className="grid gap-3 sm:grid-cols-3"
               aria-label="Commercial headline"
             >
-              <Metric
-                label={displayLabel("Gross sales", "grossSales")}
-                value={displayValue("grossSales", display.grossSales)}
-                note={
-                  manualEnabled
-                    ? display.grossSales.note
-                    : "Travel booking value · eligible active registered bookings"
-                }
-                detailsNote={
-                  display.grossSales.manualMonths
-                    ? undefined
-                    : coverageNote(totals?.grossSales)
-                }
-              >
-                {targets("grossSales", displayActual("grossSales"))}
-              </Metric>
-              <Metric
-                label={displayLabel("Bookings", "bookingCount")}
-                value={displayValue("bookingCount", display.bookingCount)}
-                note={
-                  manualEnabled
-                    ? display.bookingCount.note
-                    : "Active registered bookings, including eligible pending; cancelled excluded"
-                }
-              >
-                {targets("bookingCount", displayActual("bookingCount"))}
-              </Metric>
-              <Metric
-                label={displayLabel("Booking gross profit", "grossProfit")}
-                value={displayValue("grossProfit", display.grossProfit)}
-                note={
-                  manualEnabled
-                    ? `${display.grossProfit.note} Not JLT income or business profit.`
-                    : "Confirmed bookings only · not JLT income or business profit"
-                }
-                detailsNote={
-                  display.grossProfit.manualMonths
-                    ? undefined
-                    : `${coverageNote(totals?.grossProfit)} Booking gross profit is not JLT retained income or business profit.`
-                }
-              >
-                {targets("grossProfit", displayActual("grossProfit"))}
-                <dl className="mt-3 border-t pt-3">
+              {(["grossSales", "bookingCount", "grossProfit"] as const).map(
+                metric => (
                   <Metric
-                    compact
-                    label="Gross margin"
-                    value={
-                      rate ? `${formatHqTargetRational(rate)}%` : "Unavailable"
-                    }
-                    note={
-                      hasManual
-                        ? "Orbit booking-level margin is not recalculated from manual totals; withheld because the headline basis differs."
-                        : completeMargin(totals)
-                          ? "Matching confirmed-booking margin"
-                          : "Matching confirmed-booking margin · incomplete coverage"
-                    }
-                    detailsNote={
-                      hasManual
-                        ? undefined
-                        : `Weighted by booking value: profit divided by sales for confirmed bookings with both figures available · ${count(totals?.weightedMargin.coveredCount)} bookings covered, not all active sales.${completeMargin(totals) ? "" : " Incomplete margin coverage; exact target comparison unavailable."}`
-                    }
-                  >
-                    {targets(
-                      "grossMarginPct",
-                      !hasManual && completeMargin(totals) ? rate : null
+                    key={metric}
+                    label={displayLabel(
+                      metric === "grossSales"
+                        ? "Gross sales"
+                        : metric === "bookingCount"
+                          ? "Bookings"
+                          : "Booking gross profit",
+                      metric
                     )}
+                    value={displayValue(metric, display[metric])}
+                    note={`${display[metric].manualMonths ? display[metric].note.split(" · ")[0] : "Orbit"} · ${display[metric].manualMonths ? (display[metric].complete ? "recorded" : "incomplete basis") : metric === "grossProfit" ? "Confirmed bookings only" : metric === "bookingCount" ? "Active bookings" : "Booking value"}${!display[metric].complete && metric !== "bookingCount" ? " · missing amounts are not zero" : ""}`}
+                  >
+                    {targets(metric, displayActual(metric))}
                   </Metric>
-                </dl>
-              </Metric>
-              <Metric
-                label="Agents assigned to active bookings"
-                value={count(
-                  report ? data?.provisionalActiveBookingOwnerCount : null
-                )}
-                note={
-                  manualEnabled
-                    ? "Orbit · provisional current owners · not verified sellers; no manual totals assigned to agents"
-                    : "Provisional current owners · not verified sellers"
-                }
-                detailsNote="Provisional count of current booking owners, not verified original sellers. Each agent is counted once."
-              >
-                {targets(
-                  "bookingAgents",
-                  report ? data?.provisionalActiveBookingOwnerCount : null
-                )}
-              </Metric>
+                )
+              )}
             </dl>
             <dl
-              className="mt-4 border-t pt-3"
+              className="mt-4 grid gap-4 border-t pt-4 sm:grid-cols-2"
               aria-label="Commercial supporting driver"
             >
               <Metric
@@ -978,116 +815,129 @@ export function HqBusinessOverview({
                 label="Average booking value"
                 value={hqOverviewMoney(abv)}
                 note={
-                  manualEnabled && !hasManual ? `Orbit · ${abvNote}` : abvNote
+                  abv !== null
+                    ? `${hasManual ? "Manual 2026" : "Orbit"} · same-period sales / bookings`
+                    : "Unavailable · sales and booking basis must match. See Data details."
                 }
               >
                 {targets("averageBookingValue", abv)}
               </Metric>
+              <Metric
+                compact
+                label="Gross margin"
+                value={
+                  rate ? `${formatHqTargetRational(rate)}%` : "Unavailable"
+                }
+                note={
+                  hasManual
+                    ? "Unavailable · manual and Orbit basis differ. See Data details."
+                    : completeMargin(totals)
+                      ? "Orbit · matching confirmed-booking margin"
+                      : "Orbit · incomplete margin coverage. See Data details."
+                }
+              >
+                {targets(
+                  "grossMarginPct",
+                  !hasManual && completeMargin(totals) ? rate : null
+                )}
+              </Metric>
             </dl>
             <details
-              className="mt-5"
-              data-overview-detail="Monthly commercial trend"
+              className="mt-5 border-t pt-3 text-xs text-muted-foreground"
+              aria-label="Data details"
             >
-              <summary className="cursor-pointer rounded text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
-                Monthly commercial detail
+              <summary className="cursor-pointer rounded font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+                Data details
               </summary>
-              <div className="mt-5 overflow-x-auto">
-                <table className="w-full min-w-[520px] text-left text-sm">
-                  <caption className="mb-3 text-left font-medium">
-                    Monthly commercial trend ·{" "}
-                    {manualEnabled
-                      ? "Manual 2026 where entered; Orbit fallback labelled per cell. Missing values are not zero."
-                      : "available amounts only; incomplete coverage means partial totals"}
-                  </caption>
-                  <thead className="border-b text-xs text-muted-foreground">
-                    <tr>
-                      <th className="p-2" scope="col">
-                        Month
-                      </th>
-                      <th className="p-2" scope="col">
-                        Gross sales
-                      </th>
-                      <th className="p-2" scope="col">
-                        Booking gross profit
-                      </th>
-                      <th className="p-2" scope="col">
-                        Bookings
-                      </th>
-                      <th className="p-2" scope="col">
-                        Sales target
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {monthlyRows.map(row => (
-                      <tr className="border-b last:border-0" key={row.month}>
-                        <th scope="row" className="p-2 font-normal">
-                          {new Date(
-                            Date.UTC(year, row.month - 1, 1)
-                          ).toLocaleString("en-GB", {
-                            month: "short",
-                            timeZone: "UTC",
-                          })}
-                        </th>
-                        <td className="p-2 tabular-nums">
-                          {displayValue(
-                            "grossSales",
-                            recordedCell("grossSales", row.manual, row.totals)
-                          )}
-                          <span className="block text-xs text-muted-foreground">
-                            {manualEnabled
-                              ? recordedCell(
-                                  "grossSales",
-                                  row.manual,
-                                  row.totals
-                                ).note
-                              : coverageNote(row.totals?.grossSales)}
-                          </span>
-                        </td>
-                        <td className="p-2 tabular-nums">
-                          {displayValue(
-                            "grossProfit",
-                            recordedCell("grossProfit", row.manual, row.totals)
-                          )}
-                          <span className="block text-xs text-muted-foreground">
-                            {manualEnabled
-                              ? recordedCell(
-                                  "grossProfit",
-                                  row.manual,
-                                  row.totals
-                                ).note
-                              : coverageNote(row.totals?.grossProfit)}
-                          </span>
-                        </td>
-                        <td className="p-2 tabular-nums">
-                          {displayValue(
-                            "bookingCount",
-                            recordedCell("bookingCount", row.manual, row.totals)
-                          )}
-                          {manualEnabled && (
-                            <span className="block text-xs text-muted-foreground">
-                              {
-                                recordedCell(
-                                  "bookingCount",
-                                  row.manual,
-                                  row.totals
-                                ).note
-                              }
-                            </span>
-                          )}
-                        </td>
-                        <td className="p-2 tabular-nums">
-                          {selectedPlan?.months[row.month - 1]?.grossSales ==
-                          null
-                            ? "Unset"
-                            : hqOverviewMoney(
-                                selectedPlan.months[row.month - 1].grossSales
-                              )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="mt-3 space-y-3">
+                {manualEnabled && (
+                  <p aria-label="2026 display basis">
+                    Your saved 2026 figures are used where entered. Other values
+                    come from Orbit. Underlying booking records are unchanged.
+                    Manual entries are recorded figures, not Orbit-verified
+                    financial coverage.
+                  </p>
+                )}
+                {report && (
+                  <div className="space-y-2" aria-label="Orbit source details">
+                    {manualEnabled && (
+                      <p>
+                        Orbit source metadata only — does not verify Manual 2026
+                        entries. Update notices apply only to Orbit figures.
+                      </p>
+                    )}
+                    <p className="mt-2">
+                      Last Orbit update: {stamp(lastOrbitUpdate)} ·{" "}
+                      {hqOverviewSourceAge(report.sourceAgeSeconds)} ·{" "}
+                      {hasOrbitObservation
+                        ? "Latest source observation"
+                        : "Source publication"}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Orbit publication: {stamp(report.publishedAt)} · source
+                      observations:{" "}
+                      {stamp(report.sourceObservationWindow?.from)} to{" "}
+                      {stamp(report.sourceObservationWindow?.to)}. Portal
+                      sections update separately.
+                    </p>
+                    <p>
+                      Selected-period pending:{" "}
+                      {count(report.cohorts.pendingCount)} · cancelled:{" "}
+                      {count(report.cohorts.cancelledCount)} · exceptions:{" "}
+                      {count(report.cohorts.exceptionCount)}. Eligible
+                      registered pending bookings are also included in the
+                      active booking count; do not add them again.
+                    </p>
+                  </div>
+                )}
+                <p aria-label="Target progress basis">
+                  {targetProgress}
+                  {hasManual &&
+                    " Targets use each metric's labelled manual/Orbit display basis, not verified manual financial coverage."}
+                </p>
+                <p>
+                  {hasManual
+                    ? "Recorded results for the selected calendar period; manual coverage is labelled per metric. Orbit source cutoff applies only to Orbit figures — not an elapsed-to-date report or forecast."
+                    : "Recorded results for the full selected calendar period at the source cutoff — not an elapsed-to-date report or forecast."}
+                </p>
+                <div
+                  aria-label="Financial definitions and coverage"
+                  className="space-y-2"
+                >
+                  <p>Gross sales: {display.grossSales.note}</p>
+                  <p>Bookings: {display.bookingCount.note}</p>
+                  <p>
+                    Booking gross profit: {display.grossProfit.note} Booking
+                    gross profit is not JLT retained income or business profit.
+                  </p>
+                  <p>
+                    Some bookings have missing or estimated financial data in
+                    the Orbit feed. Totals include only available amounts;
+                    missing amounts are not treated as £0. Sales cover eligible
+                    active bookings; profit covers eligible confirmed bookings
+                    only.
+                  </p>
+                  <p>Average booking value: {abvNote}</p>
+                  <p>
+                    Gross margin:{" "}
+                    {hasManual
+                      ? "Orbit booking-level margin is not recalculated from manual totals; withheld because the headline basis differs."
+                      : `Weighted by booking value: profit divided by sales for confirmed bookings with both figures available · ${count(totals?.weightedMargin.coveredCount)} bookings covered, not all active sales.${completeMargin(totals) ? "" : " Incomplete margin coverage; exact target comparison unavailable."}`}
+                  </p>
+                </div>
+                <div
+                  aria-label="Monthly financial coverage"
+                  className="space-y-1"
+                >
+                  {monthlyRows.map(row => (
+                    <p key={row.month}>
+                      Month {row.month} · Sales:{" "}
+                      {recordedCell("grossSales", row.manual, row.totals).note}{" "}
+                      · Profit:{" "}
+                      {recordedCell("grossProfit", row.manual, row.totals).note}
+                    </p>
+                  ))}
+                </div>
               </div>
             </details>
           </>
@@ -1110,7 +960,7 @@ export function HqBusinessOverview({
           )}
           <details>
             <summary className="cursor-pointer rounded font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
-              Saved targets and definitions
+              Reporting limits
             </summary>
             <p className="mt-2 text-xs text-muted-foreground">
               {targetsLoading
@@ -1139,6 +989,29 @@ export function HqBusinessOverview({
               provisional owners or memberships. No replacement count is
               inferred.
             </p>
+            <dl className="mt-4">
+              <Metric
+                label="Agents assigned to active bookings"
+                value={count(
+                  report && !manualBlocked
+                    ? data?.provisionalActiveBookingOwnerCount
+                    : null
+                )}
+                note={
+                  manualEnabled
+                    ? "Orbit · provisional current owners · not verified sellers; no manual totals assigned to agents"
+                    : "Provisional current owners · not verified sellers"
+                }
+                detailsNote="Provisional count of current booking owners, not verified original sellers. Each agent is counted once."
+              >
+                {targets(
+                  "bookingAgents",
+                  report && !manualBlocked
+                    ? data?.provisionalActiveBookingOwnerCount
+                    : null
+                )}
+              </Metric>
+            </dl>
             {targets("activeAgents")}
           </details>
           {onCompare && (
@@ -1196,7 +1069,6 @@ export function HqBusinessOverview({
           </div>
         )}
       </Section>
-      {commercialInsights}
       <HqNeedsAttention
         input={{
           year,
@@ -1213,18 +1085,117 @@ export function HqBusinessOverview({
         onRetry={onRefresh}
         isRefreshing={isRefreshing}
       />
+      {commercialInsights}
+      {!manualBlocked && (report || hasManual) && (
+        <details
+          className="min-w-0 rounded-xl border border-border bg-card p-5"
+          data-overview-detail="Monthly commercial trend"
+        >
+          <summary className="cursor-pointer rounded text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+            Monthly commercial detail
+          </summary>
+          <div className="mt-5 overflow-x-auto">
+            <table className="w-full min-w-[520px] text-left text-sm">
+              <caption className="mb-3 text-left font-medium">
+                Monthly commercial trend ·{" "}
+                {manualEnabled
+                  ? "Manual 2026 where entered; Orbit fallback labelled per cell. Missing values are not zero."
+                  : "available amounts only; incomplete coverage means partial totals"}
+              </caption>
+              <thead className="border-b text-xs text-muted-foreground">
+                <tr>
+                  <th className="p-2" scope="col">
+                    Month
+                  </th>
+                  <th className="p-2" scope="col">
+                    Gross sales
+                  </th>
+                  <th className="p-2" scope="col">
+                    Booking gross profit
+                  </th>
+                  <th className="p-2" scope="col">
+                    Bookings
+                  </th>
+                  <th className="p-2" scope="col">
+                    Sales target
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {monthlyRows.map(row => (
+                  <tr className="border-b last:border-0" key={row.month}>
+                    <th scope="row" className="p-2 font-normal">
+                      {new Date(
+                        Date.UTC(year, row.month - 1, 1)
+                      ).toLocaleString("en-GB", {
+                        month: "short",
+                        timeZone: "UTC",
+                      })}
+                    </th>
+                    <td className="p-2 tabular-nums">
+                      {displayValue(
+                        "grossSales",
+                        recordedCell("grossSales", row.manual, row.totals)
+                      )}
+                      <span className="block text-xs text-muted-foreground">
+                        {recordedCell("grossSales", row.manual, row.totals)
+                          .manualMonths
+                          ? recordedCell("grossSales", row.manual, row.totals)
+                              .note
+                          : "Orbit"}
+                        {!recordedCell("grossSales", row.manual, row.totals)
+                          .complete && " · partial total"}
+                      </span>
+                    </td>
+                    <td className="p-2 tabular-nums">
+                      {displayValue(
+                        "grossProfit",
+                        recordedCell("grossProfit", row.manual, row.totals)
+                      )}
+                      <span className="block text-xs text-muted-foreground">
+                        {recordedCell("grossProfit", row.manual, row.totals)
+                          .manualMonths
+                          ? recordedCell("grossProfit", row.manual, row.totals)
+                              .note
+                          : "Orbit"}
+                        {!recordedCell("grossProfit", row.manual, row.totals)
+                          .complete && " · partial total"}
+                      </span>
+                    </td>
+                    <td className="p-2 tabular-nums">
+                      {displayValue(
+                        "bookingCount",
+                        recordedCell("bookingCount", row.manual, row.totals)
+                      )}
+                      <span className="block text-xs text-muted-foreground">
+                        {recordedCell("bookingCount", row.manual, row.totals)
+                          .manualMonths
+                          ? recordedCell("bookingCount", row.manual, row.totals)
+                              .note
+                          : "Orbit"}
+                      </span>
+                    </td>
+                    <td className="p-2 tabular-nums">
+                      {selectedPlan?.months[row.month - 1]?.grossSales == null
+                        ? "Unset"
+                        : hqOverviewMoney(
+                            selectedPlan.months[row.month - 1].grossSales
+                          )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
       <h2 className="text-xl font-semibold">Explore the detail</h2>
       {unavailableSupporting.length > 0 && (
         <p role="status" className="text-sm text-amber-800 dark:text-amber-300">
-          Supporting summaries have loading or unavailable sections:{" "}
-          {unavailableSupporting.join(", ")}. Open the sections for details;
-          missing values are not zero.
+          Summaries unavailable or loading: {unavailableSupporting.join(", ")}.
+          Open a section for details.
         </p>
       )}
-      <p className="text-sm text-muted-foreground">
-        Period results and current positions are labelled separately. Open a
-        section to review all supporting figures.
-      </p>
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <Section
           title="Money and membership"
@@ -1625,10 +1596,6 @@ export function HqBusinessOverview({
           )}
         </ul>
       </Section>
-      <p className="text-xs text-muted-foreground">
-        Portal sections update separately. Current positions and selected-period
-        activity are shown separately.
-      </p>
     </div>
   );
 }

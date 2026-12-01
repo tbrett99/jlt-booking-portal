@@ -34,6 +34,65 @@ afterEach(async () => {
   await dom.destroy();
 });
 describe("regular update saved-intent panel", () => {
+  it("keeps setup explanations and mutation controls in one closed disclosure", async () => {
+    await render();
+    const details = document.querySelector(
+      "details[data-update-details]"
+    ) as HTMLDetailsElement;
+    expect(details).not.toBeNull();
+    expect(details.open).toBe(false);
+    expect(details.querySelector("summary")?.textContent?.trim()).toBe(
+      "Update settings and details"
+    );
+    expect(details.contains(dom.button("Start regular updates"))).toBe(true);
+    expect(details.contains(dom.button("Pause regular updates"))).toBe(true);
+    expect(details.contains(dom.button("Refresh update status"))).toBe(false);
+    expect(details.textContent).toContain(
+      "HQ_REGULAR_BACKGROUND_SYNC_ENABLED=true"
+    );
+    expect(props.onStart).not.toHaveBeenCalled();
+    expect(props.onPause).not.toHaveBeenCalled();
+  });
+  it("keeps a stopped-update warning visible outside the collapsed technical details", async () => {
+    await render({
+      data: {
+        ...props.data!,
+        enabledByConfiguration: true,
+        configured: true,
+        enabled: true,
+        lastOutcome: "needs_attention",
+      },
+    });
+    const alert = document.querySelector('[role="alert"]')!;
+    expect(alert.textContent).toContain("Updates could not finish");
+    expect(alert.textContent).toContain(
+      "last verified complete figures remain available"
+    );
+    expect(alert.closest("details")).toBeNull();
+    expect(
+      (
+        document.querySelector(
+          "details[data-update-details]"
+        ) as HTMLDetailsElement
+      ).open
+    ).toBe(false);
+    expect(props.onStart).not.toHaveBeenCalled();
+    expect(props.onPause).not.toHaveBeenCalled();
+  });
+  it("expanding update details does not invoke a worker or change update settings", async () => {
+    await render();
+    const details = document.querySelector(
+      "details[data-update-details]"
+    ) as HTMLDetailsElement;
+    await React.act(async () => {
+      details.open = true;
+      details.dispatchEvent(new Event("toggle"));
+    });
+    expect(details.open).toBe(true);
+    expect(props.onStart).not.toHaveBeenCalled();
+    expect(props.onPause).not.toHaveBeenCalled();
+    expect(props.onRefresh).not.toHaveBeenCalled();
+  });
   it("is honestly default-off and never auto-starts", async () => {
     await render();
     expect(dom.text()).toContain(

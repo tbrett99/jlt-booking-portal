@@ -89,6 +89,16 @@ function commercialCard(label: string) {
     node.textContent?.startsWith(label)
   )!.parentElement!;
 }
+function dataDetails() {
+  return dom.container.querySelector<HTMLDetailsElement>(
+    'details[aria-label="Data details"]'
+  )!;
+}
+function financialDetails() {
+  return dom.container.querySelector(
+    '[aria-label="Financial definitions and coverage"]'
+  )!;
+}
 function juneOverview() {
   const overview = testOverview(2026, 6);
   overview.report!.totals.grossSales = testCoverage("1276906.46");
@@ -211,10 +221,10 @@ describe("recorded manual 2026 overview", () => {
     const sales = commercialCard("Gross sales");
     expect(sales.querySelector("dd")!.textContent).toBe("£2,419,634.69");
     expect(sales.textContent).toContain("Manual 2026 + Orbit");
-    expect(sales.textContent).toContain(
+    expect(financialDetails().textContent).toContain(
       "1 entered month; 11 complete Orbit months"
     );
-    expect(sales.textContent).toContain("Each month counted once");
+    expect(financialDetails().textContent).toContain("Each month counted once");
     expect(sales.textContent).not.toContain("partial total");
     expect(
       commercialCard("Booking gross profit").querySelector("dd")!.textContent
@@ -245,19 +255,19 @@ describe("recorded manual 2026 overview", () => {
     expect(commercialCard("Gross sales").querySelector("dd")!.textContent).toBe(
       "£10,000.12"
     );
-    expect(commercialCard("Gross sales").textContent).toContain(
+    expect(financialDetails().textContent).toContain(
       "2 entered months; 10 complete Orbit months"
     );
     expect(
       commercialCard("Booking gross profit").querySelector("dd")!.textContent
     ).toBe("£1,099.99");
-    expect(commercialCard("Booking gross profit").textContent).toContain(
+    expect(financialDetails().textContent).toContain(
       "1 entered month; 11 complete Orbit months"
     );
     expect(commercialCard("Bookings").querySelector("dd")!.textContent).toBe(
       "22"
     );
-    expect(commercialCard("Bookings").textContent).toContain(
+    expect(financialDetails().textContent).toContain(
       "1 entered month; 11 complete Orbit months"
     );
     expect(data).toEqual(original);
@@ -305,7 +315,9 @@ describe("recorded manual 2026 overview", () => {
       const sales = commercialCard("Gross sales");
       expect(sales.querySelector("dd")!.textContent).toBe("£2,418,634.68");
       expect(sales.textContent).toContain("partial total");
-      expect(sales.textContent).toContain("1 month unavailable or incomplete");
+      expect(financialDetails().textContent).toContain(
+        "1 month unavailable or incomplete"
+      );
       expect(sales.textContent).toContain(
         "Exact target comparison unavailable"
       );
@@ -390,6 +402,9 @@ describe("recorded manual 2026 overview", () => {
       expect(dom.text()).not.toContain("£1,276,906.46");
       expect(dom.text()).not.toContain("£2,408,634.58");
       expect(dom.text()).not.toContain("SECRET MANUAL TOKEN");
+      expect(
+        commercialCard("Agents assigned").querySelector("dd")!.textContent
+      ).toBe("Unavailable");
       expect(dom.text()).toContain("Independent manual editor");
       expect(dom.text()).toContain("Active memberships123");
     }
@@ -450,7 +465,7 @@ describe("recorded manual 2026 overview", () => {
     expect(
       commercialCard("Gross margin").querySelector("dd")!.textContent
     ).toBe("Unavailable");
-    expect(commercialCard("Gross margin").textContent).toContain(
+    expect(financialDetails().textContent).toContain(
       "Orbit booking-level margin is not recalculated from manual totals"
     );
     expect(commercialCard("Gross margin").textContent).not.toContain(
@@ -459,7 +474,7 @@ describe("recorded manual 2026 overview", () => {
     expect(
       commercialCard("Average booking value").querySelector("dd")!.textContent
     ).toBe("Unavailable");
-    expect(commercialCard("Average booking value").textContent).toContain(
+    expect(financialDetails().textContent).toContain(
       "No mixed manual/Orbit average"
     );
   });
@@ -517,9 +532,7 @@ describe("recorded manual 2026 overview", () => {
     expect(commercialCard("Gross sales").textContent).toContain(
       "-0.01 vs target"
     );
-    expect(commercialCard("Gross sales").textContent).toContain(
-      "recorded provisional"
-    );
+    expect(financialDetails().textContent).toContain("recorded provisional");
     const basis = dom.container.querySelector(
       '[aria-label="2026 display basis"]'
     )!;
@@ -553,9 +566,9 @@ describe("recorded manual 2026 overview", () => {
     const sales = commercialCard("Gross sales");
     expect(sales.querySelector("dt")!.textContent).toContain("partial total");
     expect(sales.querySelector("dd")!.textContent).toBe("£2,408,634.58");
-    expect(sales.textContent).toContain("recorded provisional");
-    expect(sales.textContent).toContain("coverage unknown");
-    expect(sales.textContent).toContain("definition unknown");
+    expect(financialDetails().textContent).toContain("recorded provisional");
+    expect(financialDetails().textContent).toContain("coverage unknown");
+    expect(financialDetails().textContent).toContain("definition unknown");
     expect(sales.textContent).toContain("Exact target comparison unavailable");
     expect(sales.textContent).not.toContain("vs target");
     expect(baseline).toEqual(original);
@@ -608,8 +621,11 @@ describe("recorded manual 2026 overview", () => {
     const source = dom.container.querySelector(
       '[aria-label="Commercial source freshness"]'
     )!;
-    expect(source.textContent).toContain("Orbit source metadata only");
-    expect(source.textContent).toContain("does not verify Manual 2026 entries");
+    expect(dataDetails().textContent).toContain("Orbit source metadata only");
+    expect(dataDetails().textContent).toContain(
+      "does not verify Manual 2026 entries"
+    );
+    expect(source.textContent).toContain("Manual 2026 entries are separate");
     expect(source.textContent).toContain("Orbit data is out of date");
     expect(source.textContent).toContain("The latest update needs attention");
     expect(source.textContent).toContain("24 November 2026 at 18:00 (London)");
@@ -619,6 +635,105 @@ describe("recorded manual 2026 overview", () => {
   });
 });
 describe("owner business overview", () => {
+  it("uses one closed Data details disclosure instead of repeating financial explanations on cards", async () => {
+    await render();
+    expect(
+      dom.container.querySelectorAll('details[aria-label="Data details"]')
+    ).toHaveLength(1);
+    expect(dataDetails().open).toBe(false);
+    expect(dataDetails().querySelector("summary")!.textContent).toBe(
+      "Data details"
+    );
+    expect(financialDetails().closest("details")).toBe(dataDetails());
+    expect(dataDetails().textContent).toContain("source observations");
+    const headline = dom.container.querySelector(
+      '[aria-label="Commercial headline"]'
+    )!;
+    expect(headline.children).toHaveLength(3);
+    expect(headline.querySelectorAll("details")).toHaveLength(0);
+    expect(headline.textContent).not.toContain("Financial data available");
+    const limits = [...dom.container.querySelectorAll("details")].find(
+      node => node.querySelector("summary")?.textContent === "Reporting limits"
+    )!;
+    expect(limits.open).toBe(false);
+    expect(limits.textContent).toContain("does not include quote activity");
+    expect(headline.textContent).not.toContain("quote activity");
+  });
+  it("keeps a dated stale warning and incomplete amount consequences outside every closed disclosure", async () => {
+    props.data!.report!.stale = true;
+    props.data!.updateState = "attention";
+    props.data!.report!.sourceObservationWindow = {
+      from: "2026-11-24T17:00:00Z",
+      to: "2026-11-24T18:00:00Z",
+    };
+    props.data!.report!.totals.grossSales.missingCount = 1;
+    await render();
+    const strip = dom.container.querySelector(
+      '[aria-label="Commercial source freshness"]'
+    )!;
+    expect(strip.closest("details")).toBeNull();
+    expect(strip.querySelectorAll("p")).toHaveLength(2);
+    expect(strip.textContent).toContain("24 November 2026 at 18:00 (London)");
+    expect(strip.textContent).toContain("needs attention");
+    expect(strip.textContent).toContain("out of date");
+    expect(
+      commercialCard("Gross sales").querySelector("dt")!.textContent
+    ).toContain("partial total");
+    expect(commercialCard("Gross sales").textContent).toContain(
+      "missing amounts are not zero"
+    );
+    expect(
+      dom.container
+        .querySelector('[aria-label="Partial financial totals"]')!
+        .closest("details")
+    ).toBeNull();
+  });
+  it("keeps per-cell manual and Orbit sources readable and places attention before trend detail", async () => {
+    await render({
+      month: 6,
+      data: juneOverview(),
+      manualBaseline: manualBaseline(),
+      commercialInsights: React.createElement(
+        "div",
+        { "data-manual-editor": true },
+        "Manual editor"
+      ),
+    });
+    const headline = dom.container.querySelector(
+      '[aria-label="Commercial headline"]'
+    )!;
+    expect(commercialCard("Gross sales").querySelector("dd")!.textContent).toBe(
+      "£2,408,634.58"
+    );
+    expect(commercialCard("Gross sales").textContent).toContain("Manual 2026");
+    expect(commercialCard("Bookings").textContent).toContain("Orbit");
+    const attention = dom.container.querySelector(
+      '[aria-label="Needs attention"]'
+    )!;
+    const trend = dom.container.querySelector(
+      '[data-overview-detail="Monthly commercial trend"]'
+    )!;
+    expect(
+      headline.compareDocumentPosition(attention) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      attention.compareDocumentPosition(trend) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      attention.compareDocumentPosition(
+        dom.container.querySelector("[data-manual-editor]")!
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    const row = trend.querySelector("tbody tr")!;
+    expect(row.children[1].textContent).toContain("Manual 2026");
+    expect(row.children[2].textContent).toContain("Orbit");
+    expect(row.textContent).not.toContain("Financial data available");
+    expect(trend.closest("details")).toBe(trend);
+    expect((trend as HTMLDetailsElement).open).toBe(false);
+  });
+
   it("puts the commercial headline before current risks and supporting disclosures", async () => {
     await render();
     const headings = [...dom.container.querySelectorAll("h2")].map(
@@ -632,8 +747,8 @@ describe("owner business overview", () => {
     const headline = dom.container.querySelector(
       '[aria-label="Commercial headline"]'
     )!;
-    expect(headline.children).toHaveLength(4);
-    expect(headline.textContent).toContain("Provisional current owners");
+    expect(headline.children).toHaveLength(3);
+    expect(headline.textContent).not.toContain("Provisional current owners");
     expect(headline.textContent).toContain("Confirmed bookings only");
     expect(
       [...dom.container.querySelectorAll("dt")].some(
@@ -694,9 +809,10 @@ describe("owner business overview", () => {
       '[aria-label="Commercial source freshness"]'
     )!;
     expect(trust.querySelector("p")!.textContent).toContain(
-      "Source observed as of: 1 December 2026 at 09:30 (London)"
+      "Orbit source as of: 1 December 2026 at 09:30 (London)"
     );
-    expect(trust.querySelector("details")!.open).toBe(false);
+    expect(dataDetails().open).toBe(false);
+    expect(trust.querySelector("details")).toBeNull();
     expect(
       [...trust.children]
         .filter(node => node.tagName === "P")
@@ -710,7 +826,10 @@ describe("owner business overview", () => {
     expect(warning.textContent).toContain(
       "cannot assess target progress reliably"
     );
-    expect(warning.querySelector("details")!.open).toBe(false);
+    expect(warning.querySelector("details")).toBeNull();
+    expect(dataDetails().textContent).toContain(
+      "missing or estimated financial data"
+    );
   });
   it.each([
     [
@@ -774,7 +893,7 @@ describe("owner business overview", () => {
       '[aria-label="Commercial headline"]'
     )!;
     expect(commercial.textContent).toContain("-0.01 vs target");
-    expect(commercial.textContent).toContain(
+    expect(commercialCard("Gross margin").textContent).toContain(
       "-1.00 percentage points vs target"
     );
     expect(
@@ -815,17 +934,32 @@ describe("owner business overview", () => {
     props.data!.updateState = "updating";
     await render();
     expect(dom.text()).toContain(
-      "An update is being prepared. These figures are from the last complete, verified publication."
+      "An update is being prepared. Showing the last verified publication."
     );
     expect(dom.text()).toContain("£1,000.00");
     expect(dom.text()).toContain("Last Orbit update:");
+  });
+  it("retains both progress and stale-source warnings in the same visible strip", async () => {
+    props.data!.updateState = "updating";
+    props.data!.report!.stale = true;
+    await render();
+    const source = dom.container.querySelector(
+      '[aria-label="Commercial source freshness"]'
+    )!;
+    expect(source.textContent).toContain("An update is being prepared.");
+    expect(source.textContent).toContain("Orbit data is out of date.");
+    expect(source.closest("details")).toBeNull();
+    expect(dom.text()).toContain("£1,000.00");
+    expect(dom.text()).not.toContain(
+      "Orbit data is within its expected update window."
+    );
   });
   it("labels a failed update without turning last verified values into zero or claiming freshness", async () => {
     props.data!.updateState = "attention";
     props.data!.report!.stale = true;
     await render();
     expect(dom.text()).toContain(
-      "The latest update needs attention. These figures are from the last complete, verified publication, not a successful new update."
+      "The latest update needs attention. Orbit data is out of date. Showing the last verified publication."
     );
     expect(dom.text()).toContain("£1,000.00");
     expect(dom.text()).toContain("Orbit data is out of date.");
@@ -836,7 +970,7 @@ describe("owner business overview", () => {
     await render();
     expect(dom.text()).toContain("£1,000.00");
     expect(dom.text()).toContain(
-      "The latest update needs attention; current source freshness has not been verified."
+      "The latest update needs attention. Current source freshness has not been verified."
     );
     expect(dom.text()).not.toContain(
       "Orbit data is within its expected update window."
@@ -931,7 +1065,8 @@ describe("owner business overview", () => {
     const metric = [...document.querySelectorAll("dt")].find(
       node => node.textContent === "Gross margin"
     )!.parentElement!;
-    expect(metric.textContent).toContain(
+    expect(metric.textContent).toContain("incomplete margin coverage");
+    expect(financialDetails().textContent).toContain(
       "Incomplete margin coverage; exact target comparison unavailable"
     );
   });
@@ -1140,10 +1275,10 @@ describe("owner business overview", () => {
       node => node.textContent === "Gross margin"
     )!.parentElement!;
     expect(card.querySelector("dd")!.textContent).toBe("20.00%");
-    expect(card.textContent).toContain(
+    expect(financialDetails().textContent).toContain(
       "confirmed bookings with both figures available"
     );
-    expect(card.textContent).toContain(
+    expect(financialDetails().textContent).toContain(
       "2 bookings covered, not all active sales"
     );
   });
@@ -1199,16 +1334,16 @@ describe("owner business overview", () => {
       )!.parentElement!;
     const sales = card("Gross sales · partial total");
     expect(sales.querySelector("dd")?.textContent).toBe("£13,939,555.12");
-    expect(sales.textContent).toContain(
+    expect(financialDetails().textContent).toContain(
       "Financial data available for 3,606 of 5,598 eligible bookings · 1,992 missing"
     );
     expect(sales.textContent).toContain("Exact target comparison unavailable");
     const profit = card("Booking gross profit · partial total");
     expect(profit.querySelector("dd")?.textContent).toBe("£1,054,724.93");
-    expect(profit.textContent).toContain(
+    expect(financialDetails().textContent).toContain(
       "Financial data available for 3,213 of 5,469 eligible bookings · 2,256 missing"
     );
-    expect(profit.textContent).toContain("not JLT retained income");
+    expect(financialDetails().textContent).toContain("not JLT retained income");
     expect(dom.text()).toContain(
       "Partial financial totals — not full sales or profit"
     );
@@ -1218,9 +1353,15 @@ describe("owner business overview", () => {
     );
     const abv = card("Average booking value");
     expect(abv.querySelector("dd")?.textContent).toBe("Unavailable");
-    expect(abv.textContent).toContain("sales data is incomplete");
-    expect(document.querySelector("table tbody")?.textContent).toContain(
-      "3,213 of 5,469"
+    expect(financialDetails().textContent).toContain(
+      "sales data is incomplete"
+    );
+    expect(
+      dataDetails().querySelector('[aria-label="Monthly financial coverage"]')
+        ?.textContent
+    ).toContain("3,213 of 5,469");
+    expect(document.querySelector("table tbody")?.textContent).not.toContain(
+      "Financial data available"
     );
   });
   it("keeps explicit zero financial amounts and a zero average for qualifying bookings", async () => {
@@ -1258,7 +1399,9 @@ describe("owner business overview", () => {
       node => node.textContent === "Average booking value"
     )!.parentElement!;
     expect(card.querySelector("dd")?.textContent).toBe("Unavailable");
-    expect(card.textContent).toContain("No qualifying bookings in this period");
+    expect(financialDetails().textContent).toContain(
+      "No qualifying bookings in this period"
+    );
     expect(
       document.querySelector('[aria-label="Partial financial totals"]')
     ).toBeNull();
@@ -1269,7 +1412,7 @@ describe("owner business overview", () => {
       node => node.textContent === "Average booking value"
     )!.parentElement!;
     expect(card.querySelector("dd")?.textContent).toBe("£500.00");
-    expect(card.textContent).toContain(
+    expect(financialDetails().textContent).toContain(
       "Total sales divided by qualifying bookings"
     );
   });
@@ -1280,7 +1423,7 @@ describe("owner business overview", () => {
       node => node.textContent === "Average booking value"
     )!.parentElement!;
     expect(card.querySelector("dd")?.textContent).toBe("Unavailable");
-    expect(card.textContent).toContain(
+    expect(financialDetails().textContent).toContain(
       "Sales coverage and the active booking population differ"
     );
   });
@@ -1295,7 +1438,7 @@ describe("owner business overview", () => {
       node => node.textContent === "Average booking value"
     )!.parentElement!;
     expect(card.querySelector("dd")?.textContent).toBe("Unavailable");
-    expect(card.textContent).toContain(
+    expect(financialDetails().textContent).toContain(
       "Missing amounts are not treated as zero"
     );
   });
@@ -1309,8 +1452,8 @@ describe("owner business overview", () => {
     };
     props.data!.report!.sourceAgeSeconds = 345600;
     await render();
-    const freshness = document.querySelector(
-      '[aria-label="Commercial source freshness"]'
+    const freshness = dataDetails().querySelector(
+      '[aria-label="Orbit source details"]'
     )!;
     expect(freshness.textContent).toContain(
       "Last Orbit update: 24 November 2026 at 18:30 (London)"
@@ -1329,8 +1472,8 @@ describe("owner business overview", () => {
     props.data!.report!.publishedAt = "2026-11-24T18:00:09.000Z";
     props.data!.report!.sourceAgeSeconds = 3600;
     await render();
-    const freshness = document.querySelector(
-      '[aria-label="Commercial source freshness"]'
+    const freshness = dataDetails().querySelector(
+      '[aria-label="Orbit source details"]'
     )!;
     expect(freshness.textContent).toContain(
       "Last Orbit update: 24 November 2026 at 18:00 (London)"
@@ -1341,8 +1484,8 @@ describe("owner business overview", () => {
   it("does not use Portal lastPublishedAt or summaryBuiltAt when Orbit metadata is absent", async () => {
     props.data!.report!.lastPublishedAt = "2026-12-01T14:00:00.000Z";
     await render();
-    const freshness = document.querySelector(
-      '[aria-label="Commercial source freshness"]'
+    const freshness = dataDetails().querySelector(
+      '[aria-label="Orbit source details"]'
     )!;
     expect(freshness.textContent).toContain("Last Orbit update: unavailable");
     expect(freshness.textContent).toContain("Age unavailable");
@@ -1531,10 +1674,10 @@ describe("owner business overview", () => {
       n => n.textContent === "Average booking value"
     )!.parentElement!;
     expect(card.querySelector("dd")!.textContent).toBe("Unavailable");
-    expect(card.textContent).toContain(
+    expect(financialDetails().textContent).toContain(
       "Sales values available for 1 of 2 qualifying bookings; 1 missing"
     );
-    expect(card.textContent).toContain(
+    expect(financialDetails().textContent).toContain(
       "A partial sales total divided by every booking would understate the average"
     );
   });
@@ -1545,8 +1688,10 @@ describe("owner business overview", () => {
       n => n.textContent === "Average booking value"
     )!.parentElement!;
     expect(card.querySelector("dd")!.textContent).toBe("Unavailable");
-    expect(card.textContent).toContain("1 estimated sales value");
-    expect(card.textContent).toContain("Verified full-period average withheld");
+    expect(financialDetails().textContent).toContain("1 estimated sales value");
+    expect(financialDetails().textContent).toContain(
+      "Verified full-period average withheld"
+    );
   });
   it("omits developer implementation disclaimers without exposing raw booking or provider data", async () => {
     await render();
