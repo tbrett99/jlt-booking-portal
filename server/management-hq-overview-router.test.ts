@@ -1128,7 +1128,11 @@ describe("positive independently protected overview wiring", () => {
       },
     });
     expect(m.overviewFactory).toHaveBeenCalledOnce();
-    expect(m.directory).toHaveBeenCalledWith(m.db);
+    expect(m.directory).toHaveBeenCalledWith(
+      m.db,
+      undefined,
+      m.liveReport.mock.calls[0][3]
+    );
     expect(m.liveReport).toHaveBeenCalledOnce();
     expect(m.engineReport).toHaveBeenCalledOnce();
     expect(m.liveReport.mock.calls[0][3]).toBeTypeOf("function");

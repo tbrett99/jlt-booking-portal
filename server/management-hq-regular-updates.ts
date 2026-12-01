@@ -608,19 +608,9 @@ export function createHqRegularUpdatesController(
         const store: HqLiveStore = {
           readSnapshot: () => around(() => raw.readSnapshot()),
           readPublished: () => around(() => raw.readPublished()),
-          async acquire() {
-            const acquired = await around(() => raw.acquire());
-            if (acquired.status === "acquired") {
-              // Original strong fenced read cooperatively renews its own lease.
-              // No manual whole validation or extra pre-source renewal cycle.
-              existing(
-                await around(() =>
-                  raw.fencedSyncStore(acquired.lease).readSync()
-                )
-              );
-            }
-            return acquired;
-          },
+          // Native acquire still validates all saved bytes. The engine's first
+          // independent fenced read below enforces acquired-state policy once.
+          acquire: () => around(() => raw.acquire()),
           renew: lease => around(() => raw.renew(lease)),
           ...(raw.renewCooperative
             ? {
@@ -651,8 +641,16 @@ export function createHqRegularUpdatesController(
           createStore: () => store,
           controlledCatchupGuard: gate,
           controlledCatchupCpuGuard: cpuGate,
+          controlledCatchupStatusOnlyResult: true,
           createReader: c => {
-            const source = (options.createReader ?? (c => c.createReader()))(c);
+            // The service may build this inert adapter before engine.readSync().
+            // Construct the real reader only inside its first guarded method,
+            // after the acquired publication/stage policy has passed.
+            let source: ReturnType<
+              NonNullable<HqLiveServiceOptions["createReader"]>
+            >;
+            const getSource = () =>
+              (source ??= (options.createReader ?? (c => c.createReader()))(c));
             const call = <T>(work: () => Promise<T>) =>
               around(async () => {
                 try {
@@ -671,10 +669,10 @@ export function createHqRegularUpdatesController(
                 }
               });
             return {
-              status: () => call(() => source.status()),
-              capabilities: () => call(() => source.capabilities()),
+              status: () => call(() => getSource().status()),
+              capabilities: () => call(() => getSource().capabilities()),
               changes: (cursor, limit) =>
-                call(() => source.changes(cursor, limit)),
+                call(() => getSource().changes(cursor, limit)),
               bookings: async () => refuse(),
               businessMappings: async () => refuse(),
               catalogue: async () => refuse(),

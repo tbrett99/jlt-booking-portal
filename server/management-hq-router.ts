@@ -52,6 +52,14 @@ import { hqAgentGrowthInput } from "../shared/management-hq-agent-growth";
 import { readHqAgentGrowth } from "./management-hq-agent-growth";
 import { createHqGrowthMergeResolver } from "./management-hq-agent-growth-identity";
 import { withHqGrowthPublication } from "./management-hq-agent-growth-publication";
+import { hqComparisonsInput } from "../shared/management-hq-comparisons";
+import { readHqComparisons } from "./management-hq-comparisons";
+import { createHqHistoryStore } from "./management-hq-history-store";
+import {
+  hqHistoryYearSchema,
+  hqHistoryClientSaveSchema,
+  HqHistoryError,
+} from "../shared/management-hq-history";
 import {
   createHqBusinessOverviewService,
   hqOverviewPrivateBindingHash,
@@ -322,7 +330,8 @@ async function readReport(
   db: unknown,
   user: Parameters<typeof requireFreshHqSuperAdmin>[1],
   input: z.infer<typeof range>,
-  options?: HqReportOptions
+  options?: HqReportOptions,
+  serializeCsv = false
 ) {
   const start = boundary();
   if (start.mode === "disabled")
@@ -334,27 +343,76 @@ async function readReport(
       deny(
         "Management HQ live reporting is awaiting connection or read approval. Values are unavailable, not zero."
       );
-    const service = createHqLiveService({ config: start.config });
-    const before = await service.getStatus();
-    if (!before.hasPublished)
-      deny(
-        "Management HQ live reporting is awaiting a verified publication. Values are unavailable, not zero."
-      );
-    const state = await service.readPublished();
-    if (!state)
-      deny(
-        "Management HQ live reporting is awaiting a verified publication. Values are unavailable, not zero."
-      );
-    const report = await getHqLiveReport(state, db, input, undefined, options);
-    const after = await service.getStatus();
-    if (after.stateVersion !== before.stateVersion)
-      throw new Error("HQ_STATE_CHANGED");
-    const result = withHqLiveReportMetadata(report, state, after);
-    // Revalidate source binding/settings and current authority after every store/directory read.
-    assertBoundary(start);
-    await freshAuthority(db, user);
-    assertBoundary(start);
-    return { report: result, boundary: start };
+    return overviewDataAction(
+      db,
+      user,
+      async ({ pool, guard, start: bound }) => {
+        // The reporting action rechecks the boundary before opening its isolated
+        // pool. Never switch modes/bindings between admission and this strong read.
+        assertBoundary(start);
+        if (!bound.fingerprint) throw new Error("HQ_REPORT_UNAVAILABLE");
+        let settled = false;
+        const activeGuard = async () => {
+          if (settled) throw new Error("HQ_REPORT_REQUEST_SETTLED");
+          await guard();
+          if (settled) throw new Error("HQ_REPORT_REQUEST_SETTLED");
+        };
+        try {
+          const service = createHqLiveService({
+            config: bound.config,
+            controlledCatchupGuard: activeGuard,
+            createStore: config =>
+              createHqLiveStore(pool, config, {
+                cooperativeGuard: activeGuard,
+              }),
+          });
+          const reportingDb = drizzle(pool);
+          const result = await withHqGrowthPublication(
+            {
+              live: service,
+              sourceFingerprint: bound.fingerprint,
+              guard: activeGuard,
+              readAnchor: () =>
+                readHqOverviewPublicationAnchor(pool, bound.fingerprint!),
+            },
+            async (state, readGuard) => {
+              const report = await getHqLiveReport(
+                state,
+                reportingDb,
+                input,
+                readGuard,
+                options,
+                createPortalHqImplementedDirectory(
+                  reportingDb,
+                  createHqGrowthMergeResolver(pool, readGuard),
+                  readGuard
+                )
+              );
+              // CSV also settles inside the exact final publication fence; do not
+              // certify an old export if publication replacement occurs while serializing.
+              const csv = serializeCsv ? exportHqReportCsv(report) : undefined;
+              return { report, state, csv };
+            }
+          );
+          await activeGuard();
+          return {
+            report: {
+              ...withHqLiveReportMetadata(
+                result.report,
+                result.state,
+                bound.configuration
+              ),
+              publicationConsistency:
+                "validated_publication_anchor_v1" as const,
+            },
+            csv: result.csv,
+            boundary: bound,
+          };
+        } finally {
+          settled = true;
+        }
+      }
+    );
   }
   requireHqSampleEnabled();
   const stored = await createHqSampleStore<HqImplementedState>(
@@ -452,6 +510,162 @@ const regularRevision = z
   .strict();
 
 export const managementHqRouter = router({
+  comparisons: procedure
+    .input(hqComparisonsInput)
+    .query(async ({ ctx, input }) => {
+      try {
+        return await overviewDataAction(
+          ctx.hqDb,
+          ctx.user,
+          async ({ pool, guard, start }) => {
+            if (
+              start.mode !== "live" ||
+              !start.configuration.configured ||
+              !start.configuration.readEnabled ||
+              !start.fingerprint
+            )
+              deny(
+                "Management HQ live reporting is awaiting connection or read approval. Values are unavailable, not zero."
+              );
+            let settled = false;
+            const activeGuard = async () => {
+              if (settled) throw new Error("HQ_COMPARISONS_REQUEST_SETTLED");
+              await guard();
+              if (settled) throw new Error("HQ_COMPARISONS_REQUEST_SETTLED");
+            };
+            try {
+              const live = createHqLiveService({
+                config: start.config,
+                controlledCatchupGuard: activeGuard,
+                createStore: config =>
+                  createHqLiveStore(pool, config, {
+                    cooperativeGuard: activeGuard,
+                  }),
+              });
+              const db = drizzle(pool);
+              // Strong publication verification/build has no whole-read race.
+              // Individual unlocked reads retain their own bounded deadlines.
+              return await withHqGrowthPublication(
+                {
+                  live,
+                  sourceFingerprint: start.fingerprint,
+                  guard: activeGuard,
+                  readAnchor: () =>
+                    readHqOverviewPublicationAnchor(pool, start.fingerprint!),
+                },
+                async (state, readGuard) => {
+                  // Operational warning only: financial figures AND freshness
+                  // come exclusively from the one strongly validated publication.
+                  if (!live.getDashboardStatus)
+                    throw new Error("HQ_COMPARISONS_SOURCE_STATUS_UNAVAILABLE");
+                  await readGuard();
+                  const operational = await hqReadDeadline(() =>
+                    live.getDashboardStatus!()
+                  );
+                  await readGuard();
+                  if (!operational.hasPublished)
+                    throw new Error("HQ_COMPARISONS_SOURCE_STATUS_UNAVAILABLE");
+                  const attention =
+                    operational.health === "needs_attention" ||
+                    operational.health === "backoff" ||
+                    operational.stageStatus === "needs_attention" ||
+                    operational.stageStatus === "backoff";
+                  const updating =
+                    operational.stageStatus === "running" ||
+                    operational.stageStatus === "progress" ||
+                    operational.progress !== null;
+                  return readHqComparisons(input, {
+                    state,
+                    guard: readGuard,
+                    directory: memoizeHqReportDirectory(
+                      createPortalHqImplementedDirectory(
+                        db,
+                        createHqGrowthMergeResolver(pool, readGuard),
+                        readGuard
+                      ),
+                      readGuard
+                    ),
+                    source: {
+                      updateState: attention
+                        ? "attention"
+                        : updating
+                          ? "updating"
+                          : "idle",
+                      freshnessTargetSeconds:
+                        start.configuration.freshnessSeconds,
+                    },
+                  });
+                }
+              );
+            } finally {
+              settled = true;
+            }
+          }
+        );
+      } catch (error) {
+        safeError(error);
+      }
+    }),
+  historicalBaseline: procedure
+    .input(z.object({ year: hqHistoryYearSchema }).strict())
+    .query(async ({ ctx, input }) => {
+      try {
+        return await overviewDataAction(ctx.hqDb, ctx.user, ({ pool, guard }) =>
+          createHqHistoryStore(pool, { guard }).read(input.year)
+        );
+      } catch (error) {
+        safeError(error);
+      }
+    }),
+  saveHistoricalBaseline: procedure
+    .input(hqHistoryClientSaveSchema)
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await overviewDataAction(ctx.hqDb, ctx.user, ({ pool, guard }) =>
+          createHqHistoryStore(pool, { guard }).save({
+            ...input,
+            actorId: ctx.user.id,
+          })
+        );
+      } catch (error) {
+        // overviewDataAction's final guard settles first, so active authority /
+        // configuration denial takes precedence over apparent store conflicts.
+        if (
+          error instanceof HqHistoryError &&
+          error.code === "REVISION_CONFLICT"
+        )
+          throw new TRPCError({
+            code: "CONFLICT",
+            message:
+              "The saved historical baseline changed. Reload before saving again; your draft has not overwritten it.",
+          });
+        if (error instanceof HqHistoryError && error.code === "INPUT_INVALID")
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "Check monthly values, source references, coverage, definitions and save reason.",
+          });
+        safeError(error);
+      }
+    }),
+  historicalBaselineHistory: procedure
+    .input(
+      z
+        .object({
+          year: hqHistoryYearSchema,
+          page: z.number().int().min(1).max(100000).optional(),
+        })
+        .strict()
+    )
+    .query(async ({ ctx, input }) => {
+      try {
+        return await overviewDataAction(ctx.hqDb, ctx.user, ({ pool, guard }) =>
+          createHqHistoryStore(pool, { guard }).history(input.year, input.page)
+        );
+      } catch (error) {
+        safeError(error);
+      }
+    }),
   regularUpdatesStatus: procedure.input(z.void()).query(async ({ ctx }) => {
     try {
       return await regularUpdatesAction(ctx.hqDb, ctx.user, c => c.status());
@@ -1035,8 +1249,15 @@ export const managementHqRouter = router({
   }),
   exportCsv: procedure.input(range).query(async ({ ctx, input }) => {
     try {
-      const result = await readReport(ctx.hqDb, ctx.user, input);
-      const csv = exportHqReportCsv(result.report);
+      const result = await readReport(
+        ctx.hqDb,
+        ctx.user,
+        input,
+        undefined,
+        true
+      );
+      const csv =
+        "csv" in result ? result.csv! : exportHqReportCsv(result.report);
       // CSV generation is bounded but still sits inside the final authority/configuration gate.
       await freshAuthority(ctx.hqDb, ctx.user);
       assertBoundary(result.boundary);

@@ -39,6 +39,9 @@ import { readFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import * as cooperation from "./management-hq-cooperative";
 import { createHqLargeSyntheticReader } from "./management-hq-large-fixtures";
+import * as storageV2 from "./management-hq-storage-v2";
+import { canonicalHqJson, getHqReport } from "./management-hq-engine";
+import { createHqImplementedSampleDirectory } from "./management-hq-implemented-fixtures";
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 const forbiddenNetwork = vi.fn(() => {
@@ -1799,6 +1802,479 @@ describe("regular CPU-only authority handoffs", () => {
           .filter(t => t.sql.startsWith("UPDATE") && t.args[2] === SYNC)
       ).toHaveLength(0);
       expect(s.intent().version).toBe(change === "revision" ? 2 : 1);
+    }
+  );
+});
+
+describe("regular worker acquired-read and result-copy budget", () => {
+  it("reads the acquired snapshot once and selects explicit status-only engine results", async () => {
+    const s = await setup();
+    await s.controller.start(47);
+    const readSync = vi.fn();
+    const engine = vi.spyOn(ingestion, "createHqImplementedEngine");
+    const controller = s.make({
+      createStore: (pool, config, options) => {
+        const raw = createHqLiveStore(pool, config, options);
+        const fenced = raw.fencedSyncStore.bind(raw);
+        raw.fencedSyncStore = lease => {
+          const store = fenced(lease);
+          return {
+            ...store,
+            readSync: async () => {
+              readSync();
+              return store.readSync();
+            },
+          };
+        };
+        return raw;
+      },
+    });
+    expect(await controller.run()).toEqual({ status: "applied" });
+    expect(readSync).toHaveBeenCalledTimes(1);
+    expect(engine.mock.calls[0][2]).toMatchObject({ statusOnlyResult: true });
+  });
+
+  it.each(["missing", "backfill"] as const)(
+    "native acquired %s state is refused before real reader construction without stage reset",
+    async kind => {
+      const s = await setup();
+      await s.controller.start(47);
+      const before = (await s.initialStore.readSnapshot()).sync!;
+      let afterAcquire: ReturnType<typeof s.syncRows>;
+      const readSync = vi.fn();
+      const controller = s.make({
+        createStore: (pool, config, options) => {
+          const raw = createHqLiveStore(pool, config, options);
+          const acquire = raw.acquire.bind(raw);
+          raw.acquire = async () => {
+            const acquired = await acquire();
+            if (acquired.status === "acquired") {
+              if (kind === "missing") s.f.rows.delete(SYNC);
+              else {
+                const next = clone(before);
+                next.version++;
+                next.stage = {
+                  kind: "backfill",
+                  phase: "bookings",
+                  basePublishedVersion: next.published!.version,
+                  metadata: null,
+                  cursor: null,
+                  pendingResumeCursor: null,
+                  entities: clone(next.published!.entities),
+                  seqProofs: {},
+                  feedKeys: { booking: [], business: [] },
+                  catalogueKeys: { booking: [], business: [] },
+                  cursors: [],
+                  pages: 0,
+                  recordsRead: 0,
+                  lastSeq: null,
+                };
+                s.writeSync(next);
+              }
+              afterAcquire = s.syncRows();
+            }
+            return acquired;
+          };
+          const fenced = raw.fencedSyncStore.bind(raw);
+          raw.fencedSyncStore = lease => {
+            const store = fenced(lease);
+            return {
+              ...store,
+              readSync: async () => {
+                readSync();
+                return store.readSync();
+              },
+            };
+          };
+          return raw;
+        },
+      });
+      expect(await controller.run()).toEqual({
+        status: "full_backfill_required",
+        errorCode: "SOURCE_EXPIRED",
+      });
+      expect(readSync).toHaveBeenCalledTimes(1);
+      expect(s.createReader).not.toHaveBeenCalled();
+      expect(s.syncRows()).toEqual(afterAcquire!);
+      expect(s.control().stageStatus).toBe("running");
+      expect(s.control().leaseToken).not.toBeNull();
+    }
+  );
+
+  it("acquisition elapsed time only shortens controlled starts, never the original 95-second hard lease", async () => {
+    const s = await setup();
+    await s.controller.start(47);
+    const starts: number[] = [];
+    let acquisitionStart = 0;
+    const controller = s.make({
+      createStore: (pool, config, options) => {
+        const raw = createHqLiveStore(pool, config, options);
+        const acquire = raw.acquire.bind(raw);
+        raw.acquire = async () => {
+          acquisitionStart = s.f.now();
+          const acquired = await acquire();
+          if (acquired.status === "acquired") {
+            expect(acquired.lease.hardExpiresAtMs - acquisitionStart).toBe(
+              95000
+            );
+            // Simulates acquisition/COMMIT guard time after the DB grants its lease.
+            s.f.advance(20000);
+          }
+          return acquired;
+        };
+        return raw;
+      },
+      createReader: () => ({
+        ...s.reader,
+        status: async () => {
+          starts.push(s.f.now() - acquisitionStart);
+          s.f.advance(28000);
+          return s.reader.status();
+        },
+        capabilities: async () => {
+          starts.push(s.f.now() - acquisitionStart);
+          s.f.advance(28000);
+          return s.reader.capabilities();
+        },
+        changes: async (cursor, limit) => {
+          starts.push(s.f.now() - acquisitionStart);
+          return s.reader.changes(cursor, limit);
+        },
+      }),
+    });
+    expect(await controller.run()).toEqual({ status: "progress" });
+    expect(starts).toEqual([20000, 48000]);
+    expect(starts.every(start => start < 75000 && start < 95000)).toBe(true);
+    expect(s.control().lastSuccessAtMs).not.toBe(s.f.now());
+  });
+});
+
+describe("regular worker exact native V2 work evidence", () => {
+  it("removes one acquired strong read and one discarded publication copy with identical multi-page stored bytes/report", async () => {
+    // Baseline profile reintroduces only the two removed work items through the
+    // existing server-only injections. Algorithms, SQL and saved bytes stay native.
+    const runs: Array<Record<string, number | string>> = [];
+    const savedPayloads: string[] = [];
+    const finals: Array<{
+      sync: HqImplementedSyncState;
+      encoded: ReturnType<typeof encodeHqLiveV2Sync>;
+      report: string;
+    }> = [];
+    for (const legacyWork of [true, false]) {
+      const s = await setup(false);
+      vi.spyOn(performance, "now").mockReturnValue(0);
+      const base = createHqLargeSyntheticReader({
+        bookingCount: 40,
+        paddingBytes: 128,
+      });
+      expect(
+        await createHqLiveService({
+          config: s.config,
+          createStore: () => s.initialStore,
+          createReader: () => base,
+          now: s.f.now,
+        }).invoke()
+      ).toEqual({ status: "applied" });
+      s.f.advance(300000);
+      await s.controller.start(47);
+      const initial = (await s.initialStore.readSnapshot()).sync!;
+      const encoded = encodeHqLiveV2Sync(
+        initial,
+        s.config.sourceFingerprint()!
+      );
+      s.f.rows.get(SYNC)!.state = JSON.stringify(encoded.manifest);
+      for (const chunk of encoded.chunks)
+        s.f.rows.set(chunk.id, {
+          datasetId: chunk.id,
+          mode: "live",
+          ownerUserId: 0,
+          stateVersion: 1,
+          state: chunk.serialized,
+          updatedAt: new Date(s.f.now()).toISOString(),
+        });
+      const empty = await base.changes(initial.published!.resumeCursor);
+      const starts: number[] = [];
+      const started = s.f.now();
+      let fencedReads = 0,
+        constructions = 0,
+        resultRecordCopies = 0;
+      let ownedCopies = 0,
+        rootReads = 0,
+        chunkBatches = 0;
+      const decode = vi.spyOn(storageV2, "decodeHqLiveV2SyncAsync");
+      const nativeOwned = ingestion.cloneHqJsonAsync;
+      // Spy delegates to the existing implementation while charging deterministic
+      // 1ms per native full owned state copy (not a production timing claim).
+      const copySpy = vi.spyOn(ingestion, "cloneHqJsonAsync");
+      copySpy.mockImplementation(async (value, checkpoint) => {
+        ownedCopies++;
+        s.f.advance(1);
+        return nativeOwned(value, checkpoint);
+      });
+      const stringify = JSON.stringify;
+      const previousStackLimit = Error.stackTraceLimit;
+      Error.stackTraceLimit = 50;
+      const jsonSpy = vi.spyOn(JSON, "stringify").mockImplementation(((
+        value: any,
+        ...args: any[]
+      ) => {
+        if (
+          value &&
+          typeof value === "object" &&
+          Object.keys(value).length === 1
+        ) {
+          const name = Object.keys(value)[0];
+          if (/^(booking|business):/.test(name)) {
+            const stack = new Error().stack ?? "";
+            if (
+              stack.includes("cooperativeJsonCopy") &&
+              stack.includes("at yielded")
+            ) {
+              resultRecordCopies++;
+              s.f.advance(1);
+            }
+          }
+        }
+        return (stringify as any)(value, ...args);
+      }) as typeof JSON.stringify);
+      s.f.setHook((sql, args) => {
+        s.f.advance(1); // deterministic 1ms per native transactional SQL call
+        if (sql.startsWith("SELECT datasetId") && args[0] === SYNC) rootReads++;
+        if (sql.includes("datasetId IN (")) chunkBatches++;
+      });
+      const source: HqWireReader = {
+        ...base,
+        status: async () => {
+          starts.push(s.f.now() - started);
+          return base.status();
+        },
+        capabilities: async () => {
+          starts.push(s.f.now() - started);
+          return base.capabilities();
+        },
+        changes: async cursor => {
+          starts.push(s.f.now() - started);
+          const page =
+            cursor === initial.published!.resumeCursor
+              ? 0
+              : Number(cursor.slice(10));
+          const complete = page === 27;
+          const entity = Object.values(initial.published!.entities).filter(
+            record => record.entity.entityType === "booking"
+          )[page].entity;
+          return {
+            ...empty,
+            generationId: empty.generationId + 1,
+            changeUpper: empty.changeUpper + 28,
+            items: [
+              {
+                ...clone(entity),
+                revision: entity.revision + 1,
+                seq: empty.changeUpper + page + 1,
+                operation: "upsert" as const,
+              },
+            ],
+            complete,
+            nextCursor: complete ? null : `work-page-${page + 1}`,
+            resumeCursor: "offline-exact-work-checkpoint",
+          };
+        },
+      };
+      const controller = s.make({
+        createReader: () => {
+          constructions++;
+          return source;
+        },
+        createStore: (pool, config, options) => {
+          const raw = createHqLiveStore(pool, config, options);
+          const fenced = raw.fencedSyncStore.bind(raw);
+          raw.fencedSyncStore = lease => {
+            const store = fenced(lease);
+            return {
+              ...store,
+              readSync: async () => {
+                fencedReads++;
+                return store.readSync();
+              },
+            };
+          };
+          if (legacyWork) {
+            const acquire = raw.acquire.bind(raw);
+            raw.acquire = async () => {
+              const acquired = await acquire();
+              if (acquired.status === "acquired")
+                await raw.fencedSyncStore(acquired.lease).readSync();
+              return acquired;
+            };
+          }
+          return raw;
+        },
+        createService: options =>
+          createHqLiveService({
+            ...options,
+            now: s.f.now,
+            controlledCatchupStatusOnlyResult: !legacyWork,
+          }),
+      });
+      expect(await controller.run()).toEqual({ status: "progress" });
+      const first = (await s.initialStore.readSnapshot()).sync!;
+      expect(first.stage!.pages).toBe(23);
+      expect(first.stage!.recordsRead).toBe(23);
+      expect(first.published).toEqual(initial.published);
+      expect(starts).toHaveLength(25);
+      expect(starts.every(start => start < 75000 && start < 95000)).toBe(true);
+      const evidence = {
+        profile: legacyWork ? "redundant-work-profile" : "patched-regular",
+        fencedReads,
+        ownedCopies,
+        resultRecordCopies,
+        coldDecodes: decode.mock.calls.length,
+        rootReads,
+        chunkBatches,
+        sourceMethods: starts.length,
+        readerConstructions: constructions,
+        deterministicElapsedMs: s.f.now() - started,
+        savedPages: first.stage!.pages,
+        acquiredChunkBatches: Math.ceil(encoded.chunks.length / 4),
+      };
+      jsonSpy.mockRestore();
+      copySpy.mockRestore();
+      decode.mockRestore();
+      Error.stackTraceLimit = previousStackLimit;
+      s.f.setHook(null);
+      runs.push(evidence);
+      s.f.advance(60000);
+      expect(await s.make({ createReader: () => source }).run()).toEqual({
+        status: "applied",
+      });
+      const sync = (await s.initialStore.readSnapshot()).sync!;
+      const report = await getHqReport(
+        sync.published!,
+        createHqImplementedSampleDirectory(),
+        { year: 2026 }
+      );
+      finals.push({
+        sync,
+        encoded: encodeHqLiveV2Sync(sync, s.config.sourceFingerprint()!),
+        report: JSON.stringify(report),
+      });
+      savedPayloads.push(
+        JSON.stringify(
+          Array.from(s.f.rows)
+            .filter(([id]) => id !== CONTROL && id !== REGULAR)
+            .map(([id, row]) => [id, row.stateVersion, row.state])
+            .sort(([a], [b]) => String(a).localeCompare(String(b)))
+        )
+      );
+    }
+    expect(runs[0].fencedReads).toBe(2);
+    expect(runs[1].fencedReads).toBe(1);
+    expect(runs[0].resultRecordCopies).toBe(43);
+    expect(runs[1].resultRecordCopies).toBe(0);
+    expect(Number(runs[0].ownedCopies) - Number(runs[1].ownedCopies)).toBe(1);
+    expect(Number(runs[0].rootReads) - Number(runs[1].rootReads)).toBe(1);
+    expect(Number(runs[0].chunkBatches) - Number(runs[1].chunkBatches)).toBe(
+      runs[0].acquiredChunkBatches
+    );
+    expect(canonicalHqJson(finals[1].sync)).toBe(
+      canonicalHqJson(finals[0].sync)
+    );
+    expect(JSON.stringify(finals[1].encoded.manifest)).toBe(
+      JSON.stringify(finals[0].encoded.manifest)
+    );
+    expect(finals[1].encoded.chunks).toEqual(finals[0].encoded.chunks);
+    expect(finals[1].report).toBe(finals[0].report);
+    expect(savedPayloads[1]).toBe(savedPayloads[0]);
+    console.info("regular exact V2 work evidence", JSON.stringify(runs));
+  });
+});
+
+describe("regular worker applied-result ownership", () => {
+  it.each([false, true])(
+    "native applied tail status-only=%s skips only the discarded result publication copy",
+    async statusOnly => {
+      const s = await setup();
+      await s.controller.start(47);
+      let publicationCommitted = false;
+      let resultRecordCopies = 0;
+      let statusResult: unknown;
+      const engine = ingestion.createHqImplementedEngine;
+      vi.spyOn(ingestion, "createHqImplementedEngine").mockImplementation(((
+        ...args: Parameters<typeof engine>
+      ) => {
+        const native = engine(...args);
+        return {
+          ...native,
+          sync: async () => {
+            statusResult = await native.sync();
+            return statusResult;
+          },
+        };
+      }) as typeof engine);
+      const stringify = JSON.stringify;
+      const priorStackLimit = Error.stackTraceLimit;
+      Error.stackTraceLimit = 50;
+      const json = vi.spyOn(JSON, "stringify").mockImplementation(((
+        value: any,
+        ...args: any[]
+      ) => {
+        if (
+          publicationCommitted &&
+          value &&
+          typeof value === "object" &&
+          Object.keys(value).length === 1
+        ) {
+          const name = Object.keys(value)[0];
+          if (
+            /^(booking|business):/.test(name) &&
+            (new Error().stack ?? "").includes("cooperativeJsonCopy")
+          )
+            resultRecordCopies++;
+        }
+        return (stringify as any)(value, ...args);
+      }) as typeof JSON.stringify);
+      try {
+        expect(
+          await s
+            .make({
+              createStore: (pool, config, options) => {
+                const raw = createHqLiveStore(pool, config, options);
+                const fenced = raw.fencedSyncStore.bind(raw);
+                raw.fencedSyncStore = lease => {
+                  const store = fenced(lease);
+                  return {
+                    ...store,
+                    compareAndSwapSync: async (expected, next) => {
+                      const committed = await store.compareAndSwapSync(
+                        expected,
+                        next
+                      );
+                      if (committed && next.stage === null)
+                        publicationCommitted = true;
+                      return committed;
+                    },
+                  };
+                };
+                return raw;
+              },
+              createService: options =>
+                createHqLiveService({
+                  ...options,
+                  now: s.f.now,
+                  controlledCatchupStatusOnlyResult: statusOnly,
+                }),
+            })
+            .run()
+        ).toEqual({ status: "applied" });
+        expect(publicationCommitted).toBe(true);
+        expect(resultRecordCopies).toBe(statusOnly ? 0 : 2);
+        expect(Object.hasOwn(statusResult as object, "state")).toBe(
+          !statusOnly
+        );
+      } finally {
+        json.mockRestore();
+        Error.stackTraceLimit = priorStackLimit;
+      }
     }
   );
 });

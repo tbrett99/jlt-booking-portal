@@ -486,3 +486,152 @@ describe("optional request-owned directory read boundaries", () => {
     expect(merge).toHaveBeenCalledOnce();
   });
 });
+
+describe("request-owned candidate-pair memo after complete source coherence", () => {
+  it("resolves many coherent whole-link variants with constant independent dual-ID reads", async () => {
+    const db = fixtureDb([
+      [agentMatch()],
+      [person()],
+      [openMatch()],
+      [person()],
+    ]);
+    const merge = vi.fn(async () => null);
+    const directory = createPortalHqImplementedDirectory(db, merge);
+    for (let i = 0; i < 40; i++) {
+      const link = ownerLink();
+      // These are distinct coherent membership links, not a whole-link cache hit.
+      link.ownerTenantUserId! += i;
+      link.ownerCandidates[0].id += i;
+      link.members.find(m => m.role === "owner")!.id += i;
+      expect(await directory.resolveCurrentOwner!(link)).toMatchObject({
+        userId: 101,
+      });
+    }
+    expect(db.select).toHaveBeenCalledTimes(4);
+    expect(merge).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    "candidate_member_mismatch",
+    "duplicate_owner",
+    "historical_flag",
+    "duplicate_member",
+  ])(
+    "rejects incoherent %s after a coherent pair is cached without issuing more SQL",
+    async mutation => {
+      const db = fixtureDb([
+        [agentMatch()],
+        [person()],
+        [openMatch()],
+        [person()],
+      ]);
+      const directory = createPortalHqImplementedDirectory(
+        db,
+        async () => null
+      );
+      expect(await directory.resolveCurrentOwner!(ownerLink())).toMatchObject({
+        userId: 101,
+      });
+      const link = ownerLink();
+      if (mutation === "candidate_member_mismatch")
+        link.members[0].jltOpenId = "wrong";
+      if (mutation === "duplicate_owner")
+        link.ownerCandidates.push({ ...link.ownerCandidates[0] });
+      if (mutation === "historical_flag")
+        link.historicalSellingRelationshipVerified = true;
+      if (mutation === "duplicate_member")
+        link.members.push({ ...link.members[0] });
+      expect(await directory.resolveCurrentOwner!(link)).toBeNull();
+      expect(db.select).toHaveBeenCalledTimes(4);
+    }
+  );
+  it("checks staff coherence independently even when the same person was cached as owner", async () => {
+    const db = fixtureDb([
+      [agentMatch()],
+      [person()],
+      [openMatch()],
+      [person()],
+    ]);
+    const directory = createPortalHqImplementedDirectory(db, async () => null);
+    const link = ownerLink();
+    expect(await directory.resolveCurrentOwner!(link)).toMatchObject({
+      userId: 101,
+    });
+    const owner = link.members.find(m => m.role === "owner")!;
+    link.assignedStaff = {
+      ...link.assignedStaff,
+      orbitTenantUserId: owner.id,
+      jltAgentId: owner.jltAgentId,
+      jltOpenId: owner.jltOpenId,
+      role: "owner",
+      isActive: owner.isActive,
+    };
+    expect(await directory.resolveAssignedStaff!(link)).toMatchObject({
+      userId: 101,
+    });
+    link.assignedStaff.jltOpenId = "wrong";
+    expect(await directory.resolveAssignedStaff!(link)).toBeNull();
+    expect(await directory.resolve({ state: "verified" } as any)).toBeNull();
+    expect(db.select).toHaveBeenCalledTimes(4);
+  });
+  it("memoizes nulls and strict merge rejections within one directory, never across requests", async () => {
+    const missing = fixtureDb([[]]);
+    const directory = createPortalHqImplementedDirectory(
+      missing,
+      async () => null
+    );
+    await expect(
+      directory.resolveCurrentOwner!(ownerLink())
+    ).resolves.toBeNull();
+    await expect(
+      directory.resolveCurrentOwner!(ownerLink())
+    ).resolves.toBeNull();
+    expect(missing.select).toHaveBeenCalledOnce();
+    const db = fixtureDb([
+      [agentMatch()],
+      [person()],
+      [agentMatch()],
+      [person()],
+    ]);
+    const merge = vi.fn(async () => {
+      throw new Error("strict history failed");
+    });
+    const failing = createPortalHqImplementedDirectory(db, merge);
+    await expect(failing.resolveCurrentOwner!(ownerLink())).rejects.toThrow(
+      "strict history failed"
+    );
+    await expect(failing.resolveCurrentOwner!(ownerLink())).rejects.toThrow(
+      "strict history failed"
+    );
+    expect(merge).toHaveBeenCalledOnce();
+    await expect(
+      createPortalHqImplementedDirectory(db, merge).resolveCurrentOwner!(
+        ownerLink()
+      )
+    ).rejects.toThrow("strict history failed");
+    expect(merge).toHaveBeenCalledTimes(2);
+  });
+  it("does not return a memoized person after request authority closes", async () => {
+    const db = fixtureDb([
+      [agentMatch()],
+      [person()],
+      [openMatch()],
+      [person()],
+    ]);
+    let closed = false;
+    const directory = createPortalHqImplementedDirectory(
+      db,
+      async () => null,
+      async () => {
+        if (closed) throw new Error("closed");
+      }
+    );
+    expect(await directory.resolveCurrentOwner!(ownerLink())).toMatchObject({
+      userId: 101,
+    });
+    closed = true;
+    await expect(directory.resolveCurrentOwner!(ownerLink())).rejects.toThrow(
+      "closed"
+    );
+    expect(db.select).toHaveBeenCalledTimes(4);
+  });
+});

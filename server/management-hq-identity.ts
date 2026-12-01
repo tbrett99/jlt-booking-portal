@@ -191,15 +191,30 @@ export function createPortalHqImplementedDirectory(
       return null;
     return canonicalPeople[0];
   }
+  // Directory/request-owned only. Each caller must first pass its complete
+  // owner/staff source-link coherence check; a cached pair never certifies a
+  // different membership link or historical selling relationship. Keep both
+  // supplied namespaces in the key and resolve each independently on a miss.
+  const people = new Map<string, Promise<HqReportPerson | null>>();
+  async function coherentPerson(
+    ids: { jltAgentId: string | null; jltOpenId: string | null } | null
+  ): Promise<HqReportPerson | null> {
+    return checked(() => {
+      if (!ids) return null;
+      const key = JSON.stringify([ids.jltAgentId, ids.jltOpenId]);
+      if (!people.has(key)) people.set(key, resolveIds(ids));
+      return people.get(key)!;
+    });
+  }
   return {
     async resolve() {
       return null;
     },
     async resolveCurrentOwner(link) {
-      return resolveIds(hqCurrentOwnerSourceCandidate(link));
+      return coherentPerson(hqCurrentOwnerSourceCandidate(link));
     },
     async resolveAssignedStaff(link) {
-      return resolveIds(hqAssignedStaffSourceCandidate(link));
+      return coherentPerson(hqAssignedStaffSourceCandidate(link));
     },
   };
 }

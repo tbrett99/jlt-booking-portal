@@ -8,6 +8,7 @@ import { HqInitialRunPanel } from "@/components/HqInitialRunPanel";
 import { HqBusinessOverview } from "@/components/management-hq/HqBusinessOverview";
 import { HqRegularUpdatesPanel } from "@/components/management-hq/HqRegularUpdatesPanel";
 import { HqAgentGrowth } from "@/components/management-hq/HqAgentGrowth";
+import { HqManagementInsights } from "@/components/management-hq/HqManagementInsights";
 import { hqAgentGrowthInput, type HqAgentGrowth as HqGrowthData, type HqAgentGrowthFilters } from "@shared/management-hq-agent-growth";
 import type { HqRegularUpdatesStatusDto } from "@shared/management-hq-regular-updates";
 import { HqTargetEditorDialog, type HqTargetEditorSave } from "@/components/management-hq/HqTargetEditor";
@@ -1021,12 +1022,14 @@ function VerifiedManagementHq({ actorId, isCurrent }: { actorId: number; isCurre
   const [regularUnverified, setRegularUnverified] = useState(false);
   const [regularMessage, setRegularMessage] = useState<string | null>(null);
   const regularLock = useRef(false);
+  const [insightsDenied, setInsightsDenied] = useState(false);
   const utils = trpc.useUtils();
   const targetUtils = utils.managementHq as unknown as { targets: { invalidate: (input: { year: number }) => Promise<unknown> }; targetHistory: { invalidate: (input: { year: number }) => Promise<unknown> } };
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const accessDenied = [growth, overview, prior, targets, workload, membership, income, recruitment, academy, calls, history, regular].some(query => isAuthorityError(query.error));
+  const accessDenied = insightsDenied || [growth, overview, prior, targets, workload, membership, income, recruitment, academy, calls, history, regular].some(query => isAuthorityError(query.error));
   const route = `${actorId}|${year}|${month ?? "annual"}|${tab}|${editing}|${location}|${JSON.stringify({ ready, accessDenied, reportMode: status.data?.reportMode, liveConfigured: status.data?.liveConfigured, configured: live?.configured, readEnabled: live?.readEnabled, hasPublished: live?.hasPublished, configurationCode: live?.configurationCode, lastErrorCode: live?.lastErrorCode })}`;
+  const insightsAuthorityKey = `${actorId}|${location}|${JSON.stringify({ reportMode: status.data?.reportMode, liveConfigured: status.data?.liveConfigured, configured: live?.configured, readEnabled: live?.readEnabled, configurationCode: live?.configurationCode })}`;
   const boundary = useRef(route);
   boundary.current = route;
   const identity = useRef(isCurrent);
@@ -1111,7 +1114,8 @@ function VerifiedManagementHq({ actorId, isCurrent }: { actorId: number; isCurre
       {!published && <p className="mb-4 rounded border p-4 text-sm">Commercial summary unavailable until a verified live publication is readable. Portal summaries and manually saved targets remain separate. <button className="underline" onClick={() => setTab("detailed-booking-reports")}>Open HQ setup and detailed reports</button></p>}
       <HqBusinessOverview data={published ? freshOverview(overview) : undefined} year={year} month={month} isLoading={published && !overview.error && (overview.isLoading || !overview.isFetchedAfterMount)} isRefreshing={overview.isFetching} error={overview.error} plan={safePlan} targetsLoading={targets.isLoading || targets.isFetching || (!targets.isFetchedAfterMount && !targets.error)} targetsError={targets.error}
         portal={{ workload: sectionState(workload, "workload"), membership: sectionState(membership, "membership"), income: sectionState(income, "income"), recruitment: sectionState(recruitment, "recruitment"), academy: sectionState(academy, "academy"), calls: sectionState(calls, "calls") }}
-        onRefresh={refresh} onOpenReports={() => setTab("detailed-booking-reports")} onEditTargets={() => { if (safePlan) { setEditorPlan(safePlan); setEditing(true); setHistoryPage(null); } }} compare={compare} onCompare={year > 2000 ? () => setCompare(true) : undefined} prior={freshOverview(prior)} priorLoading={prior.isLoading || prior.isFetching} priorError={prior.error} />
+        onRefresh={refresh} onOpenReports={() => setTab("detailed-booking-reports")} onEditTargets={() => { if (safePlan) { setEditorPlan(safePlan); setEditing(true); setHistoryPage(null); } }} compare={compare} onCompare={year > 2000 ? () => setCompare(true) : undefined} prior={freshOverview(prior)} priorLoading={prior.isLoading || prior.isFetching} priorError={prior.error}
+        commercialInsights={<HqManagementInsights key={insightsAuthorityKey} actorId={actorId} authorityKey={insightsAuthorityKey} isCurrent={isCurrent} year={year} month={month} published={published} onAccessError={error => { if (isAuthorityError(error)) setInsightsDenied(true); }} />} />
       <HqRegularUpdatesPanel data={regularData} loading={!regular.error && (regular.isLoading || regular.isFetching || !regular.isFetchedAfterMount)} error={regular.error || regularUnverified} busy={regularBusy || startRegular.isPending || pauseRegular.isPending} message={regularMessage} onRefresh={() => { setRegularUnverified(false); setRegularMessage(null); void regular.refetch(); }} onStart={() => void changeRegular(true)} onPause={() => void changeRegular(false)} />
       {editing && editorPlan && <HqTargetEditorDialog key={`${actorId}:${year}`} open={editing} onOpenChange={setEditing} plan={editorPlan} actorId={actorId} saving={saveTargets.isPending} onSave={save} onReload={reload} history={freshOverview(history)} historyLoading={historyPage !== null && (history.isLoading || history.isFetching || !history.isFetchedAfterMount)} historyError={!!history.error} onHistory={setHistoryPage} />}
     </>}
@@ -2897,7 +2901,19 @@ function ReportView({
     report.data?.filters?.year === year &&
     report.data.filters.month === (month ?? null) &&
     report.data.sourceMode === mode &&
-    (mode !== "live" || report.data.stateVersion === stateVersion);
+    (mode !== "live" ||
+      report.data.publicationConsistency === "validated_publication_anchor_v1" ||
+      report.data.stateVersion === stateVersion);
+  // A successful transport can still return a different publication/filter boundary
+  // (for example sync state advanced during catch-up). Fail closed, but do not
+  // describe an already settled, rejected response as a request still in flight.
+  const responseMismatch =
+    booted &&
+    report.isFetchedAfterMount &&
+    !report.error &&
+    !report.isFetching &&
+    !report.isLoading &&
+    !matches;
   const ready =
     booted &&
     report.isFetchedAfterMount &&
@@ -3008,10 +3024,12 @@ function ReportView({
 
   if (!data)
     return (
-      <div className={panel} role={report.error ? "alert" : "status"}>
+      <div className={panel} role={report.error || responseMismatch ? "alert" : "status"}>
         {report.error
           ? "Unable to load the current report or access. Values are unavailable, not zero. Use Refresh to retry."
-          : "Reading current report… Cached values are withheld until the current request succeeds."}
+          : responseMismatch
+            ? "Report response did not match the current reporting boundary. Values are withheld, not zero. Use Refresh to check current settings and request the report again."
+            : "Reading current report… Cached values are withheld until the current request succeeds."}
       </div>
     );
   if (data.status !== "available")

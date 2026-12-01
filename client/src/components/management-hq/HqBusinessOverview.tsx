@@ -54,6 +54,8 @@ export interface HqBusinessOverviewProps {
   onCompare?: () => void;
   /** Optional explicit clock for deterministic London-calendar period labels. */
   now?: Date | string;
+  /** Parent-owned, independently verified comparisons and separate history entry. */
+  commercialInsights?: ReactNode;
 }
 export const HQ_PORTAL_UNAVAILABLE: Record<HqPortalSection, string> = {
   workload:
@@ -377,6 +379,7 @@ export function HqBusinessOverview({
   compare,
   onCompare,
   now = new Date(),
+  commercialInsights,
 }: HqBusinessOverviewProps) {
   const report =
     !isLoading &&
@@ -392,12 +395,17 @@ export function HqBusinessOverview({
     plan?.year === year && !targetsError && !targetsLoading ? plan : null;
   const rate = margin(totals);
   const abv = average(totals?.grossSales, totals?.bookingCount);
-  const abvNote =
-    totals?.bookingCount === 0
+  const abvNote = !totals
+    ? "The booking summary is unavailable. Refresh overview to retry."
+    : totals.bookingCount === 0
       ? "No qualifying bookings in this period."
-      : abv === null
-        ? "Unavailable because sales data is incomplete for the qualifying bookings. Missing amounts are not treated as zero."
-        : "Total sales divided by qualifying bookings; rounded for display.";
+      : abv !== null
+        ? "Total sales divided by qualifying bookings; rounded for display."
+        : totals.grossSales.eligibleCount !== totals.bookingCount
+          ? "Sales coverage and the active booking population differ. An average for a smaller sales population cannot be presented as the average of all active bookings."
+          : totals.grossSales.estimatedCount > 0
+            ? `${count(totals.grossSales.estimatedCount)} estimated sales value${totals.grossSales.estimatedCount === 1 ? "" : "s"}; ${count(totals.grossSales.missingCount)} missing. Verified full-period average withheld. Missing amounts are not treated as zero.`
+            : `Unavailable because sales data is incomplete for the qualifying bookings. Sales values available for ${count(totals.grossSales.coveredCount)} of ${count(totals.bookingCount)} qualifying bookings; ${count(totals.grossSales.missingCount)} missing. A partial sales total divided by every booking would understate the average. Missing amounts are not treated as zero.`;
   const orbitObservedAt = report?.sourceObservationWindow?.to;
   const hasOrbitObservation =
     !!orbitObservedAt && Number.isFinite(Date.parse(orbitObservedAt));
@@ -889,6 +897,7 @@ export function HqBusinessOverview({
           </div>
         )}
       </Section>
+      {commercialInsights}
       <HqNeedsAttention
         input={{
           year,
@@ -1093,34 +1102,98 @@ export function HqBusinessOverview({
                   </p>
                   <div className="space-y-3">
                     {work.summaries.map(row => (
-                      <dl
+                      <div
                         key={row.domain}
-                        className="grid grid-cols-2 gap-2 rounded border p-3 text-sm"
+                        data-workload-domain={row.domain}
+                        className="rounded-lg border p-4 text-sm"
                       >
-                        <dt className="col-span-2 font-medium">
+                        <h4 className="mb-3 font-semibold">
                           {row.domain === "amendment"
                             ? "Amendments"
                             : row.domain === "flight"
                               ? "Flights"
                               : "Reimbursements"}
-                        </dt>
-                        <dt>Outstanding / waiting now</dt>
-                        <dd>
-                          {count(row.outstanding)} / {count(row.waiting)}
-                        </dd>
-                        <dt>Received / completed in activity period</dt>
-                        <dd>
-                          {count(row.received)} / {count(row.completed)}
-                        </dd>
-                        <dt>Urgent / overdue follow-ups now</dt>
-                        <dd>
-                          {count(row.urgent)} / {count(row.overdueFollowUps)}
-                        </dd>
-                        <dt>Unassigned now</dt>
-                        <dd>{count(row.unassigned)}</dd>
-                      </dl>
+                        </h4>
+                        <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                          Work waiting now
+                        </p>
+                        <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2">
+                          <dt>Outstanding now</dt>
+                          <dd className="text-right font-semibold tabular-nums">
+                            {count(row.outstanding)}
+                          </dd>
+                          <dt>Waiting now</dt>
+                          <dd className="text-right tabular-nums">
+                            {count(row.waiting)}
+                          </dd>
+                          <dt>
+                            {row.domain === "amendment"
+                              ? "Urgent departures"
+                              : row.domain === "flight"
+                                ? "Ticketing deadlines due"
+                                : "Overdue follow-ups"}
+                          </dt>
+                          <dd className="text-right tabular-nums">
+                            {count(
+                              row.domain === "reimbursement"
+                                ? row.overdueFollowUps
+                                : row.urgent
+                            )}
+                          </dd>
+                          <dt>Unassigned now</dt>
+                          <dd className="text-right tabular-nums">
+                            {count(row.unassigned)}
+                          </dd>
+                        </dl>
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          Waiting is included in outstanding. Urgent and
+                          unassigned items can overlap; do not add these counts.
+                        </p>
+                        {row.domain === "flight" && row.unassigned === null && (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Current flight assignment is not recorded in this
+                            report.
+                          </p>
+                        )}
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {row.domain === "amendment"
+                            ? "Urgent: departure today through 7 days ahead (London)."
+                            : row.domain === "flight"
+                              ? "Due: ticketing deadline overdue or within the next 24 hours."
+                              : "Overdue: follow-up time has passed for a pending or awaiting-agent item."}
+                        </p>
+                        <div className="mt-4 border-t pt-3">
+                          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                            Work recorded in the activity period
+                          </p>
+                          <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2">
+                            <dt>Received</dt>
+                            <dd className="text-right font-semibold tabular-nums">
+                              {count(row.received)}
+                            </dd>
+                            <dt>
+                              {row.domain === "reimbursement"
+                                ? "Processed for payment"
+                                : "Completed"}
+                            </dt>
+                            <dd className="text-right font-semibold tabular-nums">
+                              {count(row.completed)}
+                            </dd>
+                          </dl>
+                          {row.domain === "reimbursement" && (
+                            <p className="mt-2 text-xs text-muted-foreground">
+                              Scheduled for payment; not confirmation that money
+                              has been paid.
+                            </p>
+                          )}
+                        </div>
+                      </div>
                     ))}
                   </div>
+                  <p className="mt-3 text-xs text-muted-foreground">
+                    Received and completed may refer to different requests.
+                    Their difference is not a measured change in backlog.
+                  </p>
                   {!work.historyTrackingReady && (
                     <p className="mt-3 text-xs text-muted-foreground">
                       Action history coverage is incomplete; activity is not a

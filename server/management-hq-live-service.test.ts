@@ -908,3 +908,28 @@ describe("safe live status source freshness projection", () => {
     }
   );
 });
+
+describe("controlled regular status-only result profile", () => {
+  it("rejects state omission without a controlled catch-up authority", () => {
+    expect(() =>
+      createHqLiveService({ controlledCatchupStatusOnlyResult: true })
+    ).toThrow("CONFIG_INVALID");
+    expect(() =>
+      createHqLiveService({
+        controlledCatchupStatusOnlyResult: true,
+        controlledCatchupGuard: async () => {},
+        onlyInitialPublication: true,
+      })
+    ).toThrow("CONFIG_INVALID");
+    expect(() =>
+      createHqLiveService({ controlledCatchupStatusOnlyResult: false })
+    ).not.toThrow();
+  });
+  it("leaves default engine results unchanged when the profile is absent", async () => {
+    const s = setup();
+    const engine = vi.spyOn(ingestion, "createHqImplementedEngine");
+    expect(await s.service.invoke()).toEqual({ status: "applied" });
+    expect(engine.mock.calls[0][2]?.statusOnlyResult).toBe(false);
+    engine.mockRestore();
+  });
+});

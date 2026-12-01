@@ -2,6 +2,8 @@ import type { HqAmount, HqBooking, HqBookingPage, HqChangePage, HqCommissionResu
 import type { HqReader } from '../shared/management-hq-types';
 import type { HqWireMemberLink } from '../shared/management-hq-wire';
 import type { HqImplementedState } from './management-hq-ingestion';
+import type { HqComparisonCalendar, HqComparisonPeriod, HqComparisonTotals } from '../shared/management-hq-comparisons';
+import { createHqCpuCheckpoint } from './management-hq-cooperative';
 import { hqAssignedStaffSourceCandidate, hqCurrentOwnerSourceCandidate, projectHqWireBooking } from './management-hq-projection';
 import { validateHqBookingPage, validateHqChangePage } from './management-hq-contract';
 import type { HqAgentReportRow, HqBookingDrilldown, HqCommissionPassthrough, HqMoneyCoverage, HqReport, HqReportOptions, HqReportPerson, HqReportTotals } from '../shared/management-hq-report';
@@ -299,6 +301,88 @@ function commissionPassthrough(c: HqCommissionResult, b: HqBooking): HqCommissio
   const a = (amount: HqAmount) => known(amount, b) === null ? null : amount.amount;
   return { basis: c.basis, complete: c.complete, netDistributableCommission: a(c.netDistributableCommission), agentCommission: a(c.agentCommission), jltRetainedCommission: a(c.jltRetainedCommission), cardProcessingFeesIncluded: c.cardProcessingFeesIncluded, vatIncluded: c.vatIncluded, ptsIncluded: c.ptsIncluded, terms: { agentFraction: c.terms.agentFraction, jltFraction: c.terms.jltFraction, state: c.terms.state }, roundingBasis: c.roundingBasis, roundingResidual: a(c.roundingResidual), limitations: [...c.limitations] };
 }
+/** Shared source projection and original report caps; never paginates the population. */
+function reportPopulation(state: HqState | HqImplementedState): { active: HqBooking[]; tombstoneCount: number } {
+  if ('wireVersion' in state) {
+    const metadata = state.metadata;
+    if (state.wireVersion !== '1.0.0' || state.scope !== 'company_all_real_and_unattributed' || metadata.scope !== state.scope || metadata.projectionVersion !== state.wireVersion || !Number.isSafeInteger(metadata.generationId) || metadata.generationId < 1 || !metadata.sourceObservationWindow.to || !metadata.publishedAt) throw new Error('INCOMPLETE_OR_UNBOUND_STATE');
+    if (Object.keys(state.entities).length > REPORT_MAX_ROWS) throw new Error('REPORT_ROW_CAP_EXCEEDED');
+    const records = Object.values(state.entities);
+    const tombstoneCount = records.filter(r => r.entity.entityType === 'booking' && (r.absent || 'deleted' in r.entity.payload && r.entity.payload.deleted === true)).length;
+    try {
+      const active = records.filter(r => r.entity.entityType === 'booking' && !r.absent && !('deleted' in r.entity.payload && r.entity.payload.deleted === true)).map(r => {
+        const tenantId = 'orbitTenantId' in r.entity.payload ? r.entity.payload.orbitTenantId : null;
+        const business = state.entities[`business:${tenantId}`];
+        return projectHqWireBooking(r.entity, business && !business.absent && !('deleted' in business.entity.payload && business.entity.payload.deleted === true) ? business.entity : undefined);
+      });
+      return { active, tombstoneCount };
+    } catch { throw new Error('INVALID_IMPLEMENTED_PROJECTION'); }
+  }
+  if (state.scopeId !== state.envelope.scopeId || state.envelope.hasMore || state.envelope.nextCursor !== null || !state.envelope.sourceObservationCompletedAt) throw new Error('INCOMPLETE_OR_UNBOUND_STATE');
+  if (Object.keys(state.records).length > REPORT_MAX_ROWS) throw new Error('REPORT_ROW_CAP_EXCEEDED');
+  return { active: Object.values(state.records).filter(r => !r.tombstone && r.booking !== null).map(r => r.booking!), tombstoneCount: Object.values(state.records).filter(r => r.tombstone).length };
+}
+function reportBookingFieldsValid(b: HqBooking): boolean {
+  return !(b.bookingRef.length > REPORT_MAX_TEXT || b.currentOwningBusiness.name.length > REPORT_MAX_TEXT || b.qualityIssues.length > 100 || b.qualityIssues.some(s => s.length > REPORT_MAX_TEXT) || !financeTextBound(b.financials));
+}
+/** The exact ordinary-report existing-person and source-candidate predicates. */
+async function reportBookingPeople(b: HqBooking, implemented: boolean, directory: HqIdentityDirectory) {
+  const e = b.originalSellingAgent;
+  const resolved = !implemented && e.state === 'verified' && e.id && e.namespace ? boundedPerson(await directory.resolve(e)) : null;
+  const seller = resolved?.role === 'agent' ? resolved : null;
+  const p = b.processingAdministrator;
+  const processor = !implemented && p.state === 'verified' && p.id && p.namespace ? boundedPerson(await directory.resolve(p)) : null;
+  const link = b.currentOwnerLink;
+  const candidate = implemented && link && hqCurrentOwnerSourceCandidate(link);
+  const ownerResolved = candidate && directory.resolveCurrentOwner ? boundedPerson(await directory.resolveCurrentOwner(link!)) : null;
+  const currentOwner = ownerResolved?.role === 'agent' ? ownerResolved : null;
+  const staffLink = b.assignedStaffLink;
+  const assignedStaff = implemented && staffLink && hqAssignedStaffSourceCandidate(staffLink) && directory.resolveAssignedStaff ? boundedPerson(await directory.resolveAssignedStaff(staffLink)) : null;
+  return { resolved, seller, processor, candidate, ownerResolved, currentOwner, assignedStaff };
+}
+/** Internal company-only range reducer. Same projections, field/directory checks and
+ * totals() as getHqReport; returns no people/booking arrays and never does I/O itself.
+ * Caller supplies an already verified saved publication and guarded real directory.
+ */
+export async function getHqComparisonTotals(
+  state: HqImplementedState,
+  directory: HqIdentityDirectory,
+  periods: HqComparisonCalendar[],
+  guard: () => Promise<void>,
+): Promise<Array<{ id: string; totals: HqComparisonTotals; diagnostics: NonNullable<HqComparisonPeriod['diagnostics']> }>> {
+  if (periods.length > 5 || !directory || typeof directory.resolveCurrentOwner !== 'function' || typeof directory.resolveAssignedStaff !== 'function' || typeof guard !== 'function') throw new Error('INVALID_HQ_COMPARISON_REDUCER');
+  for (const p of periods) if (!validDate(p.from) || !validDate(p.toExclusive) || p.from >= p.toExclusive) throw new Error('INVALID_HQ_COMPARISON_RANGE');
+  await guard();
+  const checkpoint = createHqCpuCheckpoint(guard);
+  const { active, tombstoneCount } = reportPopulation(state);
+  const real = active.filter(b => b.currentOwningBusiness.accountType === 'real');
+  const undated = real.filter(b => !validDate(b.dates.managementReportingDate) || !b.eligibility.dated);
+  const selected = real.filter(b => validDate(b.dates.managementReportingDate) && b.eligibility.dated && periods.some(p => b.dates.managementReportingDate! >= p.from && b.dates.managementReportingDate! < p.toExclusive));
+  const canonicalPeople = new Map<number, string>();
+  for (const b of [...selected, ...undated]) {
+    await checkpoint();
+    if (!reportBookingFieldsValid(b)) throw new Error('REPORT_FIELD_CAP_EXCEEDED');
+    const { currentOwner } = await reportBookingPeople(b, true, directory);
+    if (currentOwner) {
+      const canonical = canonicalHqJson(currentOwner);
+      if (canonicalPeople.has(currentOwner.userId) && canonicalPeople.get(currentOwner.userId) !== canonical) throw new Error('DIRECTORY_CANONICAL_IDENTITY_CONFLICT');
+      canonicalPeople.set(currentOwner.userId, canonical);
+    }
+  }
+  const result = periods.map(p => {
+    const rows = selected.filter(b => b.dates.managementReportingDate! >= p.from && b.dates.managementReportingDate! < p.toExclusive);
+    const full = totals(rows);
+    return { id: p.id, totals: { bookingCount: full.bookingCount, grossSales: full.grossSales, grossProfit: full.grossProfit }, diagnostics: {
+      undatedSourceCount: undated.length, cancelledCount: rows.filter(b => b.status === 'cancelled').length,
+      pendingCount: rows.filter(b => b.status === 'pending').length,
+      unsupportedCurrencyCount: rows.filter(b => b.currency !== 'GBP' || b.currencyBasis !== 'validated_GBP').length,
+      grossSalesExclusionCount: rows.filter(b => headline(b) && b.eligibility.headlineGrossSales !== true).length,
+      excludedDemoSourceCount: active.length - real.length, tombstoneSourceCount: tombstoneCount,
+    } };
+  });
+  await guard();
+  return result;
+}
 export async function getHqReport(state: HqState | HqImplementedState, directory: HqIdentityDirectory, filters: { year: number; month?: number }, options?: HqReportOptions): Promise<HqReport> {
   if (!Number.isInteger(filters.year) || filters.year < 1900 || filters.year > 9999 || (filters.month !== undefined && (!Number.isInteger(filters.month) || filters.month < 1 || filters.month > 12))) throw new Error('Invalid HQ report period');
   const details = options?.details;
@@ -319,23 +403,11 @@ export async function getHqReport(state: HqState | HqImplementedState, directory
   };
   const unavailable = (reason: string) => ({ ...result, status: 'unavailable' as const, unavailableReason: reason, totals: totals([]), monthly: [], agents: [], bookings: [], undatedExceptions: [], exportComplete: false });
   let active: HqBooking[];
-  if (implemented) {
-    if (implemented.wireVersion !== '1.0.0' || implemented.scope !== 'company_all_real_and_unattributed' || metadata!.scope !== implemented.scope || metadata!.projectionVersion !== implemented.wireVersion || !Number.isSafeInteger(metadata!.generationId) || metadata!.generationId < 1 || !metadata!.sourceObservationWindow.to || !metadata!.publishedAt) return unavailable('INCOMPLETE_OR_UNBOUND_STATE');
-    if (Object.keys(implemented.entities).length > REPORT_MAX_ROWS) return unavailable('REPORT_ROW_CAP_EXCEEDED');
-    result.cohorts.tombstoneCount = Object.values(implemented.entities).filter(r => r.entity.entityType === 'booking' && (r.absent || 'deleted' in r.entity.payload && r.entity.payload.deleted === true)).length;
-    try {
-      active = Object.values(implemented.entities).filter(r => r.entity.entityType === 'booking' && !r.absent && !('deleted' in r.entity.payload && r.entity.payload.deleted === true)).map(r => {
-        const tenantId = 'orbitTenantId' in r.entity.payload ? r.entity.payload.orbitTenantId : null;
-        const business = implemented.entities[`business:${tenantId}`];
-        return projectHqWireBooking(r.entity, business && !business.absent && !('deleted' in business.entity.payload && business.entity.payload.deleted === true) ? business.entity : undefined);
-      });
-    } catch { return unavailable('INVALID_IMPLEMENTED_PROJECTION'); }
-  } else {
-    if (legacy!.scopeId !== legacy!.envelope.scopeId || legacy!.envelope.hasMore || legacy!.envelope.nextCursor !== null || !legacy!.envelope.sourceObservationCompletedAt) return unavailable('INCOMPLETE_OR_UNBOUND_STATE');
-    if (Object.keys(legacy!.records).length > REPORT_MAX_ROWS) return unavailable('REPORT_ROW_CAP_EXCEEDED');
-    active = Object.values(legacy!.records).filter(r => !r.tombstone && r.booking !== null).map(r => r.booking!);
-    result.cohorts.tombstoneCount = Object.values(legacy!.records).filter(r => r.tombstone).length;
-  }
+  try {
+    const population = reportPopulation(state);
+    active = population.active;
+    result.cohorts.tombstoneCount = population.tombstoneCount;
+  } catch (error) { return unavailable(error instanceof Error ? error.message : 'INVALID_IMPLEMENTED_PROJECTION'); }
   result.cohorts.excludedDemoCount = active.filter(b => b.currentOwningBusiness.accountType === 'demo').length;
   const real = active.filter(b => b.currentOwningBusiness.accountType === 'real');
   const undated = real.filter(b => !validDate(b.dates.managementReportingDate) || !b.eligibility.dated);
@@ -344,18 +416,9 @@ export async function getHqReport(state: HqState | HqImplementedState, directory
   const sellers = new Map<string, HqReportPerson | null>();
   try {
     for (const b of [...selected, ...undated]) {
-      if (b.bookingRef.length > REPORT_MAX_TEXT || b.currentOwningBusiness.name.length > REPORT_MAX_TEXT || b.qualityIssues.length > 100 || b.qualityIssues.some(s => s.length > REPORT_MAX_TEXT) || !financeTextBound(b.financials)) return unavailable('REPORT_FIELD_CAP_EXCEEDED');
+      if (!reportBookingFieldsValid(b)) return unavailable('REPORT_FIELD_CAP_EXCEEDED');
       const e = b.originalSellingAgent;
-      const resolved = !implemented && e.state === 'verified' && e.id && e.namespace ? boundedPerson(await directory.resolve(e)) : null;
-      const seller = resolved?.role === 'agent' ? resolved : null;
-      const p = b.processingAdministrator;
-      const processor = !implemented && p.state === 'verified' && p.id && p.namespace ? boundedPerson(await directory.resolve(p)) : null;
-      const link = b.currentOwnerLink;
-      const candidate = implemented && link && hqCurrentOwnerSourceCandidate(link);
-      const ownerResolved = candidate && directory.resolveCurrentOwner ? boundedPerson(await directory.resolveCurrentOwner!(link!)) : null;
-      const currentOwner = ownerResolved?.role === 'agent' ? ownerResolved : null;
-      const staffLink = b.assignedStaffLink;
-      const assignedStaff = implemented && staffLink && hqAssignedStaffSourceCandidate(staffLink) && directory.resolveAssignedStaff ? boundedPerson(await directory.resolveAssignedStaff(staffLink)) : null;
+      const { resolved, seller, processor, candidate, ownerResolved, currentOwner, assignedStaff } = await reportBookingPeople(b, !!implemented, directory);
       sellers.set(b.id, implemented ? currentOwner : seller);
       const a = (amount: HqAmount) => known(amount, b) === null ? null : amount.amount;
       const f = b.financials;

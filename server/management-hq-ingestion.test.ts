@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import type {
   HqWireReader,
   HqWireEntity,
@@ -11,6 +11,9 @@ import {
   validateHqImplementedSyncState,
   type HqImplementedSyncState,
   type HqImplementedStore,
+  type HqImplementedResult,
+  type HqImplementedStatusResult,
+  type HqImplementedOptions,
 } from "./management-hq-ingestion";
 import {
   createHqImplementedSampleReader,
@@ -1023,5 +1026,66 @@ describe("bounded invocation yields and report-boundary persisted validation", (
     expect(() => validateHqImplementedSyncState(value)).toThrow(
       "INVALID_PERSISTED_STATE"
     );
+  });
+});
+
+describe("server-only status-only ingestion results", () => {
+  it.each(["applied", "yielded"] as const)(
+    "omits only result state on %s while retaining exact default persisted bytes and owned default result",
+    async outcome => {
+      const initial = await (await seed()).readSync();
+      const normal = createHqImplementedMemoryStore(initial);
+      const light = createHqImplementedMemoryStore(initial);
+      function run(
+        store: HqImplementedStore,
+        statusOnlyResult: false
+      ): Promise<HqImplementedResult>;
+      function run(
+        store: HqImplementedStore,
+        statusOnlyResult: true
+      ): Promise<HqImplementedStatusResult>;
+      function run(store: HqImplementedStore, statusOnlyResult: boolean) {
+        let starts = 0;
+        return createHqImplementedEngine(
+          createHqImplementedSampleReader("amended"),
+          store,
+          {
+            statusOnlyResult,
+            shouldContinue: () => outcome === "applied" || ++starts <= 2,
+          }
+        ).sync();
+      }
+      const defaultResult = await run(normal, false);
+      const statusResult = await run(light, true);
+      expect(defaultResult.status).toBe(outcome);
+      const { state, ...expectedStatus } = defaultResult;
+      expect(state).not.toBeNull();
+      expect(statusResult).toEqual(expectedStatus);
+      expect(Object.hasOwn(statusResult, "state")).toBe(false);
+      expect(JSON.stringify(await light.readSync())).toBe(
+        JSON.stringify(await normal.readSync())
+      );
+      if (defaultResult.state) defaultResult.state.entities = {};
+      expect(
+        Object.keys((await normal.readSync())!.published!.entities).length
+      ).toBeGreaterThan(0);
+    }
+  );
+  it("keeps default typed options/results exact and exposes no state on status-only failures", async () => {
+    const reader = createHqImplementedSampleReader("initial");
+    const store = createHqImplementedMemoryStore();
+    const defaults: HqImplementedOptions = { maxPages: 100 };
+    const normal = createHqImplementedEngine(reader, store, defaults).sync();
+    expectTypeOf(normal).toEqualTypeOf<Promise<HqImplementedResult>>();
+    expect((await normal).status).toBe("applied");
+    reader.status = async () => unavailable("AUTH_DENIED");
+    const status = createHqImplementedEngine(reader, store, {
+      statusOnlyResult: true,
+    }).sync();
+    expectTypeOf(status).toEqualTypeOf<Promise<HqImplementedStatusResult>>();
+    expect(await status).toEqual({
+      status: "unavailable",
+      code: "AUTH_DENIED",
+    });
   });
 });

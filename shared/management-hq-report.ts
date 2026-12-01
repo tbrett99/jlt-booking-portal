@@ -204,6 +204,9 @@ export interface HqReport {
   };
   limitations: string[];
   sourceMode?: "live" | "sample";
+  /** Live detailed read only: strong saved publication plus exact final
+   * published commitments, not an unchecked dashboard/container sync pin. */
+  publicationConsistency?: "validated_publication_anchor_v1";
   stateVersion?: number | null;
   lastSuccessfulCheckAt?: string | null;
   lastPublishedAt?: string | null;

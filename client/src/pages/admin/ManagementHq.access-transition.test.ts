@@ -8,6 +8,11 @@ import { getQueryKey } from "@trpc/react-query";
 import { httpBatchLink } from "@trpc/client";
 import superjson from "superjson";
 import { trpc } from "@/lib/trpc";
+import { hqReadIsolationLink } from "@/lib/hq-read-transport";
+import type {
+  HqAgentGrowth,
+  HqAgentGrowthFilters,
+} from "@shared/management-hq-agent-growth";
 import ManagementHq from "./ManagementHq";
 import {
   testActor,
@@ -17,6 +22,7 @@ import {
 } from "@/components/management-hq/hq-test-support";
 import {
   clearManagementHqViewState,
+  setManagementHqGrowthFilters,
   setManagementHqViewState,
 } from "@/lib/management-hq-view-state";
 
@@ -64,22 +70,81 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
+function growthData(filters: HqAgentGrowthFilters): HqAgentGrowth {
+  return {
+    source: {
+      generationId: 1,
+      stateVersion: 1,
+      publishedAt: "2026-12-01T10:00:00Z",
+      sourceObservationWindow: {
+        from: "2026-12-01T09:00:00Z",
+        to: "2026-12-01T09:55:00Z",
+      },
+      sourceAgeSeconds: 300,
+      freshnessTargetSeconds: 900,
+      stale: false,
+      freshnessBasis: "saved_publication_metadata_not_a_live_source_check",
+    },
+    currentContextAsOf: "2026-12-01T10:10:00Z",
+    windows: {
+      timezone: "Europe/London",
+      asOf: "2026-12-01T09:55:00Z",
+      endDate: "2026-12-01",
+      current30From: "2026-11-02",
+      previous30From: "2026-10-03",
+      previous30To: "2026-11-01",
+      trailing60From: "2026-10-03",
+      trailing90From: "2026-09-03",
+    },
+    mapping: {
+      eligibleBookingCount: 0,
+      linkedBookingCount: 0,
+      unresolvedBookingCount: 0,
+      resolvedOwnerCount: 0,
+      ownerLookupCount: 0,
+      ownershipLinkCoverage: "incomplete",
+      reviewKind: "mapping_review",
+    },
+    limitations: [],
+    filters,
+    filteredTotal: 0,
+    page: filters.page,
+    pageSize: 25,
+    segmentCounts: {
+      booking_regularly: 0,
+      growing: 0,
+      slowing: 0,
+      first_booking: 0,
+      repeat_booking: 0,
+      no_observed_bookings: 0,
+      review_link: 0,
+    },
+    rows: [],
+  };
+}
 function transport() {
   const calls: Array<{ path: string; input: any }> = [];
   let auth: unknown = testActor;
   let settings: unknown = status;
+  let growth: (input: HqAgentGrowthFilters) => unknown = growthData;
+  let reportVersion = 1;
+  let reportCertified = false;
+  let reportTransform: (data: any) => unknown = data => data;
   const fetcher = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), "http://hq.test");
     const paths = url.pathname.split("/api/trpc/")[1].split(",");
+    const batched = url.searchParams.get("batch") === "1";
     const inputs = JSON.parse(url.searchParams.get("input") ?? "{}");
     const values = await Promise.all(
       paths.map(async (path, index) => {
-        const args = inputs[index]
-          ? superjson.deserialize<any>(inputs[index])
+        const serialized = batched ? inputs[index] : inputs;
+        const args = serialized
+          ? superjson.deserialize<any>(serialized)
           : undefined;
         calls.push({ path, input: args });
         if (path === "auth.me") return auth;
         if (path === "managementHq.status") return settings;
+        if (path === "managementHq.agentGrowth") return growth(args);
         if (path === "managementHq.businessOverview")
           return testOverview(args.year, args.month ?? null);
         if (path === "managementHq.targets") return testPlan(args.year);
@@ -97,10 +162,13 @@ function transport() {
             requiredSettings: [],
           };
         if (path === "managementHq.report")
-          return {
+          return reportTransform({
             ...testOverview(args.year, args.month ?? null).report,
             sourceMode: "live",
-            stateVersion: 1,
+            stateVersion: reportVersion,
+            ...(reportCertified
+              ? { publicationConsistency: "validated_publication_anchor_v1" }
+              : {}),
             exportComplete: false,
             detailMode: "page",
             detailPage: {
@@ -109,18 +177,29 @@ function transport() {
               totalRows: 0,
               totalsComplete: true,
             },
-          };
+          });
         throw new Error("Unexpected RPC or mutation: " + path);
       })
     );
-    return new Response(
-      JSON.stringify(
-        values.map(value => ({
-          result: { data: superjson.serialize(value) },
-        }))
-      ),
-      { headers: { "content-type": "application/json" } }
+    const results = values.map(value =>
+      (value as any)?.__rpcError
+        ? {
+            error: superjson.serialize({
+              message:
+                "Management HQ data or access could not be verified. Values are unavailable, not zero. No partial totals have been returned.",
+              code: -32012,
+              data: {
+                code: "PRECONDITION_FAILED",
+                httpStatus: 412,
+                path: "managementHq.report",
+              },
+            }),
+          }
+        : { result: { data: superjson.serialize(value) } }
     );
+    return new Response(JSON.stringify(batched ? results : results[0]), {
+      headers: { "content-type": "application/json" },
+    });
   });
   return {
     calls,
@@ -130,14 +209,29 @@ function transport() {
     setStatus: (value: unknown) => {
       settings = value;
     },
+    setGrowth: (value: typeof growth) => {
+      growth = value;
+    },
+    setReportTransform: (value: typeof reportTransform) => {
+      reportTransform = value;
+    },
+    setReportCertified: (value: boolean) => {
+      reportCertified = value;
+    },
+    setReportVersion: (value: number) => {
+      reportVersion = value;
+    },
     count: (path: string) => calls.filter(call => call.path === path).length,
     client: trpc.createClient({
       links: [
-        httpBatchLink({
-          url: "http://hq.test/api/trpc",
-          transformer: superjson,
-          fetch: fetcher,
-        }),
+        hqReadIsolationLink(
+          httpBatchLink({
+            url: "http://hq.test/api/trpc",
+            transformer: superjson,
+            fetch: fetcher,
+          }),
+          { url: "http://hq.test/api/trpc", fetch: fetcher }
+        ),
       ],
     }),
   };
@@ -194,6 +288,23 @@ async function click(view: { host: HTMLElement }, label: string) {
     button!.click();
   });
 }
+async function field(
+  view: { host: HTMLElement },
+  label: string,
+  value: string
+) {
+  const node = view.host.querySelector(
+    `[aria-label="${label}"]`
+  ) as HTMLInputElement;
+  expect(node).not.toBeNull();
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )!.set!.call(node, value);
+    node.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
 const network = vi.fn(() => {
   throw new Error("Real network forbidden");
 });
@@ -218,6 +329,330 @@ afterEach(() => {
 });
 
 describe("Management HQ real shared-query access transitions", () => {
+  it("renders a server-certified publication despite independent unchecked dashboard staging drift", async () => {
+    setManagementHqViewState(47, {
+      year: 2026,
+      tab: "detailed-booking-reports",
+    });
+    const t = transport();
+    t.setStatus({
+      ...status,
+      stateVersion: 217,
+      live: { ...live, stateVersion: 217 },
+    });
+    t.setReportVersion(177);
+    t.setReportCertified(true);
+    const v = renderPage(t);
+    await until(() => t.count("managementHq.report") === 1);
+    await settle();
+    expect(v.host.textContent).toContain("Active bookings");
+    expect(v.host.textContent).not.toContain("Reading current report");
+    expect(v.host.textContent).not.toContain("Report response did not match");
+  });
+
+  it.each(["filters", "mode", "page"])(
+    "still rejects a certified response with mismatched %s",
+    async mismatch => {
+      setManagementHqViewState(47, {
+        year: 2026,
+        tab: "detailed-booking-reports",
+      });
+      const t = transport();
+      t.setReportCertified(true);
+      t.setReportVersion(177);
+      t.setReportTransform(data =>
+        mismatch === "filters"
+          ? { ...data, filters: { year: 2025, month: null } }
+          : mismatch === "mode"
+            ? { ...data, sourceMode: "sample" }
+            : { ...data, detailPage: { ...data.detailPage, page: 1 } }
+      );
+      const v = renderPage(t);
+      await until(
+        () =>
+          v.host.textContent?.includes("Report response did not match") === true
+      );
+      expect(v.host.textContent).not.toContain("Active bookings");
+      expect(v.host.textContent).not.toContain("£1,000");
+      expect(v.host.textContent).not.toContain("Reading current report");
+    }
+  );
+  it("settles a denied publication-replacement response without showing cached certified figures", async () => {
+    setManagementHqViewState(47, {
+      year: 2026,
+      tab: "detailed-booking-reports",
+    });
+    const t = transport();
+    t.setReportCertified(true);
+    const v = renderPage(t);
+    await until(() => v.host.textContent?.includes("Active bookings") === true);
+    t.setReportTransform(() => ({ __rpcError: true }));
+    await click(v, "Refresh");
+    await until(
+      () =>
+        v.host.textContent?.includes(
+          "Unable to load the current report or access"
+        ) === true
+    );
+    expect(v.host.textContent).not.toContain("Active bookings");
+    expect(v.host.textContent).not.toContain("£1,000");
+    expect(v.host.textContent).not.toContain("Reading current report");
+    expect(t.count("managementHq.report")).toBe(2);
+  });
+  it("does not admit a late certified response after its route changes", async () => {
+    setManagementHqViewState(47, {
+      year: 2026,
+      tab: "detailed-booking-reports",
+    });
+    const t = transport(),
+      held = deferred<unknown>();
+    t.setReportCertified(true);
+    let response: unknown;
+    t.setReportTransform(data => {
+      response = data;
+      return held.promise;
+    });
+    const v = renderPage(t);
+    await until(() => t.count("managementHq.report") === 1);
+    await act(async () => {
+      window.history.pushState({}, "", "/another-route");
+    });
+    await act(async () => held.resolve(response));
+    await settle();
+    expect(v.host.textContent).not.toContain("Active bookings");
+    expect(v.host.textContent).not.toContain("£1,000");
+  });
+
+  it("does not describe a settled version-mismatched report as still reading during staging catch-up", async () => {
+    setManagementHqViewState(47, {
+      year: 2026,
+      tab: "detailed-booking-reports",
+    });
+    const t = transport();
+    t.setStatus({
+      ...status,
+      stateVersion: 217,
+      live: {
+        ...live,
+        stateVersion: 217,
+        progress: { kind: "changes", pages: 40, recordsRead: 4000 },
+      },
+    });
+    t.setReportVersion(218);
+    const v = renderPage(t);
+    await until(() => t.count("managementHq.report") === 1);
+    await settle();
+    expect(v.host.textContent).not.toContain("Active bookings");
+    expect(v.host.textContent).not.toContain("£1,000");
+    expect(v.host.textContent).not.toContain("Reading current report");
+    expect(v.host.textContent).toContain(
+      "Report response did not match the current reporting boundary"
+    );
+    expect(v.host.querySelector('[role="alert"]')).not.toBeNull();
+    expect(t.count("auth.me")).toBe(1);
+    expect(t.count("managementHq.report")).toBe(1);
+    t.setStatus({
+      ...status,
+      stateVersion: 218,
+      live: { ...live, stateVersion: 218 },
+    });
+    await click(v, "Refresh");
+    await until(() => v.host.textContent?.includes("Active bookings") === true);
+    expect(t.count("managementHq.status")).toBe(3);
+    expect(t.count("managementHq.report")).toBe(2);
+    expect(t.count("auth.me")).toBe(1);
+  });
+
+  it("allows fresh growth from published version 177 while the status sync version is 217 with staging", async () => {
+    setManagementHqViewState(47, { year: 2026, tab: "agent-growth" });
+    const t = transport();
+    t.setStatus({
+      ...status,
+      stateVersion: 217,
+      live: {
+        ...live,
+        stateVersion: 217,
+        syncEnabled: true,
+        progress: { kind: "changes", pages: 40, recordsRead: 4000 },
+      },
+    });
+    t.setGrowth(input => {
+      const data = growthData(input);
+      data.source.stateVersion = 177;
+      return data;
+    });
+    const v = renderPage(t);
+    await until(
+      () => v.host.textContent?.includes("Agent observation review") === true
+    );
+    expect(t.count("managementHq.agentGrowth")).toBe(1);
+    t.setReportVersion(217);
+    await click(v, "Detailed booking reports");
+    await until(() => v.host.textContent?.includes("Active bookings") === true);
+    expect(t.count("managementHq.report")).toBe(1);
+    expect(v.host.textContent).not.toContain("Reading current report");
+  });
+
+  it("cold-loads Agent growth through the production isolated transport after fresh auth and settings", async () => {
+    setManagementHqViewState(47, { year: 2026, tab: "agent-growth" });
+    const t = transport();
+    const pending = deferred<unknown>();
+    t.setGrowth(() => pending.promise);
+    const v = renderPage(t);
+    await until(() => t.count("managementHq.agentGrowth") === 1);
+    expect(v.host.textContent).toContain("Previous values are hidden");
+    expect(v.host.textContent).not.toContain("Agent observation review");
+    expect(t.calls.map(call => call.path)).toEqual([
+      "auth.me",
+      "managementHq.status",
+      "managementHq.agentGrowth",
+    ]);
+    await act(async () => pending.resolve(growthData({ page: 0 })));
+    await until(
+      () => v.host.textContent?.includes("Agent observation review") === true
+    );
+    expect(v.host.textContent).toContain(
+      "No agents are available in this reporting view yet"
+    );
+    expect(v.host.textContent).not.toContain("Agent growth is unavailable");
+    await settle();
+    expect(t.count("managementHq.agentGrowth")).toBe(1);
+  });
+
+  it("revisits an applied growth query key only after its own new response, not cached-after-mount data", async () => {
+    setManagementHqViewState(47, { year: 2026, tab: "agent-growth" });
+    const filters = {
+      page: 0,
+      search: "Reviewed",
+      membershipTiers: ["business_class"],
+      membershipStatuses: ["active"],
+      joinedFrom: "2026-01-01",
+      joinedTo: "2026-11-30",
+      segment: "growing" as const,
+    };
+    setManagementHqGrowthFilters(47, filters);
+    const t = transport();
+    const query = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, refetchOnWindowFocus: false },
+      },
+    });
+    // A query-client default can keep old keys alive even though HQ requests gcTime: 0.
+    query.setQueryDefaults(getQueryKey(trpc.managementHq.agentGrowth), {
+      gcTime: Infinity,
+    });
+    const v = renderPage(t, query);
+    await until(
+      () => v.host.textContent?.includes("Agent observation review") === true
+    );
+    expect(
+      t.calls.find(call => call.path === "managementHq.agentGrowth")?.input
+    ).toEqual(filters);
+    await field(v, "Search agents", "Different");
+    await click(v, "Apply filters");
+    await until(
+      () =>
+        t.count("managementHq.agentGrowth") === 2 &&
+        v.host.textContent?.includes("Agent observation review") === true
+    );
+    const pending = deferred<unknown>();
+    t.setGrowth(input =>
+      input.search === "Reviewed" ? pending.promise : growthData(input)
+    );
+    await field(v, "Search agents", "Reviewed");
+    await click(v, "Apply filters");
+    await until(() => t.count("managementHq.agentGrowth") === 3);
+    expect(v.host.textContent).not.toContain("Agent observation review");
+    expect(v.host.textContent).toContain("Previous values are hidden");
+    await act(async () => pending.resolve(growthData(filters)));
+    await until(
+      () => v.host.textContent?.includes("Agent observation review") === true
+    );
+    expect(v.host.textContent).not.toContain("Agent growth is unavailable");
+    expect(t.count("auth.me")).toBe(1);
+  });
+
+  it("returns from loaded growth to details and back without an auth or settings observer loop", async () => {
+    setManagementHqViewState(47, { year: 2026, tab: "agent-growth" });
+    const t = transport();
+    const v = renderPage(t);
+    await until(
+      () => v.host.textContent?.includes("Agent observation review") === true
+    );
+    await click(v, "Detailed booking reports");
+    await until(() => v.host.textContent?.includes("Active bookings") === true);
+    expect(t.count("auth.me")).toBe(1);
+    expect(t.count("managementHq.status")).toBe(2);
+    expect(t.count("managementHq.report")).toBe(1);
+    await click(v, "Agent growth");
+    await until(
+      () =>
+        t.count("managementHq.agentGrowth") === 2 &&
+        v.host.textContent?.includes("Agent observation review") === true
+    );
+    await settle();
+    expect(t.count("auth.me")).toBe(1);
+    expect(t.count("managementHq.status")).toBe(2);
+    expect(t.count("managementHq.agentGrowth")).toBe(2);
+  });
+
+  it("rejects a successful growth response for different filters instead of silently falling back", async () => {
+    setManagementHqViewState(47, { year: 2026, tab: "agent-growth" });
+    setManagementHqGrowthFilters(47, { page: 0, search: "Requested" });
+    const t = transport();
+    t.setGrowth(() => growthData({ page: 0, search: "Different" }));
+    const v = renderPage(t);
+    await until(
+      () => v.host.textContent?.includes("Agent growth is unavailable") === true
+    );
+    expect(v.host.textContent).not.toContain("Agent observation review");
+    expect(v.host.textContent).not.toContain("No agents match these filters");
+    expect(t.count("managementHq.agentGrowth")).toBe(1);
+    t.setGrowth(growthData);
+    await click(v, "Retry agent growth");
+    await until(
+      () => v.host.textContent?.includes("Agent observation review") === true
+    );
+    expect(v.host.textContent).toContain("No agents match these filters");
+    expect(t.count("managementHq.agentGrowth")).toBe(2);
+  });
+
+  it("does not admit cached growth on route remount before fresh auth rejects a revoked actor", async () => {
+    setManagementHqViewState(47, { year: 2026, tab: "agent-growth" });
+    const t = transport();
+    const query = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    query.setQueryDefaults(getQueryKey(trpc.managementHq.agentGrowth), {
+      gcTime: Infinity,
+    });
+    const first = renderPage(t, query);
+    await until(
+      () =>
+        first.host.textContent?.includes("Agent observation review") === true
+    );
+    act(() => first.root.unmount());
+    const pending = deferred<unknown>();
+    t.setAuth(pending.promise);
+    const second = renderPage(t, query);
+    await until(() => t.count("auth.me") === 2);
+    expect(second.host.textContent).toContain(
+      "Checking current Management HQ access"
+    );
+    expect(second.host.textContent).not.toContain("Agent observation review");
+    expect(t.count("managementHq.status")).toBe(1);
+    expect(t.count("managementHq.agentGrowth")).toBe(1);
+    await act(async () =>
+      pending.resolve({ ...testActor, portalStatus: "paused" })
+    );
+    await until(
+      () => second.host.textContent?.includes("Access denied") === true
+    );
+    expect(t.count("managementHq.status")).toBe(1);
+    expect(t.count("managementHq.agentGrowth")).toBe(1);
+    expect(second.host.textContent).not.toContain("Agent observation review");
+  });
+
   it("opens detailed reports and returns to overview without restarting the shared authority check", async () => {
     clearManagementHqViewState();
     setManagementHqViewState(47, { year: 2027, month: 11 });
@@ -364,6 +799,15 @@ describe("Management HQ real shared-query access transitions", () => {
       });
     });
     await until(() => t.count("auth.me") === 2);
+    // The isolated fetch starts synchronously; TanStack delivers observer updates
+    // on its notification scheduler. Wait for the actual DOM boundary, not the
+    // transport call counter, before asserting the hidden report.
+    await until(
+      () =>
+        v.host.textContent?.includes(
+          "Checking current Management HQ access"
+        ) === true
+    );
     expect(v.host.textContent).toContain(
       "Checking current Management HQ access"
     );

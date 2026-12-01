@@ -3,6 +3,13 @@ import type { HqImplementedState } from "./management-hq-ingestion";
 const m = vi.hoisted(() => ({
   rows: [] as any[][],
   published: vi.fn(),
+  strong: vi.fn(),
+  root: null as any,
+  sql: vi.fn(),
+  pool: null as any,
+  rawPool: vi.fn(),
+  reportingActor: vi.fn(),
+  liveOptions: null as any,
   status: vi.fn(),
   sampleRead: vi.fn(),
   owner: vi.fn(),
@@ -18,12 +25,31 @@ vi.mock("./business-staff-access", () => ({
 vi.mock("./db", () => ({
   getDb: async () => ({
     select: () => {
-      const rows = m.rows.shift() ?? [];
+      const rows = m.rows.shift() ?? [{ ...fresh }];
       const q: any = { from: () => q, where: () => q, limit: async () => rows };
       return q;
     },
   }),
-  getRawDbPool: async () => ({}),
+  getRawDbPool: (...args: any[]) => m.rawPool(...args),
+}));
+vi.mock("mysql2/promise", () => ({
+  createPool: () => {
+    throw new Error("Native DB forbidden");
+  },
+}));
+vi.mock("drizzle-orm/mysql2", () => ({
+  drizzle: (pool: any) => {
+    expect(pool).toBe(m.pool);
+    return { reportingOnly: true };
+  },
+}));
+vi.mock("./management-hq-background-pool", () => ({
+  assertHqBackgroundDatabaseBinding: () => {
+    if (process.env.DATABASE_URL !== "offline-detailed-reporting-db")
+      throw new Error("DB drift");
+  },
+  getHqBackgroundPool: () => m.pool,
+  requireHqBackgroundActor: (...args: any[]) => m.reportingActor(...args),
 }));
 vi.mock("./management-hq-store", async () => ({
   ...(await vi.importActual<any>("./management-hq-store")),
@@ -31,10 +57,14 @@ vi.mock("./management-hq-store", async () => ({
 }));
 vi.mock("./management-hq-live-service", async () => ({
   ...(await vi.importActual<any>("./management-hq-live-service")),
-  createHqLiveService: () => ({
-    getStatus: m.status,
-    readPublished: m.published,
-  }),
+  createHqLiveService: (options: any) => {
+    m.liveOptions = options;
+    return {
+      readOverviewPublication: m.strong,
+      getStatus: m.status,
+      readPublished: m.published,
+    };
+  },
 }));
 vi.mock("./management-hq-identity", () => ({
   createPortalHqImplementedDirectory: () => ({
@@ -59,6 +89,14 @@ import {
 } from "./management-hq-implemented-fixtures";
 import { buildHqLiveStatus } from "./management-hq-live-service";
 import { createHqLiveConfig } from "./management-hq-live-config";
+import { HQ_LIVE_SYNC_DATASET_ID } from "./management-hq-live-store";
+import { encodeHqLiveV2Sync } from "./management-hq-storage-v2";
+import { hqOverviewHash } from "./management-hq-business-overview-store";
+const encode = (published: HqImplementedState, version = 8) =>
+  encodeHqLiveV2Sync(
+    { version, published, stage: null },
+    createHqLiveConfig().sourceFingerprint()!
+  ).manifest;
 
 const fresh = {
   id: 47,
@@ -73,6 +111,7 @@ let safe: ReturnType<typeof buildHqLiveStatus>;
 beforeEach(async () => {
   vi.stubEnv("NODE_ENV", "production");
   for (const [key, value] of Object.entries({
+    DATABASE_URL: "offline-detailed-reporting-db",
     HQ_LIVE_SYNC_ENABLED: "true",
     HQ_LIVE_READ_ENABLED: "true",
     HQ_ORBIT_REPORTING_BASE_URL:
@@ -125,6 +164,41 @@ beforeEach(async () => {
     sourceAgeSeconds: 12,
   };
   m.published.mockReset().mockImplementation(async () => state);
+  m.root = encode(state);
+  m.pool = { execute: m.sql };
+  m.sql.mockReset().mockImplementation(async () => {
+    const text = JSON.stringify(m.root);
+    return [
+      [
+        {
+          datasetId: HQ_LIVE_SYNC_DATASET_ID,
+          mode: "live",
+          ownerUserId: 0,
+          stateVersion: m.root.syncVersion,
+          state: text,
+          bytes: Buffer.byteLength(text),
+        },
+      ],
+      [],
+    ];
+  });
+  m.strong.mockReset().mockImplementation(async () => {
+    const published = await m.published();
+    return published
+      ? {
+          state: published,
+          syncVersion: 8,
+          manifestHash: hqOverviewHash(m.root),
+          publishedSkeletonHash: hqOverviewHash(m.root.sync.published),
+          publishedGroupsHash: hqOverviewHash(
+            m.root.groups.filter((g: any) => g.part === "published")
+          ),
+        }
+      : null;
+  });
+  m.reportingActor.mockReset().mockResolvedValue(undefined);
+  m.rawPool.mockReset().mockResolvedValue({});
+
   m.status.mockReset().mockImplementation(async () => ({ ...safe }));
   m.sampleRead.mockReset().mockImplementation(async () => ({
     state,
@@ -296,13 +370,59 @@ describe("actual HQ router bounded detail contract", () => {
     expect(m.published).not.toHaveBeenCalled();
     expect(m.sampleRead).toHaveBeenCalledTimes(2);
   });
+  it.each(["report", "exportCsv"] as const)(
+    "accepts staging-only drift during an actual %s read without changing saved figures",
+    async op => {
+      const baseline = await caller()[op]({ year: 2026 });
+      m.rows = Array.from({ length: 30 }, () => [fresh]);
+      m.owner.mockImplementation(async () => {
+        safe.stateVersion = 9;
+        m.root = encodeHqLiveV2Sync(
+          {
+            version: 9,
+            published: state,
+            stage: {
+              kind: "catchup",
+              phase: "changes",
+              basePublishedVersion: state.version,
+              metadata: structuredClone(state.metadata),
+              cursor: "resume-working",
+              pendingResumeCursor: "resume-next",
+              entities: structuredClone(state.entities),
+              seqProofs: {},
+              feedKeys: { booking: [], business: [] },
+              catalogueKeys: { booking: [], business: [] },
+              cursors: ["changes:cursor-one"],
+              pages: 1,
+              recordsRead: 0,
+              lastSeq: null,
+            },
+          },
+          createHqLiveConfig().sourceFingerprint()!
+        ).manifest;
+        return {
+          userId: 101,
+          name: "Owner",
+          role: "agent",
+          uniqueAgentId: "SYN-MEMBER-1",
+        };
+      });
+      const result = await caller()[op]({ year: 2026 });
+      expect(m.status).not.toHaveBeenCalled();
+      expect(m.strong).toHaveBeenCalledTimes(2);
+      expect(m.sql).toHaveBeenCalledTimes(2);
+      if (op === "report")
+        expect(aggregates(result)).toEqual(aggregates(baseline));
+      else expect(result).toEqual(baseline);
+    }
+  );
   it.each([
     "authority",
     "read-flag",
     "source-binding",
-    "state-version",
-    "generation",
-    "missing-status",
+    "publication-version",
+    "publication-skeleton",
+    "missing-publication",
   ])("paged read retains the final %s gate", async gate => {
     if (gate === "authority") m.rows = [[fresh], [{ ...fresh, role: "admin" }]];
     if (gate === "read-flag")
@@ -315,18 +435,19 @@ describe("actual HQ router bounded detail contract", () => {
         vi.stubEnv("HQ_ORBIT_REPORTING_API_KEY", "rotated-" + "x".repeat(40));
         return null;
       });
-    if (gate === "state-version")
-      m.status
-        .mockResolvedValueOnce(safe)
-        .mockResolvedValueOnce({ ...safe, stateVersion: 9 });
-    if (gate === "generation")
-      m.status
-        .mockResolvedValueOnce(safe)
-        .mockResolvedValueOnce({ ...safe, generationId: 999 });
-    if (gate === "missing-status")
-      m.status
-        .mockResolvedValueOnce(safe)
-        .mockResolvedValueOnce({ ...safe, hasPublished: false });
+    if (gate === "publication-version")
+      m.owner.mockImplementation(async () => {
+        m.root = encode({ ...state, version: state.version + 1 }, 9);
+        return null;
+      });
+    if (gate === "publication-skeleton")
+      m.owner.mockImplementation(async () => {
+        const replacement = structuredClone(state);
+        replacement.metadata.generationId++;
+        m.root = encode(replacement, 9);
+        return null;
+      });
+    if (gate === "missing-publication") m.sql.mockResolvedValue([[], []]);
     await expect(
       caller().report({ year: 2026, detailPage: 1 })
     ).rejects.toMatchObject({
@@ -334,7 +455,11 @@ describe("actual HQ router bounded detail contract", () => {
     });
   });
   it("export still checks uncached fresh authority after CSV serialization", async () => {
-    m.rows = [[fresh], [fresh], [{ ...fresh, isActive: false }]];
+    const actual = await vi.importActual<any>("./management-hq-engine");
+    m.csv.mockImplementation(report => {
+      m.rows = [[{ ...fresh, isActive: false }]];
+      return actual.exportHqReportCsv(report);
+    });
     await expect(caller().exportCsv({ year: 2026 })).rejects.toMatchObject({
       code: "FORBIDDEN",
     });

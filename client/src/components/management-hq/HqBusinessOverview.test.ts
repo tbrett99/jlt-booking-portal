@@ -709,7 +709,7 @@ describe("owner business overview", () => {
     )!.parentElement!;
     expect(card.querySelector("dd")?.textContent).toBe("Unavailable");
     expect(card.textContent).toContain(
-      "sales data is incomplete for the qualifying bookings"
+      "Sales coverage and the active booking population differ"
     );
   });
   it("does not turn missing sales for qualifying bookings into a zero average", async () => {
@@ -851,8 +851,8 @@ describe("owner business overview", () => {
       document.querySelector('[aria-label="Workload activity dates"]')
         ?.textContent
     ).toBe("Activity: 1 January 2026 to 1 December 2026 (London dates)");
-    expect(dom.text()).toContain("Outstanding / waiting now");
-    expect(dom.text()).toContain("Received / completed in activity period");
+    expect(dom.text()).toContain("Work waiting now");
+    expect(dom.text()).toContain("Work recorded in the activity period");
     expect(dom.text()).toContain(
       "full selected calendar period, scheduled basis"
     );
@@ -867,7 +867,7 @@ describe("owner business overview", () => {
     await render({ portal: { ...props.portal, workload: { data: workload } } });
     expect(dom.text()).toContain(HQ_WORKLOAD_NOT_STARTED);
     expect(dom.text()).not.toContain(HQ_PORTAL_UNAVAILABLE.workload);
-    expect(dom.text()).not.toContain("Outstanding / waiting now");
+    expect(dom.text()).not.toContain("Work waiting now");
     expect(
       document.querySelector('[aria-label="Workload activity dates"]')
     ).toBeNull();
@@ -886,6 +886,95 @@ describe("owner business overview", () => {
     );
     expect(dom.text()).not.toContain(HQ_WORKLOAD_NOT_STARTED);
     expect(dom.text()).not.toContain("SELECT secret");
+  });
+  it("gives each workload number its own label and separates current queues from dated activity", async () => {
+    await render();
+    const card = dom.container.querySelector(
+      '[data-workload-domain="amendment"]'
+    )!;
+    expect(card).not.toBeNull();
+    const pairs = [...card.querySelectorAll("dt")].map(node => [
+      node.textContent,
+      node.nextElementSibling?.textContent,
+    ]);
+    expect(pairs).toContainEqual(["Outstanding now", "9"]);
+    expect(pairs).toContainEqual(["Waiting now", "3"]);
+    expect(pairs).toContainEqual(["Urgent departures", "2"]);
+    expect(pairs).toContainEqual(["Unassigned now", "Unavailable"]);
+    expect(pairs).toContainEqual(["Received", "7"]);
+    expect(pairs).toContainEqual(["Completed", "5"]);
+    expect(card.textContent).toContain("Work waiting now");
+    expect(card.textContent).toContain("Work recorded in the activity period");
+    expect(card.textContent).toContain("Waiting is included in outstanding");
+    expect(card.textContent).not.toMatch(/9\s*\/\s*3|7\s*\/\s*5/);
+  });
+  it("shows reimbursement follow-ups once and describes processing as scheduled, not paid", async () => {
+    const workload = testPortal("workload");
+    if (workload.status === "available") {
+      workload.data.summaries[0] = {
+        ...workload.data.summaries[0],
+        domain: "reimbursement",
+        urgent: 6,
+        overdueFollowUps: 6,
+        completed: 221,
+      };
+    }
+    await render({ portal: { ...props.portal, workload: { data: workload } } });
+    const card = dom.container.querySelector(
+      '[data-workload-domain="reimbursement"]'
+    )!;
+    const pairs = [...card.querySelectorAll("dt")].map(node => [
+      node.textContent,
+      node.nextElementSibling?.textContent,
+    ]);
+    expect(pairs).toContainEqual(["Overdue follow-ups", "6"]);
+    expect(
+      pairs.filter(([label]) => /Urgent|overdue/i.test(label ?? ""))
+    ).toHaveLength(1);
+    expect(pairs).toContainEqual(["Processed for payment", "221"]);
+    expect(card.textContent).toContain(
+      "Scheduled for payment; not confirmation that money has been paid"
+    );
+  });
+  it("explains unavailable flight assignment rather than suggesting no unassigned work", async () => {
+    const workload = testPortal("workload");
+    if (workload.status === "available")
+      workload.data.summaries[0].domain = "flight";
+    await render({ portal: { ...props.portal, workload: { data: workload } } });
+    const card = dom.container.querySelector(
+      '[data-workload-domain="flight"]'
+    )!;
+    expect(card.textContent).toContain(
+      "Current flight assignment is not recorded in this report"
+    );
+    expect(card.textContent).toContain("Ticketing deadlines due");
+  });
+  it("explains exactly how many booking values are missing without fabricating an average", async () => {
+    props.data!.report!.totals.grossSales = testCoverage("750.00", {
+      coveredCount: 1,
+      missingCount: 1,
+    });
+    await render();
+    const card = [...dom.container.querySelectorAll("dt")].find(
+      n => n.textContent === "Average booking value"
+    )!.parentElement!;
+    expect(card.querySelector("dd")!.textContent).toBe("Unavailable");
+    expect(card.textContent).toContain(
+      "Sales values available for 1 of 2 qualifying bookings; 1 missing"
+    );
+    expect(card.textContent).toContain(
+      "A partial sales total divided by every booking would understate the average"
+    );
+  });
+  it("distinguishes estimated amounts from missing booking values", async () => {
+    props.data!.report!.totals.grossSales.estimatedCount = 1;
+    await render();
+    const card = [...dom.container.querySelectorAll("dt")].find(
+      n => n.textContent === "Average booking value"
+    )!.parentElement!;
+    expect(card.querySelector("dd")!.textContent).toBe("Unavailable");
+    expect(card.textContent).toContain("1 estimated sales value");
+    expect(card.textContent).toContain("Verified full-period average withheld");
   });
   it("omits developer implementation disclaimers without exposing raw booking or provider data", async () => {
     await render();

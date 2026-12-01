@@ -293,6 +293,17 @@ export type HqImplementedResult =
       state: HqImplementedState | null;
     }
   | { status: "unavailable"; code: string; state: HqImplementedState | null };
+/** Server-only result profile: no persisted or mutable state crosses this boundary. */
+export type HqImplementedStatusResult =
+  | Omit<Extract<HqImplementedResult, { status: "applied" }>, "state">
+  | Omit<Extract<HqImplementedResult, { status: "yielded" }>, "state">
+  | Omit<Extract<HqImplementedResult, { status: "unavailable" }>, "state">;
+export interface HqImplementedEngine<Result = HqImplementedResult> {
+  backfill(): Promise<Result>;
+  catchup(): Promise<Result>;
+  restartBackfill(): Promise<Result>;
+  sync(): Promise<Result>;
+}
 export interface HqImplementedOptions {
   maxPages?: number;
   maxRecords?: number;
@@ -306,6 +317,11 @@ export interface HqImplementedOptions {
   /** Invocation budget, checked before EACH source method; generation caps remain cumulative. */
   shouldContinue?: () => boolean | Promise<boolean>;
 }
+/** Separate from the legacy options so typed default callers keep their exact result. */
+export type HqImplementedResultOptions = HqImplementedOptions & {
+  /** Server-only, default off. Never removes persistence validation/copies. */
+  statusOnlyResult?: boolean;
+};
 class SyncError extends Error {
   constructor(readonly code: string) {
     super(code);
@@ -867,7 +883,22 @@ export function createHqImplementedMemoryStore(
 export function createHqImplementedEngine(
   reader: HqWireReader,
   store: HqImplementedStore,
-  options: HqImplementedOptions = {}
+  options: HqImplementedOptions & { statusOnlyResult: true }
+): HqImplementedEngine<HqImplementedStatusResult>;
+export function createHqImplementedEngine(
+  reader: HqWireReader,
+  store: HqImplementedStore,
+  options?: HqImplementedOptions & { statusOnlyResult?: false }
+): HqImplementedEngine;
+export function createHqImplementedEngine(
+  reader: HqWireReader,
+  store: HqImplementedStore,
+  options: HqImplementedResultOptions
+): HqImplementedEngine<HqImplementedResult | HqImplementedStatusResult>;
+export function createHqImplementedEngine(
+  reader: HqWireReader,
+  store: HqImplementedStore,
+  options: HqImplementedResultOptions = {}
 ) {
   const maxPages = options.maxPages ?? 1000,
     maxRecords = options.maxRecords ?? 100000,
@@ -875,6 +906,7 @@ export function createHqImplementedEngine(
   for (const value of [maxPages, maxRecords, maxStateBytes])
     if (!Number.isSafeInteger(value) || value < 1)
       throw new Error("Invalid HQ ingestion cap");
+  const statusOnlyResult = options.statusOnlyResult === true;
   const checkpoint = options.cooperativeCheckpoint;
   const clone = async <T>(value: T, property = ""): Promise<T> => {
     if (!checkpoint) return copy(value);
@@ -1034,7 +1066,7 @@ export function createHqImplementedEngine(
     requested: "backfill" | "catchup",
     controlledExpiry = false,
     initial?: { current: HqImplementedSyncState | null }
-  ): Promise<HqImplementedResult> {
+  ): Promise<HqImplementedResult | HqImplementedStatusResult> {
     let current: HqImplementedSyncState | null = null;
     try {
       current = initial ? initial.current : await store.readSync();
@@ -1042,10 +1074,12 @@ export function createHqImplementedEngine(
       if (!initial) await validate(current);
       const canContinue = async () =>
         !options.shouldContinue || (await options.shouldContinue());
-      const yielded = async (): Promise<HqImplementedResult> => ({
+      const yielded = async (): Promise<HqImplementedResult | HqImplementedStatusResult> => ({
         status: "yielded",
         code: "BATCH_YIELDED",
-        state: await clone(current?.published ?? null),
+        ...(statusOnlyResult
+          ? {}
+          : { state: await clone(current?.published ?? null) }),
       });
       if (!(await canContinue())) return await yielded();
       const status = validateHqWireStatus(await reader.status());
@@ -1269,7 +1303,9 @@ export function createHqImplementedEngine(
       await write(current, done);
       return {
         status: "applied",
-        state: await clone(nextPublished),
+        ...(statusOnlyResult
+          ? {}
+          : { state: await clone(nextPublished) }),
         pages: stage.pages,
         recordsRead: stage.recordsRead,
         unchanged,
@@ -1343,10 +1379,10 @@ export function createHqImplementedEngine(
       return { status: "unavailable", code, state: latest?.published ?? null };
     }
   }
-  return {
+  const engine = {
     backfill: () => ingest("backfill"),
     catchup: () => ingest("catchup"),
-    async restartBackfill(): Promise<HqImplementedResult> {
+    async restartBackfill(): Promise<HqImplementedResult | HqImplementedStatusResult> {
       try {
         const current = await store.readSync();
         await validate(current);
@@ -1367,7 +1403,7 @@ export function createHqImplementedEngine(
       }
       return ingest("backfill");
     },
-    async sync(): Promise<HqImplementedResult> {
+    async sync(): Promise<HqImplementedResult | HqImplementedStatusResult> {
       let current: HqImplementedSyncState | null;
       try {
         current = await store.readSync();
@@ -1387,5 +1423,22 @@ export function createHqImplementedEngine(
         return result;
       return ingest("backfill");
     },
+  };
+  // Failure paths retain their original default result exactly. The opt-in
+  // adapter strips their state too, without exposing internal mutable entities.
+  if (!statusOnlyResult) return engine;
+  const statusOnly = async (
+    result: Promise<HqImplementedResult | HqImplementedStatusResult>
+  ): Promise<HqImplementedStatusResult> => {
+    const value = await result;
+    if (!("state" in value)) return value;
+    const { state: _state, ...status } = value;
+    return status;
+  };
+  return {
+    backfill: () => statusOnly(engine.backfill()),
+    catchup: () => statusOnly(engine.catchup()),
+    restartBackfill: () => statusOnly(engine.restartBackfill()),
+    sync: () => statusOnly(engine.sync()),
   };
 }

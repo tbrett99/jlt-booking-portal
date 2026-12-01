@@ -287,6 +287,8 @@ export interface HqLiveServiceOptions {
   controlledCatchupGuard?: () => Promise<void>;
   /** CPU handoffs only, with an explicit full controlledCatchupGuard for all I/O. */
   controlledCatchupCpuGuard?: () => Promise<void>;
+  /** Server-only, default off; only controlled regular callers discard engine state. */
+  controlledCatchupStatusOnlyResult?: boolean;
   /** Protected initial-run profile only; no native/manual-default changes. */
   acceleratedInitialImport?: boolean;
   /** Synchronous raw settings guard; CPU-only yields cannot perform side effects. */
@@ -353,6 +355,15 @@ export function createHqLiveService(
       typeof options.controlledCatchupGuard !== "function" ||
       !!options.onlyInitialPublication ||
       accelerated)
+  )
+    throw new HqLiveError("CONFIG_INVALID");
+  if (
+    options.controlledCatchupStatusOnlyResult !== undefined &&
+    (typeof options.controlledCatchupStatusOnlyResult !== "boolean" ||
+      (options.controlledCatchupStatusOnlyResult &&
+        (typeof options.controlledCatchupGuard !== "function" ||
+          !!options.onlyInitialPublication ||
+          accelerated)))
   )
     throw new HqLiveError("CONFIG_INVALID");
   // Action-local rather than a global/cache latch: a concurrent invocation
@@ -698,6 +709,7 @@ export function createHqLiveService(
       let store: HqLiveStore;
       let lease: Awaited<ReturnType<HqLiveStore["acquire"]>>;
       let initialAcquisitionChecked = false;
+      let acquisitionStarted: number | undefined;
       try {
         store = await guarded(getStore);
         initialAcquisitionChecked =
@@ -707,6 +719,10 @@ export function createHqLiveService(
           const before = await guarded(() => store.readSnapshot());
           if (before.sync?.published) return { status: "already_complete" };
         }
+        // Controlled regular starts include all lease-bearing acquisition work
+        // (and conservatively its pre-grant work). Never extend a native lease
+        // or change the default native/manual budget origin.
+        if (options.controlledCatchupGuard) acquisitionStarted = now();
         lease = await guarded(() =>
           initialAcquisitionChecked
             ? store.acquireInitialPublication!()
@@ -719,7 +735,7 @@ export function createHqLiveService(
         };
       }
       if (lease.status !== "acquired") return { status: lease.status };
-      const started = now();
+      const started = acquisitionStarted ?? now();
       let methods = 0,
         retryAfter = 0;
       let dataStartedAt: number | null = null,
@@ -799,6 +815,8 @@ export function createHqLiveService(
           {
             ...HQ_LIVE_V2_VALIDATION_OPTIONS,
             cooperativeCheckpoint: cpu,
+            statusOnlyResult:
+              options.controlledCatchupStatusOnlyResult === true,
             measureStateBytesAsync: (value, maximum) =>
               hqJsonUtf8BytesAsync(value, maximum, cpu),
             shouldContinue: async () => {

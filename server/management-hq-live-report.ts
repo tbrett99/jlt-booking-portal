@@ -3,7 +3,7 @@ import type { HqWireMemberLink } from "../shared/management-hq-wire";
 import { getHqReport, type HqIdentityDirectory } from "./management-hq-engine";
 import { createPortalHqImplementedDirectory } from "./management-hq-identity";
 import type { HqImplementedState } from "./management-hq-ingestion";
-import type { HqLiveStatusDto } from "./management-hq-live-service";
+import type { HqLiveConfigurationStatus } from "./management-hq-live-config";
 
 /** Only a single report owns this cache. Rejections propagate; never salvage a failed merge. */
 export function memoizeHqReportDirectory(
@@ -59,12 +59,16 @@ export async function getHqLiveReport(
   db: unknown,
   range: { year: number; month?: number },
   guard?: () => Promise<void>,
-  options?: HqReportOptions
+  options?: HqReportOptions,
+  directory?: HqIdentityDirectory
 ): Promise<HqReport> {
   // The real existing-person directory is mandatory. No fixture directory in live mode.
   const report = await getHqReport(
     state,
-    memoizeHqReportDirectory(createPortalHqImplementedDirectory(db), guard),
+    memoizeHqReportDirectory(
+      directory ?? createPortalHqImplementedDirectory(db, undefined, guard),
+      guard
+    ),
     range,
     options
   );
@@ -72,38 +76,66 @@ export async function getHqLiveReport(
   return report;
 }
 
-/** Dynamic safe status can tighten, but never weaken Orbit's emitted freshness policy. */
+/** Saved metadata from the strongly validated publication is the only source
+ * freshness evidence. Reading/unchecked dashboard status cannot make it newer.
+ * Operational successful-check/publication clocks are unavailable in this read,
+ * not replaced with source timestamps or now. Certification is added by the
+ * router only after its final exact publication-anchor comparison succeeds.
+ */
 export function withHqLiveReportMetadata(
   report: HqReport,
   state: HqImplementedState,
-  status: HqLiveStatusDto
+  configuration: Pick<
+    HqLiveConfigurationStatus,
+    "configured" | "readEnabled" | "freshnessSeconds"
+  >,
+  nowMs = Date.now()
 ): HqReport {
+  const metadata = state.metadata;
+  const from = Date.parse(metadata.sourceObservationWindow.from);
+  const to = Date.parse(metadata.sourceObservationWindow.to);
+  const published = Date.parse(metadata.publishedAt);
   if (
-    !status.configured ||
-    !status.readEnabled ||
-    !status.hasPublished ||
-    status.generationId !== state.metadata.generationId ||
-    status.sourceAgeSeconds === null
+    !configuration.configured ||
+    !configuration.readEnabled ||
+    !Number.isSafeInteger(state.version) ||
+    state.version < 1 ||
+    !Number.isFinite(nowMs) ||
+    !Number.isFinite(from) ||
+    !Number.isFinite(to) ||
+    !Number.isFinite(published) ||
+    from > to ||
+    to > published ||
+    !Number.isSafeInteger(metadata.sourceAgeSeconds) ||
+    metadata.sourceAgeSeconds < 0 ||
+    typeof metadata.stale !== "boolean"
   )
     throw new Error("HQ_REPORT_UNAVAILABLE");
   const target = Math.min(
-    state.metadata.freshnessTargetSeconds,
-    status.freshnessTargetSeconds
+    metadata.freshnessTargetSeconds,
+    configuration.freshnessSeconds
   );
-  const stale =
-    state.metadata.stale ||
-    status.isStale === true ||
-    status.sourceAgeSeconds > target;
+  const age = Math.min(
+    Number.MAX_SAFE_INTEGER,
+    Math.max(
+      0,
+      Math.floor((nowMs - to) / 1000),
+      metadata.sourceAgeSeconds +
+        Math.floor(Math.max(0, nowMs - published) / 1000)
+    )
+  );
+  if (!Number.isSafeInteger(target) || target < 1 || !Number.isSafeInteger(age))
+    throw new Error("HQ_REPORT_UNAVAILABLE");
   return {
     ...report,
     sourceMode: "live",
     liveReady: false,
-    sourceAgeSeconds: status.sourceAgeSeconds,
+    sourceAgeSeconds: age,
     freshnessTargetSeconds: target,
-    stale,
-    stateVersion: status.stateVersion,
-    lastSuccessfulCheckAt: status.lastSuccessfulCheckAt,
-    lastPublishedAt: status.lastPublishedAt,
+    stale: metadata.stale || age > target,
+    stateVersion: state.version,
+    lastSuccessfulCheckAt: null,
+    lastPublishedAt: null,
     limitations: report.limitations.map(note =>
       note ===
       "Implemented 1.0.0 source projection; offline local examples only, no verified live deployment."
