@@ -97,10 +97,15 @@ function capture(work: () => unknown): unknown {
 }
 
 describe("isolated HQ V2 capacity codec", () => {
-  it("raises only live byte caps, retaining old audit limits and all independent limits", () => {
+  it("bounds two coexisting parts while retaining per-part, recovery, audit and independent limits", () => {
     expect([
       codec.HQ_LIVE_V2_COMPACT_BYTES,
       codec.HQ_LIVE_V2_EXPANDED_BYTES,
+      codec.HQ_LIVE_V2_PER_PART_COMPACT_BYTES,
+      codec.HQ_LIVE_V2_PER_PART_EXPANDED_BYTES,
+      codec.HQ_LIVE_V2_PRE_CATCHUP_COMPACT_BYTES,
+      codec.HQ_LIVE_V2_PRE_CATCHUP_EXPANDED_BYTES,
+      codec.HQ_LIVE_V2_PRE_CATCHUP_MAX_REFS,
       codec.HQ_LIVE_V2_OLD_COMPACT_BYTES,
       codec.HQ_LIVE_V2_OLD_EXPANDED_BYTES,
       codec.HQ_LIVE_V2_ROOT_BYTES,
@@ -108,15 +113,26 @@ describe("isolated HQ V2 capacity codec", () => {
       codec.HQ_LIVE_V2_CHUNK_ROW_BYTES,
       codec.HQ_LIVE_V2_MAX_REFS,
     ]).toEqual([
+      256 * 1024 * 1024,
+      512 * 1024 * 1024,
       128 * 1024 * 1024,
       256 * 1024 * 1024,
+      128 * 1024 * 1024,
+      256 * 1024 * 1024,
+      256,
       64 * 1024 * 1024,
       128 * 1024 * 1024,
       16 * 1024 * 1024,
       512 * 1024,
       1024 * 1024,
-      256,
+      576,
     ]);
+    expect(codec.HQ_LIVE_V2_VALIDATION_OPTIONS.maxStateBytes).toBe(
+      512 * 1024 * 1024
+    );
+    expect(codec.HQ_LIVE_V2_ASYNC_VALIDATION_OPTIONS.maxStateBytes).toBe(
+      512 * 1024 * 1024
+    );
   });
   it("small encoding is byte-exact with an independent canonical reference and all three encoders", async () => {
     const expected = codec.encodeHqLiveV2Sync(seed, FP);
@@ -199,7 +215,10 @@ describe("isolated HQ V2 capacity codec", () => {
     expect(codec.hqJsonUtf8Bytes(state)).toBeLessThan(
       codec.HQ_LIVE_V2_EXPANDED_BYTES
     );
-    expect(codec.hqJsonUtf8Bytes(compact(state))).toBeGreaterThan(
+    expect(codec.hqJsonUtf8Bytes(compact(state).published)).toBeGreaterThan(
+      codec.HQ_LIVE_V2_PER_PART_COMPACT_BYTES
+    );
+    expect(codec.hqJsonUtf8Bytes(compact(state))).toBeLessThan(
       codec.HQ_LIVE_V2_COMPACT_BYTES
     );
     const error = capture(() => codec.encodeHqLiveV2Sync(state, FP));
@@ -211,7 +230,10 @@ describe("isolated HQ V2 capacity codec", () => {
   }, 120000);
   it("actual strict expanded overflow survives all three encoder wrappers", async () => {
     const state = capacityState(150, 220, "S");
-    expect(codec.hqJsonUtf8Bytes(state)).toBeGreaterThan(
+    expect(codec.hqJsonUtf8Bytes(state.published)).toBeGreaterThan(
+      codec.HQ_LIVE_V2_PER_PART_EXPANDED_BYTES
+    );
+    expect(codec.hqJsonUtf8Bytes(state)).toBeLessThan(
       codec.HQ_LIVE_V2_EXPANDED_BYTES
     );
     for (const encode of [
@@ -224,19 +246,24 @@ describe("isolated HQ V2 capacity codec", () => {
         dimension: "expanded",
       });
   }, 120000);
-  it("actual physical partial-group refs can exceed 256 before either byte cap", () => {
+  it("now admits actual physical partial-group refs above 256 below the per-part byte caps", () => {
     const state = capacityState(160, 196, "S");
-    expect(codec.hqJsonUtf8Bytes(state)).toBeLessThan(
-      codec.HQ_LIVE_V2_EXPANDED_BYTES
+    expect(codec.hqJsonUtf8Bytes(state.published)).toBeLessThan(
+      codec.HQ_LIVE_V2_PER_PART_EXPANDED_BYTES
     );
-    expect(codec.hqJsonUtf8Bytes(compact(state))).toBeLessThan(
-      codec.HQ_LIVE_V2_COMPACT_BYTES
+    expect(codec.hqJsonUtf8Bytes(compact(state).published)).toBeLessThan(
+      codec.HQ_LIVE_V2_PER_PART_COMPACT_BYTES
     );
-    const error = capture(() => codec.encodeHqLiveV2Sync(state, FP));
-    expect(error).toMatchObject({
-      code: "HQ_V2_CAPACITY_EXCEEDED",
-      dimension: "refs",
-    });
+    const encoded = codec.encodeHqLiveV2Sync(state, FP);
+    const refs = encoded.manifest.groups.reduce(
+      (total, group) => total + group.chunks.length,
+      0
+    );
+    expect(refs).toBeGreaterThan(codec.HQ_LIVE_V2_PRE_CATCHUP_MAX_REFS);
+    expect(refs).toBeLessThanOrEqual(codec.HQ_LIVE_V2_MAX_REFS);
+    expect(() =>
+      codec.validateHqV2Manifest(encoded.manifest, state.version, FP)
+    ).not.toThrow();
   }, 120000);
   it("candidate preparation maps real capacity, keeps malformed invalid, and gives latched CPU denial precedence", async () => {
     const config = createHqLiveConfig({

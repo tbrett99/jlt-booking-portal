@@ -210,7 +210,13 @@ describe("finite regular-update worker lifecycle", () => {
       /secret|raw SQL|mysql:/
     );
   });
-  it.each(["LEASE_LOST", "TIMEOUT", "AUTH_DENIED", "CONFIG_INVALID"])(
+  it.each([
+    "LEASE_LOST",
+    "TIMEOUT",
+    "AUTH_DENIED",
+    "CONFIG_INVALID",
+    "STATE_BYTE_CAP_EXCEEDED",
+  ])(
     "records the fixed %s code for a settled regular failure without retries",
     async errorCode => {
       m.regular.mockResolvedValue({ status: "needs_attention", errorCode });

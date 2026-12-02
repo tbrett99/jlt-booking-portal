@@ -604,7 +604,33 @@ export function createHqRegularUpdatesController(
             )
           )
         );
-        existing((await around(() => raw.readSnapshot())).sync); // strong pre-acquisition read
+        const before = await around(() => raw.readSnapshot());
+        existing(before.sync); // strong pre-acquisition read
+        if (
+          before.control?.stageStatus === "needs_attention" &&
+          before.control.lastErrorCode === "STATE_BYTE_CAP_EXCEEDED" &&
+          before.control.catchupCapacityRepair === undefined &&
+          before.sync?.stage?.storageMode === "sparse-catchup-v1" &&
+          typeof raw.repairCatchupCapacity === "function"
+        ) {
+          // Separate one-use recovery, never an ordinary-acquire reset. The
+          // store independently cold-validates the exact saved versions, old
+          // capacity evidence, live binding, due time, no-lease state and fresh
+          // authority under its lock. Only control changes; saved source bytes,
+          // publication, cursors and progress remain untouched.
+          const repair = await around(() =>
+            raw.repairCatchupCapacity!(
+              before.control!.version,
+              before.sync!.version,
+              gate
+            )
+          );
+          if (repair === "busy" || repair === "notdue")
+            return { status: repair };
+          if (repair !== "repaired")
+            throw new HqLiveError("STATE_BYTE_CAP_EXCEEDED");
+          existing((await around(() => raw.readSnapshot())).sync);
+        }
         const store: HqLiveStore = {
           readSnapshot: () => around(() => raw.readSnapshot()),
           readPublished: () => around(() => raw.readPublished()),

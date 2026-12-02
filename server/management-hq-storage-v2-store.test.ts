@@ -846,7 +846,10 @@ describe("offline actual live-store storage v2", () => {
       errorCode: "STATE_BYTE_CAP_EXCEEDED",
     });
     const before = clone([...f.rows]);
-    expect(await store.acquire()).toEqual({ status: "needs_attention" });
+    expect(await store.acquire()).toEqual({
+      status: "needs_attention",
+      errorCode: "STATE_BYTE_CAP_EXCEEDED",
+    });
     expect((await store.readSnapshot()).sync).toEqual(staged);
     expect([...f.rows]).toEqual(before);
   });

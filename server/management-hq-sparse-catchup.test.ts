@@ -32,6 +32,8 @@ import {
   hqJsonUtf8BytesAsync,
   HQ_LIVE_V2_COMPACT_BYTES,
   HQ_LIVE_V2_EXPANDED_BYTES,
+  HQ_LIVE_V2_PRE_CATCHUP_EXPANDED_BYTES,
+  HQ_LIVE_V2_PER_PART_EXPANDED_BYTES,
   HQ_LIVE_V2_VALIDATION_OPTIONS,
   validateHqV2Manifest,
 } from "./management-hq-storage-v2";
@@ -1058,8 +1060,8 @@ describe("sparse catchup internal persistence, original source/financial contrac
   });
 });
 
-describe("full 8115-booking sparse no-op, unchanged storage caps", () => {
-  it("fits while a full duplicate does not, preserves every exact entity/financial total, and reuses published chunks", async () => {
+describe("full 8115-booking sparse no-op, preserved per-part storage caps", () => {
+  it("avoids the old duplicate-state budget, preserves every exact entity/financial total, and reuses published chunks", async () => {
     const network = forbidNetwork();
     const { reader, published } = await fullPublication();
     const initial: HqImplementedSyncState = {
@@ -1070,8 +1072,10 @@ describe("full 8115-booking sparse no-op, unchanged storage caps", () => {
     const originalDigest = entityDigest(published);
     const originalBytes = hqJsonUtf8Bytes(initial);
     expect(Object.keys(published.entities)).toHaveLength(8633);
-    expect(originalBytes * 2).toBeGreaterThan(HQ_LIVE_V2_EXPANDED_BYTES);
-    expect(originalBytes).toBeLessThan(HQ_LIVE_V2_EXPANDED_BYTES);
+    expect(originalBytes * 2).toBeGreaterThan(
+      HQ_LIVE_V2_PRE_CATCHUP_EXPANDED_BYTES
+    );
+    expect(originalBytes).toBeLessThan(HQ_LIVE_V2_PER_PART_EXPANDED_BYTES);
     const before = await getHqReport(
       published,
       { resolve: async () => null },

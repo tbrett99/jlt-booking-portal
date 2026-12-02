@@ -11,6 +11,8 @@ import { createHqLargeSyntheticReader } from "./management-hq-large-fixtures";
 import {
   HQ_LIVE_V2_COMPACT_BYTES,
   HQ_LIVE_V2_EXPANDED_BYTES,
+  HQ_LIVE_V2_PER_PART_COMPACT_BYTES,
+  HQ_LIVE_V2_PER_PART_EXPANDED_BYTES,
   HQ_LIVE_V2_CHUNK_BYTES,
   HQ_LIVE_V2_CHUNK_ROW_BYTES,
   HQ_LIVE_V2_ROOT_BYTES,
@@ -282,12 +284,12 @@ describe("offline exact storage codec", () => {
       HQ_LIVE_V2_ROOT_BYTES,
       HQ_LIVE_V2_MAX_REFS,
     ]).toEqual([
-      128 * 1024 * 1024,
       256 * 1024 * 1024,
+      512 * 1024 * 1024,
       512 * 1024,
       1024 * 1024,
       16 * 1024 * 1024,
-      256,
+      576,
     ]);
     expect(Object.isFrozen(HQ_LIVE_V2_VALIDATION_OPTIONS)).toBe(true);
     expect(HQ_LIVE_V2_VALIDATION_OPTIONS).toEqual({
@@ -678,12 +680,14 @@ describe("strict manifest grammar and independent limits", () => {
         ),
       },
     };
-    expect(hqJsonUtf8Bytes(compact)).toBeGreaterThan(HQ_LIVE_V2_COMPACT_BYTES);
+    expect(hqJsonUtf8Bytes(compact)).toBeGreaterThan(
+      HQ_LIVE_V2_PER_PART_COMPACT_BYTES
+    );
     expect(() => encodeHqLiveV2Sync(state, FP)).toThrow(HqV2CapacityError);
     // Plain ASCII duplicated entity+canonical exceeds expanded first, while compact is smaller.
     const expanded = capacityState(200, 180, "S");
     expect(hqJsonUtf8Bytes(expanded)).toBeGreaterThan(
-      HQ_LIVE_V2_EXPANDED_BYTES
+      HQ_LIVE_V2_PER_PART_EXPANDED_BYTES
     );
     expect(() => encodeHqLiveV2Sync(expanded, FP)).toThrow(HqV2CapacityError);
   }, 60000);

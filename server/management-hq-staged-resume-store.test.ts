@@ -398,7 +398,10 @@ describe("protected staged initial Resume: actual store, offline SQL only", () =
     const f = fixture("v2");
     f.patchControl({ initialRecovery: undefined, consecutiveFailures: 1 });
     const before = savedRows(f);
-    expect(await f.store.acquire()).toEqual({ status: "needs_attention" });
+    expect(await f.store.acquire()).toEqual({
+      status: "needs_attention",
+      errorCode: "STATE_BYTE_CAP_EXCEEDED",
+    });
     expect(savedRows(f)).toEqual(before);
     f.trace.splice(0);
     expect(await f.resume()).toBe("resumed");

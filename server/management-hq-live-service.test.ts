@@ -391,7 +391,10 @@ describe("finite external-triggered live runner", () => {
         "business"
       );
       s.fixture.advance(4000000);
-      expect(await s.service.invoke()).toEqual({ status: "needs_attention" });
+      expect(await s.service.invoke()).toEqual({
+        status: "needs_attention",
+        errorCode: code,
+      });
       expect(businessMappings).toHaveBeenCalledTimes(1);
       expect(JSON.stringify(await s.service.getStatus())).not.toContain(
         "secret provider"

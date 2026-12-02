@@ -261,7 +261,10 @@ describe("actual live service with bounded large synthetic storage", () => {
       hasPublished: false,
       lastErrorCode: "STATE_BYTE_CAP_EXCEEDED",
     });
-    expect(await service.invoke()).toEqual({ status: "needs_attention" });
+    expect(await service.invoke()).toEqual({
+      status: "needs_attention",
+      errorCode: "STATE_BYTE_CAP_EXCEEDED",
+    });
     expect(await service.recoverEmptyInitialImport!()).toBe("not_recoverable");
     expect(sourceFactory).not.toHaveBeenCalled();
     expect(clone(Array.from(f.rows))).toEqual(before);

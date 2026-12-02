@@ -360,7 +360,10 @@ describe("protected physical-empty initial import recovery: actual SQL store", (
 
   it("does not alter native attention refusal and supports initial import after recovery without clearing marker", async () => {
     const f = fixture();
-    expect(await f.store.acquire()).toEqual({ status: "needs_attention" });
+    expect(await f.store.acquire()).toEqual({
+      status: "needs_attention",
+      errorCode: "INVALID_SEMANTICS",
+    });
     expect(await f.recover()).toBe("recovered");
     const marker = clone(f.control().initialRecovery);
     const acquisition = await f.store.acquire();

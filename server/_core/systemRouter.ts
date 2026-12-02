@@ -84,6 +84,7 @@ export const systemRouter = router({
       managementHqHistoricalBaseline2026: 1,
       managementHqWorkerReadEfficiency: 1,
       managementHqCapacityFailureReportRead: 1,
+      managementHqCatchupCapacityRepair: 1,
     })),
 
   notifyOwner: adminProcedure

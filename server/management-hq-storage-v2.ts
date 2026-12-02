@@ -14,15 +14,22 @@ import {
   validateHqWireStatus,
 } from "./management-hq-wire-contract";
 
-/** Live-only storage profile. Actual production capacity and RSS/latency are unknown. */
+/** Live-only two-part profile: a publication and its bounded catchup coexist.
+ * These are byte/ref bounds, not a production RSS or latency guarantee. */
 export const HQ_LIVE_V2_OLD_COMPACT_BYTES = 64 * 1024 * 1024;
 export const HQ_LIVE_V2_OLD_EXPANDED_BYTES = 128 * 1024 * 1024;
-export const HQ_LIVE_V2_COMPACT_BYTES = 128 * 1024 * 1024;
-export const HQ_LIVE_V2_EXPANDED_BYTES = 256 * 1024 * 1024;
+export const HQ_LIVE_V2_PRE_CATCHUP_COMPACT_BYTES = 128 * 1024 * 1024;
+export const HQ_LIVE_V2_PRE_CATCHUP_EXPANDED_BYTES = 256 * 1024 * 1024;
+export const HQ_LIVE_V2_PRE_CATCHUP_MAX_REFS = 256;
+export const HQ_LIVE_V2_PER_PART_COMPACT_BYTES = 128 * 1024 * 1024;
+export const HQ_LIVE_V2_PER_PART_EXPANDED_BYTES = 256 * 1024 * 1024;
+export const HQ_LIVE_V2_COMPACT_BYTES = 256 * 1024 * 1024;
+export const HQ_LIVE_V2_EXPANDED_BYTES = 512 * 1024 * 1024;
 export const HQ_LIVE_V2_CHUNK_BYTES = 512 * 1024;
 export const HQ_LIVE_V2_CHUNK_ROW_BYTES = 1024 * 1024;
 export const HQ_LIVE_V2_ROOT_BYTES = 16 * 1024 * 1024;
-export const HQ_LIVE_V2_MAX_REFS = 256;
+// Up to 512 full chunks plus <=34 partial groups (546); bounded headroom.
+export const HQ_LIVE_V2_MAX_REFS = 576;
 
 export interface HqV2ChunkRef {
   id: string;
@@ -102,8 +109,8 @@ const GROUPED_STAGE_KEYS = [
 const fail: (code: string) => never = code => {
   throw new Error(code);
 };
-/** @internal Encoder-only capacity fact; persisted read/grammar failures never
- * use this class. Identity, not provider-controlled error text, classifies it. */
+/** @internal Local encoder/measurement capacity fact; persisted read/grammar
+ * failures never use this class. Identity, not error text, classifies it. */
 export class HqV2CapacityError extends Error {
   readonly code = "HQ_V2_CAPACITY_EXCEEDED";
   constructor(
@@ -124,6 +131,12 @@ const capacityExceeded = (
   observed: number
 ): never => {
   throw new HqV2CapacityError(kind, limit, observed);
+};
+const jsonByteCapacityExceeded = (limit: number, observed: number): never => {
+  const error = new HqV2CapacityError("expanded", limit, observed);
+  // Preserve the legacy measurement message while exposing native identity.
+  error.message = "HQ_V2_JSON_BYTE_CAP_EXCEEDED";
+  throw error;
 };
 const invalid: () => never = () => fail("HQ_V2_INVALID_JSON");
 const object = (v: unknown): v is Record<string, unknown> =>
@@ -186,7 +199,8 @@ type JsonFragment = string | Generator<JsonFragment>;
 function* jsonTree(
   value: unknown,
   strict = false,
-  own?: (value: unknown) => void
+  own?: (value: unknown) => void,
+  initialDepth = 0
 ): Generator<JsonFragment> {
   const active = new Set<object>();
   function prepare(v: unknown, key: string): unknown {
@@ -327,7 +341,7 @@ function* jsonTree(
     }
     active.delete(obj);
   }
-  yield visit(value, 0, "", false, false, own);
+  yield visit(value, initialDepth, "", false, false, own);
 }
 
 /** Flatten nested JSON iterators without target-dependent delegation. */
@@ -335,9 +349,12 @@ function* jsonFragments(
   value: unknown,
   strict = false,
   coalesce = true,
-  own?: (value: unknown) => void
+  own?: (value: unknown) => void,
+  initialDepth = 0
 ): Generator<string> {
-  const stack: Generator<JsonFragment>[] = [jsonTree(value, strict, own)];
+  const stack: Generator<JsonFragment>[] = [
+    jsonTree(value, strict, own, initialDepth),
+  ];
   let pieces: string[] = [],
     units = 0,
     steps = 0;
@@ -463,9 +480,9 @@ export function hqJsonUtf8Bytes(
   maximum = Number.MAX_SAFE_INTEGER
 ): number {
   let exceeded = false;
+  let bytes = 0;
   try {
     if (!integer(maximum, 0, Number.MAX_SAFE_INTEGER)) invalid();
-    let bytes = 0;
     writeJson(value, text => {
       bytes += Buffer.byteLength(text, "utf8");
       if (bytes > maximum) {
@@ -475,7 +492,7 @@ export function hqJsonUtf8Bytes(
     });
     return bytes;
   } catch {
-    if (exceeded) fail("HQ_V2_JSON_BYTE_CAP_EXCEEDED");
+    if (exceeded) jsonByteCapacityExceeded(maximum, bytes);
     return invalid();
   }
 }
@@ -484,25 +501,26 @@ export async function hqJsonUtf8BytesAsync(
   maximum: number,
   checkpoint: () => Promise<void>
 ): Promise<number> {
-  let exceeded = false;
+  if (!integer(maximum, 0, Number.MAX_SAFE_INTEGER)) invalid();
+  let bytes = 0;
+  const iterator = jsonFragments(value);
   try {
-    if (!integer(maximum, 0, Number.MAX_SAFE_INTEGER)) invalid();
-    let bytes = 0;
-    for (const iterator = jsonFragments(value); ; ) {
-      const next = iterator.next();
-      if (next.done) break;
-      const text = next.value;
-      bytes += Buffer.byteLength(text, "utf8");
-      if (bytes > maximum) {
-        exceeded = true;
-        invalid();
+    for (;;) {
+      let next: IteratorResult<string>;
+      try {
+        next = iterator.next();
+        if (!next.done) bytes += Buffer.byteLength(next.value, "utf8");
+      } catch {
+        return invalid();
       }
+      if (next.done) break;
+      // Authority failures are not JSON failures, even on the overflow piece.
       await checkpoint();
+      if (bytes > maximum) jsonByteCapacityExceeded(maximum, bytes);
     }
     return bytes;
-  } catch {
-    if (exceeded) fail("HQ_V2_JSON_BYTE_CAP_EXCEEDED");
-    return invalid();
+  } finally {
+    iterator.return(undefined);
   }
 }
 export const HQ_LIVE_V2_ASYNC_VALIDATION_OPTIONS = Object.freeze({
@@ -517,11 +535,19 @@ function* digestJsonWork(
   value: unknown,
   maximum: number,
   own?: (value: unknown) => void,
-  capacity?: "compact" | "expanded"
+  capacity?: "compact" | "expanded",
+  emit?: (bytes: Buffer) => void,
+  initialDepth = 0
 ): CodecWork<{ byteCount: number; sha256: string }> {
   let byteCount = 0;
-  const digest = createHash("sha256");
-  for (const iterator = jsonFragments(value, true, true, own); ; ) {
+  // The combined root digest consumes these exact bytes when emit is provided;
+  // its caller needs the local cap, not an unused second per-part SHA pass.
+  const digest = emit ? undefined : createHash("sha256");
+  for (
+    const iterator = jsonFragments(value, true, true, own, initialDepth);
+    ;
+
+  ) {
     const next = iterator.next();
     if (next.done) break;
     const text = next.value;
@@ -531,9 +557,76 @@ function* digestJsonWork(
       if (capacity) capacityExceeded(capacity, maximum, byteCount);
       invalid();
     }
-    digest.update(bytes);
+    digest?.update(bytes);
+    emit?.(bytes);
     yield;
   }
+  return { byteCount, sha256: digest?.digest("hex") ?? "" };
+}
+/** Hash the exact same sorted root bytes as digestJsonWork, while capping each
+ * part in that very traversal. The root descriptor check rejects accessors
+ * before reading values; owned encoding captures only this strict byte stream.
+ * No second payload-sized traversal or assembled root string is needed. */
+function* digestSyncWork(
+  sync: HqImplementedSyncState | CompactSync,
+  dimension: "compact" | "expanded",
+  capacity = false,
+  own?: (value: HqImplementedSyncState) => void
+): CodecWork<{ byteCount: number; sha256: string }> {
+  exactKeys(sync, ROOT_KEYS);
+  const descriptors = Object.getOwnPropertyDescriptors(sync);
+  if (
+    Object.keys(descriptors).length !== ROOT_KEYS.length ||
+    ROOT_KEYS.some(
+      key =>
+        !descriptors[key].enumerable ||
+        !Object.hasOwn(descriptors[key], "value")
+    )
+  )
+    invalid();
+  const maximum =
+    dimension === "compact"
+      ? HQ_LIVE_V2_COMPACT_BYTES
+      : HQ_LIVE_V2_EXPANDED_BYTES;
+  const perPart =
+    dimension === "compact"
+      ? HQ_LIVE_V2_PER_PART_COMPACT_BYTES
+      : HQ_LIVE_V2_PER_PART_EXPANDED_BYTES;
+  const digest = createHash("sha256");
+  let byteCount = 0;
+  const emit = (bytes: Buffer) => {
+    byteCount += bytes.length;
+    if (byteCount > maximum) {
+      if (capacity) capacityExceeded(dimension, maximum, byteCount);
+      invalid();
+    }
+    digest.update(bytes);
+  };
+  const owned = own ? Object.create(null) : undefined;
+  // Preserve root insertion order in the owned candidate, not in canonical bytes.
+  if (owned) for (const key of Object.keys(sync)) owned[key] = undefined;
+  emit(Buffer.from("{"));
+  const rootKeys = ["published", "stage", "version"];
+  for (let index = 0; index < rootKeys.length; index++) {
+    const key = rootKeys[index];
+    emit(Buffer.from(`${index ? "," : ""}"${key}":`));
+    yield {
+      work: digestJsonWork(
+        descriptors[key].value,
+        key === "version" ? maximum : perPart,
+        owned
+          ? value => {
+              owned[key] = value;
+            }
+          : undefined,
+        capacity ? dimension : undefined,
+        emit,
+        1
+      ),
+    };
+  }
+  emit(Buffer.from("}"));
+  if (owned) own!(owned);
   return { byteCount, sha256: digest.digest("hex") };
 }
 function* canonicalBytesEqualWork(
@@ -735,7 +828,7 @@ function* validateManifestWork(
     previousOrder = order;
     if (group.kind === "aux") auxParts.add(part);
     if (
-      !integer(group.byteCount, 1, HQ_LIVE_V2_COMPACT_BYTES) ||
+      !integer(group.byteCount, 1, HQ_LIVE_V2_PER_PART_COMPACT_BYTES) ||
       !hash(group.sha256) ||
       !Array.isArray(group.chunks) ||
       group.chunks.length === 0 ||
@@ -770,21 +863,44 @@ function* validateManifestWork(
   let compactBytes = (yield {
     work: digestJsonWork(value.sync, HQ_LIVE_V2_ROOT_BYTES),
   }).byteCount;
+  let presentParts = 0;
   for (const part of ["published", "stage"] as const) {
     if (value.sync[part] === null) continue;
+    presentParts++;
     const entities = value.groups.filter(
       g => g.part === part && g.kind === "entities"
     );
     const aux = value.groups.find(g => g.part === part && g.kind === "aux")!;
     if (aux.byteCount < 3 || entities.some(g => g.byteCount < 3)) invalid();
-    compactBytes +=
+    const groupedBytes =
       Buffer.byteLength(',"entities":{}') +
       entities.reduce((sum, g) => sum + g.byteCount - 2, 0) +
       Math.max(0, entities.length - 1) +
       aux.byteCount -
       1;
+    const skeletonBytes = (yield {
+      work: digestJsonWork(value.sync[part], HQ_LIVE_V2_ROOT_BYTES),
+    }).byteCount;
+    if (skeletonBytes + groupedBytes > HQ_LIVE_V2_PER_PART_COMPACT_BYTES)
+      invalid();
+    compactBytes += groupedBytes;
   }
   if (compactBytes !== value.compactBytes) invalid();
+  // Expanded part sizes require records, but even a manifest cannot claim more
+  // than one per-part allowance per present part plus the exact root envelope.
+  const envelopeBytes =
+    (yield {
+      work: digestJsonWork(
+        { version: expectedVersion, published: null, stage: null },
+        HQ_LIVE_V2_ROOT_BYTES
+      ),
+    }).byteCount -
+    4 * presentParts;
+  if (
+    value.expandedBytes >
+    presentParts * HQ_LIVE_V2_PER_PART_EXPANDED_BYTES + envelopeBytes
+  )
+    invalid();
   validatedRefs(value as unknown as HqV2Manifest);
 }
 export function validateHqV2Manifest(
@@ -918,15 +1034,15 @@ function* encodeSyncWork(
     // Capture exactly the values emitted by the strict byte traversal. Caller
     // mutation across checkpoints cannot change this owned tree afterwards.
     // All subsequent validation, compaction and encoding use ONLY that tree.
-    work: digestJsonWork(
+    work: digestSyncWork(
       sync,
-      HQ_LIVE_V2_EXPANDED_BYTES,
+      "expanded",
+      true,
       captureOwned
         ? value => {
-            owned = value as HqImplementedSyncState;
+            owned = value;
           }
-        : undefined,
-      "expanded"
+        : undefined
     ),
   };
   if (captureOwned) sync = owned!;
@@ -942,12 +1058,7 @@ function* encodeSyncWork(
       sync.stage === null ? null : yield { work: compactPartWork(sync.stage) },
   };
   const full = yield {
-    work: digestJsonWork(
-      compact,
-      HQ_LIVE_V2_COMPACT_BYTES,
-      undefined,
-      "compact"
-    ),
+    work: digestSyncWork(compact, "compact", true),
   };
   const skeleton: SyncSkeleton = {
     version: sync.version,
@@ -1151,12 +1262,15 @@ function* decodeSyncWork(
     stage: null,
   };
   const recordCounts = { published: 0, stage: 0 };
+  const partExpandedBytes = { published: 0, stage: 0 };
   let expandedBytes = (yield {
     work: digestJsonWork(manifest.sync, HQ_LIVE_V2_EXPANDED_BYTES),
   }).byteCount;
-  const addExpandedBytes = (bytes: number) => {
+  const addExpandedBytes = (part: "published" | "stage", bytes: number) => {
+    partExpandedBytes[part] += bytes;
     expandedBytes += bytes;
     if (
+      partExpandedBytes[part] > HQ_LIVE_V2_PER_PART_EXPANDED_BYTES ||
       expandedBytes > HQ_LIVE_V2_EXPANDED_BYTES ||
       expandedBytes > manifest.expandedBytes
     )
@@ -1171,7 +1285,10 @@ function* decodeSyncWork(
       ...structuredClone(skeleton),
       entities: Object.create(null),
     } as never;
-    addExpandedBytes(Buffer.byteLength(',"entities":{}'));
+    partExpandedBytes[part] = (yield {
+      work: digestJsonWork(skeleton, HQ_LIVE_V2_ROOT_BYTES),
+    }).byteCount;
+    addExpandedBytes(part, Buffer.byteLength(',"entities":{}'));
   }
   for (const group of manifest.groups) {
     const raw = Buffer.allocUnsafe(group.byteCount);
@@ -1208,7 +1325,7 @@ function* decodeSyncWork(
         Object.keys(value.seqProofs).length > 100000
       )
         invalid();
-      addExpandedBytes(raw.length - 1);
+      addExpandedBytes(group.part, raw.length - 1);
       Object.assign(part, value);
       Object.assign(restoredPart, structuredClone(value));
     } else {
@@ -1245,10 +1362,11 @@ function* decodeSyncWork(
         // Count this exact map entry (minus its temporary wrapper braces),
         // independently from compact bytes, before retaining the entity.
         addExpandedBytes(
+          group.part,
           (yield {
             work: digestJsonWork(
               { [key]: restoredRecord },
-              HQ_LIVE_V2_EXPANDED_BYTES
+              HQ_LIVE_V2_PER_PART_EXPANDED_BYTES
             ),
           }).byteCount -
             2 +
@@ -1261,10 +1379,10 @@ function* decodeSyncWork(
     }
   }
   const full = yield {
-    work: digestJsonWork(compact, HQ_LIVE_V2_COMPACT_BYTES),
+    work: digestSyncWork(compact, "compact"),
   };
   const expanded = yield {
-    work: digestJsonWork(restored, HQ_LIVE_V2_EXPANDED_BYTES),
+    work: digestSyncWork(restored, "expanded"),
   };
   if (
     full.byteCount !== manifest.compactBytes ||

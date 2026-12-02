@@ -24,10 +24,12 @@ import {
   type HqValidatedStatusSnapshot,
 } from "./management-hq-live-store";
 import { HQ_LIVE_V2_VALIDATION_OPTIONS } from "./management-hq-storage-v2";
-import { hqJsonUtf8BytesAsync } from "./management-hq-storage-v2";
+import {
+  hqJsonUtf8BytesAsync,
+  isHqLiveV2CapacityError,
+} from "./management-hq-storage-v2";
 import { createHqCpuCheckpoint } from "./management-hq-cooperative";
 import type { HqProgressSnapshot } from "./management-hq-progress";
-
 // One lazy process-wide pool, not one per HTTP request. No raw DB URI is retained in exported data.
 // A runtime DB binding change requires process restart rather than silently mixing stores/pools.
 let sharedPool: Promise<Pool> | null = null;
@@ -734,7 +736,13 @@ export function createHqLiveService(
           errorCode: safeHqLiveErrorCode((error as HqLiveError)?.code),
         };
       }
-      if (lease.status !== "acquired") return { status: lease.status };
+      if (lease.status !== "acquired")
+        return {
+          status: lease.status,
+          ...(lease.status === "needs_attention" && lease.errorCode
+            ? { errorCode: safeHqLiveErrorCode(lease.errorCode) }
+            : {}),
+        };
       const started = acquisitionStarted ?? now();
       let methods = 0,
         retryAfter = 0;
@@ -817,8 +825,15 @@ export function createHqLiveService(
             cooperativeCheckpoint: cpu,
             statusOnlyResult:
               options.controlledCatchupStatusOnlyResult === true,
-            measureStateBytesAsync: (value, maximum) =>
-              hqJsonUtf8BytesAsync(value, maximum, cpu),
+            measureStateBytesAsync: async (value, maximum) => {
+              try {
+                return await hqJsonUtf8BytesAsync(value, maximum, cpu);
+              } catch (error) {
+                if (isHqLiveV2CapacityError(error))
+                  throw new HqLiveError("STATE_BYTE_CAP_EXCEEDED");
+                throw error;
+              }
+            },
             shouldContinue: async () => {
               if ((accelerated || controlledCpu) && dataStartedAt !== null) {
                 largestDataWorkMs = Math.max(

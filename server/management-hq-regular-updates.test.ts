@@ -243,6 +243,130 @@ const safe = (result: unknown) =>
     /resumeCursor|sourceBinding|sourceFingerprint|leaseToken|canonicalPayload|https:|mysql:|secret|SYN-HQ|SYN-MEMBER/
   );
 
+describe("one-use published catchup capacity recovery selection", () => {
+  async function stopped() {
+    const s = await setup();
+    await s.controller.start(47);
+    const amended = createHqImplementedSampleReader("amended");
+    const before = (await s.initialStore.readSnapshot()).sync!;
+    const page = await amended.changes(before.published!.resumeCursor);
+    const source: HqWireReader = {
+      ...amended,
+      changes: async () => ({
+        ...page,
+        complete: false,
+        nextCursor: "repair-next",
+        resumeCursor: "repair-pending",
+      }),
+    };
+    expect(
+      await s
+        .make({
+          createReader: () => source,
+          createService: options =>
+            createHqLiveService({
+              ...options,
+              now: s.f.now,
+              maxSourceMethods: 3,
+            }),
+        })
+        .run()
+    ).toEqual({ status: "progress" });
+    s.f.advance(3600000);
+    const row = s.f.rows.get(CONTROL)!;
+    const control = s.control();
+    Object.assign(control, {
+      version: control.version + 1,
+      stageStatus: "needs_attention",
+      lastErrorCode: "STATE_BYTE_CAP_EXCEEDED",
+      consecutiveFailures: 1,
+    });
+    row.stateVersion = control.version;
+    row.state = JSON.stringify(control);
+    return s;
+  }
+  it.each(["busy", "notdue"] as const)(
+    "a guarded repair %s neither acquires nor advances history",
+    async status => {
+      const s = await stopped();
+      const snapshot = await s.initialStore.readSnapshot();
+      const repair = vi.fn(
+        async (
+          _control: number,
+          _sync: number,
+          authority: () => Promise<void>
+        ) => {
+          await authority();
+          return status;
+        }
+      );
+      const acquire = vi.fn();
+      const store = {
+        readSnapshot: async () => snapshot,
+        repairCatchupCapacity: repair,
+        acquire,
+      } as unknown as HqLiveStore;
+      const history = s.intent();
+      expect(await s.make({ createStore: () => store }).run()).toEqual({
+        status,
+      });
+      expect(repair).toHaveBeenCalledTimes(1);
+      expect(repair).toHaveBeenCalledWith(
+        snapshot.control!.version,
+        snapshot.sync!.version,
+        expect.any(Function)
+      );
+      expect(acquire).not.toHaveBeenCalled();
+      expect(s.createReader).not.toHaveBeenCalled();
+      expect(s.intent()).toEqual(history);
+    }
+  );
+  it("a non-repairable capacity stop preserves the actual error and never starts a source read", async () => {
+    const s = await stopped();
+    const snapshot = await s.initialStore.readSnapshot();
+    const repair = vi.fn(async () => "not_repairable");
+    const acquire = vi.fn();
+    const store = {
+      readSnapshot: async () => snapshot,
+      repairCatchupCapacity: repair,
+      acquire,
+    } as unknown as HqLiveStore;
+    expect(await s.make({ createStore: () => store }).run()).toEqual({
+      status: "needs_attention",
+      errorCode: "STATE_BYTE_CAP_EXCEEDED",
+    });
+    expect(repair).toHaveBeenCalledTimes(1);
+    expect(acquire).not.toHaveBeenCalled();
+    expect(s.createReader).not.toHaveBeenCalled();
+  });
+  it.each(["non-capacity", "unmarked", "already-repaired"])(
+    "does not offer recovery for %s",
+    async kind => {
+      const s = await stopped();
+      const snapshot = await s.initialStore.readSnapshot();
+      if (kind === "non-capacity")
+        snapshot.control!.lastErrorCode = "INVALID_PERSISTED_STATE";
+      if (kind === "unmarked") delete snapshot.sync!.stage!.storageMode;
+      if (kind === "already-repaired")
+        (snapshot.control as any).catchupCapacityRepair = {};
+      const repair = vi.fn();
+      const store = {
+        readSnapshot: async () => snapshot,
+        repairCatchupCapacity: repair,
+        acquire: async () => ({
+          status: "needs_attention",
+          errorCode: snapshot.control!.lastErrorCode,
+        }),
+      } as unknown as HqLiveStore;
+      expect((await s.make({ createStore: () => store }).run()).status).toBe(
+        "needs_attention"
+      );
+      expect(repair).not.toHaveBeenCalled();
+      expect(s.createReader).not.toHaveBeenCalled();
+    }
+  );
+});
+
 describe("regular updates configuration and durable safe control intent", () => {
   it.each([undefined, "false"])(
     "defaults off for %s without even a pool",

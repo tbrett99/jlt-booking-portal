@@ -30,6 +30,9 @@ import {
   HQ_LIVE_V2_ROOT_BYTES,
   HQ_LIVE_V2_OLD_COMPACT_BYTES,
   HQ_LIVE_V2_OLD_EXPANDED_BYTES,
+  HQ_LIVE_V2_PRE_CATCHUP_COMPACT_BYTES,
+  HQ_LIVE_V2_PRE_CATCHUP_EXPANDED_BYTES,
+  HQ_LIVE_V2_PRE_CATCHUP_MAX_REFS,
   type HqV2Manifest,
   type HqV2ChunkRef,
 } from "./management-hq-storage-v2";
@@ -174,6 +177,19 @@ export type HqLiveInitialCapacityRepairResult =
   | "notdue"
   | "busy"
   | "not_repairable";
+export interface HqLiveCatchupCapacityRepair {
+  format: "sparse-catchup-capacity-repair-v1";
+  atMs: number;
+  fromControlVersion: number;
+  syncVersion: number;
+  previousErrorCode: "STATE_BYTE_CAP_EXCEEDED";
+  previousAttemptAtMs: number;
+  previousConsecutiveFailures: number;
+  pages: number;
+  recordsRead: number;
+}
+export type HqLiveCatchupCapacityRepairResult =
+  HqLiveInitialCapacityRepairResult;
 export interface HqLiveControl {
   format: "hq-live-control-v1";
   version: number;
@@ -192,6 +208,7 @@ export interface HqLiveControl {
   initialRecovery?: HqLiveInitialRecovery;
   initialStagedResume?: HqLiveInitialStagedResume;
   initialCapacityRepair?: HqLiveInitialCapacityRepair;
+  catchupCapacityRepair?: HqLiveCatchupCapacityRepair;
 }
 export interface HqLiveLease {
   token: string;
@@ -235,7 +252,8 @@ export interface HqValidatedStatusSnapshot {
 }
 export type HqLiveAcquireResult =
   | { status: "acquired"; lease: HqLiveLease }
-  | { status: "busy" | "notdue" | "needs_attention" | "already_complete" };
+  | { status: "needs_attention"; errorCode?: HqLiveErrorCode }
+  | { status: "busy" | "notdue" | "already_complete" };
 export interface HqLiveCompletion {
   status: "progress" | "applied" | "backoff" | "needs_attention";
   delaySeconds: number;
@@ -272,6 +290,29 @@ function controlRow(row: RowDataPacket): HqLiveControl {
     !c ||
     typeof c !== "object" ||
     Array.isArray(c) ||
+    Object.keys(c).some(
+      key =>
+        ![
+          "format",
+          "version",
+          "sourceFingerprint",
+          "fencingNumber",
+          "leaseToken",
+          "leaseExpiresAtMs",
+          "leaseHardExpiresAtMs",
+          "nextDueAtMs",
+          "consecutiveFailures",
+          "lastAttemptAtMs",
+          "lastSuccessAtMs",
+          "lastPublishAtMs",
+          "lastErrorCode",
+          "stageStatus",
+          "initialRecovery",
+          "initialStagedResume",
+          "initialCapacityRepair",
+          "catchupCapacityRepair",
+        ].includes(key)
+    ) ||
     c.format !== "hq-live-control-v1" ||
     !integer(c.version, 1, MAX_VERSION) ||
     c.version !== Number(row.stateVersion) ||
@@ -381,6 +422,38 @@ function controlRow(row: RowDataPacket): HqLiveControl {
       !["INVALID_PERSISTED_STATE", "STATE_BYTE_CAP_EXCEEDED"].includes(
         repair.previousErrorCode
       ) ||
+      !integer(repair.previousAttemptAtMs, 1) ||
+      !integer(repair.previousConsecutiveFailures, 1, 1000000) ||
+      !integer(repair.pages, 1, 1000) ||
+      !integer(repair.recordsRead, 1, 100000)
+    )
+      fail("INVALID_PERSISTED_STATE");
+  }
+  if (Object.prototype.hasOwnProperty.call(c, "catchupCapacityRepair")) {
+    const repair = c.catchupCapacityRepair;
+    const keys = [
+      "format",
+      "atMs",
+      "fromControlVersion",
+      "syncVersion",
+      "previousErrorCode",
+      "previousAttemptAtMs",
+      "previousConsecutiveFailures",
+      "pages",
+      "recordsRead",
+    ];
+    if (
+      !repair ||
+      typeof repair !== "object" ||
+      Array.isArray(repair) ||
+      Object.keys(repair).length !== keys.length ||
+      keys.some(key => !Object.prototype.hasOwnProperty.call(repair, key)) ||
+      repair.format !== "sparse-catchup-capacity-repair-v1" ||
+      !integer(repair.atMs, 1) ||
+      !integer(repair.fromControlVersion, 1, MAX_VERSION) ||
+      repair.fromControlVersion >= c.version ||
+      !integer(repair.syncVersion, 1, MAX_VERSION) ||
+      repair.previousErrorCode !== "STATE_BYTE_CAP_EXCEEDED" ||
       !integer(repair.previousAttemptAtMs, 1) ||
       !integer(repair.previousConsecutiveFailures, 1, 1000000) ||
       !integer(repair.pages, 1, 1000) ||
@@ -613,7 +686,8 @@ export function createHqLiveStore(
   async function transaction<T>(
     work: (c: PoolConnection) => Promise<T>,
     openingAuthority?: () => Promise<void>,
-    finalAuthority?: () => Promise<void>
+    finalAuthority?: () => Promise<void>,
+    rejectedCommitAuthority?: () => Promise<void>
   ): Promise<T> {
     let c: PoolConnection | undefined;
     try {
@@ -647,7 +721,12 @@ export function createHqLiveStore(
       }
       if (finalAuthority) await finalAuthority();
       assertBinding(finalBinding, binding());
-      await c.commit();
+      try {
+        await c.commit();
+      } catch (error) {
+        if (rejectedCommitAuthority) await rejectedCommitAuthority();
+        throw error;
+      }
       const candidate = pendingV2.get(c);
       if (candidate) retainCandidate(candidate);
       // Promotion is strictly AFTER the actual SQL COMMIT resolves. Neither a
@@ -1458,6 +1537,246 @@ export function createHqLiveStore(
         verifyAuthority
       );
     },
+    async repairCatchupCapacity(
+      expectedControlVersion,
+      expectedSyncVersion,
+      authority
+    ) {
+      // Protected control-only capability. Never acquire, reset, migrate, fetch
+      // source data, or rewrite any saved sync/root/chunk byte.
+      if (typeof authority !== "function") fail("AUTH_DENIED");
+      let originalBinding: string | undefined;
+      let denial: HqLiveError | undefined;
+      function repairBinding(): string {
+        const status = config.status();
+        const fingerprint = config.sourceFingerprint();
+        if (
+          status.configured !== true ||
+          status.configurationCode !== null ||
+          status.syncEnabled !== true ||
+          status.readEnabled !== true ||
+          !hash(fingerprint)
+        )
+          fail("CONFIG_INVALID");
+        if (originalBinding) assertBinding(originalBinding, fingerprint!);
+        return fingerprint!;
+      }
+      async function verifyAuthority(): Promise<void> {
+        let before: string | undefined;
+        try {
+          before = repairBinding();
+        } catch (error) {
+          denial ??=
+            error instanceof HqLiveError
+              ? error
+              : new HqLiveError("CONFIG_INVALID");
+        }
+        // Always refresh parent authority, even on rejection/config failure.
+        // First denial is permanent across restoration inside that callback.
+        try {
+          await authority();
+        } catch (error) {
+          denial ??=
+            error instanceof HqLiveError
+              ? error
+              : new HqLiveError("AUTH_DENIED");
+        }
+        try {
+          const after = repairBinding();
+          if (before) assertBinding(before, after);
+        } catch (error) {
+          denial ??=
+            error instanceof HqLiveError
+              ? error
+              : new HqLiveError("CONFIG_INVALID");
+        }
+        if (denial) throw denial;
+        originalBinding ??= before!;
+      }
+      await verifyAuthority();
+      if (
+        !integer(expectedControlVersion, 1, MAX_VERSION) ||
+        !integer(expectedSyncVersion, 1, MAX_VERSION)
+      )
+        return "not_repairable";
+      const expired = new HqLiveError("SOURCE_EXPIRED");
+      let beforeCommit: (() => Promise<void>) | undefined;
+      try {
+        return await transaction(
+          async c => {
+            await verifyAuthority();
+            const guarded = new Proxy(c, {
+              get(target, property) {
+                if (property === "execute")
+                  return async (...args: unknown[]) => {
+                    await verifyAuthority();
+                    try {
+                      return await (
+                        target.execute as (
+                          ...args: unknown[]
+                        ) => Promise<unknown>
+                      ).apply(target, args);
+                    } finally {
+                      await verifyAuthority();
+                    }
+                  };
+                const value = Reflect.get(target, property, target);
+                return typeof value === "function" ? value.bind(target) : value;
+              },
+            });
+            const controlRows = await rows(
+              guarded,
+              HQ_LIVE_CONTROL_DATASET_ID,
+              true
+            );
+            if (!controlRows.length) return "not_repairable";
+            const control = controlRow(controlRows[0]);
+            assertBinding(originalBinding!, control.sourceFingerprint);
+            const lockedNow = await dbNow(guarded); // strictly after control lock wait
+            if (control.version !== expectedControlVersion)
+              return "not_repairable";
+            if (control.leaseToken !== null)
+              return control.leaseExpiresAtMs! > lockedNow
+                ? "busy"
+                : "not_repairable";
+            if (
+              control.stageStatus !== "needs_attention" ||
+              control.lastErrorCode !== "STATE_BYTE_CAP_EXCEEDED" ||
+              control.consecutiveFailures < 1 ||
+              control.lastAttemptAtMs === null ||
+              control.lastSuccessAtMs === null ||
+              control.lastPublishAtMs === null ||
+              control.catchupCapacityRepair !== undefined
+            )
+              return "not_repairable";
+            // Independently COLD full validation under the same control lock.
+            const loaded = await fullSync(guarded, originalBinding!, false);
+            await verifyAuthority();
+            const state = loaded.state,
+              stage = state?.stage,
+              manifest = loaded.manifest;
+            if (
+              !state ||
+              state.version !== expectedSyncVersion ||
+              !manifest ||
+              !state.published ||
+              Object.keys(state.published.entities).length === 0 ||
+              !stage ||
+              stage.kind !== "catchup" ||
+              stage.storageMode !== "sparse-catchup-v1" ||
+              stage.sparseBasePublishedVersion !== state.published.version ||
+              stage.basePublishedVersion !== state.published.version ||
+              (stage.phase !== "changes" && stage.phase !== "finish") ||
+              !stage.metadata ||
+              !integer(stage.pages, 1, 1000) ||
+              !integer(stage.recordsRead, 1, 100000)
+            )
+              return "not_repairable";
+            // Prior profile is evidence only, never substituted for codec limits.
+            const refs = manifest.groups.reduce(
+              (count, group) => count + group.chunks.length,
+              0
+            );
+            if (
+              manifest.compactBytes <
+                Math.ceil(HQ_LIVE_V2_PRE_CATCHUP_COMPACT_BYTES * 0.9) &&
+              manifest.expandedBytes <
+                Math.ceil(HQ_LIVE_V2_PRE_CATCHUP_EXPANDED_BYTES * 0.9) &&
+              refs < Math.ceil(HQ_LIVE_V2_PRE_CATCHUP_MAX_REFS * 0.9)
+            )
+              return "not_repairable";
+            const expiresAt = Date.parse(stage.metadata.expiresAt);
+            const now = await dbNow(guarded); // fresh after full root/all-chunk read
+            if (expiresAt <= now) return "not_repairable";
+            if (control.nextDueAtMs > now) return "notdue";
+            if (
+              control.version >= MAX_VERSION ||
+              control.fencingNumber >= MAX_VERSION
+            )
+              fail("VERSION_EXHAUSTED");
+            let lastCpuAuthorityAt = -Infinity;
+            const cpuYield = createHqCpuCheckpoint(async () => {
+              try {
+                if (denial) throw denial;
+                const before = repairBinding();
+                // CPU-only: the parent's existing yield guard checks its raw
+                // settings and permanent latch at each actual handoff. Fresh
+                // SQL-backed authority is bounded to once per second here;
+                // every SQL await and COMMIT retains its separate full checks.
+                await options.cooperativeYieldGuard?.();
+                if (performance.now() - lastCpuAuthorityAt >= 1000) {
+                  await verifyAuthority();
+                  lastCpuAuthorityAt = performance.now();
+                }
+                assertBinding(before, repairBinding());
+              } catch (error) {
+                denial ??=
+                  error instanceof HqLiveError
+                    ? error
+                    : new HqLiveError("AUTH_DENIED");
+                throw denial;
+              }
+            });
+            const cpu = async () => {
+              if (denial) throw denial;
+              await cpuYield();
+              if (denial) throw denial;
+            };
+            try {
+              // Prove the exact saved state fits the FINAL profile; discard every
+              // encoded byte. No sync version increment or transformation.
+              await encodeHqLiveV2SyncAsync(state, originalBinding!, cpu);
+              await verifyAuthority();
+            } catch (error) {
+              if (denial) throw denial;
+              if (error instanceof HqLiveError) throw error;
+              if (isHqLiveV2CapacityError(error)) return "not_repairable";
+              fail("INVALID_PERSISTED_STATE");
+            }
+            const freshDeadline = async () => {
+              await verifyAuthority();
+              const sampledAt = performance.now();
+              const databaseNow = await dbNow(guarded);
+              await verifyAuthority();
+              if (
+                databaseNow + Math.ceil(performance.now() - sampledAt) >=
+                expiresAt
+              )
+                throw expired;
+            };
+            await freshDeadline(); // no mutations before complete final encoding
+            control.catchupCapacityRepair = {
+              format: "sparse-catchup-capacity-repair-v1",
+              atMs: now,
+              fromControlVersion: control.version,
+              syncVersion: state.version,
+              previousErrorCode: "STATE_BYTE_CAP_EXCEEDED",
+              previousAttemptAtMs: control.lastAttemptAtMs,
+              previousConsecutiveFailures: control.consecutiveFailures,
+              pages: stage.pages,
+              recordsRead: stage.recordsRead,
+            };
+            control.fencingNumber++;
+            control.stageStatus = "progress";
+            control.lastErrorCode = null;
+            // Preserve original due, attempts/success/publication and failure history.
+            await saveControl(guarded, control);
+            await freshDeadline();
+            beforeCommit = freshDeadline;
+            return "repaired";
+          },
+          verifyAuthority,
+          async () => {
+            await verifyAuthority();
+            await beforeCommit?.();
+          },
+          verifyAuthority
+        );
+      } catch (error) {
+        if (error === expired) return "not_repairable";
+        throw error;
+      }
+    },
     readProgressSnapshot: options =>
       readHqProgressSnapshot(pool, config, options),
     async readValidatedStatusSnapshot() {
@@ -1515,7 +1834,11 @@ export function createHqLiveStore(
             .update(canonicalHqJson(loaded.manifest.sync.published))
             .digest("hex"),
           publishedGroupsHash: createHash("sha256")
-            .update(canonicalHqJson(loaded.manifest.groups.filter(g => g.part === "published")))
+            .update(
+              canonicalHqJson(
+                loaded.manifest.groups.filter(g => g.part === "published")
+              )
+            )
             .digest("hex"),
         };
       });
@@ -1559,7 +1882,14 @@ export function createHqLiveStore(
         if (control.leaseToken && control.leaseExpiresAtMs! > now)
           return { status: "busy" };
         if (control.stageStatus === "needs_attention")
-          return { status: "needs_attention" };
+          return {
+            status: "needs_attention",
+            ...(control.lastErrorCode === null
+              ? {}
+              : {
+                  errorCode: safeHqLiveErrorCode(control.lastErrorCode),
+                }),
+          };
         if (control.nextDueAtMs > now) return { status: "notdue" };
         if (control.fencingNumber >= MAX_VERSION) fail("VERSION_EXHAUSTED");
         control.fencingNumber++;
@@ -1948,6 +2278,11 @@ export interface HqLiveStore {
     expectedSyncVersion: number,
     authority: () => Promise<void>
   ): Promise<HqLiveInitialCapacityRepairResult>;
+  repairCatchupCapacity?(
+    expectedControlVersion: number,
+    expectedSyncVersion: number,
+    authority: () => Promise<void>
+  ): Promise<HqLiveCatchupCapacityRepairResult>;
   acquire(initialOnly?: boolean): Promise<HqLiveAcquireResult>;
   acquireInitialPublication?(): Promise<HqLiveAcquireResult>;
   renew(lease: HqLiveLease): Promise<void>;
