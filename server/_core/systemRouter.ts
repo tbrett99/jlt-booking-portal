@@ -34,6 +34,7 @@ export const systemRouter = router({
       staffHandbookInternal: 1,
       staffWorkloadReporting: 1,
       privateStaffCalls: 1,
+      staffCallSelfBookingAndDurations: 1,
       amendmentDepartureFilters: 1,
       staffHandbookSimpleSave: 1,
       staffHandbookFirstUse: 1,

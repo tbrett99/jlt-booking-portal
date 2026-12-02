@@ -26,6 +26,12 @@ export default function CallScheduling({
   refresh: () => void;
 }) {
   const { call, participants } = detail;
+  const appointmentType: "support" | "development" | undefined =
+    "appointmentType" in call &&
+    (call.appointmentType === "support" ||
+      call.appointmentType === "development")
+      ? call.appointmentType
+      : undefined;
   const [cancelTarget, setCancelTarget] = useState<"session" | number | null>(
     null
   );
@@ -63,10 +69,11 @@ export default function CallScheduling({
     () => ({
       hostUserId: call.hostUserId,
       format: call.format,
+      ...(appointmentType ? { appointmentType } : {}),
       agentIds: active,
       ...localRange(day),
     }),
-    [call.hostUserId, call.format, active, day]
+    [call.hostUserId, call.format, appointmentType, active, day]
   );
   const hostCheck = trpc.staffCalls.availability.useQuery(hostInput, {
     enabled: call.status === "booked" && !!active.length && !!day,
@@ -225,6 +232,7 @@ export default function CallScheduling({
             <SlotPicker
               hostUserId={call.hostUserId}
               format={call.format}
+              appointmentType={appointmentType}
               agentIds={active}
               day={day}
               onDay={setDay}

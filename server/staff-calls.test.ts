@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   reschedule: vi.fn(),
   scan: vi.fn(),
   verify: vi.fn(),
+  selfHosts: vi.fn(),
 }));
 vi.mock("./db", () => ({ getDb: mocks.db }));
 vi.mock("./business-staff-access", () => ({
@@ -30,6 +31,7 @@ vi.mock("./staff-calls-provider", () => ({
     reconcileOperation = mocks.scan;
   },
   verifyStaffCallWebhook: mocks.verify,
+  configuredSelfServiceHostIds: mocks.selfHosts,
 }));
 import { staffCallsRouter } from "./staff-calls-router";
 import {
@@ -382,6 +384,19 @@ const bookingInput = () => ({
   agentIds: [12],
 });
 beforeEach(() => {
+  for (const key of [
+    "DATABASE_URL",
+    "DRIZZLE_DATABASE_URL",
+    "MYSQL_URL",
+    "DB_HOST",
+  ])
+    delete process.env[key];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      throw new Error("Unexpected live network request");
+    })
+  );
   transactionOptions = [];
   afterCommit = undefined;
   afterHostLock = undefined;
@@ -410,6 +425,7 @@ beforeEach(() => {
     if (transactionDepth) throw new Error("Global DB call inside transaction");
     return fakeDb();
   });
+  mocks.selfHosts.mockReturnValue([]);
   mocks.status.mockResolvedValue({
     state: "READY",
     oneToOne: { ready: true },
@@ -2393,5 +2409,970 @@ describe("per-write core authorization capability", () => {
       "active",
       "active",
     ]);
+  });
+});
+
+describe("self-service booking uses the existing bounded ledger (offline)", () => {
+  const mutationId = "22222222-2222-4222-8222-222222222222";
+  const thirdId = "33333333-3333-4333-8333-333333333333";
+  const supportEnd = new Date("2090-01-02T12:15:00Z");
+  const selfInput = (
+    appointmentType: "support" | "development" = "support"
+  ) => ({
+    requestId,
+    hostUserId: 7,
+    appointmentType,
+    reasonKey: "onboarding" as const,
+    reasonExplanation: "A short private agenda",
+    startAt: start,
+    endAt: appointmentType === "support" ? supportEnd : end,
+  });
+  function successfulBooking(input: any, overrides: any = {}) {
+    return {
+      ...input,
+      provider: "cal.com",
+      providerBookingId: 99,
+      providerHostUserId: 123,
+      eventTypeId: input.appointmentType === "development" ? 43 : 42,
+      meetingUrl: "https://meet.example.test/private",
+      bookingUid: "b-self",
+      start: start.toISOString(),
+      end: (input.appointmentType === "support"
+        ? supportEnd
+        : end
+      ).toISOString(),
+      status: "accepted",
+      ...overrides,
+    };
+  }
+  beforeEach(() => {
+    mocks.selfHosts.mockReturnValue([7]);
+    mocks.status.mockResolvedValue({
+      state: "READY",
+      oneToOne: { ready: true },
+      group: { ready: true, capacity: 10 },
+      support: { ready: true, durationMinutes: 15 },
+      development: { ready: true, durationMinutes: 30 },
+    });
+    mocks.slots.mockImplementation(async (input: any) => ({
+      ok: true,
+      value: [
+        {
+          start: input.start,
+          end: new Date(
+            Date.parse(input.start) +
+              (input.appointmentType === "support" ? 15 : 30) * 60_000
+          ).toISOString(),
+        },
+      ],
+    }));
+    mocks.create.mockImplementation(async (input: any, guard: any) => {
+      await guard();
+      return { ok: true, value: successfulBooking(input) };
+    });
+  });
+  it("returns only opted-in currently authorised minimal hosts, not a directory", async () => {
+    mocks.selfHosts.mockReturnValue([7, 12, 20]);
+    expect(await caller(12).selfBookingHosts()).toEqual([
+      { id: 7, name: "Person 7" },
+      { id: 20, name: "Person 20" },
+    ]);
+    tables.users[0].isActive = false;
+    expect(await caller(12).selfBookingHosts()).toEqual([
+      { id: 20, name: "Person 20" },
+    ]);
+    expect(mocks.status).not.toHaveBeenCalled();
+    mocks.selfHosts.mockReturnValue([]);
+    expect(await caller(12).selfBookingHosts()).toEqual([]);
+  });
+  it.each(["support", "development"] as const)(
+    "books %s with server-derived agent identity and private optional agenda",
+    async type => {
+      const result = await caller(12).selfBook(selfInput(type));
+      expect(result).toMatchObject({ state: "succeeded", status: "booked" });
+      expect(Object.keys(result).sort()).toEqual([
+        "callId",
+        "message",
+        "requestId",
+        "state",
+        "status",
+      ]);
+      expect(tables.staff_call_participants).toHaveLength(1);
+      expect(tables.staff_call_participants[0].agentId).toBe(12);
+      expect(tables.staff_call_operations[0]).toMatchObject({
+        actorId: 12,
+        payload: {
+          selfService: true,
+          appointmentType: type,
+          format: "one_to_one",
+          agentIds: [12],
+          reasonKey: "onboarding",
+        },
+      });
+      expect(tables.staff_calls[0].reasonExplanation).toBe(
+        "A short private agenda"
+      );
+      expect(mocks.create.mock.calls[0][0]).toMatchObject({
+        appointmentType: type,
+        kind: "oneToOne",
+      });
+      expect(mocks.slots.mock.calls[0][0].appointmentType).toBe(type);
+      const mine = await caller(12).mine({ from: start, to: end });
+      expect(mine.items[0].reasonExplanation).toBeNull();
+      expect(mine.items[0]).toHaveProperty("appointmentType", type);
+      expect(mine.items[0]).not.toHaveProperty("selfService");
+    }
+  );
+  it.each([
+    "agentIds",
+    "agentId",
+    "actorId",
+    "name",
+    "email",
+    "format",
+    "selfService",
+    "sourceCommand",
+  ])(
+    "rejects forged self booking field %s before any provider request",
+    async key => {
+      await expect(
+        caller(12).selfBook({
+          ...selfInput(),
+          [key]: key === "agentIds" ? [7] : "forged",
+        } as any)
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      expect(mocks.status).not.toHaveBeenCalled();
+      expect(mocks.create).not.toHaveBeenCalled();
+      expect(writes).toEqual([]);
+    }
+  );
+  it.each([
+    { isActive: false },
+    { mustChangePassword: true },
+    { portalStatus: "paused" },
+    { archiveId: 5 },
+    { crmStatus: "cancelled" },
+    { businessId: 9 },
+  ])("fresh self agent ineligibility %j overrides session", async flags => {
+    Object.assign(tables.users[1], flags);
+    await expect(caller(12).selfBook(selfInput())).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+  it.each(["inactive", "grant", "opt-in"])(
+    "rejects %s host before booking",
+    async change => {
+      if (change === "inactive") tables.users[0].isActive = false;
+      if (change === "grant") tables.staff_role_assignments = [];
+      if (change === "opt-in") mocks.selfHosts.mockReturnValue([]);
+      await expect(caller(12).selfBook(selfInput())).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
+      expect(mocks.create).not.toHaveBeenCalled();
+      expect(writes).toEqual([]);
+    }
+  );
+  it("does not grant any staff permissions or accept admin impersonation through self methods", async () => {
+    for (const invoke of [
+      () => caller(12).hosts(),
+      () => caller(12).agents({}),
+      () => caller(12).book(bookingInput()),
+      () => caller(20, "admin").selfBookingHosts(),
+      () => caller(12, "admin").book(bookingInput()),
+    ])
+      await expect(invoke()).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await caller(12).selfBook(selfInput());
+    const callId = tables.staff_calls[0].id;
+    for (const invoke of [
+      () =>
+        caller(12).cancel({
+          requestId: mutationId,
+          callId,
+          expectedVersion: 3,
+          reason: "x",
+        }),
+      () =>
+        caller(12).saveNotes({
+          callId,
+          participantId: 1,
+          expectedVersion: 2,
+          attendance: "attended",
+          outcome: "completed",
+          privateNotes: "No access",
+        }),
+      () => caller(12).agentHistory({ agentId: 12 }),
+      () => caller(12).reconcile({ requestId }),
+    ])
+      await expect(invoke()).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+  it("availability rejects forged identity, overbroad dates and wrong-duration provider slots", async () => {
+    const availability = {
+      hostUserId: 7,
+      appointmentType: "support" as const,
+      from: start,
+      to: end,
+    };
+    await expect(
+      caller(12).selfAvailability({ ...availability, agentIds: [7] } as any)
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      caller(12).selfAvailability({
+        ...availability,
+        to: new Date(start.getTime() + 32 * 86_400_000),
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    mocks.slots.mockResolvedValue({
+      ok: true,
+      value: [{ start: start.toISOString(), end: end.toISOString() }],
+    });
+    expect((await caller(12).selfAvailability(availability)).slots).toEqual([]);
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+  it("fails closed on profile readiness even when the legacy connection is ready", async () => {
+    mocks.status.mockResolvedValue({
+      state: "READY",
+      oneToOne: { ready: true },
+      group: { ready: true },
+      support: { ready: false },
+    });
+    expect(
+      await caller(12).selfAvailability({
+        hostUserId: 7,
+        appointmentType: "support",
+        from: start,
+        to: end,
+      })
+    ).toMatchObject({ connected: false, slots: [] });
+    expect(mocks.slots).not.toHaveBeenCalled();
+  });
+  it.each(["support", "development"] as const)(
+    "rejects wrong fixed duration for %s and typed groups",
+    async type => {
+      await expect(
+        caller(12).selfBook({
+          ...selfInput(type),
+          endAt: type === "support" ? end : supportEnd,
+        })
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      await expect(
+        caller().book({
+          ...bookingInput(),
+          format: "group",
+          appointmentType: type,
+        })
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      await expect(
+        caller().availability({
+          hostUserId: 7,
+          agentIds: [12],
+          format: "group",
+          appointmentType: type,
+          from: start,
+          to: end,
+        })
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      expect(mocks.create).not.toHaveBeenCalled();
+    }
+  );
+  it("managed typed booking preserves profile and agenda without changing legacy booking semantics", async () => {
+    const result = await caller().book({
+      ...bookingInput(),
+      appointmentType: "support",
+      endAt: supportEnd,
+      reasonExplanation: "Staff agenda",
+    });
+    expect(result.state).toBe("succeeded");
+    expect(tables.staff_call_operations[0].payload.appointmentType).toBe(
+      "support"
+    );
+    expect(tables.staff_calls[0].reasonExplanation).toBe("Staff agenda");
+  });
+  it("replays the same self request once, rejects changed profile or cross-agent replay", async () => {
+    await caller(12).selfBook(selfInput());
+    expect(await caller(12).selfBook(selfInput())).toMatchObject({
+      state: "succeeded",
+    });
+    await expect(
+      caller(12).selfBook(selfInput("development"))
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(caller(7).selfBook(selfInput())).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+    expect(tables.staff_calls).toHaveLength(1);
+  });
+  it.each(["actor", "host", "grant", "opt-in", "participant"])(
+    "final per-write guard denies revoked %s without a provider POST",
+    async revoked => {
+      const posts: string[] = [];
+      mocks.create.mockImplementation(async (_input: any, guard: any) => {
+        if (revoked === "actor") tables.users[1].isActive = false;
+        if (revoked === "host") tables.users[0].isActive = false;
+        if (revoked === "grant") tables.staff_role_assignments = [];
+        if (revoked === "opt-in") mocks.selfHosts.mockReturnValue([]);
+        if (revoked === "participant")
+          tables.staff_call_participants[0].agentId = 7;
+        await guard();
+        posts.push("create");
+        throw new Error("Should not dispatch");
+      });
+      await expect(caller(12).selfBook(selfInput())).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
+      expect(posts).toEqual([]);
+      expect(tables.staff_call_operations[0].state).toBe("pending");
+      expect(tables.staff_calls[0].activeOperationId).toBe(
+        tables.staff_call_operations[0].id
+      );
+    }
+  );
+  it("rechecks authority after availability await and after successful provider write", async () => {
+    mocks.slots.mockImplementationOnce(async () => {
+      tables.staff_role_assignments = [];
+      return { ok: true, value: [] };
+    });
+    await expect(
+      caller(12).selfAvailability({
+        hostUserId: 7,
+        appointmentType: "support",
+        from: start,
+        to: end,
+      })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    tables.staff_role_assignments = [
+      { id: 1, userId: 7, staffRole: "agent_engagement", isActive: true },
+    ];
+    mocks.create.mockImplementationOnce(async (input: any, guard: any) => {
+      await guard();
+      tables.users[1].isActive = false;
+      return { ok: true, value: successfulBooking(input) };
+    });
+    await expect(caller(12).selfBook(selfInput())).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect(tables.staff_call_operations[0].state).toBe("pending");
+  });
+  it("uncertain booking stays reserved; exact own recovery reads the typed original without another create", async () => {
+    let metadata: any;
+    mocks.create.mockImplementationOnce(async (input: any) => {
+      metadata = input;
+      throw new Error("Transport uncertain");
+    });
+    expect(await caller(12).selfBook(selfInput())).toMatchObject({
+      state: "needs_recovery",
+    });
+    expect(await caller(12).selfBook(selfInput())).toMatchObject({
+      state: "needs_recovery",
+    });
+    await expect(caller(7).selfReconcile({ requestId })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(await caller(12).selfReconcile({ requestId })).toMatchObject({
+      state: "needs_recovery",
+    });
+    expect(mocks.scan.mock.calls[0][0]).toMatchObject({
+      appointmentType: "support",
+      operationId: requestId,
+      callId: 1,
+      participantId: 1,
+    });
+    mocks.scan.mockResolvedValue({
+      ok: true,
+      value: { complete: true, bookings: [successfulBooking(metadata)] },
+    });
+    expect(await caller(12).selfReconcile({ requestId })).toMatchObject({
+      state: "succeeded",
+      status: "booked",
+    });
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+  });
+  it.each(["profile", "duration"])(
+    "does not confirm a provider %s mismatch",
+    async mismatch => {
+      mocks.create.mockImplementationOnce(async (input: any) => ({
+        ok: true,
+        value: successfulBooking(
+          input,
+          mismatch === "profile"
+            ? { appointmentType: "development" }
+            : { end: end.toISOString() }
+        ),
+      }));
+      expect(await caller(12).selfBook(selfInput())).toMatchObject({
+        state: "needs_recovery",
+      });
+      expect(tables.staff_calls[0].providerBookingUid).toBeNull();
+      expect(tables.staff_call_operations[0].state).toBe("needs_recovery");
+    }
+  );
+  it("only the exact active own one-to-one can reschedule/cancel; original typed profile survives changes and recovery", async () => {
+    await caller(12).selfBook(selfInput());
+    const c = tables.staff_calls[0];
+    await expect(
+      caller(7).selfCancel({
+        requestId: mutationId,
+        callId: c.id,
+        expectedVersion: c.version,
+        reason: "No",
+      })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      caller(12).selfReschedule({
+        requestId: mutationId,
+        callId: c.id,
+        expectedVersion: c.version,
+        startAt: new Date("2090-01-03T12:00:00Z"),
+        endAt: new Date("2090-01-03T12:30:00Z"),
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const movedStart = new Date("2090-01-03T12:00:00Z"),
+      movedEnd = new Date("2090-01-03T12:15:00Z");
+    mocks.reschedule.mockImplementationOnce(
+      async (link: any, _start: any, guard: any) => {
+        expect(link.appointmentType).toBe("support");
+        expect(link.operationId).toBe(requestId);
+        await guard();
+        return {
+          ok: false,
+          code: "UNCERTAIN",
+          message: "Timeout",
+          uncertain: true,
+        };
+      }
+    );
+    expect(
+      await caller(12).selfReschedule({
+        requestId: mutationId,
+        callId: c.id,
+        expectedVersion: c.version,
+        startAt: movedStart,
+        endAt: movedEnd,
+      })
+    ).toMatchObject({ state: "needs_recovery" });
+    mocks.get.mockImplementationOnce(async (link: any) => ({
+      ok: true,
+      value: successfulBooking(link, {
+        start: movedStart.toISOString(),
+        end: movedEnd.toISOString(),
+      }),
+    }));
+    expect(
+      await caller(12).selfReconcile({ requestId: mutationId })
+    ).toMatchObject({ state: "succeeded" });
+    expect(mocks.get.mock.calls[0][0]).toMatchObject({
+      appointmentType: "support",
+      operationId: requestId,
+    });
+    mocks.cancel.mockImplementationOnce(
+      async (link: any, scope: any, guard: any) => {
+        expect(scope).toBe("meeting");
+        await guard();
+        return {
+          ok: true,
+          value: successfulBooking(link, {
+            status: "cancelled",
+            start: movedStart.toISOString(),
+            end: movedEnd.toISOString(),
+          }),
+        };
+      }
+    );
+    expect(
+      await caller(12).selfCancel({
+        requestId: thirdId,
+        callId: c.id,
+        expectedVersion: c.version,
+        reason: "Unavailable",
+      })
+    ).toMatchObject({ state: "succeeded", status: "cancelled" });
+    expect(
+      await caller(12).selfCancel({
+        requestId: thirdId,
+        callId: c.id,
+        expectedVersion: c.version - 2,
+        reason: "Unavailable",
+      })
+    ).toMatchObject({ state: "succeeded" });
+    expect(mocks.cancel).toHaveBeenCalledTimes(1);
+    expect(tables.staff_call_operations.every(o => o.actorId === 12)).toBe(
+      true
+    );
+  });
+  it.each(["group", "cancelled participant", "additional participant"])(
+    "self mutation rejects %s call",
+    async changed => {
+      await caller(12).selfBook(selfInput());
+      if (changed === "group") tables.staff_calls[0].format = "group";
+      if (changed === "cancelled participant")
+        tables.staff_call_participants[0].status = "cancelled";
+      if (changed === "additional participant")
+        tables.staff_call_participants.push(
+          participant({ id: 3, callId: 1, agentId: 7 })
+        );
+      await expect(
+        caller(12).selfCancel({
+          requestId: mutationId,
+          callId: 1,
+          expectedVersion: 3,
+          reason: "No",
+        })
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(mocks.cancel).not.toHaveBeenCalled();
+    }
+  );
+  it("provider identity resolution permits only a valid pending self operation and its exact participant", async () => {
+    let resolve!: (identity: any, host: number) => Promise<any>;
+    const service = createStaffCallsService({
+      providerFactory: resolver => {
+        resolve = resolver;
+        return {
+          getConnectionStatus: mocks.status,
+          getBookableSlots: mocks.slots,
+          createBooking: vi.fn(async (input: any, guard: any) => {
+            expect(await resolve(input, 7)).toEqual({
+              name: "Person 12",
+              email: "p12@example.test",
+            });
+            expect(
+              await resolve({ ...input, participantId: 999 }, 7)
+            ).toBeNull();
+            expect(await resolve(input, 20)).toBeNull();
+            await guard();
+            return { ok: true, value: successfulBooking(input) };
+          }),
+        } as any;
+      },
+    });
+    await expect(service.selfBook(12, selfInput())).resolves.toMatchObject({
+      state: "succeeded",
+    });
+    expect(
+      await resolve({ operationId: requestId, callId: 1, participantId: 1 }, 7)
+    ).toBeNull();
+  });
+  it("finite batch recovery uses original self actor and typed read, never elevated staff impersonation", async () => {
+    let metadata: any;
+    mocks.create.mockImplementationOnce(async (input: any) => {
+      metadata = input;
+      throw new Error("Uncertain");
+    });
+    await caller(12).selfBook(selfInput("development"));
+    mocks.scan.mockResolvedValue({
+      ok: true,
+      value: { complete: true, bookings: [successfulBooking(metadata)] },
+    });
+    expect(await reconcileStaffCallsBatch({ limit: 2 })).toMatchObject({
+      recovered: 1,
+    });
+    expect(mocks.scan.mock.calls[0][0]).toMatchObject({
+      appointmentType: "development",
+    });
+    expect(tables.staff_call_operations[0].actorId).toBe(12);
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+  });
+  it("known-call polling and signed webhook use original self typed profile without touching notes", async () => {
+    await caller(12).selfBook(selfInput("development"));
+    const c = tables.staff_calls[0],
+      p = tables.staff_call_participants[0];
+    const s = new Date(Date.now() + 86_400_000),
+      e = new Date(s.getTime() + 30 * 60_000);
+    c.startAt = s;
+    c.endAt = e;
+    p.privateNotes = "Private staff notes";
+    mocks.get.mockImplementation(async (link: any) => ({
+      ok: true,
+      value: successfulBooking(link, {
+        start: s.toISOString(),
+        end: e.toISOString(),
+      }),
+    }));
+    expect(await reconcileStaffCallsBatch({ limit: 2 })).toMatchObject({
+      recovered: 1,
+    });
+    expect(mocks.get.mock.calls[0][0]).toMatchObject({
+      appointmentType: "development",
+      operationId: requestId,
+    });
+    mocks.verify.mockReturnValue({
+      ok: true,
+      ignored: false,
+      value: {
+        receiptHash: "typed-self-receipt",
+        event: "BOOKING_CREATED",
+        createdAt: new Date().toISOString(),
+        bookingUid: "b-self",
+        eventTypeId: 43,
+        start: s.toISOString(),
+        end: e.toISOString(),
+        identity: { callId: c.id, participantId: p.id, operationId: requestId },
+        hostUserId: 7,
+        appointmentType: "development",
+      },
+    });
+    await handleStaffCallsWebhook(Buffer.from("{}"), "signature");
+    expect(tables.staff_call_webhook_inbox[0].state).toBe("processed");
+    expect(mocks.get.mock.calls.at(-1)?.[0]).toMatchObject({
+      appointmentType: "development",
+    });
+    expect(p.privateNotes).toBe("Private staff notes");
+  });
+});
+
+describe("self-service real adapter final actual POST boundary (offline)", () => {
+  it.each(["book", "reschedule", "cancel"] as const)(
+    "revoked host grant blocks the actual self %s POST after authenticated preflight",
+    async kind => {
+      const actual = await vi.importActual<
+        typeof import("./staff-calls-provider")
+      >("./staff-calls-provider");
+      vi.stubEnv(
+        "JLT_STAFF_CAL_HOSTS_JSON",
+        JSON.stringify({
+          "7": {
+            apiKey: "cal_mock_SELF_ONLY_NOT_LIVE_1234",
+            expectedCalUserId: 123,
+            oneToOne: { eventTypeId: 11, durationMinutes: 15 },
+            development: { eventTypeId: 12, durationMinutes: 30 },
+            selfServiceEnabled: true,
+          },
+        })
+      );
+      mocks.selfHosts.mockReturnValue([7]);
+      const supportEnd = new Date(start.getTime() + 15 * 60_000);
+      if (kind !== "book") {
+        tables.staff_calls = [
+          call({ providerEventTypeId: "11", providerHostId: "123" }),
+        ];
+        tables.staff_call_participants = [participant()];
+        tables.staff_call_operations = [
+          {
+            id: 1,
+            requestId: "old-self-book",
+            actorId: 12,
+            kind: "book",
+            callId: 31,
+            state: "succeeded",
+            payload: {
+              selfService: true,
+              appointmentType: "support",
+              hostUserId: 7,
+              format: "one_to_one",
+              agentIds: [12],
+            },
+            result: null,
+            createdAt: ended,
+            updatedAt: ended,
+          },
+        ];
+      }
+      const posts: string[] = [];
+      let revoked = false;
+      const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+        const url = new URL(String(input));
+        const json = (data: any) =>
+          new Response(JSON.stringify({ status: "success", data }), {
+            headers: { "content-type": "application/json" },
+          });
+        if (init?.method === "POST") {
+          posts.push(url.pathname);
+          throw new Error("Revoked write escaped guard");
+        }
+        if (url.pathname === "/v2/me") return json({ id: 123 });
+        if (
+          url.pathname === "/v2/event-types/11" ||
+          url.pathname === "/v2/event-types/12"
+        ) {
+          if (
+            kind === "book" &&
+            tables.staff_call_operations.some(o => o.state === "pending")
+          ) {
+            tables.staff_role_assignments = [];
+            revoked = true;
+          }
+          const id = url.pathname.endsWith("/11") ? 11 : 12;
+          return json({
+            id,
+            ownerId: 123,
+            users: [{ id: 123 }],
+            lengthInMinutes: id === 11 ? 15 : 30,
+            isInstantEvent: false,
+            recurrence: null,
+            seatsPerTimeSlot: null,
+            seats: null,
+          });
+        }
+        if (url.pathname === "/v2/slots")
+          return json({
+            "2090-01-02": [
+              { start: start.toISOString(), end: supportEnd.toISOString() },
+            ],
+          });
+        if (url.pathname === "/v2/bookings/booking31") {
+          tables.staff_role_assignments = [];
+          revoked = true;
+          return json({
+            id: 99,
+            uid: "booking31",
+            eventType: { id: 11 },
+            hosts: [{ id: 123 }],
+            status: "accepted",
+            start: tables.staff_calls[0].startAt.toISOString(),
+            end: new Date(
+              tables.staff_calls[0].startAt.getTime() + 15 * 60_000
+            ).toISOString(),
+            duration: 15,
+            metadata: {
+              jltNamespace: "jlt-staff-calls",
+              jltHostUserId: "7",
+              jltCallId: "31",
+              jltParticipantId: "51",
+              jltOperationId: "old-self-book",
+              jltAppointmentType: "support",
+            },
+            attendees: [{ name: "Person 12", email: "p12@example.test" }],
+          });
+        }
+        throw new Error("Unexpected mocked provider route: " + url.pathname);
+      });
+      const service = createStaffCallsService({
+        providerFactory: resolveParticipant =>
+          new actual.StaffCallsProvider({ resolveParticipant, fetch }),
+      });
+      try {
+        const pending =
+          kind === "book"
+            ? service.selfBook(12, {
+                requestId,
+                hostUserId: 7,
+                appointmentType: "support",
+                reasonKey: "onboarding",
+                startAt: start,
+                endAt: supportEnd,
+              })
+            : kind === "reschedule"
+              ? service.selfReschedule(12, {
+                  requestId,
+                  callId: 31,
+                  expectedVersion: 1,
+                  startAt: start,
+                  endAt: supportEnd,
+                })
+              : service.selfCancel(12, {
+                  requestId,
+                  callId: 31,
+                  expectedVersion: 1,
+                  reason: "Unavailable",
+                });
+        await expect(pending).rejects.toMatchObject({ code: "FORBIDDEN" });
+        expect(revoked).toBe(true);
+        expect(posts).toEqual([]);
+        expect(tables.staff_call_operations.at(-1).actorId).toBe(12);
+        expect(tables.staff_call_operations.at(-1).state).toBe("pending");
+        expect(tables.staff_calls[0].activeOperationId).toBe(
+          tables.staff_call_operations.at(-1).id
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+  );
+});
+
+describe("self-service recovery retains actual initiating authority (offline)", () => {
+  beforeEach(() => {
+    mocks.selfHosts.mockReturnValue([7]);
+    mocks.status.mockResolvedValue({
+      state: "READY",
+      oneToOne: { ready: true },
+      group: { ready: false },
+      support: { ready: true },
+    });
+  });
+  const supportEnd = new Date(start.getTime() + 15 * 60_000);
+  async function uncertain() {
+    let target: any;
+    mocks.slots.mockResolvedValue({
+      ok: true,
+      value: [{ start: start.toISOString(), end: supportEnd.toISOString() }],
+    });
+    mocks.create.mockImplementationOnce(async input => {
+      target = input;
+      throw new Error("Uncertain");
+    });
+    await caller(12).selfBook({
+      requestId,
+      hostUserId: 7,
+      appointmentType: "support",
+      reasonKey: "onboarding",
+      startAt: start,
+      endAt: supportEnd,
+    });
+    return target;
+  }
+  it.each(["actor", "host", "grant", "opt-in"])(
+    "does not confirm recovery when %s is revoked during provider read",
+    async revoked => {
+      const target = await uncertain();
+      mocks.scan.mockImplementationOnce(async () => {
+        if (revoked === "actor") tables.users[1].isActive = false;
+        if (revoked === "host") tables.users[0].isActive = false;
+        if (revoked === "grant") tables.staff_role_assignments = [];
+        if (revoked === "opt-in") mocks.selfHosts.mockReturnValue([]);
+        return {
+          ok: true,
+          value: {
+            complete: true,
+            bookings: [
+              {
+                ...target,
+                bookingUid: "recovered",
+                providerBookingId: 99,
+                eventTypeId: 42,
+                providerHostUserId: 123,
+                status: "accepted",
+                start: start.toISOString(),
+                end: supportEnd.toISOString(),
+              },
+            ],
+          },
+        };
+      });
+      await expect(
+        caller(12).selfReconcile({ requestId })
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(tables.staff_call_operations[0].state).toBe("needs_recovery");
+      expect(tables.staff_calls[0].providerBookingUid).toBeNull();
+      expect(mocks.create).toHaveBeenCalledTimes(1);
+    }
+  );
+  it("signed lifecycle cannot substitute another duration profile or bypass original self-actor revocation", async () => {
+    const target = await uncertain();
+    mocks.scan.mockResolvedValue({
+      ok: true,
+      value: {
+        complete: true,
+        bookings: [
+          {
+            ...target,
+            bookingUid: "known-self",
+            providerBookingId: 99,
+            eventTypeId: 42,
+            providerHostUserId: 123,
+            status: "accepted",
+            start: start.toISOString(),
+            end: supportEnd.toISOString(),
+          },
+        ],
+      },
+    });
+    await caller(12).selfReconcile({ requestId });
+    const event = {
+      receiptHash: "profile-mismatch-receipt",
+      event: "BOOKING_CREATED",
+      createdAt: new Date().toISOString(),
+      bookingUid: "known-self",
+      eventTypeId: 42,
+      start: start.toISOString(),
+      end: supportEnd.toISOString(),
+      identity: { callId: 1, participantId: 1, operationId: requestId },
+      hostUserId: 7,
+      appointmentType: "development",
+    };
+    mocks.verify.mockReturnValue({ ok: true, ignored: false, value: event });
+    await handleStaffCallsWebhook(Buffer.from("{}"), "signature");
+    expect(tables.staff_call_webhook_inbox[0].state).toBe("ignored");
+    expect(mocks.get).not.toHaveBeenCalled();
+    tables.users[1].isActive = false;
+    mocks.verify.mockReturnValue({
+      ok: true,
+      ignored: false,
+      value: {
+        ...event,
+        receiptHash: "revoked-self-receipt",
+        appointmentType: "support",
+      },
+    });
+    await handleStaffCallsWebhook(Buffer.from("{}"), "signature");
+    expect(mocks.get).not.toHaveBeenCalled();
+    expect(tables.staff_calls[0].status).toBe("booked");
+    expect(tables.staff_call_operations[0].actorId).toBe(12);
+  });
+});
+
+describe("immutable appointment profile in safe call summaries", () => {
+  it.each([
+    { appointmentType: "support" },
+    { appointmentType: "development" },
+    { appointmentType: undefined },
+  ])(
+    "keeps original $appointmentType in staff and own-agent summaries without duration guessing",
+    async ({ appointmentType }) => {
+      // All rows deliberately have the same legacy 30-minute interval. The type
+      // must come from the original book ledger, never from that interval.
+      tables.staff_calls = [call()];
+      tables.staff_call_participants = [
+        participant({ privateNotes: "staff-only note" }),
+      ];
+      tables.staff_call_operations = [
+        {
+          id: 2,
+          callId: 31,
+          actorId: 7,
+          kind: "reschedule",
+          payload: { appointmentType: "support" },
+        },
+        {
+          id: 1,
+          callId: 31,
+          actorId: 7,
+          kind: "book",
+          payload: {
+            ...(appointmentType ? { appointmentType } : {}),
+            selfService: true,
+            reasonExplanation: "private original agenda",
+          },
+        },
+      ];
+      const window = {
+        from: new Date("2020-01-01T00:00:00Z"),
+        to: new Date("2020-01-03T00:00:00Z"),
+      };
+      const staff = await caller().diary(window);
+      const own = await caller(12).mine(window);
+      const detail = await caller(12).get({ callId: 31 });
+      for (const summary of [staff.items[0], own.items[0], detail.call]) {
+        expect(summary).toBeDefined();
+        if (appointmentType)
+          expect(summary).toHaveProperty("appointmentType", appointmentType);
+        else expect(summary).not.toHaveProperty("appointmentType");
+        expect(summary).not.toHaveProperty("payload");
+        expect(summary).not.toHaveProperty("selfService");
+        expect(JSON.stringify(summary)).not.toContain(
+          "private original agenda"
+        );
+        expect(JSON.stringify(summary)).not.toContain("staff-only note");
+      }
+      expect(detail.call.reasonExplanation).toBeNull();
+      expect(detail.participants[0]).not.toHaveProperty("privateNotes");
+      expect(detail.history).toEqual([]);
+    }
+  );
+
+  it("rejects an invalid saved original profile instead of guessing from the call duration", async () => {
+    tables.staff_calls = [call()];
+    tables.staff_call_participants = [participant()];
+    tables.staff_call_operations = [
+      {
+        id: 1,
+        callId: 31,
+        actorId: 7,
+        kind: "book",
+        payload: { appointmentType: "invalid-profile" },
+      },
+    ];
+    await expect(caller(12).get({ callId: 31 })).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+    });
   });
 });

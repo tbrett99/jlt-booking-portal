@@ -37,9 +37,14 @@ export default function LoginPage() {
       // Hard reload so the new session cookie is sent with the next request
       // and the auth context is fully re-initialised from scratch.
       // If a returnTo param is present (e.g. from OAuth authorize redirect), honour it.
-      window.location.href = returnTo ?? "/";
+      // A signed-out shared calendar link is rendered here in place, not redirected.
+      const ownCallsLink =
+        window.location.pathname === "/my-calls"
+          ? `/my-calls${window.location.search}`
+          : null;
+      window.location.href = returnTo ?? ownCallsLink ?? "/";
     },
-    onError: (err) => {
+    onError: err => {
       toast.error(err.message || "Invalid email or password");
       setIsLoading(false);
     },
@@ -49,7 +54,7 @@ export default function LoginPage() {
     onSuccess: () => {
       setForgotSent(true);
     },
-    onError: (err) => {
+    onError: err => {
       toast.error(err.message || "Something went wrong. Please try again.");
     },
   });
@@ -67,7 +72,10 @@ export default function LoginPage() {
   const handleForgotSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!forgotEmail) return;
-    forgotMutation.mutate({ email: forgotEmail, origin: window.location.origin });
+    forgotMutation.mutate({
+      email: forgotEmail,
+      origin: window.location.origin,
+    });
   };
 
   const handleForgotClose = () => {
@@ -79,7 +87,9 @@ export default function LoginPage() {
   return (
     <div
       className="min-h-screen flex items-center justify-center p-4"
-      style={{ background: "linear-gradient(135deg, #414141 0%, #2a2a2a 100%)" }}
+      style={{
+        background: "linear-gradient(135deg, #414141 0%, #2a2a2a 100%)",
+      }}
     >
       {/* Background decoration */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
@@ -108,7 +118,9 @@ export default function LoginPage() {
 
         <Card className="shadow-2xl border-0">
           <CardHeader className="pb-4">
-            <h2 className="text-lg font-semibold text-center">Sign in to your account</h2>
+            <h2 className="text-lg font-semibold text-center">
+              Sign in to your account
+            </h2>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -119,7 +131,7 @@ export default function LoginPage() {
                   type="email"
                   placeholder="you@example.com"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={e => setEmail(e.target.value)}
                   autoComplete="email"
                   required
                 />
@@ -142,7 +154,7 @@ export default function LoginPage() {
                     type={showPassword ? "text" : "password"}
                     placeholder="Enter your password"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={e => setPassword(e.target.value)}
                     autoComplete="current-password"
                     required
                     className="pr-10"
@@ -172,7 +184,6 @@ export default function LoginPage() {
                 )}
               </Button>
             </form>
-
           </CardContent>
         </Card>
 
@@ -182,12 +193,18 @@ export default function LoginPage() {
       </div>
 
       {/* Forgot Password Dialog */}
-      <Dialog open={forgotOpen} onOpenChange={(open) => { if (!open) handleForgotClose(); }}>
+      <Dialog
+        open={forgotOpen}
+        onOpenChange={open => {
+          if (!open) handleForgotClose();
+        }}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Reset your password</DialogTitle>
             <DialogDescription>
-              Enter your email address and we'll send you a link to reset your password.
+              Enter your email address and we'll send you a link to reset your
+              password.
             </DialogDescription>
           </DialogHeader>
           {forgotSent ? (
@@ -196,12 +213,18 @@ export default function LoginPage() {
               <div>
                 <p className="font-semibold">Check your inbox</p>
                 <p className="text-sm text-muted-foreground mt-1">
-                  Your request has been received. If <strong>{forgotEmail}</strong> has an
-                  eligible password-login account, check your inbox and junk folder for a reset link.
-                  Links expire in 1 hour. If nothing arrives, contact support@thejltgroup.co.uk.
+                  Your request has been received. If{" "}
+                  <strong>{forgotEmail}</strong> has an eligible password-login
+                  account, check your inbox and junk folder for a reset link.
+                  Links expire in 1 hour. If nothing arrives, contact
+                  support@thejltgroup.co.uk.
                 </p>
               </div>
-              <Button variant="outline" onClick={handleForgotClose} className="w-full">
+              <Button
+                variant="outline"
+                onClick={handleForgotClose}
+                className="w-full"
+              >
                 Back to login
               </Button>
             </div>
@@ -214,7 +237,7 @@ export default function LoginPage() {
                   type="email"
                   placeholder="you@example.com"
                   value={forgotEmail}
-                  onChange={(e) => setForgotEmail(e.target.value)}
+                  onChange={e => setForgotEmail(e.target.value)}
                   autoComplete="email"
                   required
                 />
@@ -235,7 +258,10 @@ export default function LoginPage() {
                   disabled={forgotMutation.isPending}
                 >
                   {forgotMutation.isPending ? (
-                    <><Loader2 size={14} className="animate-spin mr-2" />Sending...</>
+                    <>
+                      <Loader2 size={14} className="animate-spin mr-2" />
+                      Sending...
+                    </>
                   ) : (
                     "Send reset link"
                   )}

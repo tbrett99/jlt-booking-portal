@@ -1,6 +1,9 @@
 import { useEffect, useMemo } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/_core/hooks/useAuth";
+import { useOwnedCallQuery } from "./useOwnedCallQuery";
+import { fixedDuration, type AppointmentType } from "./appointmentTypes";
 import {
   callTime,
   control,
@@ -14,6 +17,7 @@ export type Slot = CallOutputs["availability"]["slots"][number];
 export default function SlotPicker({
   hostUserId,
   format,
+  appointmentType,
   agentIds,
   day,
   onDay,
@@ -25,6 +29,7 @@ export default function SlotPicker({
 }: {
   hostUserId: number;
   format: CallInputs["book"]["format"];
+  appointmentType?: AppointmentType;
   agentIds: number[];
   day: string;
   onDay: (day: string) => void;
@@ -34,18 +39,29 @@ export default function SlotPicker({
   disabled?: boolean;
   onVerified?: (verified: boolean) => void;
 }) {
+  const { user } = useAuth();
+  const client = trpc.useUtils().client;
   const input = useMemo(
-    () => ({ hostUserId, format, agentIds, ...localRange(day) }),
-    [hostUserId, format, agentIds, day]
+    () => ({
+      hostUserId,
+      format,
+      agentIds,
+      ...(appointmentType ? { appointmentType } : {}),
+      ...localRange(day),
+    }),
+    [hostUserId, format, agentIds, appointmentType, day]
   );
-  const slots = trpc.staffCalls.availability.useQuery(input, {
-    enabled: enabled && !!hostUserId && !!agentIds.length && !!day && !disabled,
-    retry: false,
-    staleTime: 0,
-  });
+  const selectionKey = `${user?.id}:${hostUserId}:${format}:${appointmentType ?? "legacy"}:${agentIds.join(",")}:${day}`;
+  const slots = useOwnedCallQuery(
+    selectionKey,
+    () => client.staffCalls.availability.query(input),
+    enabled && !!hostUserId && !!agentIds.length && !!day && !disabled
+  );
   const validSlots =
     !slots.error && !slots.isFetching && slots.data?.connected
-      ? slots.data.slots
+      ? slots.data.slots.filter(
+          slot => !appointmentType || fixedDuration(slot, appointmentType)
+        )
       : [];
   const verified =
     enabled &&
@@ -61,6 +77,16 @@ export default function SlotPicker({
   useEffect(() => {
     onVerified?.(verified);
   }, [verified, onVerified]);
+  useEffect(() => {
+    onSelect(null);
+    onVerified?.(false);
+  }, [selectionKey]);
+  useEffect(() => {
+    if (slots.error || slots.isFetching || !slots.data?.connected) {
+      onSelect(null);
+      onVerified?.(false);
+    }
+  }, [slots.error, slots.isFetching, slots.data?.connected]);
   return (
     <section className="space-y-3">
       <Field label={`Slot date (${localZone()})`}>

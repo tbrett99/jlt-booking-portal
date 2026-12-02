@@ -35,6 +35,10 @@ import {
 import { getDb } from "./db";
 import {
   STAFF_CALL_REASONS,
+  staffCallAppointmentType,
+  staffCallAppointmentDuration,
+  staffCallSelfAvailabilityInput,
+  staffCallSelfBookInput,
   type StaffCallSummary,
   type StaffCallParticipantDto,
   type StaffCallOperationResult,
@@ -53,6 +57,7 @@ import {
 } from "../shared/staff-calls";
 import {
   StaffCallsProvider,
+  configuredSelfServiceHostIds,
   verifyStaffCallWebhook,
   type StaffCallBooking,
   type StaffCallLink,
@@ -151,6 +156,67 @@ export async function requireStaffCallActor(
   if (options.manage && !isAdmin && !engagement)
     fail("FORBIDDEN", "Agent Engagement staff access required");
   return { id: row.id, name: row.name, role: row.role, isAdmin, engagement };
+}
+/** Server-only provenance, stored in the immutable ledger, never accepted from RPC input. */
+const isSelfOperation = (op: StaffCallOperation) =>
+  (op.payload as any)?.selfService === true;
+function appointmentProfile(op: StaffCallOperation) {
+  const value = (op.payload as any)?.appointmentType;
+  if (value === undefined) return {};
+  const parsed = staffCallAppointmentType.safeParse(value);
+  if (!parsed.success)
+    fail("PRECONDITION_FAILED", "Original appointment profile is invalid");
+  return { appointmentType: parsed.data };
+}
+function validProfileInterval(
+  profile: { appointmentType?: "support" | "development" },
+  start: Date,
+  end: Date
+) {
+  return (
+    !profile.appointmentType ||
+    end.getTime() - start.getTime() ===
+      staffCallAppointmentDuration(profile.appointmentType) * 60_000
+  );
+}
+async function requireSelfActor(db: StaffCallDb, actorId: number) {
+  const actor = await requireStaffCallActor(db, actorId);
+  if (actor.role !== "agent")
+    fail("FORBIDDEN", "An active agent account is required");
+  return actor;
+}
+async function requireSelfHost(db: StaffCallDb, hostUserId: number) {
+  if (!configuredSelfServiceHostIds().includes(hostUserId))
+    fail("FORBIDDEN", "This host is not available for self-service booking");
+  return requireStaffCallActor(db, hostUserId, { manage: true });
+}
+async function requireOriginalAuthority(
+  db: StaffCallDb,
+  original: StaffCallOperation,
+  call: StaffCall,
+  ps: StaffCallParticipant[]
+) {
+  if (isSelfOperation(original)) {
+    const actor = await requireSelfActor(db, original.actorId);
+    await requireSelfHost(db, call.hostUserId);
+    if (
+      call.format !== "one_to_one" ||
+      ps.length !== 1 ||
+      ps[0]!.agentId !== actor.id ||
+      (original.payload as any)?.agentIds?.length !== 1 ||
+      (original.payload as any).agentIds[0] !== actor.id ||
+      (original.payload as any).hostUserId !== call.hostUserId ||
+      !appointmentProfile(original).appointmentType
+    )
+      fail("FORBIDDEN", "The original self-service booking scope changed");
+  } else {
+    const actor = await requireStaffCallActor(db, original.actorId, {
+      manage: true,
+    });
+    if (!actor.isAdmin && actor.id !== call.hostUserId)
+      fail("FORBIDDEN", "The original staff diary scope changed");
+    await requireStaffCallActor(db, call.hostUserId, { manage: true });
+  }
 }
 export function staffCallPayloadHash(value: unknown): string {
   const canonical = (v: any): any =>
@@ -344,6 +410,31 @@ export function createStaffCallsService(
         )
       )
       .orderBy(asc(staffCallParticipants.id));
+  // Deliberately separate from callFor: notes, reporting and staff methods retain staff-only access.
+  const selfCallFor = async (
+    db: StaffCallDb,
+    actor: StaffCallActor,
+    callId: number,
+    locked = false
+  ) => {
+    await requireSelfActor(db, actor.id);
+    const query = db
+      .select()
+      .from(staffCalls)
+      .where(eq(staffCalls.id, callId))
+      .limit(1);
+    const [call] = await (locked ? query.for("update") : query);
+    if (!call) fail("NOT_FOUND", "Call not found");
+    const ps = await participantsFor(db, call.id);
+    if (
+      call.format !== "one_to_one" ||
+      ps.length !== 1 ||
+      ps[0]!.agentId !== actor.id
+    )
+      fail("FORBIDDEN", "Only your own one-to-one call is available");
+    await requireSelfHost(db, call.hostUserId);
+    return call;
+  };
   const scopeParticipants = async (
     db: StaffCallDb,
     actor: StaffCallActor,
@@ -390,6 +481,18 @@ export function createStaffCallsService(
       .from(users)
       .where(eq(users.id, call.hostUserId))
       .limit(1);
+    const [original] = await db
+      .select()
+      .from(staffCallOperations)
+      .where(
+        and(
+          eq(staffCallOperations.callId, call.id),
+          eq(staffCallOperations.kind, "book")
+        )
+      )
+      .orderBy(asc(staffCallOperations.id))
+      .limit(1);
+    const profile = original ? appointmentProfile(original) : {};
     const status =
       safe && ownStatus === "cancelled" ? "cancelled" : call.status;
     return {
@@ -399,6 +502,7 @@ export function createStaffCallsService(
       reasonKey: call.reasonKey,
       reasonExplanation: safe ? null : call.reasonExplanation,
       format: call.format,
+      ...profile,
       startAt: call.startAt,
       endAt: call.endAt,
       status,
@@ -419,15 +523,29 @@ export function createStaffCallsService(
       .limit(1);
     if (!op || op.callId !== identity.callId || op.state !== "pending")
       return null;
-    const actor = await requireStaffCallActor(db, op.actorId, { manage: true });
-    const call = await callFor(db, actor, identity.callId);
+    const self = isSelfOperation(op);
+    const actor = self
+      ? await requireSelfActor(db, op.actorId)
+      : await requireStaffCallActor(db, op.actorId, { manage: true });
+    const call = await (self ? selfCallFor : callFor)(
+      db,
+      actor,
+      identity.callId
+    );
     if (
       call.hostUserId !== hostUserId ||
       call.activeOperationId !== op.id ||
       op.kind !== "book"
     )
       return null;
-    await hostAuthority(db, actor, hostUserId);
+    if (self)
+      await requireOriginalAuthority(
+        db,
+        op,
+        call,
+        await participantsFor(db, call.id)
+      );
+    else await hostAuthority(db, actor, hostUserId);
     const [p] = await db
       .select()
       .from(staffCallParticipants)
@@ -439,7 +557,7 @@ export function createStaffCallsService(
         )
       )
       .limit(1);
-    if (!p) return null;
+    if (!p || (self && p.agentId !== actor.id)) return null;
     const [agent] = await exactAgents(db, [p.agentId], true);
     return { name: agent!.name!, email: agent!.email! };
   };
@@ -459,11 +577,40 @@ export function createStaffCallsService(
   const checkedSlots = async (
     db: StaffCallDb,
     actor: StaffCallActor,
-    input: z.infer<typeof staffCallAvailabilityInput>
+    input: z.infer<typeof staffCallAvailabilityInput>,
+    selfService = false
   ) => {
-    await hostAuthority(db, actor, input.hostUserId);
+    const authority = async () => {
+      if (selfService) {
+        await requireSelfActor(db, actor.id);
+        if (
+          input.format !== "one_to_one" ||
+          input.agentIds.length !== 1 ||
+          input.agentIds[0] !== actor.id ||
+          !input.appointmentType
+        )
+          fail(
+            "FORBIDDEN",
+            "Only your own typed one-to-one booking is available"
+          );
+        await requireSelfHost(db, input.hostUserId);
+      } else {
+        const fresh = await requireStaffCallActor(db, actor.id, {
+          manage: true,
+        });
+        await hostAuthority(db, fresh, input.hostUserId);
+      }
+    };
+    await authority();
     await exactAgents(db, input.agentIds, true);
     const status = await provider.getConnectionStatus(input.hostUserId);
+    await authority();
+    if (input.appointmentType && !status[input.appointmentType]?.ready)
+      return {
+        connected: false,
+        message: "The selected appointment profile is not ready",
+        slots: [] as { startAt: Date; endAt: Date; capacity: number }[],
+      };
     if (input.format === "group" && !status.group.ready)
       return {
         connected: false,
@@ -473,9 +620,13 @@ export function createStaffCallsService(
     const result = await provider.getBookableSlots({
       hostUserId: input.hostUserId,
       kind: input.format === "group" ? "group" : "oneToOne",
+      ...(input.appointmentType
+        ? { appointmentType: input.appointmentType }
+        : {}),
       start: input.from.toISOString(),
       end: input.to.toISOString(),
     });
+    await authority();
     if (!result.ok)
       return {
         connected: false,
@@ -488,7 +639,8 @@ export function createStaffCallsService(
           Number.isFinite(Date.parse(s.start)) &&
           Number.isFinite(Date.parse(s.end)) &&
           new Date(s.start) >= input.from &&
-          new Date(s.end) <= input.to
+          new Date(s.end) <= input.to &&
+          validProfileInterval(input, new Date(s.start), new Date(s.end))
       )
       .filter(
         s =>
@@ -514,6 +666,7 @@ export function createStaffCallsService(
         )
       );
     reservations.push(...(await rescheduleReservations(db, input.hostUserId)));
+    await authority();
     return {
       connected: true,
       message:
@@ -523,7 +676,68 @@ export function createStaffCallsService(
       ),
     };
   };
+  const operationDeps = {
+    database,
+    now,
+    provider,
+    history,
+    exactAgents,
+    hostAuthority,
+    callFor,
+    participantsFor,
+    scopeParticipants,
+    checkedSlots,
+  };
+  const staffOperations = createProviderOperations(operationDeps);
+  const selfOperations = createProviderOperations({
+    ...operationDeps,
+    selfService: true,
+    hostAuthority: (db, _actor, hostId) => requireSelfHost(db, hostId),
+    callFor: selfCallFor,
+    checkedSlots: (db, actor, input) => checkedSlots(db, actor, input, true),
+  });
   return {
+    async selfBookingHosts(actorId: number) {
+      const db = await database();
+      await requireSelfActor(db, actorId);
+      const hosts: { id: number; name: string | null }[] = [];
+      for (const id of configuredSelfServiceHostIds()) {
+        try {
+          const host = await requireSelfHost(db, id);
+          hosts.push({ id: host.id, name: host.name });
+        } catch (error) {
+          if (!(error instanceof TRPCError) || error.code !== "FORBIDDEN")
+            throw error;
+        }
+      }
+      await requireSelfActor(db, actorId);
+      return hosts;
+    },
+    async selfAvailability(
+      actorId: number,
+      raw: z.infer<typeof staffCallSelfAvailabilityInput>
+    ) {
+      const input = staffCallSelfAvailabilityInput.parse(raw);
+      const db = await database();
+      const actor = await requireSelfActor(db, actorId);
+      return checkedSlots(
+        db,
+        actor,
+        { ...input, format: "one_to_one", agentIds: [actor.id] },
+        true
+      );
+    },
+    selfBook(actorId: number, raw: z.infer<typeof staffCallSelfBookInput>) {
+      const input = staffCallSelfBookInput.parse(raw);
+      return selfOperations.book(actorId, {
+        ...input,
+        format: "one_to_one",
+        agentIds: [actorId],
+      });
+    },
+    selfReschedule: selfOperations.reschedule,
+    selfCancel: selfOperations.cancel,
+    selfReconcile: selfOperations.reconcile,
     async context(actorId: number) {
       const db = await database();
       const actor = await requireStaffCallActor(db, actorId);
@@ -989,22 +1203,12 @@ export function createStaffCallsService(
         return { planId: created!.id, status: "draft" as const };
       });
     },
-    ...createProviderOperations({
-      database,
-      now,
-      provider,
-      history,
-      exactAgents,
-      hostAuthority,
-      callFor,
-      participantsFor,
-      scopeParticipants,
-      checkedSlots,
-    }),
+    ...staffOperations,
   };
 }
 
 interface OperationDependencies {
+  selfService?: boolean;
   database: () => Promise<Database>;
   now: () => Date;
   provider: StaffCallsProvider;
@@ -1054,6 +1258,14 @@ interface OperationDependencies {
   }>;
 }
 function createProviderOperations(d: OperationDependencies) {
+  const requireActor = (db: StaffCallDb, actorId: number) =>
+    d.selfService
+      ? requireSelfActor(db, actorId)
+      : requireStaffCallActor(db, actorId, { manage: true });
+  const ownOperation = (op: StaffCallOperation) => {
+    if (isSelfOperation(op) !== !!d.selfService)
+      fail("FORBIDDEN", "This operation belongs to a different booking scope");
+  };
   const resultFor = (
     operation: StaffCallOperation,
     call: StaffCall
@@ -1083,8 +1295,12 @@ function createProviderOperations(d: OperationDependencies) {
         "CONFLICT",
         "Request identity was already used for a different operation"
       );
+    ownOperation(op);
     const call = await d.callFor(db, actor, op.callId);
+    await d.hostAuthority(db, actor, call.hostUserId);
     await d.scopeParticipants(db, actor, await d.participantsFor(db, call.id));
+    if (d.selfService)
+      await d.callFor(db, await requireActor(db, actor.id), call.id);
     return resultFor(op, call);
   };
   const bookingIdentity = async (
@@ -1117,6 +1333,7 @@ function createProviderOperations(d: OperationDependencies) {
         ? groupProof(await d.participantsFor(db, call.id))
         : {};
     return {
+      ...appointmentProfile(original),
       hostUserId: call.hostUserId,
       kind: call.format === "group" ? "group" : "oneToOne",
       callId: call.id,
@@ -1169,7 +1386,7 @@ function createProviderOperations(d: OperationDependencies) {
   ): Promise<StaffCallOperationResult> => {
     const db = await d.database();
     return db.transaction(async tx => {
-      const actor = await requireStaffCallActor(tx, actorId, { manage: true });
+      const actor = await requireActor(tx, actorId);
       const [operation] = await tx
         .select()
         .from(staffCallOperations)
@@ -1178,14 +1395,30 @@ function createProviderOperations(d: OperationDependencies) {
         .for("update");
       if (!operation || operation.actorId !== actor.id)
         fail("NOT_FOUND", "Diary operation not found");
+      ownOperation(operation);
       const call = await d.callFor(tx, actor, operation.callId, true);
+      await d.hostAuthority(tx, actor, call.hostUserId);
       if (operation.state === "succeeded" || operation.state === "failed")
         return resultFor(operation, call);
       if (call.activeOperationId !== operation.id)
         fail("CONFLICT", "A different operation is active");
       const ps = await d.participantsFor(tx, call.id);
       await d.scopeParticipants(tx, actor, ps);
+      if (
+        d.selfService &&
+        (ps.length !== 1 ||
+          ps[0]!.status !== "active" ||
+          ps[0]!.agentId !== actor.id)
+      )
+        fail(
+          "FORBIDDEN",
+          "Only your own active participant can complete an operation"
+        );
       const payload = operation.payload as any;
+      const profile =
+        operation.kind === "book"
+          ? appointmentProfile(operation)
+          : await bookingIdentity(tx, call, ps[0]!);
       let accepted = response.ok;
       let uncertain = !response.ok && (response.uncertain || recovery);
       let message: string | null = !response.ok ? response.message : null;
@@ -1197,6 +1430,12 @@ function createProviderOperations(d: OperationDependencies) {
           booking.participantId !== expectedParticipant ||
           booking.hostUserId !== call.hostUserId ||
           booking.kind !== (call.format === "group" ? "group" : "oneToOne") ||
+          booking.appointmentType !== profile.appointmentType ||
+          !validProfileInterval(
+            profile,
+            new Date(booking.start),
+            new Date(booking.end)
+          ) ||
           !booking.bookingUid ||
           (call.format === "group" && !booking.seatUid))
       ) {
@@ -1367,6 +1606,8 @@ function createProviderOperations(d: OperationDependencies) {
         after,
         operation.participantId
       );
+      if (d.selfService)
+        await d.callFor(tx, await requireActor(tx, actor.id), call.id);
       return resultFor(opAfter, after);
     });
   };
@@ -1377,7 +1618,7 @@ function createProviderOperations(d: OperationDependencies) {
     expectedLink?: StaffCallLink
   ) => {
     const db = await d.database();
-    const actor = await requireStaffCallActor(db, actorId, { manage: true });
+    const actor = await requireActor(db, actorId);
     const [op] = await db
       .select()
       .from(staffCallOperations)
@@ -1385,6 +1626,7 @@ function createProviderOperations(d: OperationDependencies) {
       .limit(1);
     if (!op || op.actorId !== actor.id || op.state !== "pending")
       fail("CONFLICT", "The operation is not an active pending request");
+    ownOperation(op);
     const call = await d.callFor(db, actor, op.callId);
     if (
       call.activeOperationId !== op.id ||
@@ -1397,6 +1639,11 @@ function createProviderOperations(d: OperationDependencies) {
     await d.hostAuthority(db, actor, call.hostUserId);
     const ps = await d.participantsFor(db, call.id);
     const active = ps.filter(p => p.status === "active");
+    if (
+      d.selfService &&
+      (active.length !== 1 || active[0]!.agentId !== actor.id)
+    )
+      fail("FORBIDDEN", "Only your own active participant can dispatch");
     await d.exactAgents(
       db,
       active.map(p => p.agentId),
@@ -1427,6 +1674,7 @@ function createProviderOperations(d: OperationDependencies) {
         l.callId === current.callId &&
         l.hostUserId === current.hostUserId &&
         l.kind === current.kind &&
+        l.appointmentType === current.appointmentType &&
         l.participantId === current.participantId &&
         l.operationId === current.operationId &&
         l.bookingUid === current.bookingUid &&
@@ -1541,7 +1789,7 @@ function createProviderOperations(d: OperationDependencies) {
   ): Promise<boolean> => {
     const db = await d.database();
     return db.transaction(async tx => {
-      const actor = await requireStaffCallActor(tx, actorId, { manage: true });
+      const actor = await requireActor(tx, actorId);
       const [op] = await tx
         .select()
         .from(staffCallOperations)
@@ -1680,7 +1928,7 @@ function createProviderOperations(d: OperationDependencies) {
   ): Promise<StaffCallOperationResult> => {
     const db = await d.database();
     return db.transaction(async tx => {
-      const actor = await requireStaffCallActor(tx, actorId, { manage: true });
+      const actor = await requireActor(tx, actorId);
       const [op] = await tx
         .select()
         .from(staffCallOperations)
@@ -1800,7 +2048,7 @@ function createProviderOperations(d: OperationDependencies) {
     requestId: string
   ): Promise<StaffCallOperationResult> => {
     const db = await d.database();
-    const actor = await requireStaffCallActor(db, actorId, { manage: true });
+    const actor = await requireActor(db, actorId);
     const [op] = await db
       .select()
       .from(staffCallOperations)
@@ -2003,13 +2251,25 @@ function createProviderOperations(d: OperationDependencies) {
       | z.infer<typeof staffCallCancelInput>
       | z.infer<typeof staffCallCancelParticipantInput>
   ) => {
+    input =
+      kind === "reschedule"
+        ? staffCallRescheduleInput.parse(input)
+        : kind === "cancel"
+          ? staffCallCancelInput.parse(input)
+          : staffCallCancelParticipantInput.parse(input);
     const db = await d.database();
-    const actor = await requireStaffCallActor(db, actorId, { manage: true });
-    const hash = staffCallPayloadHash({ kind, ...input });
+    const actor = await requireActor(db, actorId);
+    const hash = staffCallPayloadHash({
+      kind,
+      ...input,
+      ...(d.selfService ? { selfService: true } : {}),
+    });
     const previous = await replay(db, actor, input.requestId, hash);
     if (previous) return previous;
     const call = await d.callFor(db, actor, input.callId);
     const ps = await d.participantsFor(db, call.id, true);
+    if (d.selfService && (ps.length !== 1 || ps[0]!.agentId !== actor.id))
+      fail("FORBIDDEN", "Only your own active one-to-one call is available");
     await d.scopeParticipants(db, actor, ps);
     await d.exactAgents(
       db,
@@ -2027,7 +2287,11 @@ function createProviderOperations(d: OperationDependencies) {
         "Call changed or requires recovery; reload before continuing"
       );
 
-    const participantId = "participantId" in input ? input.participantId : null;
+    const participantId =
+      "participantId" in input
+        ? (input as z.infer<typeof staffCallCancelParticipantInput>)
+            .participantId
+        : null;
     const p = participantId ? ps.find(p => p.id === participantId) : ps[0];
     if (!p) fail("NOT_FOUND", "Active participant not found");
     if (kind === "cancel_participant" && call.format !== "group")
@@ -2035,11 +2299,16 @@ function createProviderOperations(d: OperationDependencies) {
     const link = await bookingIdentity(db, call, p);
     if (kind === "reschedule") {
       const moving = input as z.infer<typeof staffCallRescheduleInput>;
+      if (!validProfileInterval(link, moving.startAt, moving.endAt))
+        fail("BAD_REQUEST", "Choose the exact original appointment duration");
       if (moving.startAt <= d.now())
         fail("BAD_REQUEST", "Choose a future provider-confirmed slot");
       const slots = await d.provider.getBookableSlots({
         hostUserId: call.hostUserId,
         kind: link.kind,
+        ...(link.appointmentType
+          ? { appointmentType: link.appointmentType }
+          : {}),
         start: moving.startAt.toISOString(),
         end: moving.endAt.toISOString(),
       });
@@ -2064,9 +2333,7 @@ function createProviderOperations(d: OperationDependencies) {
     }
     const prepared = await db.transaction(
       async tx => {
-        const fresh = await requireStaffCallActor(tx, actorId, {
-          manage: true,
-        });
+        const fresh = await requireActor(tx, actorId);
         await d.hostAuthority(tx, fresh, call.hostUserId);
         // Host row serializes operations across overlapping bookings, even on empty diaries.
         await tx
@@ -2075,9 +2342,7 @@ function createProviderOperations(d: OperationDependencies) {
           .where(eq(users.id, call.hostUserId))
           .limit(1)
           .for("update");
-        const currentActor = await requireStaffCallActor(tx, actorId, {
-          manage: true,
-        });
+        const currentActor = await requireActor(tx, actorId);
         await d.hostAuthority(tx, currentActor, call.hostUserId);
         const again = await replay(
           tx,
@@ -2120,7 +2385,13 @@ function createProviderOperations(d: OperationDependencies) {
           locked,
           input.requestId,
           kind,
-          { ...input, beforeCall: locked, link, links },
+          {
+            ...input,
+            ...(d.selfService ? { selfService: true } : {}),
+            beforeCall: locked,
+            link,
+            links,
+          },
           hash,
           participantId
         );
@@ -2154,9 +2425,22 @@ function createProviderOperations(d: OperationDependencies) {
       actorId: number,
       input: z.infer<typeof staffCallBookInput>
     ): Promise<StaffCallOperationResult> {
+      input = staffCallBookInput.parse(input);
+      if (
+        d.selfService &&
+        (input.format !== "one_to_one" ||
+          !input.appointmentType ||
+          input.agentIds.length !== 1 ||
+          input.agentIds[0] !== actorId)
+      )
+        fail(
+          "FORBIDDEN",
+          "Only your own typed one-to-one booking is available"
+        );
       const db = await d.database();
-      const actor = await requireStaffCallActor(db, actorId, { manage: true });
+      const actor = await requireActor(db, actorId);
       const hash = staffCallPayloadHash({
+        ...(d.selfService ? { selfService: true } : {}),
         kind: "book",
         ...input,
         agentIds: [...input.agentIds].sort((a, b) => a - b),
@@ -2170,6 +2454,9 @@ function createProviderOperations(d: OperationDependencies) {
       const available = await d.checkedSlots(db, actor, {
         hostUserId: input.hostUserId,
         format: input.format,
+        ...(input.appointmentType
+          ? { appointmentType: input.appointmentType }
+          : {}),
         agentIds: input.agentIds,
         from: input.startAt,
         to: input.endAt,
@@ -2192,9 +2479,7 @@ function createProviderOperations(d: OperationDependencies) {
       try {
         const created = await db.transaction(
           async tx => {
-            const fresh = await requireStaffCallActor(tx, actorId, {
-              manage: true,
-            });
+            const fresh = await requireActor(tx, actorId);
             await d.hostAuthority(tx, fresh, input.hostUserId);
             await tx
               .select({ id: users.id })
@@ -2202,9 +2487,7 @@ function createProviderOperations(d: OperationDependencies) {
               .where(eq(users.id, input.hostUserId))
               .limit(1)
               .for("update");
-            const currentActor = await requireStaffCallActor(tx, actorId, {
-              manage: true,
-            });
+            const currentActor = await requireActor(tx, actorId);
             await d.hostAuthority(tx, currentActor, input.hostUserId);
             // Reread request inside the serialized transaction to avoid duplicate concurrent callers.
             const again = await replay(
@@ -2228,8 +2511,7 @@ function createProviderOperations(d: OperationDependencies) {
               .values({
                 hostUserId: input.hostUserId,
                 reasonKey: input.reasonKey,
-                reasonExplanation:
-                  input.reasonKey === "other" ? input.reasonExplanation! : null,
+                reasonExplanation: input.reasonExplanation?.trim() || null,
                 format: input.format,
                 startAt: input.startAt,
                 endAt: input.endAt,
@@ -2292,7 +2574,7 @@ function createProviderOperations(d: OperationDependencies) {
               call!,
               input.requestId,
               "book",
-              input,
+              { ...input, ...(d.selfService ? { selfService: true } : {}) },
               hash
             );
             return { callId: call!.id, participantId: p!.id };
@@ -2318,6 +2600,9 @@ function createProviderOperations(d: OperationDependencies) {
             {
               hostUserId: input.hostUserId,
               kind: "oneToOne",
+              ...(input.appointmentType
+                ? { appointmentType: input.appointmentType }
+                : {}),
               callId,
               participantId,
               operationId: input.requestId,
@@ -2344,7 +2629,7 @@ function createProviderOperations(d: OperationDependencies) {
       requestId: string
     ): Promise<StaffCallOperationResult> {
       const db = await d.database();
-      const actor = await requireStaffCallActor(db, actorId, { manage: true });
+      const actor = await requireActor(db, actorId);
       const [operation] = await db
         .select()
         .from(staffCallOperations)
@@ -2352,6 +2637,7 @@ function createProviderOperations(d: OperationDependencies) {
         .limit(1);
       if (!operation || operation.actorId !== actor.id)
         fail("NOT_FOUND", "Diary operation not found");
+      ownOperation(operation);
       const call = await d.callFor(db, actor, operation.callId);
       const ps = await d.participantsFor(db, call.id);
       await d.scopeParticipants(db, actor, ps);
@@ -2360,6 +2646,16 @@ function createProviderOperations(d: OperationDependencies) {
         return resultFor(operation, call);
       if (call.activeOperationId !== operation.id)
         fail("CONFLICT", "A different operation owns the call");
+      if (
+        d.selfService &&
+        (ps.length !== 1 ||
+          ps[0]!.status !== "active" ||
+          ps[0]!.agentId !== actor.id)
+      )
+        fail(
+          "FORBIDDEN",
+          "Only your own active participant can recover an operation"
+        );
       if (call.format === "group")
         return reconcileGroup(actorId, operation, call, ps);
       const payload = operation.payload as any;
@@ -2376,6 +2672,7 @@ function createProviderOperations(d: OperationDependencies) {
       };
       if (operation.kind === "book") {
         const metadata = {
+          ...appointmentProfile(operation),
           hostUserId: call.hostUserId,
           kind: "oneToOne" as const,
           callId: call.id,
@@ -2392,8 +2689,11 @@ function createProviderOperations(d: OperationDependencies) {
         // Zero, duplicate, or incomplete matches are not proof of failed dispatch; retain recovery.
       } else {
         const link = payload.link as StaffCallLink;
+        const originalLink = await bookingIdentity(db, call, p);
         if (
           link &&
+          link.appointmentType === originalLink.appointmentType &&
+          link.operationId === originalLink.operationId &&
           link.callId === call.id &&
           link.participantId === p.id &&
           link.hostUserId === call.hostUserId
@@ -2407,7 +2707,7 @@ function createProviderOperations(d: OperationDependencies) {
               new Date(payload.startAt).getTime())
         ) {
           const scan = await d.provider.reconcileOperation({
-            ...link,
+            ...originalLink,
             start: new Date(payload.startAt).toISOString(),
             end: new Date(payload.endAt).toISOString(),
           });
@@ -2460,16 +2760,18 @@ async function refreshKnownStaffCall(
       .orderBy(asc(staffCallOperations.id))
       .limit(1);
     if (!original) return false;
-    await requireStaffCallActor(tx, original.actorId, { manage: true });
     const ps = await tx
       .select()
       .from(staffCallParticipants)
       .where(eq(staffCallParticipants.callId, call.id))
       .orderBy(asc(staffCallParticipants.id));
     if (!ps.length) return false;
+    await requireOriginalAuthority(tx, original, call, ps);
+    const profile = appointmentProfile(original);
     if (
       event &&
-      (event.hostUserId !== call.hostUserId ||
+      (event.appointmentType !== profile.appointmentType ||
+        event.hostUserId !== call.hostUserId ||
         String(event.eventTypeId) !== call.providerEventTypeId ||
         event.identity.callId !== call.id ||
         event.identity.operationId !== original.requestId ||
@@ -2513,6 +2815,7 @@ async function refreshKnownStaffCall(
       let reading: StaffProviderResult<StaffCallBooking>;
       try {
         reading = await provider.getBooking({
+          ...profile,
           hostUserId: call.hostUserId,
           kind: call.format === "group" ? "group" : "oneToOne",
           callId: call.id,
@@ -2528,6 +2831,12 @@ async function refreshKnownStaffCall(
       nextCursor = (ps.findIndex(x => x.id === p.id) + 1) % ps.length;
       if (
         !reading.ok ||
+        reading.value.appointmentType !== profile.appointmentType ||
+        !validProfileInterval(
+          profile,
+          new Date(reading.value.start),
+          new Date(reading.value.end)
+        ) ||
         reading.value.eventTypeId !== Number(call.providerEventTypeId) ||
         reading.value.bookingUid !== call.providerBookingUid ||
         reading.value.callId !== call.id ||
@@ -2541,6 +2850,7 @@ async function refreshKnownStaffCall(
       }
       seats[String(p.id)] = snapshot(reading.value);
     }
+    await requireOriginalAuthority(tx, original, call, ps);
     const readings = ps.map(p => seats[String(p.id)]).filter(Boolean);
     if (call.format === "group")
       await tx
@@ -2734,6 +3044,7 @@ async function processStaffCallInbox(
       op.id === original.id &&
       op.callId === call.id &&
       op.kind === "book" &&
+      event.appointmentType === appointmentProfile(original).appointmentType &&
       call.hostUserId === event.hostUserId &&
       call.providerEventTypeId === String(event.eventTypeId) &&
       (call.format === "group"
@@ -2760,7 +3071,15 @@ async function processStaffCallInbox(
     // A pending local mutation owns the call. Leave receipt for recovery instead of overriding it.
     if (call.activeOperationId) return false;
     await requireStaffCallActor(tx, call.hostUserId, { manage: true });
-    await requireStaffCallActor(tx, op.actorId, { manage: true });
+    await requireOriginalAuthority(
+      tx,
+      op,
+      call,
+      await tx
+        .select()
+        .from(staffCallParticipants)
+        .where(eq(staffCallParticipants.callId, call.id))
+    );
     // Pass the SAME transaction handle into the refresh (no global pool / nested transaction).
     const refreshed = await refreshKnownStaffCallWithinTransaction(
       tx,
@@ -2791,7 +3110,10 @@ async function refreshKnownStaffCallWithinTransaction(
     .select()
     .from(staffCallParticipants)
     .where(eq(staffCallParticipants.callId, call.id));
+  const profile = appointmentProfile(op);
+  await requireOriginalAuthority(tx, op, call, ps);
   const read = await provider.getBooking({
+    ...profile,
     hostUserId: call.hostUserId,
     kind: call.format === "group" ? "group" : "oneToOne",
     callId: call.id,
@@ -2801,7 +3123,17 @@ async function refreshKnownStaffCallWithinTransaction(
     ...(call.format === "group" ? groupProof(ps) : {}),
     ...(p.providerSeatUid ? { seatUid: p.providerSeatUid } : {}),
   });
-  if (!read.ok || String(read.value.eventTypeId) !== call.providerEventTypeId)
+  await requireOriginalAuthority(tx, op, call, ps);
+  if (
+    !read.ok ||
+    read.value.appointmentType !== profile.appointmentType ||
+    !validProfileInterval(
+      profile,
+      new Date(read.value.start),
+      new Date(read.value.end)
+    ) ||
+    String(read.value.eventTypeId) !== call.providerEventTypeId
+  )
     return false;
   const b = read.value;
   const timestamp = new Date();
@@ -3068,10 +3400,11 @@ export async function reconcileStaffCallsBatch(
     if (counts.checked >= limit || Date.now() >= deadline) break;
     try {
       if (item.kind === "operation") {
-        const result = await recoveryService.reconcile(
-          item.row.actorId,
-          item.row.requestId
-        );
+        const result = await (
+          isSelfOperation(item.row)
+            ? recoveryService.selfReconcile
+            : recoveryService.reconcile
+        )(item.row.actorId, item.row.requestId);
         if (result.state === "succeeded") counts.recovered++;
         else counts.skipped++;
       } else if (item.kind === "inbox") {

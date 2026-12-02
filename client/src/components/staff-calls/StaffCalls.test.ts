@@ -16,6 +16,7 @@ const mock = vi.hoisted(() => ({
   hooks: [] as { path: string; input: any; enabled: boolean }[],
   mutations: [] as { path: string; input: any }[],
   reject: {} as Record<string, string>,
+  reads: {} as Record<string, ((input: any) => Promise<any>) | undefined>,
 }));
 vi.mock("@/_core/hooks/useAuth", () => ({
   useAuth: () => ({ user: mock.user, loading: false }),
@@ -25,6 +26,15 @@ vi.mock("@/lib/trpc", async () => {
   const proxy = (parts: string[] = []): any =>
     new Proxy(() => undefined, {
       get: (_target, property: string) => {
+        if (property === "useUtils") return () => ({ client: proxy() });
+        if (property === "query")
+          return async (input: unknown) => {
+            const path = parts.join(".");
+            mock.hooks.push({ path, input, enabled: true });
+            if (mock.reads[path]) return mock.reads[path]!(input);
+            if (mock.errors[path]) throw new Error(mock.errors[path].message);
+            return mock.data[path];
+          };
         if (property === "useQuery")
           return (input: unknown, options: any = {}) => {
             const path = parts.join(".");
@@ -128,7 +138,7 @@ const context = {
 };
 const slot = {
   startAt: new Date("2026-12-01T10:00:00Z"),
-  endAt: new Date("2026-12-01T10:30:00Z"),
+  endAt: new Date("2026-12-01T10:15:00Z"),
   capacity: 5,
 };
 const call = {
@@ -279,7 +289,15 @@ beforeEach(() => {
   mock.hooks = [];
   mock.mutations = [];
   mock.reject = {};
+  mock.reads = {};
   localStorage.clear();
+  sessionStorage.clear();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => {
+      throw new Error("Unexpected real network request");
+    })
+  );
   window.history.replaceState(null, "", "/admin/staff-calls");
   container = document.createElement("div");
   document.body.append(container);
@@ -288,6 +306,8 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("real DOM provider booking guards", () => {
@@ -375,7 +395,7 @@ describe("real DOM provider booking guards", () => {
     await checkAgent(3);
     await pickSlot();
     mock.errors["staffCalls.availability"] = { message: "Provider down" };
-    await render(bookElement());
+    await click("Re-check availability");
     expect(button("Confirm provider booking").disabled).toBe(true);
     expect(container.textContent).toContain("No stored slots are offered");
   });
@@ -663,6 +683,12 @@ describe("group scheduling and role/privacy boundaries", () => {
     expect(container.textContent).not.toContain("Open call #41");
     expect(container.querySelector('[role="status"]')).toBeTruthy();
     mock.data["staffCalls.mine"] = { actorId: 4, items: [], nextCursor: null };
+    await change(
+      field(
+        `Appointments from (${Intl.DateTimeFormat().resolvedOptions().timeZone})`
+      ),
+      "2026-12-03"
+    );
     await render(React.createElement(AgentCalls));
     expect(container.textContent).toContain("No matching call records");
   });
@@ -711,6 +737,55 @@ describe("group scheduling and role/privacy boundaries", () => {
     );
   });
 });
+describe("verified host booking links", () => {
+  it("copies a shareable own-call URL only for one selected server host, not URL input", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/admin/staff-calls?hostId=999&providerKey=never-copy"
+    );
+    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    await render(React.createElement(StaffCalls));
+    expect(container.querySelector('a[href^="/my-calls?hostId="]')).toBeNull();
+    const hostChoice = [...container.querySelectorAll("label")]
+      .find(label => label.textContent?.trim() === "Other Host")!
+      .querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    await act(async () => hostChoice.click());
+    const link = container.querySelector<HTMLAnchorElement>(
+      'a[href="/my-calls?hostId=10&book=1"]'
+    );
+    expect(link).toBeTruthy();
+    const expected = `${window.location.origin}/my-calls?hostId=10&book=1`;
+    expect(link!.textContent).toBe(expected);
+    await click("Copy booking link");
+    expect(copy).toHaveBeenCalledTimes(1);
+    expect(copy).toHaveBeenCalledWith(expected);
+    expect(container.textContent).toContain("Booking link copied.");
+    expect(mock.mutations).toEqual([]);
+    const secondChoice = [...container.querySelectorAll("label")]
+      .find(label => label.textContent?.trim() === "Host Nine")!
+      .querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    await act(async () => secondChoice.click());
+    expect(container.querySelector('a[href^="/my-calls?hostId="]')).toBeNull();
+  });
+  it.each(["missing", "error", "fetching"])(
+    "withholds a selected host booking link while host verification is %s",
+    async state => {
+      mock.data["staffCalls.context"] = { ...context, canViewTeam: false };
+      if (state === "missing") mock.data["staffCalls.hosts"] = [hosts[1]];
+      if (state === "error")
+        mock.errors["staffCalls.hosts"] = {
+          message: "Host access unavailable",
+        };
+      if (state === "fetching") mock.fetching["staffCalls.hosts"] = true;
+      await render(React.createElement(StaffCalls));
+      expect(
+        container.querySelector('a[href^="/my-calls?hostId="]')
+      ).toBeNull();
+      expect(container.textContent).not.toContain("Copy booking link");
+    }
+  );
+});
 describe("admin reports", () => {
   it("does not mount reporting data for restricted staff", async () => {
     mock.user.role = "agent";
@@ -739,5 +814,523 @@ describe("admin reports", () => {
       "Previously loaded data is not shown"
     );
     expect(container.textContent).not.toContain("Participant invitations");
+  });
+});
+
+function prepareSelf() {
+  mock.user = { ...mock.user, id: 3, role: "agent" };
+  mock.data["staffCalls.mine"] = { actorId: 3, items: [], nextCursor: null };
+  mock.data["staffCalls.selfBookingHosts"] = hosts;
+  mock.reads["staffCalls.selfAvailability"] = async input => ({
+    connected: true,
+    message: "Available",
+    slots: [
+      {
+        ...slot,
+        endAt: new Date(
+          +slot.startAt +
+            (input.appointmentType === "development" ? 30 : 15) * 60_000
+        ),
+      },
+    ],
+  });
+  window.history.replaceState(null, "", "/my-calls?hostId=9&book=1");
+}
+async function pickOwnSlot() {
+  const section = container.querySelector(
+    '[aria-label="Choose an available time"]'
+  );
+  const item = section?.querySelector<HTMLButtonElement>(
+    "button[aria-pressed]"
+  );
+  expect(item).toBeTruthy();
+  await act(async () => {
+    item!.click();
+  });
+}
+async function finishSelfBooking() {
+  await pickOwnSlot();
+  await change(field("Call reason"), "business_review");
+  await click("Review my booking");
+  expect(mock.mutations).toEqual([]);
+  await click("Confirm my booking");
+}
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (failure: Error) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+describe("own calendar booking in the actual DOM", () => {
+  it("offers only the two fixed types, uses server identity, and requires review before booking", async () => {
+    prepareSelf();
+    await render(React.createElement(AgentCalls));
+    expect((field("Call host") as HTMLSelectElement).value).toBe("9");
+    expect(
+      [...(field("Call type") as HTMLSelectElement).options].map(
+        option => option.textContent
+      )
+    ).toEqual([
+      "Support call · 15 minutes",
+      "Development / coaching · 30 minutes",
+    ]);
+    expect(
+      container.querySelector(
+        'input[type="email"], input[type="time"], input[type="datetime-local"]'
+      )
+    ).toBeNull();
+    expect(container.textContent).not.toMatch(
+      /Search exact Portal agents|Selected agents|Agent ID|Your email/
+    );
+    expect(enabledPaths()).not.toContain("staffCalls.hosts");
+    expect(enabledPaths()).not.toContain("staffCalls.agents");
+    expect(mock.mutations).toEqual([]);
+    await change(
+      field("Brief agenda (optional)"),
+      "Please review my next steps"
+    );
+    await finishSelfBooking();
+    expect(mock.mutations).toHaveLength(1);
+    const input = mock.mutations[0].input;
+    expect(mock.mutations[0].path).toBe("staffCalls.selfBook");
+    expect(input).toMatchObject({
+      hostUserId: 9,
+      appointmentType: "support",
+      reasonKey: "business_review",
+      reasonExplanation: "Please review my next steps",
+    });
+    expect(+input.endAt - +input.startAt).toBe(15 * 60_000);
+    expect(Object.keys(input).sort()).toEqual([
+      "appointmentType",
+      "endAt",
+      "hostUserId",
+      "reasonExplanation",
+      "reasonKey",
+      "requestId",
+      "startAt",
+    ]);
+  });
+  it("books development for exactly 30 minutes independently of the reason", async () => {
+    prepareSelf();
+    await render(React.createElement(AgentCalls));
+    await change(field("Call type"), "development");
+    await finishSelfBooking();
+    expect(mock.mutations[0].input.appointmentType).toBe("development");
+    expect(mock.mutations[0].input.reasonKey).toBe("business_review");
+    expect(
+      +mock.mutations[0].input.endAt - +mock.mutations[0].input.startAt
+    ).toBe(30 * 60_000);
+    const availability = mock.hooks
+      .filter(hook => hook.path === "staffCalls.selfAvailability")
+      .at(-1)!;
+    expect(Object.keys(availability.input).sort()).toEqual([
+      "appointmentType",
+      "from",
+      "hostUserId",
+      "to",
+    ]);
+  });
+  it.each(["999", "9x", "0", "-9", "9007199254740992"])(
+    "does not trust linked host %s or automatically dispatch a booking",
+    async host => {
+      prepareSelf();
+      window.history.replaceState(null, "", `/my-calls?hostId=${host}&book=1`);
+      await render(React.createElement(AgentCalls));
+      expect(container.textContent).toContain("Linked host unavailable");
+      expect(field("Call host").value).toBe("");
+      expect(enabledPaths()).not.toContain("staffCalls.selfAvailability");
+      expect(mock.mutations).toEqual([]);
+    }
+  );
+  it("rejects wrong-duration availability and clears a selection on host, type or date changes", async () => {
+    prepareSelf();
+    await render(React.createElement(AgentCalls));
+    await pickOwnSlot();
+    await change(field("Call reason"), "onboarding");
+    expect(button("Review my booking").disabled).toBe(false);
+    await change(field("Call host"), "10");
+    expect(button("Review my booking").disabled).toBe(true);
+    await pickOwnSlot();
+    await change(field("Call type"), "development");
+    expect(button("Review my booking").disabled).toBe(true);
+    await pickOwnSlot();
+    await change(
+      field(`Slot date (${Intl.DateTimeFormat().resolvedOptions().timeZone})`),
+      "2026-12-04"
+    );
+    expect(button("Review my booking").disabled).toBe(true);
+    mock.reads["staffCalls.selfAvailability"] = async () => ({
+      connected: true,
+      slots: [slot],
+    });
+    await click("Re-check availability");
+    expect(
+      container.querySelector(
+        '[aria-label="Choose an available time"] button[aria-pressed]'
+      )
+    ).toBeNull();
+    expect(button("Review my booking").disabled).toBe(true);
+  });
+  it("discards late availability from an earlier host selection", async () => {
+    prepareSelf();
+    const old = deferred<any>();
+    mock.reads["staffCalls.selfAvailability"] = input =>
+      input.hostUserId === 9
+        ? old.promise
+        : Promise.resolve({ connected: true, slots: [] });
+    await render(React.createElement(AgentCalls));
+    await change(field("Call host"), "10");
+    await act(async () => {
+      old.resolve({ connected: true, slots: [slot] });
+    });
+    expect(
+      container.querySelector(
+        '[aria-label="Choose an available time"] button[aria-pressed]'
+      )
+    ).toBeNull();
+    expect(mock.mutations).toEqual([]);
+  });
+  it("hides late private data and hosts after the actor changes", async () => {
+    prepareSelf();
+    const oldHosts = deferred<any>();
+    const oldMine = deferred<any>();
+    mock.reads["staffCalls.selfBookingHosts"] = () =>
+      mock.user.id === 3
+        ? oldHosts.promise
+        : Promise.resolve([{ id: 10, name: "Current host" }]);
+    mock.reads["staffCalls.mine"] = () =>
+      mock.user.id === 3
+        ? oldMine.promise
+        : Promise.resolve({ actorId: 4, items: [], nextCursor: null });
+    await render(React.createElement(AgentCalls));
+    mock.user = { ...mock.user, id: 4 };
+    await render(React.createElement(AgentCalls));
+    await act(async () => {
+      oldHosts.resolve([{ id: 9, name: "OLD PRIVATE HOST" }]);
+      oldMine.resolve({
+        actorId: 3,
+        items: [{ ...call, hostName: "OLD PRIVATE APPOINTMENT" }],
+        nextCursor: null,
+      });
+    });
+    expect(container.textContent).not.toMatch(
+      /OLD PRIVATE HOST|OLD PRIVATE APPOINTMENT/
+    );
+    expect(field("Call host").value).toBe("");
+    expect(mock.mutations).toEqual([]);
+  });
+  it("clears old times on an availability error and requires a fresh explicit selection", async () => {
+    prepareSelf();
+    await render(React.createElement(AgentCalls));
+    await pickOwnSlot();
+    await change(field("Call reason"), "onboarding");
+    mock.reads["staffCalls.selfAvailability"] = async () => {
+      throw new Error("Calendar temporarily unavailable");
+    };
+    await click("Re-check availability");
+    expect(button("Review my booking").disabled).toBe(true);
+    expect(container.textContent).toContain("No stored times are offered");
+    mock.reads["staffCalls.selfAvailability"] = async () => ({
+      connected: true,
+      slots: [slot],
+    });
+    await click("Re-check availability");
+    expect(button("Review my booking").disabled).toBe(true);
+    await pickOwnSlot();
+    expect(button("Review my booking").disabled).toBe(false);
+  });
+  it("retains only an owned request reference on uncertainty, and recovers only by explicit selfReconcile", async () => {
+    prepareSelf();
+    mock.reject["staffCalls.selfBook"] = "Response lost";
+    await render(React.createElement(AgentCalls));
+    await change(
+      field("Brief agenda (optional)"),
+      "PRIVATE AGENDA NEVER CACHE"
+    );
+    await finishSelfBooking();
+    const first = mock.mutations[0].input;
+    expect(container.textContent).toContain("Do not create another booking");
+    expect(container.textContent).not.toContain("Booking update confirmed");
+    expect(sessionStorage.getItem("jlt-self-call-book:3")).toContain(
+      first.requestId
+    );
+    expect(JSON.stringify(sessionStorage)).not.toContain(
+      "PRIVATE AGENDA NEVER CACHE"
+    );
+    expect(localStorage.getItem("jlt-self-call-book:3")).toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render(React.createElement(AgentCalls));
+    expect(mock.mutations).toHaveLength(1);
+    expect(container.textContent).not.toContain("Retry this booking request");
+    await click("Check booking status");
+    expect(mock.mutations[1]).toEqual({
+      path: "staffCalls.selfReconcile",
+      input: { requestId: first.requestId },
+    });
+    expect(
+      mock.mutations.filter(item => item.path === "staffCalls.selfBook")
+    ).toHaveLength(1);
+  });
+  it("self cancellation uses the own endpoint, original version, and explicit confirmation", async () => {
+    prepareSelf();
+    window.history.replaceState(null, "", "/my-calls");
+    mock.data["staffCalls.mine"].items = [{ ...call, format: "one_to_one" }];
+    mock.data["staffCalls.get"].call = { ...call, format: "one_to_one" };
+    await render(React.createElement(AgentCalls));
+    await click("Open call #41");
+    await click("Cancel my call");
+    await change(field("Cancellation reason"), "I cannot attend");
+    expect(mock.mutations).toEqual([]);
+    await click("Confirm my cancellation");
+    expect(mock.mutations[0]).toMatchObject({
+      path: "staffCalls.selfCancel",
+      input: { callId: 41, expectedVersion: 7, reason: "I cannot attend" },
+    });
+    expect(mock.mutations[0].input).not.toHaveProperty("agentId");
+    expect(enabledPaths()).not.toContain("staffCalls.availability");
+  });
+  it("does not mount own-booking RPCs for administrators", async () => {
+    await render(React.createElement(AgentCalls));
+    expect(enabledPaths()).toEqual([]);
+    expect(container.textContent).toContain("active agent account");
+  });
+});
+describe("managed fixed appointment durations", () => {
+  it.each(["support", "development"] as const)(
+    "passes %s profile in staff and CRM booking with its exact duration",
+    async type => {
+      mock.reads["staffCalls.availability"] = async input => ({
+        connected: true,
+        slots: [
+          {
+            ...slot,
+            endAt: new Date(
+              +slot.startAt +
+                (input.appointmentType === "development" ? 30 : 15) * 60_000
+            ),
+          },
+        ],
+      });
+      await render(bookElement(context, 3));
+      await change(field("Call host"), "9");
+      await change(field("Call type"), type);
+      await change(field("Required call reason"), "onboarding");
+      await pickSlot();
+      await click("Confirm provider booking");
+      expect(mock.mutations[0]).toMatchObject({
+        path: "staffCalls.book",
+        input: { appointmentType: type, format: "one_to_one", agentIds: [3] },
+      });
+      expect(
+        +mock.mutations[0].input.endAt - +mock.mutations[0].input.startAt
+      ).toBe((type === "support" ? 15 : 30) * 60_000);
+      expect(
+        mock.hooks
+          .filter(item => item.path === "staffCalls.availability")
+          .at(-1)?.input.appointmentType
+      ).toBe(type);
+    }
+  );
+  it("keeps the legacy group payload free of appointmentType", async () => {
+    await render(bookElement());
+    await change(field("Call host"), "9");
+    await change(field("Required call reason"), "onboarding");
+    await change(field("Call format"), "group");
+    await checkAgent(3);
+    await checkAgent(4);
+    await pickSlot();
+    await click("Confirm provider booking");
+    expect(mock.mutations[0].input).not.toHaveProperty("appointmentType");
+    expect(
+      mock.hooks.filter(item => item.path === "staffCalls.availability").at(-1)
+        ?.input
+    ).not.toHaveProperty("appointmentType");
+  });
+});
+
+describe("own lifecycle and query ownership regressions", () => {
+  it.each(["support", "development"] as const)(
+    "reschedules an own %s call using its explicit profile and confirmation",
+    async appointmentType => {
+      prepareSelf();
+      window.history.replaceState(null, "", "/my-calls");
+      const duration = appointmentType === "support" ? 15 : 30;
+      const ownCall = {
+        ...call,
+        format: "one_to_one",
+        appointmentType,
+        endAt: new Date(+call.startAt + duration * 60_000),
+      };
+      mock.data["staffCalls.mine"].items = [ownCall];
+      mock.data["staffCalls.get"].call = ownCall;
+      await render(React.createElement(AgentCalls));
+      await click("Open call #41");
+      expect(container.querySelector("header")?.textContent).toContain(
+        appointmentType === "development"
+          ? "Development / coaching · 30 minutes"
+          : "Support call · 15 minutes"
+      );
+      await click("Reschedule my call");
+      await pickOwnSlot();
+      await click("Review my new time");
+      expect(mock.mutations).toEqual([]);
+      expect(
+        mock.hooks
+          .filter(item => item.path === "staffCalls.selfAvailability")
+          .map(item => item.input.appointmentType)
+      ).toEqual([appointmentType]);
+      await click("Confirm my new time");
+      expect(mock.mutations[0]).toMatchObject({
+        path: "staffCalls.selfReschedule",
+        input: { callId: 41, expectedVersion: 7 },
+      });
+      expect(
+        +mock.mutations[0].input.endAt - +mock.mutations[0].input.startAt
+      ).toBe(duration * 60_000);
+      expect(mock.mutations[0].input).not.toHaveProperty("hostUserId");
+      expect(mock.mutations[0].input).not.toHaveProperty("appointmentType");
+    }
+  );
+  it.each([15, 30])(
+    "never guesses a self-rescheduling profile from a legacy %s-minute call, but keeps cancellation",
+    async duration => {
+      prepareSelf();
+      window.history.replaceState(null, "", "/my-calls");
+      const ownCall = {
+        ...call,
+        format: "one_to_one",
+        endAt: new Date(+call.startAt + duration * 60_000),
+      };
+      expect(ownCall).not.toHaveProperty("appointmentType");
+      mock.data["staffCalls.mine"].items = [ownCall];
+      mock.data["staffCalls.get"].call = ownCall;
+      await render(React.createElement(AgentCalls));
+      await click("Open call #41");
+      expect(container.querySelector("header")?.textContent).toContain(
+        "1:1 call"
+      );
+      expect(container.querySelector("header")?.textContent).not.toMatch(
+        /Support call|Development|1:1 support call/
+      );
+      expect(button("Reschedule my call").disabled).toBe(true);
+      expect(button("Cancel my call").closest("fieldset")?.disabled).toBe(
+        false
+      );
+      expect(container.textContent).toContain(
+        "Contact your host to change the time"
+      );
+      await click("Reschedule my call");
+      expect(enabledPaths()).not.toContain("staffCalls.selfAvailability");
+      expect(
+        container.querySelector('[aria-label="Choose an available time"]')
+      ).toBeNull();
+      await click("Cancel my call");
+      await change(field("Cancellation reason"), "I cannot attend");
+      await click("Confirm my cancellation");
+      expect(mock.mutations).toHaveLength(1);
+      expect(mock.mutations[0]).toMatchObject({
+        path: "staffCalls.selfCancel",
+        input: { callId: 41, expectedVersion: 7, reason: "I cannot attend" },
+      });
+    }
+  );
+  it("does not expose another actor's recovery reference or auto-reconcile it", async () => {
+    prepareSelf();
+    sessionStorage.setItem(
+      "jlt-self-call-book:3",
+      JSON.stringify({ payload: { requestId: "private-old-actor-reference" } })
+    );
+    mock.user = { ...mock.user, id: 4 };
+    mock.data["staffCalls.mine"].actorId = 4;
+    await render(React.createElement(AgentCalls));
+    expect(container.textContent).not.toContain("private-old-actor-reference");
+    expect(container.textContent).not.toContain("Check booking status");
+    expect(mock.mutations).toEqual([]);
+  });
+  it("never applies a late shared URL to a draft that is already open", async () => {
+    prepareSelf();
+    window.history.replaceState(null, "", "/my-calls");
+    await render(React.createElement(AgentCalls));
+    await click("Book a call");
+    await change(field("Call host"), "10");
+    await act(async () => {
+      window.history.replaceState(null, "", "/my-calls?hostId=9&book=1");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(field("Call host").value).toBe("10");
+    expect(mock.mutations).toEqual([]);
+  });
+  it("keeps instructor/engagement agents in own scope without mounting staff roster or notes endpoints", async () => {
+    prepareSelf();
+    mock.data["staffCalls.context"] = {
+      ...context,
+      actorId: 3,
+      canManage: true,
+    };
+    await render(React.createElement(AgentCalls));
+    expect(
+      enabledPaths().some(path =>
+        /staffCalls\.(diary|agents|hosts|context|report|agentHistory)$/.test(
+          path
+        )
+      )
+    ).toBe(false);
+    expect(container.textContent).not.toContain("private internal notes");
+  });
+});
+
+describe("managed rescheduling appointment profile compatibility", () => {
+  it("uses an explicitly returned development profile for availability and rescheduling", async () => {
+    mock.data["staffCalls.get"].call = {
+      ...call,
+      format: "one_to_one",
+      appointmentType: "development",
+    };
+    mock.data["staffCalls.get"].participants = [{ ...participant }];
+    mock.reads["staffCalls.availability"] = async () => ({
+      connected: true,
+      slots: [{ ...slot, endAt: new Date(+slot.startAt + 30 * 60_000) }],
+    });
+    await render(
+      React.createElement(CallScheduling, {
+        detail: mock.data["staffCalls.get"],
+        actorId: 9,
+        connected: true,
+        refresh: vi.fn(),
+      })
+    );
+    await click("Choose a reschedule slot");
+    await pickSlot();
+    await click("Review new time");
+    await click("Confirm provider reschedule");
+    expect(
+      mock.hooks
+        .filter(item => item.path === "staffCalls.availability")
+        .every(item => item.input.appointmentType === "development")
+    ).toBe(true);
+    expect(mock.mutations[0].path).toBe("staffCalls.reschedule");
+    expect(
+      +mock.mutations[0].input.endAt - +mock.mutations[0].input.startAt
+    ).toBe(30 * 60_000);
+    expect(mock.mutations[0].input).not.toHaveProperty("appointmentType");
+  });
+  it("never guesses a profile from the duration of an existing legacy call", async () => {
+    await render(
+      React.createElement(CallScheduling, {
+        detail: mock.data["staffCalls.get"],
+        actorId: 9,
+        connected: true,
+        refresh: vi.fn(),
+      })
+    );
+    expect(
+      mock.hooks
+        .filter(item => item.path === "staffCalls.availability")
+        .every(item => !("appointmentType" in item.input))
+    ).toBe(true);
   });
 });

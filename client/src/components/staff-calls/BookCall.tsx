@@ -15,6 +15,11 @@ import {
   type Host,
 } from "./CallUI";
 import { OperationStatus, useCallOperation } from "./useCallOperation";
+import {
+  APPOINTMENT_TYPES,
+  fixedDuration,
+  type AppointmentType,
+} from "./appointmentTypes";
 export default function BookCall({
   context,
   hosts,
@@ -44,6 +49,8 @@ export default function BookCall({
   const [explanation, setExplanation] = useState("");
   const [format, setFormat] =
     useState<CallInputs["book"]["format"]>("one_to_one");
+  const [appointmentType, setAppointmentType] =
+    useState<AppointmentType>("support");
   const [selected, setSelected] = useState<Agent[]>([]);
   const [day, setDay] = useState(() => localDay());
   const [slot, setSlot] = useState<Slot | null>(null);
@@ -65,6 +72,7 @@ export default function BookCall({
     (reason !== "other" || explanation.trim().length >= 3) &&
     (format === "one_to_one" ? selected.length === 1 : selected.length >= 2) &&
     !!slot &&
+    (format === "group" || fixedDuration(slot, appointmentType)) &&
     verified;
   function chooseAgents(agents: Agent[]) {
     setSelected(agents);
@@ -77,8 +85,7 @@ export default function BookCall({
         <div>
           <h2 className="text-xl font-semibold">Book a private support call</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Select Portal identities, then choose a real provider-confirmed
-            slot.
+            Choose a host and agent, then select an available time.
           </p>
         </div>
         <Button
@@ -102,6 +109,7 @@ export default function BookCall({
               ? { reasonExplanation: explanation.trim() }
               : {}),
             format,
+            ...(format === "one_to_one" ? { appointmentType } : {}),
             startAt: new Date(slot.startAt),
             endAt: new Date(slot.endAt),
             agentIds,
@@ -163,6 +171,25 @@ export default function BookCall({
               </select>
             </Field>
           </div>
+          {format === "one_to_one" && (
+            <Field label="Call type">
+              <select
+                className={control}
+                value={appointmentType}
+                onChange={event => {
+                  setAppointmentType(event.target.value as AppointmentType);
+                  setSlot(null);
+                  setVerified(false);
+                }}
+              >
+                {APPOINTMENT_TYPES.map(type => (
+                  <option key={type.key} value={type.key}>
+                    {type.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
           {reason === "other" && (
             <Field label="Explain Other reason">
               <textarea
@@ -190,6 +217,9 @@ export default function BookCall({
           <SlotPicker
             hostUserId={hostId}
             format={format}
+            appointmentType={
+              format === "one_to_one" ? appointmentType : undefined
+            }
             agentIds={agentIds}
             day={day}
             onDay={setDay}
@@ -219,7 +249,7 @@ export default function BookCall({
           )}
           <Button type="submit" disabled={!valid || locked}>
             {operation.pending
-              ? "Waiting for provider…"
+              ? "Confirming booking…"
               : "Confirm provider booking"}
           </Button>
         </fieldset>

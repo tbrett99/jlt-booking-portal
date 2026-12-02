@@ -2,6 +2,8 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { protectedProcedure, router } from "./_core/trpc";
 import {
+  staffCallSelfAvailabilityInput,
+  staffCallSelfBookInput,
   staffCallDiaryInput,
   staffCallWindowInput,
   staffCallAgentsInput,
@@ -39,6 +41,34 @@ const procedure = protectedProcedure.use(async ({ ctx, next }) => {
 });
 
 export const staffCallsRouter = router({
+  selfBookingHosts: procedure.query(({ ctx }) =>
+    staffCallsService.selfBookingHosts(ctx.user.id)
+  ),
+  selfAvailability: procedure
+    .input(staffCallSelfAvailabilityInput)
+    .query(({ ctx, input }) =>
+      staffCallsService.selfAvailability(ctx.user.id, input)
+    ),
+  selfBook: procedure
+    .input(staffCallSelfBookInput)
+    .mutation(({ ctx, input }) =>
+      staffCallsService.selfBook(ctx.user.id, input)
+    ),
+  selfReschedule: procedure
+    .input(staffCallRescheduleInput)
+    .mutation(({ ctx, input }) =>
+      staffCallsService.selfReschedule(ctx.user.id, input)
+    ),
+  selfCancel: procedure
+    .input(staffCallCancelInput)
+    .mutation(({ ctx, input }) =>
+      staffCallsService.selfCancel(ctx.user.id, input)
+    ),
+  selfReconcile: procedure
+    .input(staffCallReconcileInput)
+    .mutation(({ ctx, input }) =>
+      staffCallsService.selfReconcile(ctx.user.id, input.requestId)
+    ),
   context: procedure.query(({ ctx }) => staffCallsService.context(ctx.user.id)),
   hosts: procedure.query(({ ctx }) => staffCallsService.hosts(ctx.user.id)),
   agents: procedure

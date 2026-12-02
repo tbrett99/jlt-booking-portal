@@ -1,8 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { STAFF_CALL_REASONS } from "@shared/staff-calls";
+import { useSearch } from "wouter";
+import SelfBookCall from "@/components/staff-calls/SelfBookCall";
+import SelfCallScheduling from "@/components/staff-calls/SelfCallScheduling";
+import { useOwnedCallQuery } from "@/components/staff-calls/useOwnedCallQuery";
+import { appointmentLabel } from "@/components/staff-calls/appointmentTypes";
 import {
   CallCard,
   callTime,
@@ -36,6 +41,20 @@ export default function AgentCalls() {
   return <OwnAppointments key={user.id} actorId={user.id} />;
 }
 function OwnAppointments({ actorId }: { actorId: number }) {
+  const search = useSearch();
+  const params = new URLSearchParams(search);
+  const hostValue = params.get("hostId");
+  const queryHost =
+    hostValue &&
+    /^[1-9]\d*$/.test(hostValue) &&
+    Number.isSafeInteger(Number(hostValue))
+      ? Number(hostValue)
+      : undefined;
+  const [booking, setBooking] = useState(() => params.get("book") === "1");
+  const client = trpc.useUtils().client;
+  const hosts = useOwnedCallQuery(`self-hosts:${actorId}`, () =>
+    client.staffCalls.selfBookingHosts.query()
+  );
   const [day, setDay] = useState(() => localDay());
   const [cursor, setCursor] = useState<number | undefined>();
   const [callId, setCallId] = useState<number | null>(null);
@@ -43,19 +62,11 @@ function OwnAppointments({ actorId }: { actorId: number }) {
     () => ({ ...localRange(day, 31), limit: 50, cursor }),
     [day, cursor]
   );
-  const mine = trpc.staffCalls.mine.useQuery(input, {
-    retry: false,
-    enabled: !!day,
-    staleTime: 0,
-    refetchOnMount: "always",
-  });
-  const checkedActor = useRef<number | null>(null);
-  useEffect(() => {
-    if (checkedActor.current !== actorId) {
-      checkedActor.current = actorId;
-      void mine.refetch();
-    }
-  }, [actorId, mine.refetch]);
+  const mine = useOwnedCallQuery(
+    `self-mine:${actorId}:${day}:${cursor ?? "first"}`,
+    () => client.staffCalls.mine.query(input),
+    !!day
+  );
   const bound = mine.data?.actorId === actorId;
   if (callId)
     return (
@@ -72,14 +83,53 @@ function OwnAppointments({ actorId }: { actorId: number }) {
         <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">
           Your appointments
         </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-          My support calls
-        </h1>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight">My calls</h1>
         <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
-          Calls arranged for you by JLT staff. Times are shown in {localZone()}.
-          Contact your host to discuss scheduling changes.
+          Your support and development appointments. Times are shown in{" "}
+          {localZone()}. Only your own appointments and explicitly shared recaps
+          appear here.
         </p>
       </header>
+      <Button onClick={() => setBooking(true)}>Book a call</Button>
+      {booking &&
+        (hosts.isFetching ? (
+          <p role="status">Checking booking hosts…</p>
+        ) : hosts.error ? (
+          <Notice title="Booking hosts unavailable">
+            <p>{hosts.error.message}</p>
+            <Button variant="outline" onClick={() => void hosts.refetch()}>
+              Retry booking hosts
+            </Button>
+          </Notice>
+        ) : (
+          <>
+            {hostValue !== null &&
+              (!queryHost ||
+                !hosts.data?.some(host => host.id === queryHost)) && (
+                <Notice title="Linked host unavailable">
+                  This link does not identify an available booking host. Choose
+                  a host from the list; no booking has been made.
+                </Notice>
+              )}
+            {!hosts.data?.length && (
+              <Notice title="Self-booking is not available yet">
+                You can still review your appointments below. Contact your host
+                for help.
+              </Notice>
+            )}
+            <SelfBookCall
+              key={`book:${actorId}`}
+              actorId={actorId}
+              hosts={hosts.data ?? []}
+              initialHostId={queryHost}
+              hostRevision={hosts.revision}
+              close={() => setBooking(false)}
+              onBooked={() => {
+                void mine.refetch();
+              }}
+            />
+          </>
+        ))}
       <section className={panel}>
         <Field label={`Appointments from (${localZone()})`}>
           <input
@@ -176,11 +226,11 @@ function OwnCall({
   actorId: number;
   close: () => void;
 }) {
+  const client = trpc.useUtils().client;
   const input = useMemo(() => ({ callId }), [callId]);
-  const query = trpc.staffCalls.get.useQuery(input, {
-    retry: false,
-    staleTime: 0,
-  });
+  const query = useOwnedCallQuery(`self-get:${actorId}:${callId}`, () =>
+    client.staffCalls.get.query(input)
+  );
   // Re-check exact recipient even if a cached or regressed DTO includes other records.
   const own = !query.error
     ? query.data?.participants.filter(
@@ -206,7 +256,10 @@ function OwnCall({
                 Host: {query.data.call.hostName || "JLT staff"} ·{" "}
                 {query.data.call.format === "group"
                   ? "Private group call"
-                  : "1:1 support call"}
+                  : query.data.call.appointmentType === "support" ||
+                      query.data.call.appointmentType === "development"
+                    ? appointmentLabel(query.data.call.appointmentType)
+                    : "1:1 call"}
               </p>
               <p className="text-sm">
                 {callTime(query.data.call.startAt)} –{" "}
@@ -227,11 +280,22 @@ function OwnCall({
                 }
               />
               <p className="text-xs text-muted-foreground">
-                Contact your host for cancellation or rescheduling. A pending
-                appointment or one awaiting a booking-status check is not
-                confirmed.
+                A pending appointment or one awaiting a booking-status check is
+                not confirmed. For group appointments or unavailable scheduling
+                controls, contact your host.
               </p>
             </header>
+            {query.data.call.format === "one_to_one" &&
+              invitation.status === "active" && (
+                <SelfCallScheduling
+                  key={`${actorId}:${callId}`}
+                  actorId={actorId}
+                  call={query.data.call}
+                  refresh={() => {
+                    void query.refetch();
+                  }}
+                />
+              )}
             <section className={panel}>
               <h2 className="font-semibold">Your shared call recap</h2>
               <p className="text-xs text-muted-foreground">

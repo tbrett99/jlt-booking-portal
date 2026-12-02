@@ -16,6 +16,18 @@ export const staffCallReason = z.enum([
   "training_follow_up",
   "other",
 ]);
+export const staffCallAppointmentType = z.enum(["support", "development"]);
+export type StaffCallAppointmentType = z.infer<typeof staffCallAppointmentType>;
+export const staffCallAppointmentDuration = (type: StaffCallAppointmentType) =>
+  type === "support" ? 15 : 30;
+const validAppointmentInterval = (v: {
+  appointmentType?: StaffCallAppointmentType;
+  startAt: Date;
+  endAt: Date;
+}) =>
+  !v.appointmentType ||
+  v.endAt.getTime() - v.startAt.getTime() ===
+    staffCallAppointmentDuration(v.appointmentType) * 60_000;
 export const staffCallFormat = z.enum(["one_to_one", "group"]);
 export const staffCallAttendance = z.enum([
   "awaiting",
@@ -80,12 +92,22 @@ export const staffCallAgentsInput = z
   .strict();
 export const staffCallGetInput = z.object({ callId: id }).strict();
 export const staffCallAvailabilityInput = z
-  .object({ ...dates, hostUserId: id, format: staffCallFormat, agentIds })
+  .object({
+    ...dates,
+    hostUserId: id,
+    format: staffCallFormat,
+    agentIds,
+    appointmentType: staffCallAppointmentType.optional(),
+  })
   .strict()
   .refine(validWindow(31), "Choose a date window of at most 31 days")
   .refine(
     v => v.format !== "one_to_one" || v.agentIds.length === 1,
     "A one-to-one call requires exactly one agent"
+  )
+  .refine(
+    v => !v.appointmentType || v.format === "one_to_one",
+    "Appointment profiles require a one-to-one call"
   );
 export const staffCallBookInput = z
   .object({
@@ -94,6 +116,7 @@ export const staffCallBookInput = z
     reasonKey: staffCallReason,
     reasonExplanation: z.string().trim().max(1000).optional(),
     format: staffCallFormat,
+    appointmentType: staffCallAppointmentType.optional(),
     startAt: z.date(),
     endAt: z.date(),
     agentIds,
@@ -112,7 +135,36 @@ export const staffCallBookInput = z
       v.endAt > v.startAt &&
       v.endAt.getTime() - v.startAt.getTime() <= 8 * 3_600_000,
     "Call duration must be positive and at most eight hours"
-  );
+  )
+  .refine(
+    v => !v.appointmentType || v.format === "one_to_one",
+    "Appointment profiles require a one-to-one call"
+  )
+  .refine(validAppointmentInterval, "Choose the exact appointment duration");
+export const staffCallSelfAvailabilityInput = z
+  .object({
+    ...dates,
+    hostUserId: id,
+    appointmentType: staffCallAppointmentType,
+  })
+  .strict()
+  .refine(validWindow(31), "Choose a date window of at most 31 days");
+export const staffCallSelfBookInput = z
+  .object({
+    requestId: z.string().uuid(),
+    hostUserId: id,
+    appointmentType: staffCallAppointmentType,
+    reasonKey: staffCallReason,
+    reasonExplanation: z.string().trim().max(1000).optional(),
+    startAt: z.date(),
+    endAt: z.date(),
+  })
+  .strict()
+  .refine(
+    v => v.reasonKey !== "other" || !!v.reasonExplanation?.trim(),
+    "Explain the Other reason"
+  )
+  .refine(validAppointmentInterval, "Choose the exact appointment duration");
 export const staffCallRescheduleInput = z
   .object({
     requestId: z.string().uuid(),
@@ -204,6 +256,7 @@ export type StaffCallSummary = {
   reasonKey: string;
   reasonExplanation: string | null;
   format: StaffCallFormat;
+  appointmentType?: StaffCallAppointmentType;
   startAt: Date;
   endAt: Date;
   status: z.infer<typeof staffCallStatus>;

@@ -94,6 +94,20 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
   const [booking, setBooking] = useState(() => !!positiveQueryId("agentId"));
   const [focus, setFocus] = useState<"all" | "notes" | "rebooking">("all");
   const hosts = trpc.staffCalls.hosts.useQuery(undefined, { retry: false });
+  const [copyResult, setCopyResult] = useState<{
+    link: string;
+    message: string;
+  } | null>(null);
+  const shareHost =
+    !hosts.error && !hosts.isFetching && selectedHosts.length === 1
+      ? hosts.data?.find(host => host.id === selectedHosts[0])
+      : undefined;
+  const sharePath = shareHost
+    ? `/my-calls?hostId=${shareHost.id}&book=1`
+    : null;
+  const shareLink = sharePath
+    ? new URL(sharePath, window.location.origin).href
+    : null;
   const range = useMemo(
     () => localRange(day, view === "week" ? 7 : 1),
     [day, view]
@@ -142,8 +156,8 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
             Staff calls
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Private support appointments and deliberate follow-up. Times shown
-            in {localZone()}.
+            Private support and development appointments. Times shown in{" "}
+            {localZone()}.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -159,10 +173,9 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
         </div>
       </header>
       {!context.provider.connected && (
-        <Notice title="Your host calendar is unconnected">
+        <Notice title="Your booking calendar is not ready">
           <p>
-            {context.provider.message} No available times or confirmed bookings
-            are being implied.
+            {context.provider.message} New bookings need a connected calendar.
           </p>
           <p className="mt-2">
             Existing call records can still be reviewed.{" "}
@@ -289,11 +302,45 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
             </fieldset>
           </QueryState>
         )}
+        {sharePath && shareLink && (
+          <div className="space-y-2 text-sm">
+            <p>
+              Share this host’s booking link. Agents must sign in and be
+              eligible.
+            </p>
+            <a className="break-all underline" href={sharePath}>
+              {shareLink}
+            </a>
+            <Button
+              className="ml-3"
+              variant="outline"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(shareLink);
+                  setCopyResult({
+                    link: shareLink,
+                    message: "Booking link copied.",
+                  });
+                } catch {
+                  setCopyResult({
+                    link: shareLink,
+                    message:
+                      "Could not copy automatically. Copy the link above.",
+                  });
+                }
+              }}
+            >
+              Copy booking link
+            </Button>
+            {copyResult?.link === shareLink && (
+              <p role="status">{copyResult.message}</p>
+            )}
+          </div>
+        )}
         <p className="text-xs leading-5 text-muted-foreground">
-          Connected-calendar busy-time entitlement is not enabled in this pilot.
-          Other busy time and working-hours coverage are unavailable, not empty.
-          Only provider-verified slot selection can establish availability;
-          private external calendar titles are never loaded.
+          This diary shows Portal calls, not a full Google Calendar. Personal
+          calendar events stay private; connected commitments block booking
+          times. Use the booking form to check available slots.
         </p>
       </section>
       <QueryState query={diary} empty={!diary.data?.items.length}>

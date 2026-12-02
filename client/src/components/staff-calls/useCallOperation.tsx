@@ -11,9 +11,9 @@ type ScopedState<T> = {
   pending: boolean;
   storageError: string | null;
 };
-function restore<T>(key: string): Frozen<T> | null {
+function restore<T>(key: string, storage: Storage): Frozen<T> | null {
   try {
-    const stored = localStorage.getItem(key);
+    const stored = storage.getItem(key);
     if (!stored) return null;
     const parsed = JSON.parse(stored, (field, value) =>
       ["startAt", "endAt"].includes(field) && typeof value === "string"
@@ -30,11 +30,17 @@ function restore<T>(key: string): Frozen<T> | null {
 export function useCallOperation<T extends { requestId: string }>(
   key: string,
   mutate: (payload: T) => Promise<Result>,
-  onConfirmed?: (result: Result) => void
+  onConfirmed?: (result: Result) => void,
+  options?: {
+    reconcile?: (input: { requestId: string }) => Promise<Result>;
+    sessionOnly?: boolean;
+    recoveryOnly?: boolean;
+  }
 ) {
+  const storage = options?.sessionOnly ? sessionStorage : localStorage;
   const [state, setState] = useState<ScopedState<T>>(() => ({
     key,
-    frozen: restore<T>(key),
+    frozen: restore<T>(key, storage),
     pending: false,
     storageError: null,
   }));
@@ -51,9 +57,14 @@ export function useCallOperation<T extends { requestId: string }>(
     setState(current =>
       current.key === key
         ? current
-        : { key, frozen: restore<T>(key), pending: false, storageError: null }
+        : {
+            key,
+            frozen: restore<T>(key, storage),
+            pending: false,
+            storageError: null,
+          }
     );
-  }, [key]);
+  }, [key, storage]);
   const reconcile = trpc.staffCalls.reconcile.useMutation();
   const currentState = state.key === key ? state : null;
   const frozen = currentState?.frozen ?? null;
@@ -67,7 +78,17 @@ export function useCallOperation<T extends { requestId: string }>(
     pendingValue: boolean
   ) {
     if (!isCurrent(captured)) return;
-    localStorage.setItem(captured.key, JSON.stringify(value));
+    storage.setItem(
+      captured.key,
+      JSON.stringify(
+        options?.recoveryOnly
+          ? {
+              payload: { requestId: value.payload.requestId },
+              result: value.result,
+            }
+          : value
+      )
+    );
     setState({
       key: captured.key,
       frozen: value,
@@ -89,11 +110,12 @@ export function useCallOperation<T extends { requestId: string }>(
     const captured = scope.current;
     if (captured.key !== key || captured.busy || !isCurrent(captured)) return;
     const current =
-      restore<T>(captured.key) ??
       currentState?.frozen ??
+      restore<T>(captured.key, storage) ??
       (input
         ? { payload: { ...input, requestId: crypto.randomUUID() } as T }
         : null);
+    if (options?.recoveryOnly && !input) return;
     if (!current || current.result?.state === "succeeded") return;
     try {
       persist(captured, current, true);
@@ -157,7 +179,9 @@ export function useCallOperation<T extends { requestId: string }>(
       complete(
         captured,
         current,
-        await reconcile.mutateAsync({ requestId: current.payload.requestId })
+        await (options?.reconcile ?? reconcile.mutateAsync)({
+          requestId: current.payload.requestId,
+        })
       );
     } catch (error) {
       if (isCurrent(captured))
@@ -191,7 +215,7 @@ export function useCallOperation<T extends { requestId: string }>(
     )
       return;
     try {
-      localStorage.removeItem(captured.key);
+      storage.removeItem(captured.key);
       setState({
         key: captured.key,
         frozen: null,
@@ -210,7 +234,15 @@ export function useCallOperation<T extends { requestId: string }>(
       );
     }
   }
-  return { frozen, pending, storageError, run, recover, clear };
+  return {
+    frozen,
+    pending,
+    storageError,
+    run,
+    recover,
+    clear,
+    recoveryOnly: !!options?.recoveryOnly,
+  };
 }
 export function OperationStatus<T extends { requestId: string }>({
   operation,
@@ -250,8 +282,8 @@ export function OperationStatus<T extends { requestId: string }>({
           )}
           {frozen.result?.state !== "succeeded" && (
             <p>
-              Do not create another booking. Check its status first. Retrying
-              below uses the same saved request, not a new appointment.
+              Do not create another booking. Check its status first. Retrying a
+              status check uses the same saved request, not a new appointment.
             </p>
           )}
           <div className="flex flex-wrap gap-2">
@@ -264,13 +296,15 @@ export function OperationStatus<T extends { requestId: string }>({
                 >
                   Check booking status
                 </Button>
-                <Button
-                  variant="outline"
-                  disabled={pending}
-                  onClick={() => void operation.run()}
-                >
-                  Retry this booking request
-                </Button>
+                {!operation.recoveryOnly && (
+                  <Button
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => void operation.run()}
+                  >
+                    Retry this booking request
+                  </Button>
+                )}
               </>
             )}
             {["succeeded", "failed"].includes(frozen.result?.state ?? "") && (

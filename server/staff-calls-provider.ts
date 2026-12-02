@@ -14,6 +14,7 @@ const NAMESPACE = "jlt-staff-calls";
 type Json = Record<string, unknown>;
 
 export type StaffCallKind = "oneToOne" | "group";
+export type StaffCallAppointmentType = "support" | "development";
 /** Core-owned fresh authorization for one POST; never caller input or cached readiness. */
 export type StaffCallWriteGuard = () => Promise<void>;
 export type StaffProviderErrorCode =
@@ -43,6 +44,8 @@ export interface StaffCallIdentity {
 export interface StaffCallTarget {
   hostUserId: number;
   kind: StaffCallKind;
+  /** Explicit profile, distinct from the Portal reason; omitted for legacy calls. */
+  appointmentType?: StaffCallAppointmentType;
   /** Durable Portal participant record IDs, never provider- or browser-derived. */
   invitedParticipantIds?: readonly number[];
   /** Already linked durable seats; only mappings present in a meeting are checked. */
@@ -75,6 +78,8 @@ export interface StaffCallConnectionStatus {
   hostUserId: number;
   oneToOne: { ready: boolean; durationMinutes?: number };
   group: { ready: boolean; durationMinutes?: number; capacity?: number };
+  support?: { ready: boolean; durationMinutes?: 15 };
+  development?: { ready: boolean; durationMinutes?: 30 };
   busyTimes: "UNAVAILABLE";
 }
 export interface StaffParticipantIdentity {
@@ -104,6 +109,8 @@ interface HostConfig {
   apiKey: string;
   expectedCalUserId: number;
   oneToOne: EventConfig;
+  development?: EventConfig;
+  selfServiceEnabled?: boolean;
   group?: EventConfig;
 }
 interface Ready {
@@ -197,7 +204,11 @@ function interval(
 function target(value: StaffCallTarget): boolean {
   return (
     positive(value.hostUserId) &&
-    (value.kind === "oneToOne" || value.kind === "group")
+    (value.kind === "oneToOne" || value.kind === "group") &&
+    (value.appointmentType === undefined ||
+      (value.kind === "oneToOne" &&
+        (value.appointmentType === "support" ||
+          value.appointmentType === "development")))
   );
 }
 function identity(value: StaffCallIdentity): boolean {
@@ -231,6 +242,9 @@ function metadata(
     jltCallId: String(value.callId),
     jltParticipantId: String(value.participantId),
     jltOperationId: value.operationId,
+    ...(value.appointmentType !== undefined
+      ? { jltAppointmentType: value.appointmentType }
+      : {}),
   };
 }
 function matchesMetadata(
@@ -239,6 +253,7 @@ function matchesMetadata(
 ): boolean {
   return (
     object(value) &&
+    value.jltAppointmentType === expected.appointmentType &&
     Object.entries(metadata(expected)).every(
       ([key, item]) => value[key] === item
     )
@@ -416,11 +431,23 @@ function configs(): Map<number, HostConfig> {
         !positive(hostId) ||
         String(hostId) !== key ||
         !object(h) ||
-        !exactKeys(h, ["apiKey", "expectedCalUserId", "oneToOne", "group"]) ||
+        !exactKeys(h, [
+          "apiKey",
+          "expectedCalUserId",
+          "oneToOne",
+          "development",
+          "selfServiceEnabled",
+          "group",
+        ]) ||
         typeof h.apiKey !== "string" ||
         !/^cal_[A-Za-z0-9_-]{8,252}$/.test(h.apiKey) ||
         !positive(h.expectedCalUserId) ||
         !eventConfig(h.oneToOne, false) ||
+        (h.development !== undefined &&
+          (!eventConfig(h.development, false) ||
+            h.development.durationMinutes !== 30)) ||
+        (h.selfServiceEnabled !== undefined &&
+          typeof h.selfServiceEnabled !== "boolean") ||
         (h.group !== undefined && !eventConfig(h.group, true))
       )
         return new Map();
@@ -428,8 +455,11 @@ function configs(): Map<number, HostConfig> {
       ids.add(h.expectedCalUserId);
       keys.add(h.apiKey);
       const one = h.oneToOne as unknown as EventConfig,
+        development = h.development as EventConfig | undefined,
         group = h.group as EventConfig | undefined;
-      for (const e of [one, group].filter((e): e is EventConfig => !!e)) {
+      for (const e of [one, development, group].filter(
+        (e): e is EventConfig => !!e
+      )) {
         if (events.has(e.eventTypeId)) return new Map();
         events.add(e.eventTypeId);
       }
@@ -437,6 +467,10 @@ function configs(): Map<number, HostConfig> {
         apiKey: h.apiKey,
         expectedCalUserId: h.expectedCalUserId,
         oneToOne: one,
+        ...(development ? { development } : {}),
+        ...(h.selfServiceEnabled !== undefined
+          ? { selfServiceEnabled: h.selfServiceEnabled }
+          : {}),
         ...(group ? { group } : {}),
       });
     }
@@ -444,6 +478,22 @@ function configs(): Map<number, HostConfig> {
   } catch {
     return new Map();
   }
+}
+/** Explicit opt-in only; no provider reads, credentials, URLs or implicit host directory. */
+export function configuredSelfServiceHostIds(): number[] {
+  return Array.from(configs())
+    .filter(([, host]) => host.selfServiceEnabled === true)
+    .map(([hostUserId]) => hostUserId)
+    .sort((a, b) => a - b);
+}
+function configuredEvent(
+  host: HostConfig,
+  input: StaffCallTarget
+): EventConfig | undefined {
+  if (input.appointmentType === "support")
+    return host.oneToOne.durationMinutes === 15 ? host.oneToOne : undefined;
+  if (input.appointmentType === "development") return host.development;
+  return host[input.kind];
 }
 function eventVerified(
   value: unknown,
@@ -632,6 +682,9 @@ function project(
     ...(seatUid ? { seatUid } : {}),
     hostUserId: expected.hostUserId,
     kind: expected.kind,
+    ...(expected.appointmentType !== undefined
+      ? { appointmentType: expected.appointmentType }
+      : {}),
     // Do not project the private cohort/roster; core must rebuild proof from durable rows.
     ...identityOnly(expected),
     eventTypeId: ready.event.eventTypeId,
@@ -774,7 +827,7 @@ export class StaffCallsProvider {
   ): Promise<StaffProviderResult<Ready>> {
     if (!target(input)) return fail("INVALID_INPUT");
     const host = configs().get(input.hostUserId),
-      event = host?.[input.kind];
+      event = host && configuredEvent(host, input);
     if (!host || !event) return fail("UNCONNECTED");
     if (write && input.kind === "group" && event.seatedWritesEnabled !== true)
       return fail("UNAVAILABLE");
@@ -810,6 +863,24 @@ export class StaffCallsProvider {
         durationMinutes: one.value.event.durationMinutes,
       };
       status.state = "READY";
+    }
+    const host = configs().get(hostUserId);
+    // Reuse the verified legacy event only when its configured duration is exactly 15.
+    // A legacy 30-minute one-to-one is never advertised as a support profile.
+    if (host?.oneToOne.durationMinutes === 15)
+      status.support = one.ok
+        ? { ready: true, durationMinutes: 15 }
+        : { ready: false };
+    if (host?.development) {
+      const development = await this._ready({
+        hostUserId,
+        kind: "oneToOne",
+        appointmentType: "development",
+      });
+      status.development = development.ok
+        ? { ready: true, durationMinutes: 30 }
+        : { ready: false };
+      if (development.ok) status.state = "READY";
     }
     const group = await this._ready({ hostUserId, kind: "group" }, true);
     if (group.ok) {
@@ -1326,6 +1397,7 @@ export interface StaffCallLifecycleEvent {
   end: string;
   identity: StaffCallIdentity;
   hostUserId: number;
+  appointmentType?: StaffCallAppointmentType;
 }
 export type StaffCallWebhookResult =
   | { ok: true; ignored: true; receiptHash: string }
@@ -1416,8 +1488,25 @@ export function verifyStaffCallWebhook(
     ? host.group!
     : host.oneToOne.eventTypeId === payload.eventTypeId
       ? host.oneToOne
-      : null;
+      : host.development?.eventTypeId === payload.eventTypeId
+        ? host.development
+        : null;
   if (!event) return ignored;
+  // Select by the exact configured event ID first. Metadata may narrow that profile,
+  // never redirect to another event or turn an old 30-minute event into support.
+  const appointmentType = m.jltAppointmentType;
+  if (
+    (appointmentType !== undefined &&
+      (isGroup ||
+        (appointmentType !== "support" && appointmentType !== "development") ||
+        configuredEvent(host, {
+          hostUserId,
+          kind: "oneToOne",
+          appointmentType,
+        }) !== event)) ||
+    (event === host.development && appointmentType !== "development")
+  )
+    return ignored;
   const times = interval(
       { start: payload.startTime as string, end: payload.endTime as string },
       1
@@ -1500,6 +1589,9 @@ export function verifyStaffCallWebhook(
     ...times,
     identity: { callId, participantId, operationId: m.jltOperationId },
     hostUserId,
+    ...(appointmentType !== undefined
+      ? { appointmentType: appointmentType as StaffCallAppointmentType }
+      : {}),
   };
   try {
     return linked(value) === true
