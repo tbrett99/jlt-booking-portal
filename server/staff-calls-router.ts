@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { protectedProcedure, router } from "./_core/trpc";
 import {
+  staffCallAppointmentType,
   staffCallSelfAvailabilityInput,
   staffCallSelfBookInput,
   staffCallDiaryInput,
@@ -41,6 +42,18 @@ const procedure = protectedProcedure.use(async ({ ctx, next }) => {
 });
 
 export const staffCallsRouter = router({
+  checkConnection: procedure
+    .input(
+      z
+        .object({
+          hostUserId: z.number().int().positive().safe(),
+          appointmentType: staffCallAppointmentType,
+        })
+        .strict()
+    )
+    .query(({ ctx, input }) =>
+      staffCallsService.checkConnection(ctx.user.id, input)
+    ),
   selfBookingHosts: procedure.query(({ ctx }) =>
     staffCallsService.selfBookingHosts(ctx.user.id)
   ),

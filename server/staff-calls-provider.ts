@@ -14,6 +14,126 @@ const NAMESPACE = "jlt-staff-calls";
 type Json = Record<string, unknown>;
 
 export type StaffCallKind = "oneToOne" | "group";
+/** Fixed public diagnostics only: never interpolate configuration or provider data. */
+export const STAFF_CALL_CONNECTION_DIAGNOSTICS = {
+  READY: {
+    connected: true,
+    stage: "ready",
+    message:
+      "The selected appointment profile passed the calendar connection checks.",
+  },
+  SETTINGS_MISSING: {
+    connected: false,
+    stage: "configuration",
+    message: "Staff calendar connection settings have not been configured.",
+  },
+  SETTINGS_INVALID: {
+    connected: false,
+    stage: "configuration",
+    message:
+      "Staff calendar connection settings are invalid and must be corrected.",
+  },
+  HOST_NOT_CONFIGURED: {
+    connected: false,
+    stage: "configuration",
+    message: "The selected host has no staff calendar connection configured.",
+  },
+  PROFILE_NOT_CONFIGURED: {
+    connected: false,
+    stage: "configuration",
+    message:
+      "The selected appointment profile is not configured for this host.",
+  },
+  CAL_ACCESS_DENIED: {
+    connected: false,
+    stage: "account",
+    message:
+      "Cal.com denied access; check the host calendar credential and permissions.",
+  },
+  CAL_ACCOUNT_MISMATCH: {
+    connected: false,
+    stage: "account",
+    message:
+      "The calendar credential belongs to a different account than the configured host.",
+  },
+  EVENT_NOT_FOUND: {
+    connected: false,
+    stage: "event_type",
+    message:
+      "The configured appointment event could not be found or its identity could not be verified.",
+  },
+  EVENT_OWNER_MISMATCH: {
+    connected: false,
+    stage: "event_type",
+    message:
+      "The configured appointment event is not owned by the expected calendar account.",
+  },
+  EVENT_HOST_MISMATCH: {
+    connected: false,
+    stage: "event_type",
+    message:
+      "The appointment event must have only the expected calendar account as its host.",
+  },
+  EVENT_DURATION_MISMATCH: {
+    connected: false,
+    stage: "event_type",
+    message:
+      "The appointment event duration does not match the selected profile configuration.",
+  },
+  EVENT_MODE_UNSUPPORTED: {
+    connected: false,
+    stage: "event_type",
+    message:
+      "The appointment event must be a personal event without team, managed, recurring or instant scheduling.",
+  },
+  EVENT_DURATION_OPTIONS_UNSUPPORTED: {
+    connected: false,
+    stage: "event_type",
+    message:
+      "The appointment event duration options must contain only the configured duration.",
+  },
+  EVENT_SEATS_UNSUPPORTED: {
+    connected: false,
+    stage: "event_type",
+    message:
+      "The appointment event seat settings do not match the selected profile requirements.",
+  },
+  PROVIDER_UNAVAILABLE: {
+    connected: false,
+    stage: "account",
+    message:
+      "The calendar service could not be reached reliably; retry the connection check later.",
+  },
+  PROVIDER_RESPONSE_INVALID: {
+    connected: false,
+    stage: "account",
+    message:
+      "The calendar service returned a response that could not be verified.",
+  },
+  PROVIDER_RATE_LIMITED: {
+    connected: false,
+    stage: "account",
+    message:
+      "The calendar service request limit was reached; retry the connection check later.",
+  },
+  INVALID_REQUEST: {
+    connected: false,
+    stage: "configuration",
+    message:
+      "Select a valid host and appointment profile for the connection check.",
+  },
+} as const;
+// The service reconstructs DTOs from this allowlist; prevent runtime mutation too.
+for (const diagnostic of Object.values(STAFF_CALL_CONNECTION_DIAGNOSTICS))
+  Object.freeze(diagnostic);
+Object.freeze(STAFF_CALL_CONNECTION_DIAGNOSTICS);
+type StaffCallConnectionDiagnosticCode =
+  keyof typeof STAFF_CALL_CONNECTION_DIAGNOSTICS;
+export type StaffCallConnectionDiagnostic = {
+  [Code in StaffCallConnectionDiagnosticCode]: {
+    code: Code;
+  } & (typeof STAFF_CALL_CONNECTION_DIAGNOSTICS)[Code];
+}[StaffCallConnectionDiagnosticCode];
 export type StaffCallAppointmentType =
   | "support"
   | "development"
@@ -424,13 +544,14 @@ function eventConfig(value: unknown, group: boolean): value is EventConfig {
           typeof value.seatedWritesEnabled === "boolean")))
   );
 }
-function configs(): Map<number, HostConfig> {
+function parseConfigs(
+  raw = process.env.JLT_STAFF_CAL_HOSTS_JSON
+): Map<number, HostConfig> | null {
   const empty = new Map<number, HostConfig>();
   try {
-    const raw = process.env.JLT_STAFF_CAL_HOSTS_JSON;
-    if (!raw || Buffer.byteLength(raw) > 64 * 1024) return empty;
+    if (!raw || Buffer.byteLength(raw) > 64 * 1024) return null;
     const all: unknown = JSON.parse(raw);
-    if (!object(all) || Object.keys(all).length > 100) return empty;
+    if (!object(all) || Object.keys(all).length > 100) return null;
     const ids = new Set<number>(),
       keys = new Set<string>(),
       events = new Set<number>();
@@ -468,8 +589,8 @@ function configs(): Map<number, HostConfig> {
           typeof h.selfServiceEnabled !== "boolean") ||
         (h.group !== undefined && !eventConfig(h.group, true))
       )
-        return new Map();
-      if (ids.has(h.expectedCalUserId) || keys.has(h.apiKey)) return new Map();
+        return null;
+      if (ids.has(h.expectedCalUserId) || keys.has(h.apiKey)) return null;
       ids.add(h.expectedCalUserId);
       keys.add(h.apiKey);
       const one = h.oneToOne as unknown as EventConfig,
@@ -484,7 +605,7 @@ function configs(): Map<number, HostConfig> {
         orbitSupport,
         group,
       ].filter((e): e is EventConfig => !!e)) {
-        if (events.has(e.eventTypeId)) return new Map();
+        if (events.has(e.eventTypeId)) return null;
         events.add(e.eventTypeId);
       }
       empty.set(hostId, {
@@ -502,8 +623,11 @@ function configs(): Map<number, HostConfig> {
     }
     return empty;
   } catch {
-    return new Map();
+    return null;
   }
+}
+function configs(): Map<number, HostConfig> {
+  return parseConfigs() ?? new Map();
 }
 /** Explicit opt-in only; no provider reads, credentials, URLs or implicit host directory. */
 export function configuredSelfServiceHostIds(): number[] {
@@ -569,6 +693,68 @@ function eventVerified(
     value.seats.showAttendeeInfo === false &&
     value.seats.showAvailabilityCount === true
   );
+}
+/** Diagnostic mirror of eventVerified; strict booking acceptance remains unchanged. */
+function eventConnectionCode(
+  value: unknown,
+  host: HostConfig,
+  expected: EventConfig,
+  kind: StaffCallKind
+): StaffCallConnectionDiagnosticCode {
+  if (!object(value)) return "PROVIDER_RESPONSE_INVALID";
+  if (value.id !== expected.eventTypeId) return "EVENT_NOT_FOUND";
+  if (value.ownerId !== host.expectedCalUserId) return "EVENT_OWNER_MISMATCH";
+  if (
+    !Array.isArray(value.users) ||
+    value.users.length !== 1 ||
+    !object(value.users[0]) ||
+    value.users[0].id !== host.expectedCalUserId
+  )
+    return "EVENT_HOST_MISMATCH";
+  if (value.lengthInMinutes !== expected.durationMinutes)
+    return "EVENT_DURATION_MISMATCH";
+  if (
+    value.teamId != null ||
+    value.team != null ||
+    value.schedulingType != null ||
+    value.isInstantEvent !== false ||
+    value.recurrence != null
+  )
+    return "EVENT_MODE_UNSUPPORTED";
+  if (
+    value.lengthInMinutesOptions !== undefined &&
+    (!Array.isArray(value.lengthInMinutesOptions) ||
+      value.lengthInMinutesOptions.some(n => n !== expected.durationMinutes))
+  )
+    return "EVENT_DURATION_OPTIONS_UNSUPPORTED";
+  const seatsValid =
+    kind === "oneToOne"
+      ? value.seatsPerTimeSlot == null &&
+        (value.seats == null ||
+          (object(value.seats) && value.seats.disabled === true))
+      : object(value.seats) &&
+        value.seats.disabled !== true &&
+        value.seats.seatsPerTimeSlot === expected.capacity &&
+        value.seatsPerTimeSlot === expected.capacity &&
+        value.seats.showAttendeeInfo === false &&
+        value.seats.showAvailabilityCount === true;
+  return seatsValid ? "READY" : "EVENT_SEATS_UNSUPPORTED";
+}
+function connectionTransportCode(
+  code: StaffProviderErrorCode,
+  event: boolean
+): StaffCallConnectionDiagnosticCode {
+  if (code === "FORBIDDEN") return "CAL_ACCESS_DENIED";
+  if (code === "NOT_FOUND" && event) return "EVENT_NOT_FOUND";
+  if (code === "RATE_LIMITED") return "PROVIDER_RATE_LIMITED";
+  if (
+    code === "INVALID_PROVIDER_RESPONSE" ||
+    code === "INVALID_INPUT" ||
+    code === "NOT_FOUND" ||
+    code === "CONFLICT"
+  )
+    return "PROVIDER_RESPONSE_INVALID";
+  return "PROVIDER_UNAVAILABLE";
 }
 function bookingCore(value: unknown, ready: Ready): value is Json {
   if (
@@ -872,6 +1058,55 @@ export class StaffCallsProvider {
     return eventVerified(type.value.data, host, event, input.kind)
       ? success({ host, event })
       : fail("UNCONNECTED");
+  }
+  /** Read-only, bounded to the authenticated account and the exact configured event. */
+  async checkConnection(
+    input: StaffCallTarget,
+    guard: () => Promise<void>
+  ): Promise<StaffCallConnectionDiagnostic> {
+    if (typeof guard !== "function")
+      throw new Error("Staff calendar connection authorization is required.");
+    // Guards intentionally remain outside _request's transport catch.
+    await guard();
+    const finish = async (
+      code: StaffCallConnectionDiagnosticCode
+    ): Promise<StaffCallConnectionDiagnostic> => {
+      await guard();
+      return {
+        code,
+        ...STAFF_CALL_CONNECTION_DIAGNOSTICS[code],
+      } as StaffCallConnectionDiagnostic;
+    };
+    if (!object(input) || !target(input)) return finish("INVALID_REQUEST");
+    const raw = process.env.JLT_STAFF_CAL_HOSTS_JSON;
+    if (!raw) return finish("SETTINGS_MISSING");
+    const configured = parseConfigs(raw);
+    if (!configured) return finish("SETTINGS_INVALID");
+    const host = configured.get(input.hostUserId);
+    if (!host) return finish("HOST_NOT_CONFIGURED");
+    const event = configuredEvent(host, input);
+    if (!event) return finish("PROFILE_NOT_CONFIGURED");
+
+    await guard();
+    const me = await this._request(host, "/v2/me", undefined);
+    await guard();
+    if (!me.ok) return finish(connectionTransportCode(me.code, false));
+    if (!object(me.value.data) || !positive(me.value.data.id))
+      return finish("PROVIDER_RESPONSE_INVALID");
+    if (me.value.data.id !== host.expectedCalUserId)
+      return finish("CAL_ACCOUNT_MISMATCH");
+
+    await guard();
+    const type = await this._request(
+      host,
+      `/v2/event-types/${event.eventTypeId}`,
+      STAFF_CAL_API_VERSIONS.eventType
+    );
+    await guard();
+    if (!type.ok) return finish(connectionTransportCode(type.code, true));
+    return finish(
+      eventConnectionCode(type.value.data, host, event, input.kind)
+    );
   }
   async getConnectionStatus(
     hostUserId: number

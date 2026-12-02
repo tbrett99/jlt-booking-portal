@@ -57,8 +57,10 @@ import {
 } from "../shared/staff-calls";
 import {
   StaffCallsProvider,
+  STAFF_CALL_CONNECTION_DIAGNOSTICS,
   configuredSelfServiceHostIds,
   verifyStaffCallWebhook,
+  type StaffCallConnectionDiagnostic,
   type StaffCallBooking,
   type StaffCallLink,
   type StaffCallIdentity,
@@ -300,6 +302,12 @@ const summaryColumns = {
   participantCount: sql<number>`(SELECT COUNT(*) FROM staff_call_participants sc_count WHERE sc_count.callId = ${staffCalls.id} AND sc_count.status = 'active')`,
 };
 type SummaryRow = Omit<StaffCallSummary, "hostName">;
+const staffCallConnectionInput = z
+  .object({
+    hostUserId: z.number().int().positive().safe(),
+    appointmentType: staffCallAppointmentType,
+  })
+  .strict();
 export interface StaffCallsServiceDependencies {
   getDb?: typeof getDb;
   now?: () => Date;
@@ -697,6 +705,81 @@ export function createStaffCallsService(
     checkedSlots: (db, actor, input) => checkedSlots(db, actor, input, true),
   });
   return {
+    async checkConnection(
+      actorId: number,
+      raw: z.infer<typeof staffCallConnectionInput>
+    ): Promise<StaffCallConnectionDiagnostic> {
+      const input = staffCallConnectionInput.parse(raw);
+      // Bind this one read-only diagnostic to the original private settings and
+      // database. Once any guard fails, restoring settings or authority cannot
+      // revive this request, even if a provider catches the callback rejection.
+      const settings = process.env.JLT_STAFF_CAL_HOSTS_JSON;
+      const databaseBinding = process.env.DATABASE_URL;
+      let denied = false;
+      let denial: unknown;
+      const binding = () => {
+        if (denied) throw denial;
+        if (
+          process.env.JLT_STAFF_CAL_HOSTS_JSON !== settings ||
+          process.env.DATABASE_URL !== databaseBinding
+        ) {
+          denied = true;
+          denial = new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: "Diary connection settings changed; start a new check",
+          });
+          throw denial;
+        }
+      };
+      binding();
+      const db = await database();
+      binding();
+      const guard = async () => {
+        try {
+          binding();
+          const actor = await requireStaffCallActor(db, actorId, {
+            manage: true,
+          });
+          binding();
+          await hostAuthority(db, actor, input.hostUserId);
+          binding();
+        } catch (error) {
+          if (!denied) {
+            denied = true;
+            denial = error;
+          }
+          throw denial;
+        }
+      };
+      await guard();
+      let result: unknown;
+      try {
+        result = await provider.checkConnection(
+          { ...input, kind: "oneToOne" },
+          guard
+        );
+      } finally {
+        // Recheck even when the provider rejects, without cleanup or writes.
+        await guard();
+      }
+      const suppliedCode = (result as { code?: unknown } | null)?.code;
+      const code =
+        typeof suppliedCode === "string" &&
+        Object.prototype.hasOwnProperty.call(
+          STAFF_CALL_CONNECTION_DIAGNOSTICS,
+          suppliedCode
+        )
+          ? (suppliedCode as keyof typeof STAFF_CALL_CONNECTION_DIAGNOSTICS)
+          : "PROVIDER_RESPONSE_INVALID";
+      const fixed = STAFF_CALL_CONNECTION_DIAGNOSTICS[code];
+      await guard();
+      return {
+        code,
+        connected: code === "READY",
+        stage: fixed.stage,
+        message: fixed.message,
+      } as StaffCallConnectionDiagnostic;
+    },
     async selfBookingHosts(actorId: number) {
       const db = await database();
       await requireSelfActor(db, actorId);
