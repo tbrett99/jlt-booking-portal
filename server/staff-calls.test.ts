@@ -3435,3 +3435,227 @@ describe("immutable appointment profile in safe call summaries", () => {
     });
   });
 });
+
+describe("server-derived attendee name normalization (real adapter, offline)", () => {
+  const profiles = [
+    { appointmentType: "support", eventTypeId: 11, minutes: 15 },
+    { appointmentType: "development", eventTypeId: 12, minutes: 30 },
+    { appointmentType: "accountability", eventTypeId: 13, minutes: 15 },
+    { appointmentType: "orbit_support", eventTypeId: 14, minutes: 30 },
+  ] as const;
+  const actors = ["host", "admin", "self"] as const;
+  const dbName = "Zoë  李\u00a0Álvarez";
+  const dbEmail = "Agent.MixedCase@Example.test";
+
+  async function fixture() {
+    const actual = await vi.importActual<
+      typeof import("./staff-calls-provider")
+    >("./staff-calls-provider");
+    vi.stubEnv(
+      "JLT_STAFF_CAL_HOSTS_JSON",
+      JSON.stringify({
+        "7": {
+          apiKey: "cal_mock_NAME_ONLY_NOT_LIVE_1234",
+          expectedCalUserId: 123,
+          oneToOne: { eventTypeId: 11, durationMinutes: 15 },
+          development: { eventTypeId: 12, durationMinutes: 30 },
+          accountability: { eventTypeId: 13, durationMinutes: 15 },
+          orbitSupport: { eventTypeId: 14, durationMinutes: 30 },
+          selfServiceEnabled: true,
+        },
+      })
+    );
+    mocks.selfHosts.mockReturnValue([7]);
+    const posts: any[] = [];
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+      const url = new URL(String(input));
+      const json = (data: unknown) =>
+        new Response(JSON.stringify({ status: "success", data }), {
+          headers: { "content-type": "application/json" },
+        });
+      if (init?.method === "POST") {
+        if (url.pathname !== "/v2/bookings")
+          throw new Error("Unexpected mocked write: " + url.pathname);
+        const body = JSON.parse(String(init.body));
+        posts.push(body);
+        const profile = profiles.find(p => p.eventTypeId === body.eventTypeId)!;
+        return json({
+          id: 99,
+          uid: "name-normalized-booking",
+          eventType: { id: profile.eventTypeId },
+          hosts: [{ id: 123 }],
+          status: "accepted",
+          start: body.start,
+          end: new Date(
+            Date.parse(body.start) + profile.minutes * 60_000
+          ).toISOString(),
+          duration: profile.minutes,
+          metadata: body.metadata,
+          attendees: [{ name: body.attendee.name, email: body.attendee.email }],
+        });
+      }
+      if (url.pathname === "/v2/me") return json({ id: 123 });
+      const profile = profiles.find(
+        p => url.pathname === `/v2/event-types/${p.eventTypeId}`
+      );
+      if (profile)
+        return json({
+          id: profile.eventTypeId,
+          ownerId: 123,
+          users: [{ id: 123 }],
+          lengthInMinutes: profile.minutes,
+          isInstantEvent: false,
+          recurrence: null,
+          seatsPerTimeSlot: null,
+          seats: null,
+        });
+      if (url.pathname === "/v2/slots") {
+        const selected = profiles.find(
+          p => String(p.eventTypeId) === url.searchParams.get("eventTypeId")
+        )!;
+        return json({
+          "2090-01-02": [
+            {
+              start: start.toISOString(),
+              end: new Date(
+                start.getTime() + selected.minutes * 60_000
+              ).toISOString(),
+            },
+          ],
+        });
+      }
+      throw new Error("Unexpected mocked provider route: " + url.pathname);
+    });
+    const service = createStaffCallsService({
+      providerFactory: resolveParticipant =>
+        new actual.StaffCallsProvider({ resolveParticipant, fetch }),
+    });
+    function book(
+      actor: (typeof actors)[number],
+      profile: (typeof profiles)[number]
+    ) {
+      const input = {
+        requestId,
+        hostUserId: 7,
+        appointmentType: profile.appointmentType,
+        reasonKey: "onboarding" as const,
+        startAt: start,
+        endAt: new Date(start.getTime() + profile.minutes * 60_000),
+      };
+      return actor === "self"
+        ? service.selfBook(12, input)
+        : service.book(actor === "admin" ? 20 : 7, {
+            ...input,
+            format: "one_to_one",
+            agentIds: [12],
+          });
+    }
+    return { posts, fetch, book };
+  }
+
+  it.each(
+    actors.flatMap(actor =>
+      profiles.flatMap(profile =>
+        [false, true].map(padded => ({ actor, ...profile, padded }))
+      )
+    )
+  )(
+    "$actor $appointmentType padded=$padded preserves exact DB identity and replay",
+    async test => {
+      const originalName = test.padded
+        ? `\u00a0\u2003\ufeff ${dbName} \u2003\u00a0`
+        : dbName;
+      Object.assign(tables.users[1], { name: originalName, email: dbEmail });
+      const originalUsers = clone(tables.users);
+      try {
+        const { book, posts } = await fixture();
+        const result = await book(test.actor, test);
+        expect(
+          posts,
+          "actual booking POST count; old padded names produce zero POSTs"
+        ).toHaveLength(1);
+        expect(result).toMatchObject({ state: "succeeded", status: "booked" });
+        expect(posts[0]).toEqual({
+          eventTypeId: test.eventTypeId,
+          start: start.toISOString(),
+          attendee: {
+            name: dbName,
+            email: dbEmail,
+            timeZone: "UTC",
+            language: "en",
+          },
+          metadata: {
+            jltNamespace: "jlt-staff-calls",
+            jltHostUserId: "7",
+            jltCallId: "1",
+            jltParticipantId: "1",
+            jltOperationId: requestId,
+            jltAppointmentType: test.appointmentType,
+          },
+        });
+        expect(tables.staff_calls[0]).toMatchObject({
+          hostUserId: 7,
+          status: "booked",
+          providerBookingUid: "name-normalized-booking",
+          startAt: start,
+          endAt: new Date(start.getTime() + test.minutes * 60_000),
+        });
+        expect(tables.staff_call_participants[0].agentId).toBe(12);
+        expect(tables.staff_call_operations[0]).toMatchObject({
+          requestId,
+          state: "succeeded",
+          actorId: test.actor === "self" ? 12 : test.actor === "admin" ? 20 : 7,
+        });
+        expect(await book(test.actor, test)).toEqual(result);
+        expect(posts).toHaveLength(1);
+        expect(tables.staff_call_operations).toHaveLength(1);
+        expect(tables.users).toEqual(originalUsers);
+        expect(writes.filter(w => w.table === "users")).toEqual([]);
+        expect(mocks.create).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+  );
+
+  it.each(
+    actors.flatMap(actor =>
+      [
+        {
+          label: "over 200 normalized characters",
+          name: `\u2003${"x".repeat(201)}\u00a0`,
+        },
+        { label: "NUL", name: "Agent\u0000Name" },
+        { label: "ASCII unit separator", name: "Agent\u001fName" },
+        { label: "DEL", name: "Agent\u007fName" },
+        { label: "blank after trim", name: " \u2003\u00a0\ufeff " },
+      ].map(test => ({ actor, ...test }))
+    )
+  )("$actor rejects $label before preparing any ledger or POST", async test => {
+    Object.assign(tables.users[1], { name: test.name, email: dbEmail });
+    const originalUsers = clone(tables.users);
+    try {
+      const { book, posts, fetch } = await fixture();
+      const outcome = await book(test.actor, profiles[0]).then(
+        result => ({ result }),
+        error => ({ error })
+      );
+      expect.soft(outcome).toMatchObject({
+        error: {
+          code: "PRECONDITION_FAILED",
+          message: expect.stringMatching(/booking identity/i),
+        },
+      });
+      expect.soft(tables.staff_calls).toEqual([]);
+      expect.soft(tables.staff_call_participants).toEqual([]);
+      expect.soft(tables.staff_call_operations).toEqual([]);
+      expect.soft(tables.staff_call_history).toEqual([]);
+      expect(posts).toEqual([]);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(tables.users).toEqual(originalUsers);
+      expect(writes).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});

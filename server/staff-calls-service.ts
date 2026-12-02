@@ -346,6 +346,14 @@ export function createStaffCallsService(
       createdAt: now(),
     });
   };
+  const bookingName = (name: string | null | undefined) => {
+    const normalized = name?.trim() ?? "";
+    return normalized.length >= 1 &&
+      normalized.length <= 200 &&
+      !/[\x00-\x1f\x7f]/.test(normalized)
+      ? normalized
+      : null;
+  };
   const exactAgents = async (
     db: StaffCallDb,
     ids: number[],
@@ -366,7 +374,7 @@ export function createStaffCallsService(
       requireIdentity &&
       rows.some(
         r =>
-          !r.name?.trim() ||
+          !bookingName(r.name) ||
           !r.email?.trim() ||
           !z.string().email().safeParse(r.email).success
       )
@@ -567,7 +575,7 @@ export function createStaffCallsService(
       .limit(1);
     if (!p || (self && p.agentId !== actor.id)) return null;
     const [agent] = await exactAgents(db, [p.agentId], true);
-    return { name: agent!.name!, email: agent!.email! };
+    return { name: bookingName(agent!.name)!, email: agent!.email! };
   };
   const provider = deps.providerFactory
     ? deps.providerFactory(resolveParticipant)
