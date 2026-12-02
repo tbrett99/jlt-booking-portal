@@ -3659,3 +3659,292 @@ describe("server-derived attendee name normalization (real adapter, offline)", (
     }
   });
 });
+
+describe("provider slot-window projection (real service and adapter, offline)", () => {
+  const actors = ["host", "admin", "self"] as const;
+  type Actor = (typeof actors)[number];
+  type Slot = { start: string; end: string };
+  const eventTypeId = 8144304;
+  const slotStart = new Date("2026-12-04T13:45:00.000Z");
+  const slotEnd = new Date("2026-12-04T14:00:00.000Z");
+  // Exact public Cal range response captured on 2 December 2026: the valid
+  // preceding neighbor is returned even for the requested 13:45–14:00 window.
+  const neighbor: Slot = {
+    start: "2026-12-04T13:30:00.000Z",
+    end: "2026-12-04T13:45:00.000Z",
+  };
+  const target: Slot = {
+    start: slotStart.toISOString(),
+    end: slotEnd.toISOString(),
+  };
+  const following: Slot = {
+    start: "2026-12-04T14:00:00.000Z",
+    end: "2026-12-04T14:15:00.000Z",
+  };
+  const dbName = "Zoë  李 Álvarez";
+  const dbEmail = "Agent.MixedCase@Example.test";
+
+  async function fixture(rows: Slot[]) {
+    const actual = await vi.importActual<
+      typeof import("./staff-calls-provider")
+    >("./staff-calls-provider");
+    vi.stubEnv(
+      "JLT_STAFF_CAL_HOSTS_JSON",
+      JSON.stringify({
+        "7": {
+          apiKey: "cal_mock_SLOT_WINDOW_ONLY_NOT_LIVE_1234",
+          expectedCalUserId: 123,
+          oneToOne: { eventTypeId, durationMinutes: 15 },
+          selfServiceEnabled: true,
+        },
+      })
+    );
+    mocks.selfHosts.mockReturnValue([7]);
+    Object.assign(tables.users[1], { name: dbName, email: dbEmail });
+    const originalUsers = clone(tables.users);
+    const posts: any[] = [];
+    const slotQueries: URLSearchParams[] = [];
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+      const url = new URL(String(input));
+      const json = (data: unknown) =>
+        new Response(JSON.stringify({ status: "success", data }), {
+          headers: { "content-type": "application/json" },
+        });
+      if (init?.method === "POST") {
+        if (url.pathname !== "/v2/bookings")
+          throw new Error("Unexpected mocked write: " + url.pathname);
+        const body = JSON.parse(String(init.body));
+        posts.push(body);
+        return json({
+          id: 99,
+          uid: "slot-window-booking",
+          eventType: { id: eventTypeId },
+          hosts: [{ id: 123 }],
+          status: "accepted",
+          start: body.start,
+          end: slotEnd.toISOString(),
+          duration: 15,
+          metadata: body.metadata,
+          attendees: [{ name: body.attendee.name, email: body.attendee.email }],
+        });
+      }
+      if (url.pathname === "/v2/me") return json({ id: 123 });
+      if (url.pathname === `/v2/event-types/${eventTypeId}`)
+        return json({
+          id: eventTypeId,
+          ownerId: 123,
+          users: [{ id: 123 }],
+          lengthInMinutes: 15,
+          isInstantEvent: false,
+          recurrence: null,
+          seatsPerTimeSlot: null,
+          seats: null,
+        });
+      if (url.pathname === "/v2/slots") {
+        slotQueries.push(url.searchParams);
+        return json({ "2026-12-04": rows });
+      }
+      throw new Error("Unexpected mocked provider route: " + url.pathname);
+    });
+    const service = createStaffCallsService({
+      now: () => new Date("2026-12-02T18:04:00.000Z"),
+      providerFactory: resolveParticipant =>
+        new actual.StaffCallsProvider({ resolveParticipant, fetch }),
+    });
+    const actorId = (actor: Actor) =>
+      actor === "self" ? 12 : actor === "admin" ? 20 : 7;
+    function availability(actor: Actor) {
+      const input = {
+        hostUserId: 7,
+        appointmentType: "support" as const,
+        from: slotStart,
+        to: slotEnd,
+      };
+      return actor === "self"
+        ? service.selfAvailability(12, input)
+        : service.availability(actorId(actor), {
+            ...input,
+            format: "one_to_one",
+            agentIds: [12],
+          });
+    }
+    function book(actor: Actor) {
+      const input = {
+        requestId,
+        hostUserId: 7,
+        appointmentType: "support" as const,
+        reasonKey: "onboarding" as const,
+        startAt: slotStart,
+        endAt: slotEnd,
+      };
+      return actor === "self"
+        ? service.selfBook(12, input)
+        : service.book(actorId(actor), {
+            ...input,
+            format: "one_to_one",
+            agentIds: [12],
+          });
+    }
+    function expectExactQueries() {
+      expect(slotQueries.length).toBeGreaterThan(0);
+      for (const query of slotQueries) {
+        expect(Object.fromEntries(query)).toEqual({
+          eventTypeId: String(eventTypeId),
+          start: slotStart.toISOString(),
+          end: slotEnd.toISOString(),
+          format: "range",
+          timeZone: "UTC",
+        });
+      }
+    }
+    function expectNoLedgerOrPost() {
+      expect(posts).toEqual([]);
+      expect(tables.staff_calls).toEqual([]);
+      expect(tables.staff_call_participants).toEqual([]);
+      expect(tables.staff_call_operations).toEqual([]);
+      expect(tables.staff_call_history).toEqual([]);
+      expect(writes).toEqual([]);
+      expect(tables.users).toEqual(originalUsers);
+      expect(mocks.slots).not.toHaveBeenCalled();
+      expect(mocks.create).not.toHaveBeenCalled();
+      expectExactQueries();
+    }
+    return {
+      availability,
+      book,
+      posts,
+      fetch,
+      actorId,
+      originalUsers,
+      expectExactQueries,
+      expectNoLedgerOrPost,
+    };
+  }
+
+  it.each(actors)(
+    "%s support15 books the exact target despite a valid preceding neighbor and replays one UUID once",
+    async actor => {
+      try {
+        const f = await fixture([neighbor, target]);
+        const available = await f.availability(actor);
+        expect.soft(available).toMatchObject({
+          connected: true,
+          slots: [{ startAt: slotStart, endAt: slotEnd }],
+        });
+        expect.soft(available.slots).toHaveLength(1);
+        expect(writes).toEqual([]);
+        const result = await f.book(actor);
+        expect(result).toMatchObject({ state: "succeeded", status: "booked" });
+        expect(f.posts).toEqual([
+          {
+            eventTypeId,
+            start: slotStart.toISOString(),
+            attendee: {
+              name: dbName,
+              email: dbEmail,
+              timeZone: "UTC",
+              language: "en",
+            },
+            metadata: {
+              jltNamespace: "jlt-staff-calls",
+              jltHostUserId: "7",
+              jltCallId: "1",
+              jltParticipantId: "1",
+              jltOperationId: requestId,
+              jltAppointmentType: "support",
+            },
+          },
+        ]);
+        expect(tables.staff_calls).toHaveLength(1);
+        expect(tables.staff_calls[0]).toMatchObject({
+          hostUserId: 7,
+          status: "booked",
+          startAt: slotStart,
+          endAt: slotEnd,
+          providerBookingUid: "slot-window-booking",
+          providerEventTypeId: String(eventTypeId),
+        });
+        expect(tables.staff_call_participants).toHaveLength(1);
+        expect(tables.staff_call_participants[0]).toMatchObject({
+          callId: 1,
+          agentId: 12,
+          status: "active",
+        });
+        expect(tables.staff_call_operations).toHaveLength(1);
+        expect(tables.staff_call_operations[0]).toMatchObject({
+          requestId,
+          actorId: f.actorId(actor),
+          kind: "book",
+          state: "succeeded",
+          payload: { appointmentType: "support" },
+        });
+        expect(await f.book(actor)).toEqual(result);
+        expect(f.posts).toHaveLength(1);
+        expect(tables.staff_call_operations).toHaveLength(1);
+        expect(tables.staff_calls).toHaveLength(1);
+        expect(tables.staff_call_participants).toHaveLength(1);
+        expect(tables.users).toEqual(f.originalUsers);
+        expect(writes.filter(w => w.table === "users")).toEqual([]);
+        expect(mocks.slots).not.toHaveBeenCalled();
+        expect(mocks.create).not.toHaveBeenCalled();
+        f.expectExactQueries();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+  );
+
+  it.each(
+    actors.flatMap(actor =>
+      [
+        {
+          label: "target missing with only the prior neighbor",
+          rows: [neighbor],
+        },
+        {
+          label: "all rows outside the window on both sides",
+          rows: [neighbor, following],
+        },
+      ].map(test => ({ actor, ...test }))
+    )
+  )(
+    "$actor does not invent a free slot when $label",
+    async ({ actor, rows }) => {
+      try {
+        const f = await fixture(rows);
+        expect(await f.availability(actor)).toMatchObject({
+          connected: true,
+          slots: [],
+        });
+        await expect(f.book(actor)).rejects.toMatchObject({
+          code: "PRECONDITION_FAILED",
+        });
+        f.expectNoLedgerOrPost();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+  );
+
+  it.each(actors)(
+    "%s rejects a malformed outside neighbor even with a valid exact target before any ledger or POST",
+    async actor => {
+      try {
+        const f = await fixture([
+          { ...neighbor, end: "2026-12-04T13:44:00.000Z" },
+          target,
+        ]);
+        expect(await f.availability(actor)).toMatchObject({
+          connected: false,
+          slots: [],
+        });
+        await expect(f.book(actor)).rejects.toMatchObject({
+          code: "PRECONDITION_FAILED",
+        });
+        f.expectNoLedgerOrPost();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+  );
+});

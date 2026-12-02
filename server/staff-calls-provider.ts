@@ -1226,8 +1226,6 @@ export class StaffCallsProvider {
         if (
           !slot ||
           slot.start.slice(0, 10) !== date ||
-          slot.start < times.start ||
-          slot.end > times.end ||
           Date.parse(slot.end) - Date.parse(slot.start) !==
             ready.value.event.durationMinutes * 60_000 ||
           seen.has(slot.start)
@@ -1258,7 +1256,11 @@ export class StaffCallsProvider {
         }
       }
     }
-    return success(slots.sort((a, b) => a.start.localeCompare(b.start)));
+    return success(
+      slots
+        .filter(slot => slot.start >= times.start && slot.end <= times.end)
+        .sort((a, b) => a.start.localeCompare(b.start))
+    );
   }
   private async _participant(
     input: StaffCallTarget & StaffCallIdentity

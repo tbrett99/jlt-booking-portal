@@ -2352,3 +2352,304 @@ describe("fresh core authorization at the actual POST boundary", () => {
     );
   });
 });
+
+describe("fully validated slot-window intersection", () => {
+  const requested = {
+    ...target,
+    appointmentType: "support" as const,
+    start: "2026-12-04T13:45:00.000Z",
+    end: "2026-12-04T14:00:00.000Z",
+  };
+  const exact = { start: requested.start, end: requested.end };
+  const before = {
+    start: "2026-12-04T13:30:00.000Z",
+    end: requested.start,
+  };
+  const after = {
+    start: requested.end,
+    end: "2026-12-04T14:15:00.000Z",
+  };
+  const crossingStart = {
+    start: "2026-12-04T13:40:00.000Z",
+    end: "2026-12-04T13:55:00.000Z",
+  };
+  const crossingEnd = {
+    start: "2026-12-04T13:50:00.000Z",
+    end: "2026-12-04T14:05:00.000Z",
+  };
+
+  beforeEach(() => {
+    vi.stubEnv(
+      "JLT_STAFF_CAL_HOSTS_JSON",
+      JSON.stringify(
+        config({ oneToOne: { eventTypeId: 8144304, durationMinutes: 15 } })
+      )
+    );
+  });
+
+  function slotProvider(data: unknown, group = false) {
+    return mockProvider(
+      routes(
+        () => json(data),
+        event(group, group ? {} : { id: 8144304, lengthInMinutes: 15 })
+      )
+    );
+  }
+
+  it("projects the exact public two-row support response after its valid prior neighbor", async () => {
+    const { provider, fetch } = slotProvider({
+      "2026-12-04": [before, exact],
+    });
+    expect(await provider.getBookableSlots(requested)).toEqual({
+      ok: true,
+      value: [exact],
+    });
+    const [url, init] = fetch.mock.calls.at(-1)!;
+    const query = new URL(String(url)).searchParams;
+    expect(query.get("eventTypeId")).toBe("8144304");
+    expect(query.get("start")).toBe(requested.start);
+    expect(query.get("end")).toBe(requested.end);
+    expect(query.get("format")).toBe("range");
+    expect(query.get("timeZone")).toBe("UTC");
+    expect(init!.method).toBe("GET");
+    expect(fetch.mock.calls.every(([, call]) => call!.method === "GET")).toBe(
+      true
+    );
+  });
+
+  it.each([
+    ["prior neighbor ending at the start boundary", before],
+    ["following neighbor starting at the end boundary", after],
+    ["neighbor crossing the start boundary", crossingStart],
+    ["neighbor crossing the end boundary", crossingEnd],
+  ] as const)(
+    "discards a valid %s without clipping it",
+    async (_label, row) => {
+      const { provider } = slotProvider({ "2026-12-04": [row, exact] });
+      expect(await provider.getBookableSlots(requested)).toEqual({
+        ok: true,
+        value: [exact],
+      });
+    }
+  );
+
+  it("validates unsorted neighbors on both sides and projects normalized contained slots in order", async () => {
+    const later = {
+      start: "2026-12-04T14:00:00.000Z",
+      end: "2026-12-04T14:15:00.000Z",
+    };
+    const { provider } = slotProvider({
+      "2026-12-04": [
+        { start: "2026-12-04T14:15:00Z", end: "2026-12-04T14:30:00Z" },
+        later,
+        before,
+        {
+          start: "2026-12-04T14:45:00+01:00",
+          end: "2026-12-04T15:00:00+01:00",
+        },
+      ],
+    });
+    expect(
+      await provider.getBookableSlots({ ...requested, end: later.end })
+    ).toEqual({ ok: true, value: [exact, later] });
+  });
+
+  it.each([
+    ["before only", [before]],
+    ["after only", [after]],
+    ["crossing start only", [crossingStart]],
+    ["crossing end only", [crossingEnd]],
+    [
+      "neighbors on both sides with no exact target",
+      [after, before, crossingEnd, crossingStart],
+    ],
+  ] as const)(
+    "returns a successful empty intersection for %s",
+    async (_label, rows) => {
+      const { provider } = slotProvider({ "2026-12-04": rows });
+      expect(await provider.getBookableSlots(requested)).toEqual({
+        ok: true,
+        value: [],
+      });
+    }
+  );
+
+  it.each([
+    ["wrong duration", { ...before, end: "2026-12-04T13:40:00Z" }],
+    ["zero duration", { ...before, end: before.start }],
+    ["reversed interval", { ...before, end: "2026-12-04T13:15:00Z" }],
+    ["missing end", { start: before.start }],
+    ["malformed start", { ...before, start: "not-an-iso-date" }],
+    ["non-ISO start", { ...before, start: "2026-12-04 13:30:00" }],
+    [
+      "impossible date",
+      { start: "2026-02-30T13:30:00Z", end: "2026-02-30T13:45:00Z" },
+    ],
+    [
+      "wrong date key",
+      { start: "2026-12-03T13:30:00Z", end: "2026-12-03T13:45:00Z" },
+    ],
+    ["unexpected seat count", { ...before, attendeesCount: 0 }],
+    ["unexpected booking UID", { ...before, bookingUid: "outside-meeting" }],
+    ["non-object row", null],
+  ] as const)(
+    "rejects an outside neighbor with %s even after the exact target",
+    async (_label, row) => {
+      const { provider } = slotProvider({ "2026-12-04": [exact, row] });
+      expect(await provider.getBookableSlots(requested)).toMatchObject({
+        ok: false,
+        code: "INVALID_PROVIDER_RESPONSE",
+      });
+    }
+  );
+
+  it.each([
+    ["identical starts", before],
+    [
+      "equivalent offset starts",
+      { start: "2026-12-04T14:30:00+01:00", end: "2026-12-04T14:45:00+01:00" },
+    ],
+  ] as const)(
+    "rejects duplicate outside rows with %s",
+    async (_label, duplicate) => {
+      const { provider } = slotProvider({
+        "2026-12-04": [before, exact, duplicate],
+      });
+      expect(await provider.getBookableSlots(requested)).toMatchObject({
+        ok: false,
+        code: "INVALID_PROVIDER_RESPONSE",
+      });
+    }
+  );
+
+  it.each([
+    ["capacity reached", { attendeesCount: 4, bookingUid: "outside-meeting" }],
+    ["negative count", { attendeesCount: -1 }],
+    [
+      "fractional count",
+      { attendeesCount: 0.5, bookingUid: "outside-meeting" },
+    ],
+    ["string count", { attendeesCount: "1", bookingUid: "outside-meeting" }],
+    ["missing meeting UID", { attendeesCount: 1 }],
+    [
+      "invalid meeting UID",
+      { attendeesCount: 1, bookingUid: "https://invalid.example" },
+    ],
+    ["UID without count", { bookingUid: "outside-meeting" }],
+  ] as const)(
+    "rejects an outside group neighbor with %s",
+    async (_label, extra) => {
+      const { provider } = slotProvider(
+        {
+          "2026-12-01": [
+            { start, end, attendeesCount: 0 },
+            { start: "2026-12-01T09:30:00Z", end: start, ...extra },
+          ],
+        },
+        true
+      );
+      expect(
+        await provider.getBookableSlots({ ...groupLink, start, end })
+      ).toMatchObject({ ok: false, code: "INVALID_PROVIDER_RESPONSE" });
+    }
+  );
+
+  it("projects only contained seated slots after validating outside capacity and UID", async () => {
+    const { provider } = slotProvider(
+      {
+        "2026-12-01": [
+          {
+            start: "2026-12-01T09:30:00Z",
+            end: start,
+            attendeesCount: 1,
+            bookingUid: "outside-meeting",
+          },
+          { start, end, attendeesCount: 2, bookingUid: "inside-meeting" },
+          { start: end, end: "2026-12-01T11:00:00Z", attendeesCount: 0 },
+        ],
+      },
+      true
+    );
+    expect(
+      await provider.getBookableSlots({ ...groupLink, start, end })
+    ).toEqual({
+      ok: true,
+      value: [{ start, end, remainingSeats: 2, bookingUid: "inside-meeting" }],
+    });
+  });
+
+  function outsideRows(count: number) {
+    const base = Date.parse("2026-12-01T00:00:00.000Z");
+    return Array.from({ length: count }, (_, index) => ({
+      start: new Date(base + index * 1_000).toISOString(),
+      end: new Date(base + index * 1_000 + 15 * 60_000).toISOString(),
+    }));
+  }
+
+  it.each(["first", "last"] as const)(
+    "accepts exactly 2000 total rows with the exact target %s",
+    async position => {
+      const neighbors = outsideRows(1_999);
+      const data =
+        position === "first"
+          ? { "2026-12-04": [exact], "2026-12-01": neighbors }
+          : { "2026-12-01": neighbors, "2026-12-04": [exact] };
+      const { provider } = slotProvider(data);
+      expect(await provider.getBookableSlots(requested)).toEqual({
+        ok: true,
+        value: [exact],
+      });
+    }
+  );
+
+  it.each(["first", "last"] as const)(
+    "rejects 2001 total rows including discarded neighbors with the exact target %s",
+    async position => {
+      const neighbors = outsideRows(2_000);
+      const data =
+        position === "first"
+          ? { "2026-12-04": [exact], "2026-12-01": neighbors }
+          : { "2026-12-01": neighbors, "2026-12-04": [exact] };
+      const { provider } = slotProvider(data);
+      expect(await provider.getBookableSlots(requested)).toMatchObject({
+        ok: false,
+        code: "INVALID_PROVIDER_RESPONSE",
+      });
+    }
+  );
+
+  it("accepts 2000 valid outside rows with an empty intersection", async () => {
+    const { provider } = slotProvider({ "2026-12-01": outsideRows(2_000) });
+    expect(await provider.getBookableSlots(requested)).toEqual({
+      ok: true,
+      value: [],
+    });
+  });
+
+  it("rejects 2001 rows even when every row would be discarded", async () => {
+    const { provider } = slotProvider({ "2026-12-01": outsideRows(2_001) });
+    expect(await provider.getBookableSlots(requested)).toMatchObject({
+      ok: false,
+      code: "INVALID_PROVIDER_RESPONSE",
+    });
+  });
+
+  it.each([32, 33])(
+    "retains the 32-date-key bound for %i keys including outside dates",
+    async count => {
+      const base = Date.parse("2026-11-01T00:00:00.000Z");
+      const data = Object.fromEntries(
+        Array.from({ length: count }, (_, index) => [
+          new Date(base + index * 86_400_000).toISOString().slice(0, 10),
+          [],
+        ])
+      );
+      const { provider } = slotProvider(data);
+      expect(await provider.getBookableSlots(requested)).toMatchObject(
+        count === 32
+          ? { ok: true, value: [] }
+          : { ok: false, code: "INVALID_PROVIDER_RESPONSE" }
+      );
+    }
+  );
+});
