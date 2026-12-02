@@ -133,6 +133,28 @@ export default function PackagePricingCalculator() {
           <CardTitle className="text-base">Step 1 — Enter the supplier details</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
+          <aside
+            id="tui-commission-warning"
+            aria-labelledby="tui-commission-warning-title"
+            className="flex gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100"
+          >
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+            <div className="space-y-2">
+              <h2 id="tui-commission-warning-title" className="font-semibold">
+                TUI holidays — check the actual commission
+              </h2>
+              <p>
+                TUI advertises 12.5% commission, but some holidays pay less. Confirm
+                the correct commission amount on TUI’s passenger details screen
+                under “Agent details”. Do not assume 12.5% applies to every holiday.
+              </p>
+              <p className="font-bold">
+                Never enter real or dummy passenger information on TUI’s passenger
+                details screen unless you are explicitly attempting to book a
+                holiday.
+              </p>
+            </div>
+          </aside>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label htmlFor="gross">Gross Holiday Cost (£)</Label>
@@ -153,6 +175,7 @@ export default function PackagePricingCalculator() {
               <div className="relative">
                 <Input
                   id="rate"
+                  aria-describedby="tui-commission-warning"
                   className="pr-7"
                   placeholder="e.g. 11"
                   value={rateInput}
