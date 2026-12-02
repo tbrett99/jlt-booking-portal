@@ -2417,7 +2417,11 @@ describe("self-service booking uses the existing bounded ledger (offline)", () =
   const thirdId = "33333333-3333-4333-8333-333333333333";
   const supportEnd = new Date("2090-01-02T12:15:00Z");
   const selfInput = (
-    appointmentType: "support" | "development" = "support"
+    appointmentType:
+      | "support"
+      | "development"
+      | "accountability"
+      | "orbit_support" = "support"
   ) => ({
     requestId,
     hostUserId: 7,
@@ -2425,7 +2429,10 @@ describe("self-service booking uses the existing bounded ledger (offline)", () =
     reasonKey: "onboarding" as const,
     reasonExplanation: "A short private agenda",
     startAt: start,
-    endAt: appointmentType === "support" ? supportEnd : end,
+    endAt:
+      appointmentType === "support" || appointmentType === "accountability"
+        ? supportEnd
+        : end,
   });
   function successfulBooking(input: any, overrides: any = {}) {
     return {
@@ -2433,11 +2440,19 @@ describe("self-service booking uses the existing bounded ledger (offline)", () =
       provider: "cal.com",
       providerBookingId: 99,
       providerHostUserId: 123,
-      eventTypeId: input.appointmentType === "development" ? 43 : 42,
+      eventTypeId: (
+        {
+          support: 42,
+          development: 43,
+          accountability: 44,
+          orbit_support: 45,
+        } as Record<string, number>
+      )[input.appointmentType],
       meetingUrl: "https://meet.example.test/private",
       bookingUid: "b-self",
       start: start.toISOString(),
-      end: (input.appointmentType === "support"
+      end: (input.appointmentType === "support" ||
+      input.appointmentType === "accountability"
         ? supportEnd
         : end
       ).toISOString(),
@@ -2453,6 +2468,8 @@ describe("self-service booking uses the existing bounded ledger (offline)", () =
       group: { ready: true, capacity: 10 },
       support: { ready: true, durationMinutes: 15 },
       development: { ready: true, durationMinutes: 30 },
+      accountability: { ready: true, durationMinutes: 15 },
+      orbit_support: { ready: true, durationMinutes: 30 },
     });
     mocks.slots.mockImplementation(async (input: any) => ({
       ok: true,
@@ -2461,7 +2478,11 @@ describe("self-service booking uses the existing bounded ledger (offline)", () =
           start: input.start,
           end: new Date(
             Date.parse(input.start) +
-              (input.appointmentType === "support" ? 15 : 30) * 60_000
+              (input.appointmentType === "support" ||
+              input.appointmentType === "accountability"
+                ? 15
+                : 30) *
+                60_000
           ).toISOString(),
         },
       ],
@@ -2485,7 +2506,12 @@ describe("self-service booking uses the existing bounded ledger (offline)", () =
     mocks.selfHosts.mockReturnValue([]);
     expect(await caller(12).selfBookingHosts()).toEqual([]);
   });
-  it.each(["support", "development"] as const)(
+  it.each([
+    "support",
+    "development",
+    "accountability",
+    "orbit_support",
+  ] as const)(
     "books %s with server-derived agent identity and private optional agenda",
     async type => {
       const result = await caller(12).selfBook(selfInput(type));
@@ -2646,13 +2672,19 @@ describe("self-service booking uses the existing bounded ledger (offline)", () =
     ).toMatchObject({ connected: false, slots: [] });
     expect(mocks.slots).not.toHaveBeenCalled();
   });
-  it.each(["support", "development"] as const)(
+  it.each([
+    "support",
+    "development",
+    "accountability",
+    "orbit_support",
+  ] as const)(
     "rejects wrong fixed duration for %s and typed groups",
     async type => {
       await expect(
         caller(12).selfBook({
           ...selfInput(type),
-          endAt: type === "support" ? end : supportEnd,
+          endAt:
+            type === "support" || type === "accountability" ? end : supportEnd,
         })
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
       await expect(
@@ -2753,40 +2785,50 @@ describe("self-service booking uses the existing bounded ledger (offline)", () =
     });
     expect(tables.staff_call_operations[0].state).toBe("pending");
   });
-  it("uncertain booking stays reserved; exact own recovery reads the typed original without another create", async () => {
-    let metadata: any;
-    mocks.create.mockImplementationOnce(async (input: any) => {
-      metadata = input;
-      throw new Error("Transport uncertain");
-    });
-    expect(await caller(12).selfBook(selfInput())).toMatchObject({
-      state: "needs_recovery",
-    });
-    expect(await caller(12).selfBook(selfInput())).toMatchObject({
-      state: "needs_recovery",
-    });
-    await expect(caller(7).selfReconcile({ requestId })).rejects.toMatchObject({
-      code: "NOT_FOUND",
-    });
-    expect(await caller(12).selfReconcile({ requestId })).toMatchObject({
-      state: "needs_recovery",
-    });
-    expect(mocks.scan.mock.calls[0][0]).toMatchObject({
-      appointmentType: "support",
-      operationId: requestId,
-      callId: 1,
-      participantId: 1,
-    });
-    mocks.scan.mockResolvedValue({
-      ok: true,
-      value: { complete: true, bookings: [successfulBooking(metadata)] },
-    });
-    expect(await caller(12).selfReconcile({ requestId })).toMatchObject({
-      state: "succeeded",
-      status: "booked",
-    });
-    expect(mocks.create).toHaveBeenCalledTimes(1);
-  });
+  it.each([
+    "support",
+    "development",
+    "accountability",
+    "orbit_support",
+  ] as const)(
+    "uncertain %s booking stays reserved; exact own recovery reads the typed original without another create",
+    async type => {
+      let metadata: any;
+      mocks.create.mockImplementationOnce(async (input: any) => {
+        metadata = input;
+        throw new Error("Transport uncertain");
+      });
+      expect(await caller(12).selfBook(selfInput(type))).toMatchObject({
+        state: "needs_recovery",
+      });
+      expect(await caller(12).selfBook(selfInput(type))).toMatchObject({
+        state: "needs_recovery",
+      });
+      await expect(
+        caller(7).selfReconcile({ requestId })
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+      expect(await caller(12).selfReconcile({ requestId })).toMatchObject({
+        state: "needs_recovery",
+      });
+      expect(mocks.scan.mock.calls[0][0]).toMatchObject({
+        appointmentType: type,
+        operationId: requestId,
+        callId: 1,
+        participantId: 1,
+      });
+      mocks.scan.mockResolvedValue({
+        ok: true,
+        value: { complete: true, bookings: [successfulBooking(metadata)] },
+      });
+      expect(await caller(12).selfReconcile({ requestId })).toMatchObject({
+        state: "succeeded",
+        status: "booked",
+      });
+      expect(mocks.create).toHaveBeenCalledTimes(1);
+    }
+  );
   it.each(["profile", "duration"])(
     "does not confirm a provider %s mismatch",
     async mismatch => {
@@ -2806,99 +2848,114 @@ describe("self-service booking uses the existing bounded ledger (offline)", () =
       expect(tables.staff_call_operations[0].state).toBe("needs_recovery");
     }
   );
-  it("only the exact active own one-to-one can reschedule/cancel; original typed profile survives changes and recovery", async () => {
-    await caller(12).selfBook(selfInput());
-    const c = tables.staff_calls[0];
-    await expect(
-      caller(7).selfCancel({
-        requestId: mutationId,
-        callId: c.id,
-        expectedVersion: c.version,
-        reason: "No",
-      })
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(
-      caller(12).selfReschedule({
-        requestId: mutationId,
-        callId: c.id,
-        expectedVersion: c.version,
-        startAt: new Date("2090-01-03T12:00:00Z"),
-        endAt: new Date("2090-01-03T12:30:00Z"),
-      })
-    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    const movedStart = new Date("2090-01-03T12:00:00Z"),
-      movedEnd = new Date("2090-01-03T12:15:00Z");
-    mocks.reschedule.mockImplementationOnce(
-      async (link: any, _start: any, guard: any) => {
-        expect(link.appointmentType).toBe("support");
-        expect(link.operationId).toBe(requestId);
-        await guard();
-        return {
-          ok: false,
-          code: "UNCERTAIN",
-          message: "Timeout",
-          uncertain: true,
-        };
-      }
-    );
-    expect(
-      await caller(12).selfReschedule({
-        requestId: mutationId,
-        callId: c.id,
-        expectedVersion: c.version,
-        startAt: movedStart,
-        endAt: movedEnd,
-      })
-    ).toMatchObject({ state: "needs_recovery" });
-    mocks.get.mockImplementationOnce(async (link: any) => ({
-      ok: true,
-      value: successfulBooking(link, {
-        start: movedStart.toISOString(),
-        end: movedEnd.toISOString(),
-      }),
-    }));
-    expect(
-      await caller(12).selfReconcile({ requestId: mutationId })
-    ).toMatchObject({ state: "succeeded" });
-    expect(mocks.get.mock.calls[0][0]).toMatchObject({
-      appointmentType: "support",
-      operationId: requestId,
-    });
-    mocks.cancel.mockImplementationOnce(
-      async (link: any, scope: any, guard: any) => {
-        expect(scope).toBe("meeting");
-        await guard();
-        return {
-          ok: true,
-          value: successfulBooking(link, {
-            status: "cancelled",
-            start: movedStart.toISOString(),
-            end: movedEnd.toISOString(),
-          }),
-        };
-      }
-    );
-    expect(
-      await caller(12).selfCancel({
-        requestId: thirdId,
-        callId: c.id,
-        expectedVersion: c.version,
-        reason: "Unavailable",
-      })
-    ).toMatchObject({ state: "succeeded", status: "cancelled" });
-    expect(
-      await caller(12).selfCancel({
-        requestId: thirdId,
-        callId: c.id,
-        expectedVersion: c.version - 2,
-        reason: "Unavailable",
-      })
-    ).toMatchObject({ state: "succeeded" });
-    expect(mocks.cancel).toHaveBeenCalledTimes(1);
-    expect(tables.staff_call_operations.every(o => o.actorId === 12)).toBe(
-      true
-    );
-  });
+  it.each([
+    "support",
+    "development",
+    "accountability",
+    "orbit_support",
+  ] as const)(
+    "only the exact active own one-to-one can reschedule/cancel; original %s profile survives changes and recovery",
+    async type => {
+      await caller(12).selfBook(selfInput(type));
+      const c = tables.staff_calls[0];
+      await expect(
+        caller(7).selfCancel({
+          requestId: mutationId,
+          callId: c.id,
+          expectedVersion: c.version,
+          reason: "No",
+        })
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        caller(12).selfReschedule({
+          requestId: mutationId,
+          callId: c.id,
+          expectedVersion: c.version,
+          startAt: new Date("2090-01-03T12:00:00Z"),
+          endAt: new Date(
+            new Date("2090-01-03T12:00:00Z").getTime() +
+              (type === "support" || type === "accountability" ? 30 : 15) *
+                60_000
+          ),
+        })
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      const movedStart = new Date("2090-01-03T12:00:00Z"),
+        movedEnd = new Date(
+          movedStart.getTime() +
+            (type === "support" || type === "accountability" ? 15 : 30) * 60_000
+        );
+      mocks.reschedule.mockImplementationOnce(
+        async (link: any, _start: any, guard: any) => {
+          expect(link.appointmentType).toBe(type);
+          expect(link.operationId).toBe(requestId);
+          await guard();
+          return {
+            ok: false,
+            code: "UNCERTAIN",
+            message: "Timeout",
+            uncertain: true,
+          };
+        }
+      );
+      expect(
+        await caller(12).selfReschedule({
+          requestId: mutationId,
+          callId: c.id,
+          expectedVersion: c.version,
+          startAt: movedStart,
+          endAt: movedEnd,
+        })
+      ).toMatchObject({ state: "needs_recovery" });
+      mocks.get.mockImplementationOnce(async (link: any) => ({
+        ok: true,
+        value: successfulBooking(link, {
+          start: movedStart.toISOString(),
+          end: movedEnd.toISOString(),
+        }),
+      }));
+      expect(
+        await caller(12).selfReconcile({ requestId: mutationId })
+      ).toMatchObject({ state: "succeeded" });
+      expect(mocks.get.mock.calls[0][0]).toMatchObject({
+        appointmentType: type,
+        operationId: requestId,
+      });
+      mocks.cancel.mockImplementationOnce(
+        async (link: any, scope: any, guard: any) => {
+          expect(scope).toBe("meeting");
+          await guard();
+          return {
+            ok: true,
+            value: successfulBooking(link, {
+              status: "cancelled",
+              start: movedStart.toISOString(),
+              end: movedEnd.toISOString(),
+            }),
+          };
+        }
+      );
+      expect(
+        await caller(12).selfCancel({
+          requestId: thirdId,
+          callId: c.id,
+          expectedVersion: c.version,
+          reason: "Unavailable",
+        })
+      ).toMatchObject({ state: "succeeded", status: "cancelled" });
+      expect(
+        await caller(12).selfCancel({
+          requestId: thirdId,
+          callId: c.id,
+          expectedVersion: c.version - 2,
+          reason: "Unavailable",
+        })
+      ).toMatchObject({ state: "succeeded" });
+      expect(mocks.cancel).toHaveBeenCalledTimes(1);
+      expect(tables.staff_call_operations.every(o => o.actorId === 12)).toBe(
+        true
+      );
+    }
+  );
   it.each(["group", "cancelled participant", "additional participant"])(
     "self mutation rejects %s call",
     async changed => {
@@ -3304,6 +3361,8 @@ describe("immutable appointment profile in safe call summaries", () => {
   it.each([
     { appointmentType: "support" },
     { appointmentType: "development" },
+    { appointmentType: "accountability" },
+    { appointmentType: "orbit_support" },
     { appointmentType: undefined },
   ])(
     "keeps original $appointmentType in staff and own-agent summaries without duration guessing",

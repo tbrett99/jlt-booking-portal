@@ -13,7 +13,7 @@ import {
 import {
   appointmentLabel,
   fixedDuration,
-  type AppointmentType,
+  isAppointmentType,
 } from "./appointmentTypes";
 import SelfSlotPicker, { type OwnedSlot } from "./SelfSlotPicker";
 import { useOwnedCallQuery } from "./useOwnedCallQuery";
@@ -61,10 +61,9 @@ export default function SelfCallScheduling({
   const [review, setReview] = useState(false);
   // Only the server's original booking profile identifies the matching slots.
   // A legacy duration must never be treated as evidence of a profile.
-  const type: AppointmentType | null =
-    call.appointmentType === "support" || call.appointmentType === "development"
-      ? call.appointmentType
-      : null;
+  const type = isAppointmentType(call.appointmentType)
+    ? call.appointmentType
+    : null;
   const locked =
     cancelOp.pending || moveOp.pending || !!cancelOp.frozen || !!moveOp.frozen;
   const changed = version !== call.version;

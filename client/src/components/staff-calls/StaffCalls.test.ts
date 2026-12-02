@@ -121,6 +121,22 @@ import { safeMeetingUrl } from "./CallUI";
 import { STAFF_CALL_REASONS } from "@shared/staff-calls";
 import { calculateStaffCallReport } from "@shared/staff-call-reporting";
 
+const newBookingProfiles = [
+  ["support", 15, "Support quick questions 1:1 · 15 minutes"],
+  ["accountability", 15, "Accountability & motivational support · 15 minutes"],
+  ["orbit_support", 30, "Orbit support & enquiry/booking help · 30 minutes"],
+] as const;
+const existingProfiles = [
+  ...newBookingProfiles,
+  ["development", 30, "Development / coaching · 30 minutes"],
+] as const;
+const profileMinutes = {
+  support: 15,
+  accountability: 15,
+  orbit_support: 30,
+  development: 30,
+} as const;
+
 const hosts = [
   { id: 9, name: "Host Nine" },
   { id: 10, name: "Other Host" },
@@ -829,7 +845,10 @@ function prepareSelf() {
         ...slot,
         endAt: new Date(
           +slot.startAt +
-            (input.appointmentType === "development" ? 30 : 15) * 60_000
+            profileMinutes[
+              input.appointmentType as keyof typeof profileMinutes
+            ] *
+              60_000
         ),
       },
     ],
@@ -865,21 +884,21 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 describe("own calendar booking in the actual DOM", () => {
-  it("offers only the two fixed types, uses server identity, and requires review before booking", async () => {
+  it("offers only the three fixed types, uses server identity, and requires review before booking", async () => {
     prepareSelf();
     await render(React.createElement(AgentCalls));
     expect((field("Call host") as HTMLSelectElement).value).toBe("9");
+    expect(field("Call type")).toBeInstanceOf(HTMLSelectElement);
+    expect(field("Call type").value).toBe("support");
     expect(
-      [...(field("Call type") as HTMLSelectElement).options].map(
-        option => option.textContent
-      )
-    ).toEqual([
-      "Support call · 15 minutes",
-      "Development / coaching · 30 minutes",
-    ]);
+      [...(field("Call type") as HTMLSelectElement).options].map(option => [
+        option.value,
+        option.textContent,
+      ])
+    ).toEqual(newBookingProfiles.map(([key, , label]) => [key, label]));
     expect(
       container.querySelector(
-        'input[type="email"], input[type="time"], input[type="datetime-local"]'
+        'input[type="email"], input[type="time"], input[type="datetime-local"], input[type="number"]'
       )
     ).toBeNull();
     expect(container.textContent).not.toMatch(
@@ -913,26 +932,37 @@ describe("own calendar booking in the actual DOM", () => {
       "startAt",
     ]);
   });
-  it("books development for exactly 30 minutes independently of the reason", async () => {
-    prepareSelf();
-    await render(React.createElement(AgentCalls));
-    await change(field("Call type"), "development");
-    await finishSelfBooking();
-    expect(mock.mutations[0].input.appointmentType).toBe("development");
-    expect(mock.mutations[0].input.reasonKey).toBe("business_review");
-    expect(
-      +mock.mutations[0].input.endAt - +mock.mutations[0].input.startAt
-    ).toBe(30 * 60_000);
-    const availability = mock.hooks
-      .filter(hook => hook.path === "staffCalls.selfAvailability")
-      .at(-1)!;
-    expect(Object.keys(availability.input).sort()).toEqual([
-      "appointmentType",
-      "from",
-      "hostUserId",
-      "to",
-    ]);
-  });
+  it.each(newBookingProfiles)(
+    "books %s for exactly %s minutes independently of the reason",
+    async (appointmentType, minutes, label) => {
+      prepareSelf();
+      await render(React.createElement(AgentCalls));
+      await change(field("Call type"), appointmentType);
+      await pickOwnSlot();
+      await change(field("Call reason"), "business_review");
+      await click("Review my booking");
+      expect(
+        container.querySelector('[aria-label="Review my booking"]')?.textContent
+      ).toContain(label);
+      expect(mock.mutations).toEqual([]);
+      await click("Confirm my booking");
+      expect(mock.mutations[0].input.appointmentType).toBe(appointmentType);
+      expect(mock.mutations[0].input.reasonKey).toBe("business_review");
+      expect(
+        +mock.mutations[0].input.endAt - +mock.mutations[0].input.startAt
+      ).toBe(minutes * 60_000);
+      const availability = mock.hooks
+        .filter(hook => hook.path === "staffCalls.selfAvailability")
+        .at(-1)!;
+      expect(availability.input.appointmentType).toBe(appointmentType);
+      expect(Object.keys(availability.input).sort()).toEqual([
+        "appointmentType",
+        "from",
+        "hostUserId",
+        "to",
+      ]);
+    }
+  );
   it.each(["999", "9x", "0", "-9", "9007199254740992"])(
     "does not trust linked host %s or automatically dispatch a booking",
     async host => {
@@ -954,7 +984,10 @@ describe("own calendar booking in the actual DOM", () => {
     await change(field("Call host"), "10");
     expect(button("Review my booking").disabled).toBe(true);
     await pickOwnSlot();
-    await change(field("Call type"), "development");
+    await change(field("Call type"), "accountability");
+    expect(button("Review my booking").disabled).toBe(true);
+    await pickOwnSlot();
+    await change(field("Call type"), "orbit_support");
     expect(button("Review my booking").disabled).toBe(true);
     await pickOwnSlot();
     await change(
@@ -991,6 +1024,27 @@ describe("own calendar booking in the actual DOM", () => {
         '[aria-label="Choose an available time"] button[aria-pressed]'
       )
     ).toBeNull();
+    expect(mock.mutations).toEqual([]);
+  });
+  it("discards late support slots after switching to the equally long accountability profile", async () => {
+    prepareSelf();
+    const old = deferred<any>();
+    mock.reads["staffCalls.selfAvailability"] = input =>
+      input.appointmentType === "support"
+        ? old.promise
+        : Promise.resolve({ connected: true, slots: [] });
+    await render(React.createElement(AgentCalls));
+    await change(field("Call type"), "accountability");
+    await change(field("Call reason"), "onboarding");
+    await act(async () => {
+      old.resolve({ connected: true, slots: [slot] });
+    });
+    expect(
+      container.querySelector(
+        '[aria-label="Choose an available time"] button[aria-pressed]'
+      )
+    ).toBeNull();
+    expect(button("Review my booking").disabled).toBe(true);
     expect(mock.mutations).toEqual([]);
   });
   it("hides late private data and hosts after the actor changes", async () => {
@@ -1100,9 +1154,9 @@ describe("own calendar booking in the actual DOM", () => {
   });
 });
 describe("managed fixed appointment durations", () => {
-  it.each(["support", "development"] as const)(
-    "passes %s profile in staff and CRM booking with its exact duration",
-    async type => {
+  it.each(newBookingProfiles)(
+    "passes %s profile in staff and CRM booking with exactly %s minutes",
+    async (type, minutes) => {
       mock.reads["staffCalls.availability"] = async input => ({
         connected: true,
         slots: [
@@ -1110,12 +1164,28 @@ describe("managed fixed appointment durations", () => {
             ...slot,
             endAt: new Date(
               +slot.startAt +
-                (input.appointmentType === "development" ? 30 : 15) * 60_000
+                profileMinutes[
+                  input.appointmentType as keyof typeof profileMinutes
+                ] *
+                  60_000
             ),
           },
         ],
       });
       await render(bookElement(context, 3));
+      expect(field("Call type")).toBeInstanceOf(HTMLSelectElement);
+      expect(field("Call type").value).toBe("support");
+      expect(
+        [...(field("Call type") as HTMLSelectElement).options].map(option => [
+          option.value,
+          option.textContent,
+        ])
+      ).toEqual(newBookingProfiles.map(([key, , label]) => [key, label]));
+      expect(
+        container.querySelector(
+          'input[type="time"], input[type="datetime-local"], input[type="number"]'
+        )
+      ).toBeNull();
       await change(field("Call host"), "9");
       await change(field("Call type"), type);
       await change(field("Required call reason"), "onboarding");
@@ -1123,11 +1193,16 @@ describe("managed fixed appointment durations", () => {
       await click("Confirm provider booking");
       expect(mock.mutations[0]).toMatchObject({
         path: "staffCalls.book",
-        input: { appointmentType: type, format: "one_to_one", agentIds: [3] },
+        input: {
+          appointmentType: type,
+          format: "one_to_one",
+          agentIds: [3],
+          reasonKey: "onboarding",
+        },
       });
       expect(
         +mock.mutations[0].input.endAt - +mock.mutations[0].input.startAt
-      ).toBe((type === "support" ? 15 : 30) * 60_000);
+      ).toBe(minutes * 60_000);
       expect(
         mock.hooks
           .filter(item => item.path === "staffCalls.availability")
@@ -1135,6 +1210,20 @@ describe("managed fixed appointment durations", () => {
       ).toBe(type);
     }
   );
+  it("clears a verified support selection when changing to equally long accountability", async () => {
+    await render(bookElement(context, 3));
+    await change(field("Call host"), "9");
+    await change(field("Required call reason"), "onboarding");
+    await pickSlot();
+    expect(button("Confirm provider booking").disabled).toBe(false);
+    await change(field("Call type"), "accountability");
+    expect(button("Confirm provider booking").disabled).toBe(true);
+    expect(container.querySelector('button[aria-pressed="true"]')).toBeNull();
+    expect(mock.mutations).toEqual([]);
+    await pickSlot();
+    await click("Confirm provider booking");
+    expect(mock.mutations[0].input.appointmentType).toBe("accountability");
+  });
   it("keeps the legacy group payload free of appointmentType", async () => {
     await render(bookElement());
     await change(field("Call host"), "9");
@@ -1153,12 +1242,11 @@ describe("managed fixed appointment durations", () => {
 });
 
 describe("own lifecycle and query ownership regressions", () => {
-  it.each(["support", "development"] as const)(
-    "reschedules an own %s call using its explicit profile and confirmation",
-    async appointmentType => {
+  it.each(existingProfiles)(
+    "reschedules an own %s call using its explicit profile and %s-minute confirmation",
+    async (appointmentType, duration, label) => {
       prepareSelf();
       window.history.replaceState(null, "", "/my-calls");
-      const duration = appointmentType === "support" ? 15 : 30;
       const ownCall = {
         ...call,
         format: "one_to_one",
@@ -1169,11 +1257,7 @@ describe("own lifecycle and query ownership regressions", () => {
       mock.data["staffCalls.get"].call = ownCall;
       await render(React.createElement(AgentCalls));
       await click("Open call #41");
-      expect(container.querySelector("header")?.textContent).toContain(
-        appointmentType === "development"
-          ? "Development / coaching · 30 minutes"
-          : "Support call · 15 minutes"
-      );
+      expect(container.querySelector("header")?.textContent).toContain(label);
       await click("Reschedule my call");
       await pickOwnSlot();
       await click("Review my new time");
@@ -1214,7 +1298,7 @@ describe("own lifecycle and query ownership regressions", () => {
         "1:1 call"
       );
       expect(container.querySelector("header")?.textContent).not.toMatch(
-        /Support call|Development|1:1 support call/
+        /Support quick questions|Accountability|Orbit support|Development|1:1 support call/
       );
       expect(button("Reschedule my call").disabled).toBe(true);
       expect(button("Cancel my call").closest("fieldset")?.disabled).toBe(
@@ -1284,40 +1368,43 @@ describe("own lifecycle and query ownership regressions", () => {
 });
 
 describe("managed rescheduling appointment profile compatibility", () => {
-  it("uses an explicitly returned development profile for availability and rescheduling", async () => {
-    mock.data["staffCalls.get"].call = {
-      ...call,
-      format: "one_to_one",
-      appointmentType: "development",
-    };
-    mock.data["staffCalls.get"].participants = [{ ...participant }];
-    mock.reads["staffCalls.availability"] = async () => ({
-      connected: true,
-      slots: [{ ...slot, endAt: new Date(+slot.startAt + 30 * 60_000) }],
-    });
-    await render(
-      React.createElement(CallScheduling, {
-        detail: mock.data["staffCalls.get"],
-        actorId: 9,
+  it.each(existingProfiles)(
+    "uses the explicitly returned %s profile for availability and %s-minute rescheduling",
+    async (appointmentType, minutes) => {
+      mock.data["staffCalls.get"].call = {
+        ...call,
+        format: "one_to_one",
+        appointmentType,
+      };
+      mock.data["staffCalls.get"].participants = [{ ...participant }];
+      mock.reads["staffCalls.availability"] = async () => ({
         connected: true,
-        refresh: vi.fn(),
-      })
-    );
-    await click("Choose a reschedule slot");
-    await pickSlot();
-    await click("Review new time");
-    await click("Confirm provider reschedule");
-    expect(
-      mock.hooks
-        .filter(item => item.path === "staffCalls.availability")
-        .every(item => item.input.appointmentType === "development")
-    ).toBe(true);
-    expect(mock.mutations[0].path).toBe("staffCalls.reschedule");
-    expect(
-      +mock.mutations[0].input.endAt - +mock.mutations[0].input.startAt
-    ).toBe(30 * 60_000);
-    expect(mock.mutations[0].input).not.toHaveProperty("appointmentType");
-  });
+        slots: [{ ...slot, endAt: new Date(+slot.startAt + minutes * 60_000) }],
+      });
+      await render(
+        React.createElement(CallScheduling, {
+          detail: mock.data["staffCalls.get"],
+          actorId: 9,
+          connected: true,
+          refresh: vi.fn(),
+        })
+      );
+      await click("Choose a reschedule slot");
+      await pickSlot();
+      await click("Review new time");
+      await click("Confirm provider reschedule");
+      expect(
+        mock.hooks
+          .filter(item => item.path === "staffCalls.availability")
+          .every(item => item.input.appointmentType === appointmentType)
+      ).toBe(true);
+      expect(mock.mutations[0].path).toBe("staffCalls.reschedule");
+      expect(
+        +mock.mutations[0].input.endAt - +mock.mutations[0].input.startAt
+      ).toBe(minutes * 60_000);
+      expect(mock.mutations[0].input).not.toHaveProperty("appointmentType");
+    }
+  );
   it("never guesses a profile from the duration of an existing legacy call", async () => {
     await render(
       React.createElement(CallScheduling, {

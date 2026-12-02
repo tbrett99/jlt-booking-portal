@@ -23,11 +23,29 @@ const identity: StaffCallIdentity = {
 };
 const allowWrite: StaffCallWriteGuard = async () => {};
 const target = { hostUserId: 42, kind: "oneToOne" as const };
-const profileTypes = ["support", "development"] as const;
+const profileTypes = [
+  "support",
+  "development",
+  "accountability",
+  "orbit_support",
+] as const;
+const addedProfiles = [
+  { type: "accountability", field: "accountability", id: 14, minutes: 15 },
+  { type: "orbit_support", field: "orbitSupport", id: 15, minutes: 30 },
+] as const;
+const profileEvents: Record<
+  StaffCallAppointmentType,
+  { eventTypeId: number; durationMinutes: 15 | 30 }
+> = {
+  support: { eventTypeId: 11, durationMinutes: 15 },
+  development: { eventTypeId: 13, durationMinutes: 30 },
+  accountability: { eventTypeId: 14, durationMinutes: 15 },
+  orbit_support: { eventTypeId: 15, durationMinutes: 30 },
+};
 const eventId = (type?: StaffCallAppointmentType) =>
-  type === "development" ? 13 : 11;
+  profileEvents[type ?? "support"].eventTypeId;
 const duration = (type?: StaffCallAppointmentType) =>
-  type === "development" ? 30 : 15;
+  profileEvents[type ?? "support"].durationMinutes;
 const ends = (time: string, minutes: number) =>
   new Date(Date.parse(time) + minutes * 60_000).toISOString();
 
@@ -39,6 +57,8 @@ function config(overrides: Record<string, unknown> = {}) {
       expectedCalUserId: 123,
       oneToOne: { eventTypeId: 11, durationMinutes: 15 },
       development: { eventTypeId: 13, durationMinutes: 30 },
+      accountability: { eventTypeId: 14, durationMinutes: 15 },
+      orbitSupport: { eventTypeId: 15, durationMinutes: 30 },
       selfServiceEnabled: true,
       group: {
         eventTypeId: 12,
@@ -68,7 +88,7 @@ function event(id: number, overrides = {}) {
     id,
     ownerId: 123,
     users: [{ id: 123 }],
-    lengthInMinutes: id === 13 ? 30 : id === 12 ? 45 : 15,
+    lengthInMinutes: id === 13 || id === 15 ? 30 : id === 12 ? 45 : 15,
     isInstantEvent: false,
     recurrence: null,
     seatsPerTimeSlot: id === 12 ? 4 : null,
@@ -205,6 +225,8 @@ describe("strict per-host profile configuration and self-service allowlist", () 
       expectedCalUserId: 456,
       oneToOne: { eventTypeId: 21, durationMinutes: 30 },
       development: undefined,
+      accountability: undefined,
+      orbitSupport: undefined,
       group: undefined,
       selfServiceEnabled: false,
     })["42"];
@@ -242,6 +264,27 @@ describe("strict per-host profile configuration and self-service allowlist", () 
     { development: { eventTypeId: 12, durationMinutes: 30 } },
     { oneToOne: undefined },
     { support: { eventTypeId: 14, durationMinutes: 15 } },
+    { orbit_support: { eventTypeId: 15, durationMinutes: 30 } },
+    ...addedProfiles.flatMap(({ field, id, minutes }) =>
+      [
+        null,
+        {},
+        { eventTypeId: 0, durationMinutes: minutes },
+        { eventTypeId: String(id), durationMinutes: minutes },
+        { eventTypeId: id, durationMinutes: minutes === 15 ? 30 : 15 },
+        { eventTypeId: id, durationMinutes: String(minutes) },
+        { eventTypeId: id, durationMinutes: minutes, capacity: 2 },
+        {
+          eventTypeId: id,
+          durationMinutes: minutes,
+          seatedWritesEnabled: true,
+        },
+        { eventTypeId: id, durationMinutes: minutes, url: "https://bad.test" },
+        ...[11, 12, 13, 14, 15]
+          .filter(other => other !== id)
+          .map(eventTypeId => ({ eventTypeId, durationMinutes: minutes })),
+      ].map(value => ({ [field]: value }))
+    ),
   ])(
     "fails the whole strict config closed before provider requests: %j",
     async invalid => {
@@ -264,6 +307,11 @@ describe("strict per-host profile configuration and self-service allowlist", () 
         })
       ).toMatchObject({ code: "UNCONNECTED" });
       expect(fetch).not.toHaveBeenCalled();
+      for (const { type } of addedProfiles) {
+        const { result, linked } = verify(lifecycle(type));
+        expect(result).toMatchObject({ ok: true, ignored: true });
+        expect(linked).not.toHaveBeenCalled();
+      }
     }
   );
 
@@ -273,6 +321,8 @@ describe("strict per-host profile configuration and self-service allowlist", () 
       expectedCalUserId: 456,
       oneToOne: { eventTypeId: 21, durationMinutes: 15 },
       development: { eventTypeId: 13, durationMinutes: 30 },
+      accountability: undefined,
+      orbitSupport: undefined,
       group: undefined,
     })["42"];
     vi.stubEnv(
@@ -283,6 +333,49 @@ describe("strict per-host profile configuration and self-service allowlist", () 
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
+  it.each(
+    addedProfiles.flatMap(profile =>
+      [
+        "oneToOne",
+        "development",
+        "accountability",
+        "orbitSupport",
+        "group",
+      ].map(otherField => ({ ...profile, otherField }))
+    )
+  )(
+    "rejects $field event-ID reuse by another host's $otherField",
+    ({ id, otherField }) => {
+      const other = config({
+        apiKey: "cal_mock_OTHER_KEY_1234",
+        expectedCalUserId: 456,
+        oneToOne: { eventTypeId: 21, durationMinutes: 15 },
+        development: { eventTypeId: 23, durationMinutes: 30 },
+        accountability: { eventTypeId: 24, durationMinutes: 15 },
+        orbitSupport: { eventTypeId: 25, durationMinutes: 30 },
+        group: {
+          eventTypeId: 22,
+          durationMinutes: 45,
+          capacity: 4,
+          seatedWritesEnabled: true,
+        },
+      })["42"];
+      const field = otherField as
+        | "oneToOne"
+        | "development"
+        | "accountability"
+        | "orbitSupport"
+        | "group";
+      other[field].eventTypeId = id;
+      vi.stubEnv(
+        "JLT_STAFF_CAL_HOSTS_JSON",
+        JSON.stringify({ ...config(), "99": other })
+      );
+      expect(configuredSelfServiceHostIds()).toEqual([]);
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+    }
+  );
+
   it("projects optional profile readiness without exposing config, secrets or URLs", async () => {
     const { provider } = mockProvider();
     expect(await provider.getConnectionStatus(42)).toEqual({
@@ -291,6 +384,8 @@ describe("strict per-host profile configuration and self-service allowlist", () 
       oneToOne: { ready: true, durationMinutes: 15 },
       support: { ready: true, durationMinutes: 15 },
       development: { ready: true, durationMinutes: 30 },
+      accountability: { ready: true, durationMinutes: 15 },
+      orbit_support: { ready: true, durationMinutes: 30 },
       group: { ready: true, durationMinutes: 45, capacity: 4 },
       busyTimes: "UNAVAILABLE",
     });
@@ -303,6 +398,8 @@ describe("strict per-host profile configuration and self-service allowlist", () 
     setConfig({
       oneToOne: { eventTypeId: 11, durationMinutes: 30 },
       development: undefined,
+      accountability: undefined,
+      orbitSupport: undefined,
       group: undefined,
     });
     const { provider, fetch } = mockProvider(
@@ -378,6 +475,50 @@ describe("strict per-host profile configuration and self-service allowlist", () 
       development: { ready: false },
     });
   });
+
+  it.each(addedProfiles)(
+    "keeps $type unready without substituting a same-duration event",
+    async ({ type, id }) => {
+      const { provider } = mockProvider(undefined, eventTypeId =>
+        eventTypeId === id ? { ownerId: 999 } : {}
+      );
+      expect(await provider.getConnectionStatus(42)).toMatchObject({
+        state: "READY",
+        support: { ready: true, durationMinutes: 15 },
+        development: { ready: true, durationMinutes: 30 },
+        [type]: { ready: false },
+      });
+    }
+  );
+
+  it.each(addedProfiles)(
+    "requires optional $field throughout all $type operations without fallback",
+    async ({ type, field }) => {
+      setConfig({ [field]: undefined });
+      const { provider, fetch } = mockProvider();
+      const status = await provider.getConnectionStatus(42);
+      expect(status).not.toHaveProperty(type);
+      fetch.mockClear();
+      const selected = link(type);
+      for (const result of [
+        await provider.getBookableSlots({ ...selected, start, end: rangeEnd }),
+        await provider.createBooking({ ...selected, start }, allowWrite),
+        await provider.getBooking(selected),
+        await provider.cancelBooking(selected, "meeting", allowWrite),
+        await provider.rescheduleBooking(selected, laterStart, allowWrite),
+        await provider.reconcileOperation({
+          ...selected,
+          start,
+          end: rangeEnd,
+        }),
+      ])
+        expect(result).toMatchObject({ code: "UNCONNECTED" });
+      expect(fetch).not.toHaveBeenCalled();
+      const { result, linked } = verify(lifecycle(type));
+      expect(result).toMatchObject({ ok: true, ignored: true });
+      expect(linked).not.toHaveBeenCalled();
+    }
+  );
 });
 
 describe.each(profileTypes)("exact %s profile lifecycle and recovery", type => {
@@ -410,7 +551,7 @@ describe.each(profileTypes)("exact %s profile lifecycle and recovery", type => {
     const { provider } = mockProvider(() =>
       json({
         "2026-12-01": [
-          { start, end: ends(start, type === "support" ? 30 : 15) },
+          { start, end: ends(start, duration(type) === 15 ? 30 : 15) },
         ],
       })
     );
@@ -457,7 +598,11 @@ describe.each(profileTypes)("exact %s profile lifecycle and recovery", type => {
     );
   });
 
-  it.each([undefined, "wrong"])(
+  it.each([
+    undefined,
+    "wrong",
+    ...profileTypes.filter(otherType => otherType !== type),
+  ])(
     "does not trust missing/wrong profile metadata on a successful write: %s",
     async changed => {
       const { provider, fetch } = mockProvider(() =>
@@ -502,6 +647,69 @@ describe.each(profileTypes)("exact %s profile lifecycle and recovery", type => {
       "cal-api-version": STAFF_CAL_API_VERSIONS.list,
     });
   });
+
+  it("recovers an uncertain mock POST using only the original explicit event and metadata", async () => {
+    let saved = false;
+    const { provider, fetch } = mockProvider((url, init) => {
+      if (init.method === "POST") {
+        saved = true;
+        throw new Error("Mock transport lost the successful write response");
+      }
+      expect(url.pathname).toBe("/v2/bookings");
+      expect(url.searchParams.get("eventTypeId")).toBe(String(eventId(type)));
+      return json(saved ? [booking(type)] : [], {
+        pagination: { hasMore: false, nextCursor: null },
+      });
+    });
+    const original = Object.freeze({ ...link(type), start, end: rangeEnd });
+    expect(await provider.createBooking(original, allowWrite)).toMatchObject({
+      code: "UNCERTAIN",
+      uncertain: true,
+    });
+    expect(await provider.reconcileOperation(original)).toMatchObject({
+      ok: true,
+      value: {
+        complete: true,
+        bookings: [
+          {
+            appointmentType: type,
+            eventTypeId: eventId(type),
+            bookingUid: "profile-booking-1",
+            end: ends(start, duration(type)),
+          },
+        ],
+      },
+    });
+    const writes = fetch.mock.calls.filter(
+      ([, init]) => init?.method === "POST"
+    );
+    expect(writes).toHaveLength(1);
+    expect(JSON.parse(writes[0][1]!.body as string)).toMatchObject({
+      eventTypeId: eventId(type),
+      metadata: { jltAppointmentType: type },
+    });
+  });
+
+  it.each(profileTypes.filter(otherType => otherType !== type))(
+    "rejects %s event IDs even when profile metadata is relabelled",
+    async otherType => {
+      const { provider, fetch } = mockProvider(() =>
+        json(booking(otherType, { metadata: meta(type) }))
+      );
+      expect(await provider.getBooking(link(type))).toMatchObject({
+        code: "INVALID_PROVIDER_RESPONSE",
+      });
+      expect(
+        await provider.rescheduleBooking(link(type), laterStart, allowWrite)
+      ).toMatchObject({ code: "INVALID_PROVIDER_RESPONSE" });
+      expect(
+        await provider.cancelBooking(link(type), "meeting", allowWrite)
+      ).toMatchObject({ code: "INVALID_PROVIDER_RESPONSE" });
+      expect(fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(
+        false
+      );
+    }
+  );
 
   it("does not read or cancel a booking belonging to the other event profile", async () => {
     const otherType = type === "support" ? "development" : "support";
@@ -642,12 +850,29 @@ describe.each(profileTypes)("exact %s profile lifecycle and recovery", type => {
       value: { appointmentType: type, event: "BOOKING_CANCELLED" },
     });
   });
+
+  it.each(profileTypes.filter(otherType => otherType !== type))(
+    "ignores signed lifecycle for %s event IDs or metadata without fallback",
+    otherType => {
+      for (const body of [
+        lifecycle(type, { eventTypeId: eventId(otherType) }),
+        lifecycle(type, { metadata: meta(otherType) }),
+        ...(type === "support" ? [] : [lifecycle(type, { metadata: meta() })]),
+      ]) {
+        const { result, linked } = verify(body);
+        expect(result).toMatchObject({ ok: true, ignored: true });
+        expect(linked).not.toHaveBeenCalled();
+      }
+    }
+  );
 });
 
 describe("invalid profile combinations and exact webhook mapping", () => {
   it.each([
     { kind: "group", appointmentType: "support" },
     { kind: "group", appointmentType: "development" },
+    { kind: "group", appointmentType: "accountability" },
+    { kind: "group", appointmentType: "orbit_support" },
     { kind: "oneToOne", appointmentType: "coaching" },
     { kind: "oneToOne", appointmentType: null },
   ])(

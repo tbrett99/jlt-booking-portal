@@ -13,6 +13,7 @@ import {
   type CallInputs,
 } from "./CallUI";
 import { OperationStatus, useCallOperation } from "./useCallOperation";
+import { isAppointmentType } from "./appointmentTypes";
 type CancelPayload = CallInputs["cancel"] | CallInputs["cancelParticipant"];
 export default function CallScheduling({
   detail,
@@ -26,12 +27,9 @@ export default function CallScheduling({
   refresh: () => void;
 }) {
   const { call, participants } = detail;
-  const appointmentType: "support" | "development" | undefined =
-    "appointmentType" in call &&
-    (call.appointmentType === "support" ||
-      call.appointmentType === "development")
-      ? call.appointmentType
-      : undefined;
+  const appointmentType = isAppointmentType(call.appointmentType)
+    ? call.appointmentType
+    : undefined;
   const [cancelTarget, setCancelTarget] = useState<"session" | number | null>(
     null
   );

@@ -16,10 +16,15 @@ export const staffCallReason = z.enum([
   "training_follow_up",
   "other",
 ]);
-export const staffCallAppointmentType = z.enum(["support", "development"]);
+export const staffCallAppointmentType = z.enum([
+  "support",
+  "development",
+  "accountability",
+  "orbit_support",
+]);
 export type StaffCallAppointmentType = z.infer<typeof staffCallAppointmentType>;
 export const staffCallAppointmentDuration = (type: StaffCallAppointmentType) =>
-  type === "support" ? 15 : 30;
+  type === "support" || type === "accountability" ? 15 : 30;
 const validAppointmentInterval = (v: {
   appointmentType?: StaffCallAppointmentType;
   startAt: Date;

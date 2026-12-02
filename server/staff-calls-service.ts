@@ -169,7 +169,7 @@ function appointmentProfile(op: StaffCallOperation) {
   return { appointmentType: parsed.data };
 }
 function validProfileInterval(
-  profile: { appointmentType?: "support" | "development" },
+  profile: { appointmentType?: z.infer<typeof staffCallAppointmentType> },
   start: Date,
   end: Date
 ) {

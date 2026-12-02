@@ -7,7 +7,10 @@ import { useSearch } from "wouter";
 import SelfBookCall from "@/components/staff-calls/SelfBookCall";
 import SelfCallScheduling from "@/components/staff-calls/SelfCallScheduling";
 import { useOwnedCallQuery } from "@/components/staff-calls/useOwnedCallQuery";
-import { appointmentLabel } from "@/components/staff-calls/appointmentTypes";
+import {
+  appointmentLabel,
+  isAppointmentType,
+} from "@/components/staff-calls/appointmentTypes";
 import {
   CallCard,
   callTime,
@@ -85,9 +88,8 @@ function OwnAppointments({ actorId }: { actorId: number }) {
         </p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight">My calls</h1>
         <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
-          Your support and development appointments. Times are shown in{" "}
-          {localZone()}. Only your own appointments and explicitly shared recaps
-          appear here.
+          Your call appointments. Times are shown in {localZone()}. Only your
+          own appointments and explicitly shared recaps appear here.
         </p>
       </header>
       <Button onClick={() => setBooking(true)}>Book a call</Button>
@@ -256,8 +258,7 @@ function OwnCall({
                 Host: {query.data.call.hostName || "JLT staff"} ·{" "}
                 {query.data.call.format === "group"
                   ? "Private group call"
-                  : query.data.call.appointmentType === "support" ||
-                      query.data.call.appointmentType === "development"
+                  : isAppointmentType(query.data.call.appointmentType)
                     ? appointmentLabel(query.data.call.appointmentType)
                     : "1:1 call"}
               </p>

@@ -14,7 +14,11 @@ const NAMESPACE = "jlt-staff-calls";
 type Json = Record<string, unknown>;
 
 export type StaffCallKind = "oneToOne" | "group";
-export type StaffCallAppointmentType = "support" | "development";
+export type StaffCallAppointmentType =
+  | "support"
+  | "development"
+  | "accountability"
+  | "orbit_support";
 /** Core-owned fresh authorization for one POST; never caller input or cached readiness. */
 export type StaffCallWriteGuard = () => Promise<void>;
 export type StaffProviderErrorCode =
@@ -80,6 +84,8 @@ export interface StaffCallConnectionStatus {
   group: { ready: boolean; durationMinutes?: number; capacity?: number };
   support?: { ready: boolean; durationMinutes?: 15 };
   development?: { ready: boolean; durationMinutes?: 30 };
+  accountability?: { ready: boolean; durationMinutes?: 15 };
+  orbit_support?: { ready: boolean; durationMinutes?: 30 };
   busyTimes: "UNAVAILABLE";
 }
 export interface StaffParticipantIdentity {
@@ -110,6 +116,8 @@ interface HostConfig {
   expectedCalUserId: number;
   oneToOne: EventConfig;
   development?: EventConfig;
+  accountability?: EventConfig;
+  orbitSupport?: EventConfig;
   selfServiceEnabled?: boolean;
   group?: EventConfig;
 }
@@ -208,7 +216,9 @@ function target(value: StaffCallTarget): boolean {
     (value.appointmentType === undefined ||
       (value.kind === "oneToOne" &&
         (value.appointmentType === "support" ||
-          value.appointmentType === "development")))
+          value.appointmentType === "development" ||
+          value.appointmentType === "accountability" ||
+          value.appointmentType === "orbit_support")))
   );
 }
 function identity(value: StaffCallIdentity): boolean {
@@ -436,6 +446,8 @@ function configs(): Map<number, HostConfig> {
           "expectedCalUserId",
           "oneToOne",
           "development",
+          "accountability",
+          "orbitSupport",
           "selfServiceEnabled",
           "group",
         ]) ||
@@ -446,6 +458,12 @@ function configs(): Map<number, HostConfig> {
         (h.development !== undefined &&
           (!eventConfig(h.development, false) ||
             h.development.durationMinutes !== 30)) ||
+        (h.accountability !== undefined &&
+          (!eventConfig(h.accountability, false) ||
+            h.accountability.durationMinutes !== 15)) ||
+        (h.orbitSupport !== undefined &&
+          (!eventConfig(h.orbitSupport, false) ||
+            h.orbitSupport.durationMinutes !== 30)) ||
         (h.selfServiceEnabled !== undefined &&
           typeof h.selfServiceEnabled !== "boolean") ||
         (h.group !== undefined && !eventConfig(h.group, true))
@@ -456,10 +474,16 @@ function configs(): Map<number, HostConfig> {
       keys.add(h.apiKey);
       const one = h.oneToOne as unknown as EventConfig,
         development = h.development as EventConfig | undefined,
+        accountability = h.accountability as EventConfig | undefined,
+        orbitSupport = h.orbitSupport as EventConfig | undefined,
         group = h.group as EventConfig | undefined;
-      for (const e of [one, development, group].filter(
-        (e): e is EventConfig => !!e
-      )) {
+      for (const e of [
+        one,
+        development,
+        accountability,
+        orbitSupport,
+        group,
+      ].filter((e): e is EventConfig => !!e)) {
         if (events.has(e.eventTypeId)) return new Map();
         events.add(e.eventTypeId);
       }
@@ -468,6 +492,8 @@ function configs(): Map<number, HostConfig> {
         expectedCalUserId: h.expectedCalUserId,
         oneToOne: one,
         ...(development ? { development } : {}),
+        ...(accountability ? { accountability } : {}),
+        ...(orbitSupport ? { orbitSupport } : {}),
         ...(h.selfServiceEnabled !== undefined
           ? { selfServiceEnabled: h.selfServiceEnabled }
           : {}),
@@ -493,6 +519,8 @@ function configuredEvent(
   if (input.appointmentType === "support")
     return host.oneToOne.durationMinutes === 15 ? host.oneToOne : undefined;
   if (input.appointmentType === "development") return host.development;
+  if (input.appointmentType === "accountability") return host.accountability;
+  if (input.appointmentType === "orbit_support") return host.orbitSupport;
   return host[input.kind];
 }
 function eventVerified(
@@ -881,6 +909,28 @@ export class StaffCallsProvider {
         ? { ready: true, durationMinutes: 30 }
         : { ready: false };
       if (development.ok) status.state = "READY";
+    }
+    if (host?.accountability) {
+      const accountability = await this._ready({
+        hostUserId,
+        kind: "oneToOne",
+        appointmentType: "accountability",
+      });
+      status.accountability = accountability.ok
+        ? { ready: true, durationMinutes: 15 }
+        : { ready: false };
+      if (accountability.ok) status.state = "READY";
+    }
+    if (host?.orbitSupport) {
+      const orbitSupport = await this._ready({
+        hostUserId,
+        kind: "oneToOne",
+        appointmentType: "orbit_support",
+      });
+      status.orbit_support = orbitSupport.ok
+        ? { ready: true, durationMinutes: 30 }
+        : { ready: false };
+      if (orbitSupport.ok) status.state = "READY";
     }
     const group = await this._ready({ hostUserId, kind: "group" }, true);
     if (group.ok) {
@@ -1490,7 +1540,11 @@ export function verifyStaffCallWebhook(
       ? host.oneToOne
       : host.development?.eventTypeId === payload.eventTypeId
         ? host.development
-        : null;
+        : host.accountability?.eventTypeId === payload.eventTypeId
+          ? host.accountability
+          : host.orbitSupport?.eventTypeId === payload.eventTypeId
+            ? host.orbitSupport
+            : null;
   if (!event) return ignored;
   // Select by the exact configured event ID first. Metadata may narrow that profile,
   // never redirect to another event or turn an old 30-minute event into support.
@@ -1498,13 +1552,18 @@ export function verifyStaffCallWebhook(
   if (
     (appointmentType !== undefined &&
       (isGroup ||
-        (appointmentType !== "support" && appointmentType !== "development") ||
+        (appointmentType !== "support" &&
+          appointmentType !== "development" &&
+          appointmentType !== "accountability" &&
+          appointmentType !== "orbit_support") ||
         configuredEvent(host, {
           hostUserId,
           kind: "oneToOne",
           appointmentType,
         }) !== event)) ||
-    (event === host.development && appointmentType !== "development")
+    (event === host.development && appointmentType !== "development") ||
+    (event === host.accountability && appointmentType !== "accountability") ||
+    (event === host.orbitSupport && appointmentType !== "orbit_support")
   )
     return ignored;
   const times = interval(
