@@ -1,7 +1,8 @@
 import { useEffect, useMemo } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
-import { callTime, control, Field, localRange, localZone } from "./CallUI";
+import { callTime, localRange, localZone } from "./CallUI";
+import { BookingDatePicker, shortTime } from "./BookingUI";
 import { fixedDuration, type AppointmentType } from "./appointmentTypes";
 import { useOwnedCallQuery } from "./useOwnedCallQuery";
 import type { Slot } from "./SlotPicker";
@@ -74,19 +75,16 @@ export default function SelfSlotPicker({
   }, [slots.error, slots.isFetching, slots.data?.connected]);
   return (
     <section className="space-y-3" aria-label="Choose an available time">
-      <Field label={`Slot date (${localZone()})`}>
-        <input
-          type="date"
-          className={control}
-          value={day}
-          disabled={disabled}
-          onChange={event => {
-            onSelect(null);
-            onVerified(false);
-            onDay(event.target.value);
-          }}
-        />
-      </Field>
+      <BookingDatePicker
+        label={`Slot date (${localZone()})`}
+        day={day}
+        disabled={disabled}
+        onDay={value => {
+          onSelect(null);
+          onVerified(false);
+          onDay(value);
+        }}
+      />
       {!enabled ? (
         <p role="status" className="text-sm">
           Choose a host to see available times.
@@ -106,7 +104,12 @@ export default function SelfSlotPicker({
         </p>
       ) : (
         <>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <p className="text-sm font-medium">Available times</p>
+          <div
+            className="grid grid-cols-2 gap-2 sm:grid-cols-3"
+            role="group"
+            aria-label="Available appointment times"
+          >
             {available.map(slot => (
               <Button
                 type="button"
@@ -121,19 +124,20 @@ export default function SelfSlotPicker({
                   valid &&
                   +new Date(selected!.startAt) === +new Date(slot.startAt)
                 }
+                aria-label={`${callTime(slot.startAt)} – ${callTime(slot.endAt)}`}
                 disabled={disabled}
-                className="h-auto whitespace-normal py-3"
+                className="h-auto min-w-0 whitespace-normal px-2 py-3"
                 onClick={() => {
                   onSelect({ ...slot, selectionKey });
                   onVerified(true);
                 }}
               >
-                {callTime(slot.startAt)} – {callTime(slot.endAt)}
+                {shortTime(slot.startAt)} – {shortTime(slot.endAt)}
               </Button>
             ))}
           </div>
           {!available.length && (
-            <p className="text-sm">
+            <p className="rounded-xl border border-dashed p-5 text-sm text-muted-foreground">
               No available times for this date and call type. Try another date.
             </p>
           )}
@@ -142,6 +146,7 @@ export default function SelfSlotPicker({
       <Button
         type="button"
         variant="ghost"
+        size="sm"
         disabled={!enabled || disabled || slots.isFetching}
         onClick={() => {
           onSelect(null);

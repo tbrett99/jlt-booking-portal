@@ -153,16 +153,20 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
             {context.canViewTeam ? "Team diaries" : "Your own diary"}
           </p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-            Staff calls
+            {booking ? "Arrange a support call" : "Staff calls"}
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Private support and development appointments. Times shown in{" "}
-            {localZone()}.
+            {booking
+              ? "A private appointment, with the right people and a time that works."
+              : "Manage private appointments, review call records and book support."}{" "}
+            Times shown in {localZone()}.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Button onClick={() => setBooking(true)}>Book a call</Button>
-          {context.canViewTeam && (
+          {!booking && (
+            <Button onClick={() => setBooking(true)}>Book a call</Button>
+          )}
+          {context.canViewTeam && !booking && (
             <Link
               href="/admin/staff-call-reports"
               className="text-sm font-semibold underline"
@@ -172,16 +176,15 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
           )}
         </div>
       </header>
-      {!context.provider.connected && (
+      {!context.provider.connected && !context.canViewTeam && !booking && (
         <Notice title="Your booking calendar is not ready">
           <p>
-            {context.provider.message} New bookings need a connected calendar.
+            {context.provider.message} Connect your host calendar before booking
+            new calls.
           </p>
           <p className="mt-2">
-            Existing call records can still be reviewed.{" "}
-            {context.canViewTeam
-              ? "Other selected hosts are verified independently when requesting their actual slots."
-              : "Your host must be individually configured and verified before booking."}
+            Existing call records can still be reviewed. Your host must be
+            individually configured and verified before booking.
           </p>
         </Notice>
       )}
@@ -196,224 +199,234 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
             }
             onBooked={id => {
               refresh();
+              setBooking(false);
               setCallId(id);
             }}
             close={() => setBooking(false)}
           />
         </QueryState>
       )}
-      <section className={panel}>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label={`Diary date (${localZone()})`}>
-            <input
-              className={control}
-              type="date"
-              value={day}
-              onChange={event => {
-                setDay(event.target.value);
-                setCursor(undefined);
-              }}
-            />
-          </Field>
-          <Field label="Diary view">
-            <select
-              className={control}
-              value={view}
-              onChange={event => {
-                setView(event.target.value as typeof view);
-                setCursor(undefined);
-              }}
-            >
-              <option value="day">Day</option>
-              <option value="week">Week · seven days from selected date</option>
-            </select>
-          </Field>
-          <Field label="Call focus">
-            <select
-              className={control}
-              value={focus}
-              onChange={event => setFocus(event.target.value as typeof focus)}
-            >
-              <option value="all">All calls</option>
-              <option value="notes">Awaiting call notes</option>
-              <option value="rebooking">Needs rebooking / recovery</option>
-            </select>
-          </Field>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            disabled={!day}
-            onClick={() => {
-              setDay(shiftLocalDay(day, view === "week" ? -7 : -1));
-              setCursor(undefined);
-            }}
-          >
-            Previous {view}
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => {
-              setDay(localDay());
-              setCursor(undefined);
-            }}
-          >
-            Today's calls
-          </Button>
-          <Button
-            variant="outline"
-            disabled={!day}
-            onClick={() => {
-              setDay(shiftLocalDay(day, view === "week" ? 7 : 1));
-              setCursor(undefined);
-            }}
-          >
-            Next {view}
-          </Button>
-        </div>
-        {context.canViewTeam && (
-          <QueryState query={hosts}>
-            <fieldset>
-              <legend className="mb-2 text-sm font-medium">
-                Select authorised hosts · none selected means all team diaries
-              </legend>
-              <div className="flex flex-wrap gap-4">
-                {hosts.data?.map(host => (
-                  <label
-                    key={host.id}
-                    className="flex items-center gap-2 text-sm"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedHosts.includes(host.id)}
-                      onChange={event => {
-                        setSelectedHosts(
-                          event.target.checked
-                            ? [...selectedHosts, host.id]
-                            : selectedHosts.filter(id => id !== host.id)
-                        );
-                        setCursor(undefined);
-                      }}
-                    />
-                    {host.name || `Host #${host.id}`}
-                  </label>
+      {!booking && (
+        <>
+          <section className={panel}>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field label={`Diary date (${localZone()})`}>
+                <input
+                  className={control}
+                  type="date"
+                  value={day}
+                  onChange={event => {
+                    setDay(event.target.value);
+                    setCursor(undefined);
+                  }}
+                />
+              </Field>
+              <Field label="Diary view">
+                <select
+                  className={control}
+                  value={view}
+                  onChange={event => {
+                    setView(event.target.value as typeof view);
+                    setCursor(undefined);
+                  }}
+                >
+                  <option value="day">Day</option>
+                  <option value="week">
+                    Week · seven days from selected date
+                  </option>
+                </select>
+              </Field>
+              <Field label="Call focus">
+                <select
+                  className={control}
+                  value={focus}
+                  onChange={event =>
+                    setFocus(event.target.value as typeof focus)
+                  }
+                >
+                  <option value="all">All calls</option>
+                  <option value="notes">Awaiting call notes</option>
+                  <option value="rebooking">Needs rebooking / recovery</option>
+                </select>
+              </Field>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                disabled={!day}
+                onClick={() => {
+                  setDay(shiftLocalDay(day, view === "week" ? -7 : -1));
+                  setCursor(undefined);
+                }}
+              >
+                Previous {view}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setDay(localDay());
+                  setCursor(undefined);
+                }}
+              >
+                Today's calls
+              </Button>
+              <Button
+                variant="outline"
+                disabled={!day}
+                onClick={() => {
+                  setDay(shiftLocalDay(day, view === "week" ? 7 : 1));
+                  setCursor(undefined);
+                }}
+              >
+                Next {view}
+              </Button>
+            </div>
+            {context.canViewTeam && (
+              <QueryState query={hosts}>
+                <fieldset>
+                  <legend className="mb-2 text-sm font-medium">
+                    Select authorised hosts · none selected means all team
+                    diaries
+                  </legend>
+                  <div className="flex flex-wrap gap-4">
+                    {hosts.data?.map(host => (
+                      <label
+                        key={host.id}
+                        className="flex items-center gap-2 text-sm"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selectedHosts.includes(host.id)}
+                          onChange={event => {
+                            setSelectedHosts(
+                              event.target.checked
+                                ? [...selectedHosts, host.id]
+                                : selectedHosts.filter(id => id !== host.id)
+                            );
+                            setCursor(undefined);
+                          }}
+                        />
+                        {host.name || `Host #${host.id}`}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              </QueryState>
+            )}
+            {sharePath && shareLink && (
+              <div className="space-y-2 text-sm">
+                <p>
+                  Share this host’s booking link. Agents must sign in and be
+                  eligible.
+                </p>
+                <a className="break-all underline" href={sharePath}>
+                  {shareLink}
+                </a>
+                <Button
+                  className="ml-3"
+                  variant="outline"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(shareLink);
+                      setCopyResult({
+                        link: shareLink,
+                        message: "Booking link copied.",
+                      });
+                    } catch {
+                      setCopyResult({
+                        link: shareLink,
+                        message:
+                          "Could not copy automatically. Copy the link above.",
+                      });
+                    }
+                  }}
+                >
+                  Copy booking link
+                </Button>
+                {copyResult?.link === shareLink && (
+                  <p role="status">{copyResult.message}</p>
+                )}
+              </div>
+            )}
+            <p className="text-xs leading-5 text-muted-foreground">
+              This diary shows Portal calls, not a full Google Calendar.
+              Personal calendar events stay private; connected commitments block
+              booking times. Use the booking form to check available slots.
+            </p>
+          </section>
+          <QueryState query={diary} empty={!diary.data?.items.length}>
+            <QueryState query={hosts}>
+              <div
+                className={`grid gap-4 ${shownHosts.length > 1 ? "lg:grid-cols-2 xl:grid-cols-3" : ""}`}
+              >
+                {shownHosts.map(host => (
+                  <section key={host.id} className="min-w-0 space-y-3">
+                    <h2 className="border-b pb-2 font-semibold">
+                      {host.name || `Host #${host.id}`}
+                      {host.id === context.actorId ? " · you" : ""}
+                    </h2>
+                    {diary.data?.items
+                      .filter(call => call.hostUserId === host.id)
+                      .map(call => (
+                        <FocusedCall
+                          key={call.id}
+                          call={call}
+                          context={context}
+                          focus={focus}
+                          open={() => {
+                            setCallId(call.id);
+                            setBooking(false);
+                          }}
+                        />
+                      ))}
+                    {!diary.data?.items.some(
+                      call => call.hostUserId === host.id
+                    ) && (
+                      <p className="rounded-xl border p-4 text-sm text-muted-foreground">
+                        No matching calls on this page. Availability must still
+                        be verified.
+                      </p>
+                    )}
+                  </section>
                 ))}
               </div>
-            </fieldset>
+            </QueryState>
           </QueryState>
-        )}
-        {sharePath && shareLink && (
-          <div className="space-y-2 text-sm">
-            <p>
-              Share this host’s booking link. Agents must sign in and be
-              eligible.
-            </p>
-            <a className="break-all underline" href={sharePath}>
-              {shareLink}
-            </a>
-            <Button
-              className="ml-3"
-              variant="outline"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(shareLink);
-                  setCopyResult({
-                    link: shareLink,
-                    message: "Booking link copied.",
-                  });
-                } catch {
-                  setCopyResult({
-                    link: shareLink,
-                    message:
-                      "Could not copy automatically. Copy the link above.",
-                  });
-                }
-              }}
-            >
-              Copy booking link
-            </Button>
-            {copyResult?.link === shareLink && (
-              <p role="status">{copyResult.message}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            {cursor !== undefined && (
+              <Button variant="outline" onClick={() => setCursor(undefined)}>
+                First call page
+              </Button>
             )}
+            {!diary.error && diary.data?.nextCursor && (
+              <Button
+                variant="outline"
+                disabled={diary.isFetching}
+                onClick={() => setCursor(diary.data!.nextCursor!)}
+              >
+                Next call page
+              </Button>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Focus filters apply to the loaded page; browse additional pages
+              for all matching calls.
+            </p>
           </div>
-        )}
-        <p className="text-xs leading-5 text-muted-foreground">
-          This diary shows Portal calls, not a full Google Calendar. Personal
-          calendar events stay private; connected commitments block booking
-          times. Use the booking form to check available slots.
-        </p>
-      </section>
-      <QueryState query={diary} empty={!diary.data?.items.length}>
-        <QueryState query={hosts}>
-          <div
-            className={`grid gap-4 ${shownHosts.length > 1 ? "lg:grid-cols-2 xl:grid-cols-3" : ""}`}
-          >
-            {shownHosts.map(host => (
-              <section key={host.id} className="min-w-0 space-y-3">
-                <h2 className="border-b pb-2 font-semibold">
-                  {host.name || `Host #${host.id}`}
-                  {host.id === context.actorId ? " · you" : ""}
-                </h2>
-                {diary.data?.items
-                  .filter(call => call.hostUserId === host.id)
-                  .map(call => (
-                    <FocusedCall
-                      key={call.id}
-                      call={call}
-                      context={context}
-                      focus={focus}
-                      open={() => {
-                        setCallId(call.id);
-                        setBooking(false);
-                      }}
-                    />
-                  ))}
-                {!diary.data?.items.some(
-                  call => call.hostUserId === host.id
-                ) && (
-                  <p className="rounded-xl border p-4 text-sm text-muted-foreground">
-                    No matching calls on this page. Availability must still be
-                    verified.
-                  </p>
-                )}
-              </section>
-            ))}
-          </div>
-        </QueryState>
-      </QueryState>
-      <div className="flex flex-wrap items-center gap-3">
-        {cursor !== undefined && (
-          <Button variant="outline" onClick={() => setCursor(undefined)}>
-            First call page
-          </Button>
-        )}
-        {!diary.error && diary.data?.nextCursor && (
-          <Button
-            variant="outline"
-            disabled={diary.isFetching}
-            onClick={() => setCursor(diary.data!.nextCursor!)}
-          >
-            Next call page
-          </Button>
-        )}
-        <p className="text-xs text-muted-foreground">
-          Focus filters apply to the loaded page; browse additional pages for
-          all matching calls.
-        </p>
-      </div>
-      {context.canViewTeam && (
-        <section className="border-t pt-4 text-sm">
-          <Link
-            className="font-semibold text-emerald-800 underline"
-            href="/admin/calendar"
-          >
-            Open legacy holidays, rota and events →
-          </Link>
-          <p className="mt-2 text-xs text-muted-foreground">
-            These remain separate. Portal-only leave is not automatically a
-            provider booking block.
-          </p>
-        </section>
+          {context.canViewTeam && (
+            <section className="border-t pt-4 text-sm">
+              <Link
+                className="font-semibold text-emerald-800 underline"
+                href="/admin/calendar"
+              >
+                Open legacy holidays, rota and events →
+              </Link>
+              <p className="mt-2 text-xs text-muted-foreground">
+                These remain separate. Portal-only leave is not automatically a
+                provider booking block.
+              </p>
+            </section>
+          )}
+        </>
       )}
     </div>
   );

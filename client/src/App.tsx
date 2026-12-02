@@ -476,6 +476,7 @@ export function AuthRouter() {
            <Route path="/flight-requests" component={AgentFlightRequests} />
           <Route path="/notifications" component={AgentNotifications} />
           <Route path="/messages" component={AgentMessages} />
+          <Route path="/my-calls" component={AgentCalls} />
           <Route path="/my-profile" component={MyProfile} />
           <Route path="/my-agreements" component={MyAgreements} />
           <Route path="/my-public-profile" component={MyPublicProfile} />

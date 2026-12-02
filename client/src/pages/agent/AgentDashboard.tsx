@@ -231,6 +231,9 @@ export default function AgentDashboard() {
           <Link href="/messages">
             <Button variant="outline" className="gap-2 font-semibold"><MessageSquare size={15} /> Message support</Button>
           </Link>
+          <Button asChild className="gap-2 bg-emerald-700 font-semibold text-white hover:bg-emerald-800">
+            <Link href="/my-calls?book=1"><Calendar size={15} aria-hidden="true" /> Book a support call</Link>
+          </Button>
         </div>
       </section>
 

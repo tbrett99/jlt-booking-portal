@@ -4,10 +4,9 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useOwnedCallQuery } from "./useOwnedCallQuery";
 import { fixedDuration, type AppointmentType } from "./appointmentTypes";
+import { BookingDatePicker, shortTime } from "./BookingUI";
 import {
   callTime,
-  control,
-  Field,
   localRange,
   localZone,
   type CallInputs,
@@ -88,45 +87,52 @@ export default function SlotPicker({
     }
   }, [slots.error, slots.isFetching, slots.data?.connected]);
   return (
-    <section className="space-y-3">
-      <Field label={`Slot date (${localZone()})`}>
-        <input
-          className={control}
-          type="date"
-          value={day}
-          disabled={disabled}
-          onChange={event => {
-            onDay(event.target.value);
-            onSelect(null);
-          }}
-        />
-      </Field>
+    <section className="space-y-4" aria-label="Choose an available time">
+      <BookingDatePicker
+        label={`Slot date (${localZone()})`}
+        day={day}
+        disabled={disabled}
+        onDay={value => {
+          onDay(value);
+          onSelect(null);
+          onVerified?.(false);
+        }}
+      />
       {!enabled ? (
-        <p role="status" className="text-sm text-amber-800">
-          Availability unconnected or booking choices incomplete. No bookable
-          times can be assumed.
+        <p
+          role="status"
+          className="rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground"
+        >
+          Choose a host and the attending agent{format === "group" ? "s" : ""}{" "}
+          to see available times.
         </p>
       ) : slots.error ? (
-        <p role="alert" className="text-sm text-red-800">
+        <p
+          role="alert"
+          className="rounded-xl bg-red-50 p-4 text-sm text-red-800"
+        >
           Availability could not be verified: {slots.error.message}. No stored
           slots are offered.
         </p>
       ) : slots.isFetching || slots.isLoading ? (
-        <p role="status" className="text-sm">
-          Verifying real provider slots…
+        <p role="status" className="rounded-xl bg-muted/50 p-4 text-sm">
+          Checking available times…
         </p>
       ) : !slots.data?.connected ? (
-        <p role="status" className="text-sm text-amber-800">
-          {slots.data?.message ||
-            "Calendar provider is unconnected. Booking is disabled."}
+        <p
+          role="status"
+          className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900"
+        >
+          {slots.data?.message || "This calendar is not ready for bookings."}
         </p>
       ) : (
         <>
-          <p className="text-xs text-muted-foreground">
-            Provider-verified times for this host and call format. Final
-            confirmation is checked again when booking. {slots.data.message}
-          </p>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <p className="text-sm font-medium">Available times</p>
+          <div
+            className="grid grid-cols-2 gap-2 sm:grid-cols-3"
+            role="group"
+            aria-label="Available appointment times"
+          >
             {validSlots
               .filter(slot => slot.capacity >= agentIds.length)
               .map(slot => {
@@ -141,19 +147,26 @@ export default function SlotPicker({
                     variant={active ? "default" : "outline"}
                     disabled={disabled}
                     aria-pressed={active}
-                    className="h-auto whitespace-normal py-3"
+                    aria-label={`${callTime(slot.startAt)} – ${callTime(slot.endAt)}${format === "group" ? ` · capacity ${slot.capacity}` : ""}`}
+                    className="h-auto min-w-0 flex-col gap-1 whitespace-normal px-2 py-3"
                     onClick={() => onSelect(slot)}
                   >
-                    {callTime(slot.startAt)} – {callTime(slot.endAt)} · capacity{" "}
-                    {slot.capacity}
+                    <span>
+                      {shortTime(slot.startAt)} – {shortTime(slot.endAt)}
+                    </span>
+                    {format === "group" && (
+                      <span className="text-xs font-normal">
+                        capacity {slot.capacity}
+                      </span>
+                    )}
                   </Button>
                 );
               })}
           </div>
           {!validSlots.some(slot => slot.capacity >= agentIds.length) && (
-            <p className="text-sm">
-              No provider-confirmed slots for these selected attendees and this
-              date. This is not a free diary.
+            <p className="rounded-xl border border-dashed p-5 text-sm text-muted-foreground">
+              No available times for these attendees on this date. Choose
+              another day.
             </p>
           )}
         </>
@@ -166,16 +179,17 @@ export default function SlotPicker({
             slot.capacity >= agentIds.length
         ) && (
           <p role="alert" className="text-sm text-amber-800">
-            The selected slot is no longer currently verified. Re-check
-            availability before proceeding.
+            This time needs checking again before you can book.
           </p>
         )}
       <Button
         type="button"
         variant="ghost"
+        size="sm"
         disabled={!enabled || disabled || slots.isFetching}
         onClick={() => {
           onSelect(null);
+          onVerified?.(false);
           void slots.refetch();
         }}
       >

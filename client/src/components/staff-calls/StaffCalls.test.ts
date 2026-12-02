@@ -253,9 +253,37 @@ async function checkAgent(id: number) {
 async function pickSlot() {
   const item = [
     ...container.querySelectorAll<HTMLButtonElement>("button"),
-  ].find(item => item.textContent?.includes("capacity 5"));
+  ].find(item => item.closest('[aria-label="Available appointment times"]'));
   expect(item).toBeTruthy();
   await act(async () => item!.click());
+}
+function expectCallTypeCards() {
+  const choices = [
+    ...container.querySelectorAll<HTMLInputElement>(
+      'fieldset[aria-label="Call type"] input[type="radio"]'
+    ),
+  ];
+  expect(choices).toHaveLength(3);
+  expect(choices.find(choice => choice.checked)?.value).toBe("support");
+  expect(
+    choices.map(choice => [choice.value, choice.getAttribute("aria-label")])
+  ).toEqual(newBookingProfiles.map(([key, , label]) => [key, label]));
+}
+async function chooseType(value: string) {
+  const choice = container.querySelector<HTMLInputElement>(
+    `fieldset[aria-label="Call type"] input[value="${value}"]`
+  );
+  expect(choice, value).toBeTruthy();
+  await act(async () => {
+    choice!.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+}
+async function finishStaffBooking() {
+  const before = mock.mutations.length;
+  await click("Review booking");
+  expect(mock.mutations).toHaveLength(before);
+  await click("Confirm booking");
 }
 function bookElement(value = context, initialAgentId?: number) {
   return React.createElement(BookCall, {
@@ -343,7 +371,7 @@ describe("real DOM provider booking guards", () => {
     await change(field("Call host"), "9");
     await change(field("Required call reason"), "business_review");
     await checkAgent(3);
-    expect(button("Confirm provider booking").disabled).toBe(true);
+    expect(button("Review booking").disabled).toBe(true);
     expect(container.textContent).toContain(
       "empty diary does not verify availability"
     );
@@ -356,12 +384,12 @@ describe("real DOM provider booking guards", () => {
     await change(field("Call host"), "9");
     await checkAgent(3);
     await pickSlot();
-    expect(button("Confirm provider booking").disabled).toBe(true);
+    expect(button("Review booking").disabled).toBe(true);
     await change(field("Required call reason"), "other");
-    expect(button("Confirm provider booking").disabled).toBe(true);
+    expect(button("Review booking").disabled).toBe(true);
     await change(field("Explain Other reason"), "Discuss support needs");
-    expect(button("Confirm provider booking").disabled).toBe(false);
-    await click("Confirm provider booking");
+    expect(button("Review booking").disabled).toBe(false);
+    await finishStaffBooking();
     expect(mock.mutations[0]).toMatchObject({
       path: "staffCalls.book",
       input: {
@@ -394,11 +422,11 @@ describe("real DOM provider booking guards", () => {
     await change(field("Required call reason"), "training_follow_up");
     await checkAgent(3);
     await checkAgent(4);
-    expect(button("Confirm provider booking").disabled).toBe(true);
+    expect(button("Review booking").disabled).toBe(true);
     expect(container.textContent).toContain("A 1:1 needs exactly one agent");
     await change(field("Call format"), "group");
     await pickSlot();
-    await click("Confirm provider booking");
+    await finishStaffBooking();
     expect(mock.mutations[0].input).toMatchObject({
       agentIds: [3, 4],
       format: "group",
@@ -412,7 +440,7 @@ describe("real DOM provider booking guards", () => {
     await pickSlot();
     mock.errors["staffCalls.availability"] = { message: "Provider down" };
     await click("Re-check availability");
-    expect(button("Confirm provider booking").disabled).toBe(true);
+    expect(button("Review booking").disabled).toBe(true);
     expect(container.textContent).toContain("No stored slots are offered");
   });
   it("preserves frozen payload and request ID across an uncertain response and remount", async () => {
@@ -422,7 +450,7 @@ describe("real DOM provider booking guards", () => {
     await checkAgent(3);
     await pickSlot();
     mock.reject["staffCalls.book"] = "Response lost after provider request";
-    await click("Confirm provider booking");
+    await finishStaffBooking();
     const first = mock.mutations[0].input;
     expect(container.textContent).toContain("Do not create another booking");
     expect(field("Call host").closest("fieldset")?.disabled).toBe(true);
@@ -860,7 +888,7 @@ async function pickOwnSlot() {
     '[aria-label="Choose an available time"]'
   );
   const item = section?.querySelector<HTMLButtonElement>(
-    "button[aria-pressed]"
+    '[aria-label="Available appointment times"] button[aria-pressed]'
   );
   expect(item).toBeTruthy();
   await act(async () => {
@@ -888,14 +916,7 @@ describe("own calendar booking in the actual DOM", () => {
     prepareSelf();
     await render(React.createElement(AgentCalls));
     expect((field("Call host") as HTMLSelectElement).value).toBe("9");
-    expect(field("Call type")).toBeInstanceOf(HTMLSelectElement);
-    expect(field("Call type").value).toBe("support");
-    expect(
-      [...(field("Call type") as HTMLSelectElement).options].map(option => [
-        option.value,
-        option.textContent,
-      ])
-    ).toEqual(newBookingProfiles.map(([key, , label]) => [key, label]));
+    expectCallTypeCards();
     expect(
       container.querySelector(
         'input[type="email"], input[type="time"], input[type="datetime-local"], input[type="number"]'
@@ -937,7 +958,7 @@ describe("own calendar booking in the actual DOM", () => {
     async (appointmentType, minutes, label) => {
       prepareSelf();
       await render(React.createElement(AgentCalls));
-      await change(field("Call type"), appointmentType);
+      await chooseType(appointmentType);
       await pickOwnSlot();
       await change(field("Call reason"), "business_review");
       await click("Review my booking");
@@ -984,10 +1005,10 @@ describe("own calendar booking in the actual DOM", () => {
     await change(field("Call host"), "10");
     expect(button("Review my booking").disabled).toBe(true);
     await pickOwnSlot();
-    await change(field("Call type"), "accountability");
+    await chooseType("accountability");
     expect(button("Review my booking").disabled).toBe(true);
     await pickOwnSlot();
-    await change(field("Call type"), "orbit_support");
+    await chooseType("orbit_support");
     expect(button("Review my booking").disabled).toBe(true);
     await pickOwnSlot();
     await change(
@@ -1002,7 +1023,7 @@ describe("own calendar booking in the actual DOM", () => {
     await click("Re-check availability");
     expect(
       container.querySelector(
-        '[aria-label="Choose an available time"] button[aria-pressed]'
+        '[aria-label="Available appointment times"] button[aria-pressed]'
       )
     ).toBeNull();
     expect(button("Review my booking").disabled).toBe(true);
@@ -1021,7 +1042,7 @@ describe("own calendar booking in the actual DOM", () => {
     });
     expect(
       container.querySelector(
-        '[aria-label="Choose an available time"] button[aria-pressed]'
+        '[aria-label="Available appointment times"] button[aria-pressed]'
       )
     ).toBeNull();
     expect(mock.mutations).toEqual([]);
@@ -1034,14 +1055,14 @@ describe("own calendar booking in the actual DOM", () => {
         ? old.promise
         : Promise.resolve({ connected: true, slots: [] });
     await render(React.createElement(AgentCalls));
-    await change(field("Call type"), "accountability");
+    await chooseType("accountability");
     await change(field("Call reason"), "onboarding");
     await act(async () => {
       old.resolve({ connected: true, slots: [slot] });
     });
     expect(
       container.querySelector(
-        '[aria-label="Choose an available time"] button[aria-pressed]'
+        '[aria-label="Available appointment times"] button[aria-pressed]'
       )
     ).toBeNull();
     expect(button("Review my booking").disabled).toBe(true);
@@ -1073,7 +1094,8 @@ describe("own calendar booking in the actual DOM", () => {
     expect(container.textContent).not.toMatch(
       /OLD PRIVATE HOST|OLD PRIVATE APPOINTMENT/
     );
-    expect(field("Call host").value).toBe("");
+    expect(field("Call host").value).toBe("10");
+    expect(container.querySelector('option[value="9"]')).toBeNull();
     expect(mock.mutations).toEqual([]);
   });
   it("clears old times on an availability error and requires a fresh explicit selection", async () => {
@@ -1173,24 +1195,17 @@ describe("managed fixed appointment durations", () => {
         ],
       });
       await render(bookElement(context, 3));
-      expect(field("Call type")).toBeInstanceOf(HTMLSelectElement);
-      expect(field("Call type").value).toBe("support");
-      expect(
-        [...(field("Call type") as HTMLSelectElement).options].map(option => [
-          option.value,
-          option.textContent,
-        ])
-      ).toEqual(newBookingProfiles.map(([key, , label]) => [key, label]));
+      expectCallTypeCards();
       expect(
         container.querySelector(
           'input[type="time"], input[type="datetime-local"], input[type="number"]'
         )
       ).toBeNull();
       await change(field("Call host"), "9");
-      await change(field("Call type"), type);
+      await chooseType(type);
       await change(field("Required call reason"), "onboarding");
       await pickSlot();
-      await click("Confirm provider booking");
+      await finishStaffBooking();
       expect(mock.mutations[0]).toMatchObject({
         path: "staffCalls.book",
         input: {
@@ -1215,13 +1230,17 @@ describe("managed fixed appointment durations", () => {
     await change(field("Call host"), "9");
     await change(field("Required call reason"), "onboarding");
     await pickSlot();
-    expect(button("Confirm provider booking").disabled).toBe(false);
-    await change(field("Call type"), "accountability");
-    expect(button("Confirm provider booking").disabled).toBe(true);
-    expect(container.querySelector('button[aria-pressed="true"]')).toBeNull();
+    expect(button("Review booking").disabled).toBe(false);
+    await chooseType("accountability");
+    expect(button("Review booking").disabled).toBe(true);
+    expect(
+      container.querySelector(
+        '[aria-label="Available appointment times"] button[aria-pressed="true"]'
+      )
+    ).toBeNull();
     expect(mock.mutations).toEqual([]);
     await pickSlot();
-    await click("Confirm provider booking");
+    await finishStaffBooking();
     expect(mock.mutations[0].input.appointmentType).toBe("accountability");
   });
   it("keeps the legacy group payload free of appointmentType", async () => {
@@ -1232,7 +1251,7 @@ describe("managed fixed appointment durations", () => {
     await checkAgent(3);
     await checkAgent(4);
     await pickSlot();
-    await click("Confirm provider booking");
+    await finishStaffBooking();
     expect(mock.mutations[0].input).not.toHaveProperty("appointmentType");
     expect(
       mock.hooks.filter(item => item.path === "staffCalls.availability").at(-1)

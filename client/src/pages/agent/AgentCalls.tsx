@@ -29,6 +29,14 @@ import {
 export default function AgentCalls() {
   const { user, loading } = useAuth();
   if (loading) return <p role="status">Checking your appointments…</p>;
+  if (user?.role === "admin" || user?.role === "super_admin")
+    return (
+      <Notice title="Agent booking preview">
+        An active agent account is required to book for yourself. Agent View
+        does not sign you in as an agent. To book on behalf of an agent, switch
+        to admin view and open Staff Call Diaries.
+      </Notice>
+    );
   if (
     !user ||
     user.role !== "agent" ||
@@ -86,13 +94,28 @@ function OwnAppointments({ actorId }: { actorId: number }) {
         <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">
           Your appointments
         </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">My calls</h1>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
+          My support calls
+        </h1>
         <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
-          Your call appointments. Times are shown in {localZone()}. Only your
-          own appointments and explicitly shared recaps appear here.
+          {booking
+            ? "Book a support call with your host. Choose your call, find a time and review before confirming."
+            : "A space for your support calls and shared next steps."}{" "}
+          Times are shown in {localZone()}. Only your own appointments and
+          explicitly shared recaps appear here.
         </p>
       </header>
-      <Button onClick={() => setBooking(true)}>Book a call</Button>
+      {!booking && (
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-100 bg-emerald-50/60 p-5">
+          <div className="space-y-1">
+            <h2 className="font-semibold">Need a little support?</h2>
+            <p className="text-sm text-muted-foreground">
+              Book a support call at a time that works for you.
+            </p>
+          </div>
+          <Button onClick={() => setBooking(true)}>Book a call</Button>
+        </section>
+      )}
       {booking &&
         (hosts.isFetching ? (
           <p role="status">Checking booking hosts…</p>
@@ -101,6 +124,9 @@ function OwnAppointments({ actorId }: { actorId: number }) {
             <p>{hosts.error.message}</p>
             <Button variant="outline" onClick={() => void hosts.refetch()}>
               Retry booking hosts
+            </Button>
+            <Button variant="ghost" onClick={() => setBooking(false)}>
+              Back to my appointments
             </Button>
           </Notice>
         ) : (
@@ -115,8 +141,8 @@ function OwnAppointments({ actorId }: { actorId: number }) {
               )}
             {!hosts.data?.length && (
               <Notice title="Self-booking is not available yet">
-                You can still review your appointments below. Contact your host
-                for help.
+                Contact your host for help, or close booking to review your
+                existing appointments.
               </Notice>
             )}
             <SelfBookCall
@@ -127,95 +153,112 @@ function OwnAppointments({ actorId }: { actorId: number }) {
               hostRevision={hosts.revision}
               close={() => setBooking(false)}
               onBooked={() => {
+                setBooking(false);
                 void mine.refetch();
               }}
             />
           </>
         ))}
-      <section className={panel}>
-        <Field label={`Appointments from (${localZone()})`}>
-          <input
-            type="date"
-            className={`${control} max-w-sm`}
-            value={day}
-            onChange={event => {
-              setDay(event.target.value);
-              setCursor(undefined);
-            }}
-          />
-        </Field>
-        <p className="text-xs text-muted-foreground">
-          31 days from the selected date, including retained cancelled
-          appointments.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            disabled={!day}
-            onClick={() => {
-              setDay(shiftLocalDay(day, -31));
-              setCursor(undefined);
-            }}
-          >
-            Earlier appointments
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => {
-              setDay(localDay());
-              setCursor(undefined);
-            }}
-          >
-            From today
-          </Button>
-          <Button
-            variant="outline"
-            disabled={!day}
-            onClick={() => {
-              setDay(shiftLocalDay(day, 31));
-              setCursor(undefined);
-            }}
-          >
-            Later appointments
-          </Button>
-        </div>
-      </section>
-      <QueryState
-        query={{
-          ...mine,
-          isLoading: mine.isLoading || (!mine.error && !bound),
-        }}
-        empty={bound && !mine.data?.items.length}
-      >
-        <div className="grid gap-4 md:grid-cols-2">
-          {bound &&
-            mine.data?.items.map(call => (
-              <CallCard
-                key={call.id}
-                call={call}
-                reasons={[...STAFF_CALL_REASONS]}
-                showCount={false}
-                open={() => setCallId(call.id)}
+      {!booking && (
+        <section className="space-y-5" aria-label="Your existing appointments">
+          <div>
+            <h2 className="text-xl font-semibold">Your appointments</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Open a call to see its details, available scheduling options and
+              any recap shared with you.
+            </p>
+          </div>
+          <section className={panel}>
+            <Field label={`Appointments from (${localZone()})`}>
+              <input
+                type="date"
+                className={`${control} max-w-sm`}
+                value={day}
+                onChange={event => {
+                  setDay(event.target.value);
+                  setCursor(undefined);
+                }}
               />
-            ))}
-        </div>
-      </QueryState>
-      <div className="flex gap-3">
-        {cursor !== undefined && (
-          <Button variant="outline" onClick={() => setCursor(undefined)}>
-            First appointments page
-          </Button>
-        )}
-        {bound && !mine.error && mine.data?.nextCursor && (
-          <Button
-            variant="outline"
-            disabled={mine.isFetching}
-            onClick={() => setCursor(mine.data!.nextCursor!)}
+            </Field>
+            <p className="text-xs text-muted-foreground">
+              31 days from the selected date, including retained cancelled
+              appointments.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                disabled={!day}
+                onClick={() => {
+                  setDay(shiftLocalDay(day, -31));
+                  setCursor(undefined);
+                }}
+              >
+                Earlier appointments
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setDay(localDay());
+                  setCursor(undefined);
+                }}
+              >
+                From today
+              </Button>
+              <Button
+                variant="outline"
+                disabled={!day}
+                onClick={() => {
+                  setDay(shiftLocalDay(day, 31));
+                  setCursor(undefined);
+                }}
+              >
+                Later appointments
+              </Button>
+            </div>
+          </section>
+          <QueryState
+            query={{
+              ...mine,
+              isLoading: mine.isLoading || (!mine.error && !bound),
+            }}
           >
-            Next appointments page
-          </Button>
-        )}
-      </div>
+            {bound && !mine.data?.items.length && (
+              <Notice title="No matching call records">
+                No appointments in this date range. Try another date, or book a
+                support call when you need one.
+              </Notice>
+            )}
+            <div className="grid gap-4 md:grid-cols-2">
+              {bound &&
+                mine.data?.items.map(call => (
+                  <CallCard
+                    key={call.id}
+                    call={call}
+                    reasons={[...STAFF_CALL_REASONS]}
+                    showCount={false}
+                    open={() => setCallId(call.id)}
+                  />
+                ))}
+            </div>
+          </QueryState>
+          <div className="flex gap-3">
+            {cursor !== undefined && (
+              <Button variant="outline" onClick={() => setCursor(undefined)}>
+                First appointments page
+              </Button>
+            )}
+            {bound && !mine.error && mine.data?.nextCursor && (
+              <Button
+                variant="outline"
+                disabled={mine.isFetching}
+                onClick={() => setCursor(mine.data!.nextCursor!)}
+              >
+                Next appointments page
+              </Button>
+            )}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

@@ -1,0 +1,185 @@
+// @vitest-environment happy-dom
+import * as React from "react";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const state = vi.hoisted(() => ({
+  role: "agent",
+  agentView: false,
+  location: "/dashboard",
+  writes: vi.fn(),
+}));
+vi.mock("@/_core/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: {
+      id: 3,
+      name: "Example Agent",
+      role: state.role,
+      isActive: true,
+      portalStatus: "active",
+    },
+    logout: state.writes,
+  }),
+}));
+vi.mock("@/contexts/ViewModeContext", () => ({
+  useViewMode: () => ({
+    isAgentView: state.agentView,
+    setViewMode: state.writes,
+  }),
+}));
+vi.mock("@/components/GlobalSearch", () => ({ default: () => null }));
+vi.mock("@/components/TermsSigningBanner", () => ({
+  TermsSigningBanner: () => null,
+}));
+vi.mock("@/components/CompetitionsWidget", () => ({
+  CompetitionsWidget: () => null,
+}));
+vi.mock("@/pages/staff/StaffWorkspace", () => ({
+  useStaffAccess: () => ({ access: { instructor: false, engagement: false } }),
+}));
+vi.mock("wouter", async () => ({
+  Link: ({ href, children, ...props }: any) =>
+    React.createElement("a", { href, ...props }, children),
+  useLocation: () => [state.location, vi.fn()],
+}));
+vi.mock("@/lib/trpc", () => {
+  const node = (path = ""): any =>
+    new Proxy(
+      {},
+      {
+        get: (_target, key: string) => {
+          if (key === "useMutation")
+            return () => ({
+              mutate: state.writes,
+              mutateAsync: state.writes,
+              isPending: false,
+            });
+          if (key === "useQuery")
+            return () => ({
+              data: path.endsWith("unreadCount")
+                ? 0
+                : path === "crm.agentCrm.getMyProfile"
+                  ? { orbitEnabled: false }
+                  : path === "reimbursements.agentOutstandingSummary"
+                    ? {
+                        flightRequests: [],
+                        amendments: [],
+                        reimbursements: [],
+                        refunds: [],
+                        cancellations: [],
+                      }
+                    : [],
+              refetch: vi.fn(),
+              isError: false,
+              isLoading: false,
+            });
+          return node(path ? `${path}.${key}` : key);
+        },
+      }
+    );
+  return { trpc: node() };
+});
+import PortalLayout from "@/components/PortalLayout";
+import AgentDashboard from "@/pages/agent/AgentDashboard";
+let root: Root;
+let container: HTMLDivElement;
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubGlobal("React", React);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => {
+      throw new Error("No network in entry-point tests");
+    })
+  );
+  state.role = "agent";
+  state.agentView = false;
+  state.location = "/dashboard";
+  localStorage.clear();
+  sessionStorage.clear();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  expect(state.writes).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});
+async function render(node: React.ReactNode) {
+  await act(async () => root.render(node));
+}
+describe("discoverable support call entry points", () => {
+  it.each([
+    ["agent", false],
+    ["admin", true],
+    ["super_admin", true],
+  ] as const)(
+    "pins the call destination for %s with agent view=%s even when Communication was saved closed",
+    async (role, agentView) => {
+      state.role = role;
+      state.agentView = agentView;
+      localStorage.setItem(
+        `jlt-sidebar:3:${role}:${agentView ? "agent" : "admin"}:communication`,
+        "closed"
+      );
+      await render(
+        React.createElement(PortalLayout, {
+          children: React.createElement("main", null, "Agent page"),
+        })
+      );
+      const links = container.querySelectorAll<HTMLAnchorElement>(
+        'aside a[href="/my-calls"]'
+      );
+      expect(links).toHaveLength(1);
+      const aside = container.querySelector("aside")!;
+      const toggle = [...aside.querySelectorAll("button")].find(item =>
+        item.classList.contains("lg:flex")
+      )!;
+      if (aside.classList.contains("w-14"))
+        await act(async () => toggle.click());
+      expect(
+        container.querySelector('aside a[href="/my-calls"]')?.textContent
+      ).toContain("My Support Calls");
+      expect(
+        [...aside.querySelectorAll("button")].some(
+          item => item.textContent === "Support"
+        )
+      ).toBe(false);
+    }
+  );
+  it("adds a direct booking action near the agent dashboard greeting, not below the page", async () => {
+    await render(React.createElement(AgentDashboard));
+    const link = container.querySelector<HTMLAnchorElement>(
+      'a[href="/my-calls?book=1"]'
+    );
+    expect(link?.textContent).toContain("Book a support call");
+    expect(link?.closest("section")).toBe(container.querySelector("section"));
+    expect(link?.querySelector("button")).toBeNull();
+    expect(link?.getAttribute("href")).not.toContain("agentId");
+  });
+  it("adds the preview route without adding a public route or changing identity guards", () => {
+    const app = readFileSync(
+      resolve(process.cwd(), "client/src/App.tsx"),
+      "utf8"
+    );
+    const preview = app.slice(
+      app.indexOf("if (isAdminUser && isAgentView) {"),
+      app.indexOf("// Admin / Super Admin — default admin view")
+    );
+    expect(preview).toContain(
+      '<Route path="/my-calls" component={AgentCalls} />'
+    );
+    expect(
+      app.slice(
+        app.indexOf("if (!user) {"),
+        app.indexOf('if (user.role === "agent") {')
+      )
+    ).not.toContain('path="/my-calls"');
+  });
+});

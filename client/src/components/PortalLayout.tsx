@@ -418,6 +418,14 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
   // ── Agent nav ─────────────────────────────────────────────────────────────
   const agentNavGroups: NavGroup[] = [
     {
+      label: "Support",
+      icon: <CalendarDays size={16} />,
+      pinned: true,
+      items: [
+        { label: "My Support Calls", href: "/my-calls", icon: <CalendarDays size={16} /> },
+      ],
+    },
+    {
       label: "My Bookings",
       icon: <Home size={16} />,
       defaultOpen: true,
@@ -447,7 +455,6 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
       defaultOpen: true,
       items: [
         { label: "Messages", href: "/messages", icon: <MessageSquare size={16} /> },
-        ...(isAgent ? [{ label: "My Support Calls", href: "/my-calls", icon: <CalendarDays size={16} /> }] : []),
       ],
     },
     {
