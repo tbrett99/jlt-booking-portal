@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { STAFF_CALL_REASONS } from "@shared/staff-calls";
@@ -56,7 +56,7 @@ export default function SelfBookCall({
     CallInputs["selfBook"]["reasonKey"] | ""
   >("");
   const [agenda, setAgenda] = useState("");
-  const [review, setReview] = useState(false);
+  const [reviewedKey, setReviewedKey] = useState<string | null>(null);
   const book = trpc.staffCalls.selfBook.useMutation();
   const reconcile = trpc.staffCalls.selfReconcile.useMutation();
   const operation = useCallOperation<CallInputs["selfBook"]>(
@@ -74,16 +74,33 @@ export default function SelfBookCall({
     hosts.some(host => host.id === hostId) &&
     !!reason &&
     (reason !== "other" || agenda.trim().length >= 3) &&
+    agenda.length <= 1000 &&
     !!slot &&
     fixedDuration(slot, appointmentType) &&
     verified;
+  const selectionKey = JSON.stringify({
+    actorId,
+    hostId,
+    appointmentType,
+    day,
+    startAt: slot?.startAt,
+    endAt: slot?.endAt,
+    slotSelectionKey: slot?.selectionKey,
+    hostRevision,
+    reason,
+    agenda,
+  });
+  const review = valid && reviewedKey === selectionKey;
+  useEffect(() => {
+    if (!verified) setReviewedKey(null);
+  }, [verified]);
   const hostName =
     hosts.find(host => host.id === hostId)?.name ||
     (hosts.some(host => host.id === hostId) ? `Host #${hostId}` : undefined);
   function reset() {
     setSlot(null);
     setVerified(false);
-    setReview(false);
+    setReviewedKey(null);
   }
   return (
     <section className={bookingSurface} aria-label="Book my call">
@@ -112,7 +129,7 @@ export default function SelfBookCall({
           event.preventDefault();
           if (!valid || locked || !slot || !reason) return;
           if (!review) {
-            setReview(true);
+            setReviewedKey(selectionKey);
             return;
           }
           void operation.run({
@@ -176,12 +193,12 @@ export default function SelfBookCall({
                 day={day}
                 onDay={value => {
                   setDay(value);
-                  setReview(false);
+                  setReviewedKey(null);
                 }}
                 selected={slot}
                 onSelect={value => {
                   setSlot(value);
-                  setReview(false);
+                  setReviewedKey(null);
                 }}
                 onVerified={setVerified}
                 enabled={hosts.some(host => host.id === hostId)}
@@ -202,7 +219,7 @@ export default function SelfBookCall({
                     value={reason}
                     onChange={event => {
                       setReason(event.target.value as typeof reason);
-                      setReview(false);
+                      setReviewedKey(null);
                     }}
                   >
                     <option value="">Select a reason</option>
@@ -213,25 +230,31 @@ export default function SelfBookCall({
                     ))}
                   </select>
                 </Field>
-                <Field
-                  label={
-                    reason === "other"
-                      ? "Brief agenda (required for Other)"
-                      : "Brief agenda (optional)"
-                  }
-                >
+                <Field label="What would you like help with?">
                   <textarea
                     className={`${control} min-h-24 resize-y`}
+                    aria-label={
+                      reason === "other" ? "Explain Other reason" : undefined
+                    }
+                    aria-describedby="self-call-explanation-help"
                     maxLength={1000}
+                    minLength={reason === "other" ? 3 : undefined}
                     required={reason === "other"}
-                    placeholder="What would you like to talk through?"
                     value={agenda}
                     onChange={event => {
                       setAgenda(event.target.value);
-                      setReview(false);
+                      setReviewedKey(null);
                     }}
                   />
                 </Field>
+                <p
+                  id="self-call-explanation-help"
+                  className="text-xs leading-5 text-muted-foreground"
+                >
+                  {reason === "other"
+                    ? "Required for Other: at least 3 characters. Maximum 1,000 characters."
+                    : "Optional: add anything you’d like your host to know. Maximum 1,000 characters."}
+                </p>
               </div>
             </BookingStep>
           </div>

@@ -2064,6 +2064,7 @@ describe("final write and selection closure boundaries", () => {
         status: "accepted",
         start: s.toISOString(),
         end: e.toISOString(),
+        meetingUrl: `https://meet.example.test/known-${link.callId}`,
       },
     }));
     expect(await reconcileStaffCallsBatch({ limit: 2 })).toMatchObject({
@@ -2082,8 +2083,33 @@ describe("final write and selection closure boundaries", () => {
       new Date(0),
       new Date(0),
     ]);
-    expect(tables.staff_calls.map(c => c.version)).toEqual([1, 1, 1, 1]);
-    expect(tables.staff_call_history).toEqual([]);
+    expect(tables.staff_calls.map(c => c.version)).toEqual([1, 1, 2, 2]);
+    expect(tables.staff_calls.map(c => c.meetingUrl)).toEqual([
+      null,
+      null,
+      "https://meet.example.test/known-3",
+      "https://meet.example.test/known-4",
+    ]);
+    expect(tables.staff_call_history).toEqual([
+      expect.objectContaining({
+        callId: 3,
+        action: "provider.refreshed",
+        beforeState: expect.objectContaining({ meetingUrl: null, version: 1 }),
+        afterState: expect.objectContaining({
+          meetingUrl: "https://meet.example.test/known-3",
+          version: 2,
+        }),
+      }),
+      expect.objectContaining({
+        callId: 4,
+        action: "provider.refreshed",
+        beforeState: expect.objectContaining({ meetingUrl: null, version: 1 }),
+        afterState: expect.objectContaining({
+          meetingUrl: "https://meet.example.test/known-4",
+          version: 2,
+        }),
+      }),
+    ]);
   });
   it.each(["book", "cancel", "reschedule"] as const)(
     "fresh grant must still be valid immediately before actual %s POST after adapter preflight",
@@ -3814,6 +3840,12 @@ describe("server-derived attendee name normalization (real adapter, offline)", (
     { reasonKey: "business_review", title: "Business review" },
     { reasonKey: "welfare_check_in", title: "Welfare check-in" },
     { reasonKey: "training_follow_up", title: "Training follow-up" },
+    { reasonKey: "booking_support", title: "Booking or supplier help" },
+    { reasonKey: "orbit_help", title: "Orbit help" },
+    { reasonKey: "academy_help", title: "Academy or training help" },
+    { reasonKey: "membership_support", title: "Membership or account query" },
+    { reasonKey: "sales_marketing", title: "Sales & marketing" },
+    { reasonKey: "technical_support", title: "Portal or technical help" },
     { reasonKey: "other", title: "Other" },
   ] as const;
   const explanation = "PRIVATE explanation, not a calendar title";

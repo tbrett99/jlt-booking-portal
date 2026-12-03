@@ -6,6 +6,12 @@ export const STAFF_CALL_REASONS = [
   { key: "business_review", label: "Business review" },
   { key: "welfare_check_in", label: "Welfare check-in" },
   { key: "training_follow_up", label: "Training follow-up" },
+  { key: "booking_support", label: "Booking or supplier help" },
+  { key: "orbit_help", label: "Orbit help" },
+  { key: "academy_help", label: "Academy or training help" },
+  { key: "membership_support", label: "Membership or account query" },
+  { key: "sales_marketing", label: "Sales & marketing" },
+  { key: "technical_support", label: "Portal or technical help" },
   { key: "other", label: "Other" },
 ] as const;
 export const staffCallReason = z.enum([
@@ -14,6 +20,12 @@ export const staffCallReason = z.enum([
   "business_review",
   "welfare_check_in",
   "training_follow_up",
+  "booking_support",
+  "orbit_help",
+  "academy_help",
+  "membership_support",
+  "sales_marketing",
+  "technical_support",
   "other",
 ]);
 export const staffCallAppointmentType = z.enum([

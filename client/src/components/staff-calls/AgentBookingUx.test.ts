@@ -342,7 +342,7 @@ describe("agent booking workspace", () => {
     await render();
     await ready();
     await click("Review my booking");
-    await change(field("Brief agenda (optional)"), "Next steps please");
+    await change(field("What would you like help with?"), "Next steps please");
     expect(
       container.querySelector('[aria-label="Review my booking"]')
     ).toBeNull();
@@ -412,7 +412,7 @@ describe("agent booking workspace", () => {
           });
     await render();
     await ready();
-    await change(field("Brief agenda (optional)"), "PRIVATE AGENDA");
+    await change(field("What would you like help with?"), "PRIVATE AGENDA");
     await click("Review my booking");
     await click("Confirm my booking");
     expect(button("Close booking").disabled).toBe(true);

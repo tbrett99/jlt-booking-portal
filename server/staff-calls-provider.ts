@@ -888,7 +888,13 @@ function project(
     providerBookingId: value.id as number,
     providerHostUserId: ready.host.expectedCalUserId,
     meetingUrl:
-      safeMeetingUrl(value.location) ?? safeMeetingUrl(value.meetingUrl),
+      safeMeetingUrl(value.location) ??
+      safeMeetingUrl(value.meetingUrl) ??
+      // Cal documents metadata.videoCallUrl for booking events. Use it only
+      // when present in this verified authenticated booking, never a webhook.
+      safeMeetingUrl(
+        object(value.metadata) ? value.metadata.videoCallUrl : undefined
+      ),
     bookingUid: value.uid as string,
     ...(uid(value.rescheduledFromUid)
       ? { previousBookingUid: value.rescheduledFromUid }

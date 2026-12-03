@@ -360,14 +360,14 @@ describe("staff booking workspace UX", () => {
       await ready();
       if (changed === "explanation") {
         await change("Required call reason", "other");
-        await change("Explain Other reason", "Original reason");
+        await change("What would you like help with?", "Original reason");
       }
       await click("Review booking");
       expect(reviewVisible()).toBe(true);
       if (changed === "reason")
         await change("Required call reason", "onboarding");
       if (changed === "explanation")
-        await change("Explain Other reason", "Updated reason");
+        await change("What would you like help with?", "Updated reason");
       if (changed === "agent") await agent(4);
       if (changed === "host") await change("Call host", "10");
       if (changed === "type") await type("accountability");

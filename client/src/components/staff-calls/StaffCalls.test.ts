@@ -387,7 +387,10 @@ describe("real DOM provider booking guards", () => {
     expect(button("Review booking").disabled).toBe(true);
     await change(field("Required call reason"), "other");
     expect(button("Review booking").disabled).toBe(true);
-    await change(field("Explain Other reason"), "Discuss support needs");
+    await change(
+      field("What would you like help with?"),
+      "Discuss support needs"
+    );
     expect(button("Review booking").disabled).toBe(false);
     await finishStaffBooking();
     expect(mock.mutations[0]).toMatchObject({
@@ -930,7 +933,7 @@ describe("own calendar booking in the actual DOM", () => {
     expect(enabledPaths()).not.toContain("staffCalls.agents");
     expect(mock.mutations).toEqual([]);
     await change(
-      field("Brief agenda (optional)"),
+      field("What would you like help with?"),
       "Please review my next steps"
     );
     await finishSelfBooking();
@@ -1124,7 +1127,7 @@ describe("own calendar booking in the actual DOM", () => {
     mock.reject["staffCalls.selfBook"] = "Response lost";
     await render(React.createElement(AgentCalls));
     await change(
-      field("Brief agenda (optional)"),
+      field("What would you like help with?"),
       "PRIVATE AGENDA NEVER CACHE"
     );
     await finishSelfBooking();

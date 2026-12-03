@@ -77,6 +77,7 @@ export default function BookCall({
     hosts.some(host => host.id === hostId) &&
     !!reason &&
     (reason !== "other" || explanation.trim().length >= 3) &&
+    explanation.length <= 1000 &&
     (format === "one_to_one" ? selected.length === 1 : selected.length >= 2) &&
     !!slot &&
     (format === "group" || fixedDuration(slot, appointmentType)) &&
@@ -152,7 +153,7 @@ export default function BookCall({
           void operation.run({
             hostUserId: hostId,
             reasonKey: reason,
-            ...(reason === "other"
+            ...(explanation.trim()
               ? { reasonExplanation: explanation.trim() }
               : {}),
             format,
@@ -319,21 +320,31 @@ export default function BookCall({
                   ))}
                 </select>
               </Field>
-              {reason === "other" && (
-                <Field label="Explain Other reason">
-                  <textarea
-                    className={`${control} min-h-24`}
-                    required
-                    minLength={3}
-                    maxLength={1000}
-                    value={explanation}
-                    onChange={event => {
-                      setReviewedKey(null);
-                      setExplanation(event.target.value);
-                    }}
-                  />
-                </Field>
-              )}
+              <Field label="What would you like help with?">
+                <textarea
+                  className={`${control} min-h-24 resize-y`}
+                  aria-label={
+                    reason === "other" ? "Explain Other reason" : undefined
+                  }
+                  aria-describedby="staff-call-explanation-help"
+                  required={reason === "other"}
+                  minLength={reason === "other" ? 3 : undefined}
+                  maxLength={1000}
+                  value={explanation}
+                  onChange={event => {
+                    setReviewedKey(null);
+                    setExplanation(event.target.value);
+                  }}
+                />
+              </Field>
+              <p
+                id="staff-call-explanation-help"
+                className="text-xs leading-5 text-muted-foreground"
+              >
+                {reason === "other"
+                  ? "Required for Other: at least 3 characters. Maximum 1,000 characters."
+                  : "Optional: add anything you’d like your host to know. Maximum 1,000 characters."}
+              </p>
             </BookingStep>
           </div>
           <aside className="min-w-0 border-t bg-muted/30 p-5 @[64rem]:border-l @[64rem]:border-t-0">
@@ -368,7 +379,7 @@ export default function BookCall({
                     <dd className="mt-1 font-medium text-emerald-950">
                       {reasonName}
                     </dd>
-                    {reason === "other" && (
+                    {explanation.trim() && (
                       <dd className="mt-2 whitespace-pre-wrap break-words text-emerald-900">
                         {explanation.trim()}
                       </dd>

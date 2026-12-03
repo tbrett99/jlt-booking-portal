@@ -149,11 +149,11 @@ export function MeetingLink({ url }: { url?: string | null }) {
       target="_blank"
       rel="noopener noreferrer"
     >
-      Open meeting securely
+      Join call
     </a>
   ) : (
     <p className="text-sm text-muted-foreground">
-      No verified HTTPS meeting link recorded.
+      No joining link is available for this call.
     </p>
   );
 }

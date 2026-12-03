@@ -3038,7 +3038,8 @@ async function refreshKnownStaffCall(
       call.status !== after.status ||
       call.startAt.getTime() !== after.startAt.getTime() ||
       call.endAt.getTime() !== after.endAt.getTime() ||
-      call.providerBookingUid !== after.providerBookingUid;
+      call.providerBookingUid !== after.providerBookingUid ||
+      call.meetingUrl !== after.meetingUrl;
     if (changed) {
       await tx
         .update(staffCalls)
@@ -3306,7 +3307,8 @@ async function refreshKnownStaffCallWithinTransaction(
       call.status !== after.status ||
       call.startAt.getTime() !== after.startAt.getTime() ||
       call.endAt.getTime() !== after.endAt.getTime() ||
-      call.providerBookingUid !== after.providerBookingUid
+      call.providerBookingUid !== after.providerBookingUid ||
+      call.meetingUrl !== after.meetingUrl
     ) {
       await tx
         .update(staffCalls)

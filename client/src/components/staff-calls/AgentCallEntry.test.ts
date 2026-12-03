@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
   agentView: false,
   location: "/dashboard",
   writes: vi.fn(),
+  navigate: vi.fn(),
+  reads: [] as string[],
 }));
 vi.mock("@/_core/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -41,8 +43,19 @@ vi.mock("@/pages/staff/StaffWorkspace", () => ({
 }));
 vi.mock("wouter", async () => ({
   Link: ({ href, children, ...props }: any) =>
-    React.createElement("a", { href, ...props }, children),
-  useLocation: () => [state.location, vi.fn()],
+    React.createElement(
+      "a",
+      {
+        href,
+        ...props,
+        onClick: (event: React.MouseEvent) => {
+          event.preventDefault();
+          state.navigate(href);
+        },
+      },
+      children
+    ),
+  useLocation: () => [state.location, state.navigate],
 }));
 vi.mock("@/lib/trpc", () => {
   const node = (path = ""): any =>
@@ -57,24 +70,27 @@ vi.mock("@/lib/trpc", () => {
               isPending: false,
             });
           if (key === "useQuery")
-            return () => ({
-              data: path.endsWith("unreadCount")
-                ? 0
-                : path === "crm.agentCrm.getMyProfile"
-                  ? { orbitEnabled: false }
-                  : path === "reimbursements.agentOutstandingSummary"
-                    ? {
-                        flightRequests: [],
-                        amendments: [],
-                        reimbursements: [],
-                        refunds: [],
-                        cancellations: [],
-                      }
-                    : [],
-              refetch: vi.fn(),
-              isError: false,
-              isLoading: false,
-            });
+            return () => {
+              state.reads.push(path);
+              return {
+                data: path.endsWith("unreadCount")
+                  ? 0
+                  : path === "crm.agentCrm.getMyProfile"
+                    ? { orbitEnabled: false }
+                    : path === "reimbursements.agentOutstandingSummary"
+                      ? {
+                          flightRequests: [],
+                          amendments: [],
+                          reimbursements: [],
+                          refunds: [],
+                          cancellations: [],
+                        }
+                      : [],
+                refetch: vi.fn(),
+                isError: false,
+                isLoading: false,
+              };
+            };
           return node(path ? `${path}.${key}` : key);
         },
       }
@@ -98,6 +114,7 @@ beforeEach(() => {
   state.role = "agent";
   state.agentView = false;
   state.location = "/dashboard";
+  state.reads = [];
   localStorage.clear();
   sessionStorage.clear();
   container = document.createElement("div");
@@ -158,20 +175,38 @@ describe("discoverable support call entry points", () => {
     ["admin", true],
     ["super_admin", true],
   ] as const)(
-    "temporarily hides the dashboard call-booking action for %s with agent view=%s",
+    "restores the intentional dashboard call-booking entry for %s with agent view=%s without booking while closed",
     async (role, agentView) => {
       state.role = role;
       state.agentView = agentView;
       await render(React.createElement(AgentDashboard));
-      expect(container.querySelector('a[href="/my-calls?book=1"]')).toBeNull();
-      expect(container.textContent).not.toContain("Book a support call");
       const header = container.querySelector("section")!;
+      const entry = header.querySelector<HTMLAnchorElement>(
+        'a[href="/my-calls?book=1"]'
+      );
+      expect(entry?.textContent).toContain("Book a support call");
+      expect(
+        container.querySelectorAll('a[href="/my-calls?book=1"]')
+      ).toHaveLength(1);
+      expect(entry?.className).toContain("bg-emerald-700");
+      expect(container.querySelector("form")).toBeNull();
+      expect(state.reads.some(path => path.startsWith("staffCalls."))).toBe(
+        false
+      );
+      expect(state.navigate).not.toHaveBeenCalled();
       expect(
         header.querySelector('a[href="/messages"]')?.textContent
       ).toContain("Message support");
       expect(
         header.querySelector('a[href="/my-bookings"]')?.textContent
       ).toContain("My bookings");
+      await act(async () => entry!.click());
+      expect(state.navigate).toHaveBeenCalledTimes(1);
+      expect(state.navigate).toHaveBeenCalledWith("/my-calls?book=1");
+      expect(state.reads.some(path => path.startsWith("staffCalls."))).toBe(
+        false
+      );
+      expect(state.writes).not.toHaveBeenCalled();
     }
   );
   it("adds the preview route without adding a public route or changing identity guards", () => {
