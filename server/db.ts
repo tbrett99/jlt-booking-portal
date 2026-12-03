@@ -35,6 +35,7 @@ import { appendStaffWorkEvent, appendRawStaffWorkEvent, withWorkTransaction, loc
 import { assertAgentNotMerged, getArchivedAgentMergeIds } from "./agent-merge-identity";
 import { assertNewAdminTaskAssignee } from "./admin-task-identity";
 import { writableAgentUser } from "./agent-merge-user-write";
+import { assertCalendarNonHoliday, calendarWriteId } from "./calendar-leave-policy";
 import type { OrbitFinancialSnapshotPayload } from "./orbit-financial-snapshot";
 import { assertBookingReferencesAvailable, normaliseBookingReference, withBookingReferenceLock } from "./booking-reference-guard";
 import {
@@ -2424,6 +2425,13 @@ export async function mergeBookings(sourceId: number, targetId: number) {
 
 // ─── Calendar Events ─────────────────────────────────────────────────────────
 
+export async function getCalendarEventById(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("DB unavailable");
+  const [event] = await db.select().from(calendarEvents).where(eq(calendarEvents.id, id)).limit(1);
+  return event;
+}
+
 export async function getCalendarEvents(from: Date, to: Date) {
   const db = await getDb();
   if (!db) return [];
@@ -2496,6 +2504,7 @@ export async function createCalendarEvent(data: {
   duration?: number | null;
   registrationEnabled?: boolean;
 }) {
+  assertCalendarNonHoliday(data.type);
   const db = await getDb();
   if (!db) throw new Error("DB unavailable");
   const [result] = await db.insert(calendarEvents).values({
@@ -2540,9 +2549,21 @@ export async function updateCalendarEvent(
     registrationEnabled: boolean;
   }>
 ) {
+  calendarWriteId.parse(id);
+  assertCalendarNonHoliday(data.type);
   const db = await getDb();
   if (!db) throw new Error("DB unavailable");
-  await db.update(calendarEvents).set(data as any).where(eq(calendarEvents.id, id));
+  // Recheck the stored type atomically: a legacy row cannot be edited or
+  // converted even if its type changed after the router's initial read.
+  const [result] = await db.update(calendarEvents).set(data as any).where(and(
+    eq(calendarEvents.id, id),
+    not(eq(calendarEvents.type, "holiday"))
+  ));
+  if (Number(result.affectedRows) === 0) {
+    const current = await getCalendarEventById(id);
+    if (!current) throw new TRPCError({ code: "NOT_FOUND", message: "Event not found" });
+    assertCalendarNonHoliday(current.type);
+  }
 }
 
 // Returns tasks whose dueDate is tomorrow and reminderSentAt is null
@@ -2580,10 +2601,20 @@ export async function markCalendarReminderSent(id: number) {
   await db.update(calendarEvents).set({ reminderSentAt: new Date() }).where(eq(calendarEvents.id, id));
 }
 
-export async function deleteCalendarEvent(id: number) {
+export async function deleteCalendarEvent(id: number, options?: { allowLegacyHoliday: true }) {
+  calendarWriteId.parse(id);
   const db = await getDb();
   if (!db) throw new Error("DB unavailable");
-  await db.delete(calendarEvents).where(eq(calendarEvents.id, id));
+  // Only calendar.delete supplies this opt-in after fresh Max authorization.
+  // Default deletion (including cancelAndNotify) must never delete a holiday.
+  const [result] = await db.delete(calendarEvents).where(and(
+    eq(calendarEvents.id, id),
+    options?.allowLegacyHoliday === true
+      ? eq(calendarEvents.type, "holiday")
+      : not(eq(calendarEvents.type, "holiday"))
+  ));
+  if (Number(result.affectedRows) !== 1)
+    throw new TRPCError({ code: "CONFLICT", message: "Calendar item changed or was removed. Reload before trying again." });
 }
 
 // ─── Agent Calendar Events ───────────────────────────────────────────────────

@@ -111,6 +111,8 @@ export function useApprovedHolidays({
     }));
   return {
     items,
+    // Only the freshly verified, actor-owned context can reveal approval actions.
+    canApprove: authority.context?.canApprove === true,
     truncated: data?.truncated ?? false,
     loading:
       enabled &&

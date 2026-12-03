@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useSearch } from "wouter";
 import { Button } from "@/components/ui/button";
 import { trpc } from "@/lib/trpc";
 import { useOwnedCallQuery } from "@/components/staff-calls/useOwnedCallQuery";
@@ -78,6 +79,8 @@ function readDraft(actorId: number): Draft {
 
 export default function StaffHolidays() {
   const authority = useHolidayAuthority();
+  const search = useSearch();
+  const requestMode = new URLSearchParams(search).get("request") === "1";
   useEffect(() => {
     if (authority.error) clearHolidayDraftsExcept(null);
   }, [authority.error]);
@@ -106,8 +109,9 @@ export default function StaffHolidays() {
     );
   return (
     <HolidayWorkspace
-      key={`${authority.context.actorId}:${authority.context.canApprove}`}
+      key={`${authority.context.actorId}:${authority.context.canApprove}:${requestMode}`}
       context={authority.context}
+      requestMode={requestMode}
       checkAuthority={() => void authority.refetch()}
     />
   );
@@ -115,14 +119,16 @@ export default function StaffHolidays() {
 
 function HolidayWorkspace({
   context,
+  requestMode,
   checkAuthority,
 }: {
   context: HolidayContext;
+  requestMode: boolean;
   checkAuthority: () => void;
 }) {
   const utils = trpc.useUtils();
   const [selection, setSelection] = useState<"mine" | "pending" | "all">(
-    context.canApprove ? "pending" : "mine"
+    context.canApprove && !requestMode ? "pending" : "mine"
   );
   const [cursor, setCursor] = useState<number | undefined>();
   const listInput = {
@@ -150,15 +156,18 @@ function HolidayWorkspace({
         <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">
           Staff leave
         </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">Holidays</h1>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
+          {requestMode ? "Request leave" : "Holidays"}
+        </h1>
         <p className="mt-2 text-sm text-muted-foreground">
           Request full-day leave and track Max Kelly’s decision in the Portal.
         </p>
       </header>
       <HolidayHelp />
-      {!context.canApprove && (
+      {(!context.canApprove || requestMode) && (
         <NewRequest
           actorId={context.actorId}
+          focusOnOpen={requestMode}
           saved={() => void list.refetch()}
           checkAuthority={checkAuthority}
         />
@@ -241,7 +250,7 @@ function HolidayWorkspace({
           )}
         </div>
       </section>
-      {context.canApprove && (
+      {context.canApprove && !requestMode && (
         <NewRequest
           actorId={context.actorId}
           saved={() => void list.refetch()}
@@ -254,10 +263,12 @@ function HolidayWorkspace({
 
 function NewRequest({
   actorId,
+  focusOnOpen = false,
   saved,
   checkAuthority,
 }: {
   actorId: number;
+  focusOnOpen?: boolean;
   saved: () => void;
   checkAuthority: () => void;
 }) {
@@ -267,6 +278,18 @@ function NewRequest({
   const create = trpc.staffHolidays.create.useMutation({ retry: false });
   const inFlight = useRef(false);
   const alive = useRef(true);
+  const formSection = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!focusOnOpen) return;
+    const section = formSection.current;
+    section?.scrollIntoView?.({ block: "start" });
+    const input = section?.querySelector<HTMLInputElement>(
+      "input:not(:disabled)"
+    );
+    if (input && !input.closest("fieldset")?.disabled)
+      input.focus({ preventScroll: true });
+    else section?.focus({ preventScroll: true });
+  }, [focusOnOpen]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -322,7 +345,7 @@ function NewRequest({
       }
       setDraft(emptyDraft);
       setMessage(
-        `Dates saved. Awaiting Max’s approval. ${notificationText(result.notificationStatus)}`
+        `Dates saved. Awaiting Max’s approval. Once approved, leave appears on the team calendar automatically; do not add it manually. ${notificationText(result.notificationStatus)}`
       );
       saved();
     } catch (failure) {
@@ -361,8 +384,16 @@ function NewRequest({
     }
   }
   return (
-    <section className={holidayPanel}>
-      <h2 className="text-lg font-semibold">New request</h2>
+    <section
+      id="request-leave"
+      ref={formSection}
+      tabIndex={-1}
+      aria-labelledby="request-leave-title"
+      className={`${holidayPanel} scroll-mt-6`}
+    >
+      <h2 id="request-leave-title" className="text-lg font-semibold">
+        Request leave
+      </h2>
       <form
         noValidate
         onSubmit={event => {
@@ -443,7 +474,7 @@ function NewRequest({
             ? "Saving request…"
             : draft.payload
               ? "Retry this request"
-              : "Send to Max for approval"}
+              : "Request leave"}
         </Button>
       </form>
     </section>

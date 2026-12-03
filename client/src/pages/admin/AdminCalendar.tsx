@@ -28,6 +28,7 @@ import { expandCalendarOccurrences } from "@shared/calendar-occurrences";
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 type EventType = "holiday" | "event" | "task" | "rota";
+type EditableEventType = Exclude<EventType, "holiday">;
 type RecurrenceRule = "none" | "daily" | "weekly" | "monthly" | "yearly";
 
 type EventCategory = "training" | "webinar" | "supplier_event";
@@ -93,6 +94,12 @@ const RECURRENCE_LABELS: Record<RecurrenceRule, string> = {
   yearly:  "Yearly",
 };
 
+function calendarEventTitle(event: CalEvent) {
+  return event.type === "holiday" && event.id > 0
+    ? `${event.title} · Legacy`
+    : event.title;
+}
+
 function toLocalDateString(d: Date) {
   return format(d, "yyyy-MM-dd");
 }
@@ -121,7 +128,9 @@ function EventFormDialog({ open, onClose, event, defaultDate, adminUsers, onSave
   const today = defaultDate ?? new Date();
   const [title, setTitle] = useState(event?.title ?? "");
   const [description, setDescription] = useState(event?.description ?? "");
-  const [type, setType] = useState<EventType>((event?.type as EventType) ?? "event");
+  const [type, setType] = useState<EditableEventType>(
+    event?.type && event.type !== "holiday" ? event.type : "event"
+  );
   const [allDay, setAllDay] = useState(event?.allDay ?? true);
   const [startDate, setStartDate] = useState(
     event ? toLocalDateString(new Date(event.startDate)) : toLocalDateString(today)
@@ -160,7 +169,7 @@ function EventFormDialog({ open, onClose, event, defaultDate, adminUsers, onSave
   const isLoading = createMutation.isPending || updateMutation.isPending;
 
   function handleSubmit() {
-    if (event && event.id <= 0) return;
+    if (event && (event.id <= 0 || event.type === "holiday")) return;
     if (!title.trim()) return;
     let start: Date;
     let end: Date;
@@ -204,6 +213,9 @@ function EventFormDialog({ open, onClose, event, defaultDate, adminUsers, onSave
 
   const assigneeName = adminUsers.find(u => u.id === assigneeId)?.name ?? "Unassigned";
 
+  // Leave is created and changed only through the request/approval workflow.
+  if (event?.type === "holiday") return null;
+
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
@@ -220,10 +232,14 @@ function EventFormDialog({ open, onClose, event, defaultDate, adminUsers, onSave
           {/* Type */}
           <div>
             <Label>Type</Label>
-            <Select value={type} onValueChange={v => setType(v as EventType)}>
+            <Select
+              value={type}
+              onValueChange={v => {
+                if (v === "event" || v === "task" || v === "rota") setType(v);
+              }}
+            >
               <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="holiday">Holiday / Leave</SelectItem>
                 <SelectItem value="event">Company Event</SelectItem>
                 <SelectItem value="task">Task</SelectItem>
                 <SelectItem value="rota">Rota</SelectItem>
@@ -263,9 +279,9 @@ function EventFormDialog({ open, onClose, event, defaultDate, adminUsers, onSave
           )}
 
           {/* Assignee */}
-          {(type === "holiday" || type === "task" || type === "rota") && (
+          {(type === "task" || type === "rota") && (
             <div>
-              <Label>{type === "holiday" ? "Who is off?" : type === "rota" ? "Who is working?" : "Assigned to"}</Label>
+              <Label>{type === "rota" ? "Who is working?" : "Assigned to"}</Label>
               <Popover open={assigneeOpen} onOpenChange={setAssigneeOpen}>
                 <PopoverTrigger asChild>
                   <Button variant="outline" role="combobox" className="w-full mt-1 justify-between">
@@ -403,10 +419,11 @@ interface EventDetailProps {
   onDelete: () => void;
   onCancelAndNotify?: () => void;
   isCancelling?: boolean;
+  canRemoveLegacy: boolean;
   onClose: () => void;
 }
 
-function EventDetail({ event, onEdit, onDelete, onCancelAndNotify, isCancelling, onClose }: EventDetailProps) {
+function EventDetail({ event, onEdit, onDelete, onCancelAndNotify, isCancelling, canRemoveLegacy, onClose }: EventDetailProps) {
   const colors = TYPE_COLORS[event.type];
   const start = event.occurrenceStart;
   const end   = event.occurrenceEnd;
@@ -418,7 +435,7 @@ function EventDetail({ event, onEdit, onDelete, onCancelAndNotify, isCancelling,
     <div className="p-4 space-y-3 min-w-[280px]">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="font-semibold text-sm">{event.title}</p>
+          <p className="font-semibold text-sm">{calendarEventTitle(event)}</p>
           <div className="flex items-center gap-1 mt-1 flex-wrap">
             <Badge className={`text-xs ${colors.badge}`}>{TYPE_LABELS[event.type]}</Badge>
             {event.agentFacing && (
@@ -473,7 +490,24 @@ function EventDetail({ event, onEdit, onDelete, onCancelAndNotify, isCancelling,
           <p className="italic">No RSVPs yet</p>
         )}
       </div>
-      {event.id < 0 ? <ApprovedHolidayLink requestId={-event.id} /> : (
+      {event.id < 0 ? <ApprovedHolidayLink requestId={-event.id} /> : event.type === "holiday" ? (
+        <div className="space-y-2">
+          <p className="text-xs text-muted-foreground">
+            Legacy calendar entry, not an approved leave request. Request leave
+            for approval; approved leave appears automatically.
+          </p>
+          {canRemoveLegacy && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={onDelete}
+              className="gap-1 text-destructive hover:text-destructive"
+            >
+              <Trash2 size={12} />Remove legacy entry
+            </Button>
+          )}
+        </div>
+      ) : (
       <div className="flex flex-col gap-2 pt-1">
         <div className="flex gap-2">
           <Button size="sm" variant="outline" onClick={onEdit} className="flex-1 gap-1"><Pencil size={12} />Edit</Button>
@@ -537,7 +571,10 @@ export default function AdminCalendar() {
 
   const { data: adminUsers = [] } = trpc.users.listAdmins.useQuery();
 
-  const deleteMutation = trpc.calendar.delete.useMutation({ onSuccess: () => { refetch(); setSelectedEvent(null); } });
+  const deleteMutation = trpc.calendar.delete.useMutation({
+    onSuccess: () => { refetch(); setSelectedEvent(null); },
+    onError: (err) => toast.error(err.message || "Failed to delete event."),
+  });
   const cancelAndNotifyMutation = trpc.calendar.cancelAndNotify.useMutation({
     onSuccess: (res) => {
       toast.success(`Event cancelled. ${res.notified} agent${res.notified !== 1 ? 's' : ''} notified.`);
@@ -565,21 +602,21 @@ export default function AdminCalendar() {
     setFormOpen(true);
   }
   function openEdit(ev: CalEventOccurrence) {
-    if (ev.id <= 0) return;
+    if (ev.id <= 0 || ev.type === "holiday") return;
     // Edit the base event (not the occurrence)
     setEditingEvent(ev as CalEvent);
     setSelectedEvent(null);
     setFormOpen(true);
   }
   function handleDelete(ev: CalEventOccurrence) {
-    if (ev.id <= 0) return;
-    if (confirm(`Delete "${ev.title}"?${ev.isRecurring ? "\n\nThis will delete all occurrences of this recurring event." : ""}`)) {
+    if (ev.id <= 0 || (ev.type === "holiday" && !approvedHolidays.canApprove)) return;
+    if (confirm(`Delete "${calendarEventTitle(ev)}"?${ev.isRecurring ? "\n\nThis will delete all occurrences of this recurring event." : ""}`)) {
       deleteMutation.mutate({ id: ev.id });
     }
   }
   function handleCancelAndNotify(ev: CalEventOccurrence) {
-    if (ev.id <= 0) return;
-    if (confirm(`Cancel "${ev.title}" and send a cancellation email to all active agents?`)) {
+    if (ev.id <= 0 || ev.type === "holiday") return;
+    if (confirm(`Cancel "${calendarEventTitle(ev)}" and send a cancellation email to all active agents?`)) {
       cancelAndNotifyMutation.mutate({ id: ev.id });
     }
   }
@@ -622,10 +659,30 @@ export default function AdminCalendar() {
           <h1 className="text-2xl font-bold text-[#414141]">Team Calendar</h1>
           <p className="text-sm text-muted-foreground">Holidays, events and tasks for the admin team</p>
         </div>
-        <Link href="/admin/staff-holidays" className="text-sm font-semibold text-emerald-800 underline">Holidays · requests & approvals</Link>
-        <Button onClick={() => openCreate()} style={{ background: "#02E6D2", color: "#414141" }} className="gap-2">
-          <Plus size={16} /> New Event
-        </Button>
+        <div
+          role="toolbar"
+          aria-label="Calendar actions"
+          className="flex flex-wrap items-center gap-2"
+        >
+          <Button
+            asChild
+            size="sm"
+            style={{ background: "#02E6D2", color: "#414141" }}
+            className="gap-2"
+          >
+            <Link href="/admin/staff-holidays?request=1#request-leave">
+              <CalendarDays size={16} />Request leave
+            </Link>
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => openCreate()} className="gap-2">
+            <Plus size={16} />New event
+          </Button>
+          {approvedHolidays.canApprove && (
+            <Button asChild variant="ghost" size="sm">
+              <Link href="/admin/staff-holidays">Manage leave</Link>
+            </Button>
+          )}
+        </div>
       </div>
       <HolidayProjectionState query={approvedHolidays} />
 
@@ -635,7 +692,7 @@ export default function AdminCalendar() {
           <span className="text-sm font-medium text-[#414141]">Away today:</span>
           {todayAway.map((ev, i) => (
             <Badge key={`${ev.id}-${i}`} className="bg-[#FFC3BC] text-[#414141] text-xs">
-              {ev.assigneeName ?? ev.title}
+              {ev.assigneeName ?? ev.title}{ev.id > 0 ? " · Legacy" : ""}
             </Badge>
           ))}
         </div>
@@ -647,7 +704,7 @@ export default function AdminCalendar() {
           <span className="text-sm font-medium text-amber-800 flex items-center gap-1"><Clock size={14} /> Due soon:</span>
           {tasksDueSoon.map((ev, i) => (
             <Badge key={`${ev.id}-${i}`} className="bg-amber-200 text-amber-900 text-xs">
-              {ev.title}
+              {calendarEventTitle(ev)}
               {ev.dueDate && ` — ${format(new Date(ev.dueDate), "d MMM")}`}
             </Badge>
           ))}
@@ -738,7 +795,8 @@ export default function AdminCalendar() {
               event={selectedEvent}
               onEdit={() => openEdit(selectedEvent)}
               onDelete={() => handleDelete(selectedEvent)}
-              onCancelAndNotify={selectedEvent.id > 0 && selectedEvent.agentFacing ? () => handleCancelAndNotify(selectedEvent) : undefined}
+              canRemoveLegacy={approvedHolidays.canApprove}
+              onCancelAndNotify={selectedEvent.id > 0 && selectedEvent.type !== "holiday" && selectedEvent.agentFacing ? () => handleCancelAndNotify(selectedEvent) : undefined}
               isCancelling={cancelAndNotifyMutation.isPending}
               onClose={() => setSelectedEvent(null)}
             />
@@ -799,7 +857,7 @@ function OverflowEventsPopover({ events, onEventClick }: { events: CalEventOccur
             >
               {ev.assigneeName && ev.type === "holiday" ? `${ev.assigneeName.split(" ")[0]}: ` : ""}
               {ev.assigneeName && ev.type === "rota" ? `${ev.assigneeName.split(" ")[0]}: ` : ""}
-              {ev.title}
+              {calendarEventTitle(ev)}
             </div>
           );
         })}
@@ -850,7 +908,7 @@ function MonthView({ currentDate, eventsOnDay, onDayClick, onEventClick, selecte
                       {ev.dueDate && ev.type === "task" && <Clock size={9} className="shrink-0 opacity-70" />}
                       <span className="truncate">
                         {ev.assigneeName && ev.type === "holiday" ? `${ev.assigneeName.split(" ")[0]}: ` : ""}
-                        {ev.title}
+                        {calendarEventTitle(ev)}
                       </span>
                     </div>
                   );
@@ -915,7 +973,7 @@ function WeekView({ currentDate, eventsOnDay, onDayClick, onEventClick, selected
                     {ev.dueDate && ev.type === "task" && <Clock size={9} className="shrink-0 opacity-70" />}
                     <span className="truncate">
                       {ev.assigneeName && ev.type === "holiday" ? `${ev.assigneeName.split(" ")[0]}: ` : ""}
-                      {ev.title}
+                      {calendarEventTitle(ev)}
                     </span>
                   </div>
                 );
@@ -955,7 +1013,7 @@ function AgendaView({ from, to, events, onEventClick, selectedEvent, onEditEvent
       <div className="border rounded-xl p-12 text-center text-muted-foreground">
         <CalendarDays size={40} className="mx-auto mb-3 opacity-30" />
         <p className="font-medium">No events in this period</p>
-        <p className="text-sm mt-1">Click "New Event" to add one</p>
+        <p className="text-sm mt-1">Use “New event” for events or “Request leave” for time off</p>
       </div>
     );
   }
@@ -985,7 +1043,7 @@ function AgendaView({ from, to, events, onEventClick, selectedEvent, onEditEvent
                     <div className="flex-1 min-w-0">
                       <p className={`text-sm font-semibold truncate flex items-center gap-1 ${colors.text}`}>
                         {ev.isRecurring && <RefreshCw size={11} className="shrink-0 opacity-70" />}
-                        {ev.title}
+                        {calendarEventTitle(ev)}
                       </p>
                       {ev.assigneeName && (
                         <p className={`text-xs flex items-center gap-1 ${colors.text} opacity-80`}>

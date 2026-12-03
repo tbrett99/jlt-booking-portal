@@ -17,7 +17,7 @@ export const holidayPanel =
   "space-y-4 rounded-xl border bg-card p-5 text-card-foreground";
 export const draftPrefix = "jlt-staff-holiday-draft:";
 export const leaveHelp =
-  "Approved leave does not automatically block Cal.com / Google Calendar. Add an out-of-office block there; existing appointments are unchanged.";
+  "Once approved, leave appears on the team calendar automatically. Do not add leave through New event. Cal.com / Google Calendar still needs a separate out-of-office block; existing appointments are unchanged.";
 
 export function clearHolidayDraftsExcept(actorId: number | null) {
   try {

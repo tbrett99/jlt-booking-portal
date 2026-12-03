@@ -114,6 +114,7 @@ import {
   mergeBookings,
   deleteReimbursementDoc,
   getCalendarEvents,
+  getCalendarEventById,
   createCalendarEvent,
   updateCalendarEvent,
   getTasksDueForReminder,
@@ -188,6 +189,7 @@ import { libraryRouter } from "./library-router";
 import { staffHandbookRouter } from "./staff-handbook-router";
 import { staffCallsRouter } from "./staff-calls-router";
 import { staffHolidaysRouter } from "./staff-holidays-router";
+import { assertCalendarNonHoliday, calendarWriteId, requireLegacyHolidayCleanup } from "./calendar-leave-policy";
 import { managementHqRouter } from "./management-hq-router";
 import { agentSupportRouter } from "./agent-support-router";
 import { membershipPaymentsRouter } from "./membership-payment-issues-router";
@@ -4757,7 +4759,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           startDate: z.date(),
           endDate: z.date(),
           allDay: z.boolean().default(true),
-          assigneeId: z.number().nullable().optional(),
+          assigneeId: calendarWriteId.nullable().optional(),
           recurrenceRule: z.enum(["none", "daily", "weekly", "monthly", "yearly"]).default("none"),
           recurrenceEndDate: z.date().nullable().optional(),
           dueDate: z.date().nullable().optional(),
@@ -4770,6 +4772,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         })
       )
       .mutation(async ({ input, ctx }) => {
+        assertCalendarNonHoliday(input.type);
         const event = await createCalendarEvent({ ...input, createdById: ctx.user.id });
         // Auto-create a community post when the event is agent-facing
         if (input.agentFacing && input.type === "event") {
@@ -4807,14 +4810,14 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     update: adminProcedure
       .input(
         z.object({
-          id: z.number(),
+          id: calendarWriteId,
           title: z.string().min(1).optional(),
           description: z.string().nullable().optional(),
           type: z.enum(["holiday", "event", "task", "rota"]).optional(),
           startDate: z.date().optional(),
           endDate: z.date().optional(),
           allDay: z.boolean().optional(),
-          assigneeId: z.number().nullable().optional(),
+          assigneeId: calendarWriteId.nullable().optional(),
           recurrenceRule: z.enum(["none", "daily", "weekly", "monthly", "yearly"]).optional(),
           recurrenceEndDate: z.date().nullable().optional(),
           dueDate: z.date().nullable().optional(),
@@ -4828,20 +4831,31 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       )
       .mutation(async ({ input }) => {
         const { id, ...data } = input;
+        assertCalendarNonHoliday(data.type);
+        const existing = await getCalendarEventById(id);
+        if (!existing) throw new TRPCError({ code: "NOT_FOUND", message: "Event not found" });
+        assertCalendarNonHoliday(existing.type);
         await updateCalendarEvent(id, data);
         return { success: true };
       }),
 
     delete: adminProcedure
-      .input(z.object({ id: z.number() }))
-      .mutation(async ({ input }) => {
-        await deleteCalendarEvent(input.id);
+      .input(z.object({ id: calendarWriteId }))
+      .mutation(async ({ input, ctx }) => {
+        const existing = await getCalendarEventById(input.id);
+        if (!existing) throw new TRPCError({ code: "NOT_FOUND", message: "Event not found" });
+        if (existing.type === "holiday") {
+          await requireLegacyHolidayCleanup(ctx.user.id);
+          await deleteCalendarEvent(input.id, { allowLegacyHoliday: true });
+        } else {
+          await deleteCalendarEvent(input.id);
+        }
         return { success: true };
       }),
 
     // Cancel an agent-facing event, delete it, and email all active agents
     cancelAndNotify: adminProcedure
-      .input(z.object({ id: z.number() }))
+      .input(z.object({ id: calendarWriteId }))
       .mutation(async ({ input }) => {
         const db = await (await import("./db")).getDb();
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
@@ -4850,6 +4864,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         // Fetch event details before deletion
         const [ev] = await db.select().from(calEventsTable).where(eq(calEventsTable.id, input.id)).limit(1);
         if (!ev) throw new TRPCError({ code: "NOT_FOUND", message: "Event not found" });
+        assertCalendarNonHoliday(ev.type);
         // Delete the event
         await deleteCalendarEvent(input.id);
         // Only notify if it was agent-facing
@@ -4906,14 +4921,14 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
 
     // Agent: RSVP to an event
     register: protectedProcedure
-      .input(z.object({ eventId: z.number() }))
+      .input(z.object({ eventId: calendarWriteId }))
       .mutation(async ({ input, ctx }) => {
         return registerForEvent(input.eventId, ctx.user.id);
       }),
 
     // Agent: cancel RSVP
     unregister: protectedProcedure
-      .input(z.object({ eventId: z.number() }))
+      .input(z.object({ eventId: calendarWriteId }))
       .mutation(async ({ input, ctx }) => {
         await unregisterFromEvent(input.eventId, ctx.user.id);
         return { success: true };

@@ -2,6 +2,7 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Link, Route, Switch } from "wouter";
 
 const mock = vi.hoisted(() => ({
   user: {} as any,
@@ -18,6 +19,12 @@ vi.mock("@/_core/hooks/useAuth", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/components/ui/dialog", () => ({
+  useDialogComposition: () => ({
+    isComposing: false,
+    setComposing: () => undefined,
+    markCompositionEnd: () => undefined,
+    justEndedComposing: () => false,
+  }),
   Dialog: ({ open, children }: any) =>
     open ? React.createElement("div", { role: "dialog" }, children) : null,
   DialogContent: ({ children }: any) =>
@@ -260,11 +267,11 @@ afterEach(async () => {
 describe("holiday request form and durable UUID replay", () => {
   it("requires inclusive valid dates and blocks reverse or overlong ranges", async () => {
     await render();
-    expect(button("Send to Max for approval").disabled).toBe(true);
+    expect(button("Request leave").disabled).toBe(true);
     await change("Start date", "2026-12-12");
     await change("End date (inclusive)", "2026-12-10");
     expect(container.textContent).toContain("End date must be on or after");
-    expect(button("Send to Max for approval").disabled).toBe(true);
+    expect(button("Request leave").disabled).toBe(true);
     await change("End date (inclusive)", "2028-12-10");
     expect(container.textContent).toContain("at most 366");
     expect(mock.mutations).toEqual([]);
@@ -289,7 +296,7 @@ describe("holiday request form and durable UUID replay", () => {
   it("submits only exact self-request inputs and explains the external-calendar limitation once", async () => {
     await render();
     await draft();
-    await click("Send to Max for approval");
+    await click("Request leave");
     expect(mock.mutations).toHaveLength(1);
     const payload = mock.mutations[0].input;
     expect(mock.mutations[0].path).toBe("staffHolidays.create");
@@ -312,14 +319,14 @@ describe("holiday request form and durable UUID replay", () => {
     await render();
     await change("Start date", "2026-12-10");
     await change("End date (inclusive)", "2026-12-10");
-    await click("Send to Max for approval");
+    await click("Request leave");
     expect(mock.mutations[0].input).not.toHaveProperty("note");
   });
   it("retains and freezes the exact payload across uncertain response, remount and manual retry", async () => {
     mock.errors["staffHolidays.create"] = new Error("Lost response");
     await render();
     await draft();
-    await click("Send to Max for approval");
+    await click("Request leave");
     const first = mock.mutations[0].input;
     expect(container.textContent).toContain("response could not be confirmed");
     expect(field("Start date").closest("fieldset")?.disabled).toBe(true);
@@ -346,7 +353,7 @@ describe("holiday request form and durable UUID replay", () => {
       };
       await render();
       await draft();
-      await click("Send to Max for approval");
+      await click("Request leave");
       const first = mock.mutations[0].input;
       expect(field("Start date").closest("fieldset")?.disabled).toBe(false);
       expect(field("Private note (optional)").value).toBe(
@@ -358,7 +365,7 @@ describe("holiday request form and durable UUID replay", () => {
       await change("Start date", "2026-12-13");
       await change("End date (inclusive)", "2026-12-14");
       delete mock.errors["staffHolidays.create"];
-      await click("Send to Max for approval");
+      await click("Request leave");
       expect(mock.mutations[1].input.startDate).toBe("2026-12-13");
       expect(mock.mutations[1].input.clientRequestId).not.toBe(
         first.clientRequestId
@@ -368,10 +375,10 @@ describe("holiday request form and durable UUID replay", () => {
   it("allocates a fresh UUID only after a known save and clears successful drafts", async () => {
     await render();
     await draft();
-    await click("Send to Max for approval");
+    await click("Request leave");
     expect(sessionStorage.getItem(`${draftPrefix}9`)).toBeNull();
     await draft();
-    await click("Send to Max for approval");
+    await click("Request leave");
     expect(mock.mutations[1].input.clientRequestId).not.toBe(
       mock.mutations[0].input.clientRequestId
     );
@@ -385,7 +392,7 @@ describe("holiday request form and durable UUID replay", () => {
     });
     await render();
     await draft();
-    await click("Send to Max for approval");
+    await click("Request leave");
     expect(container.textContent).toContain(
       "Dates saved. Awaiting Max’s approval."
     );
@@ -408,7 +415,7 @@ describe("holiday request form and durable UUID replay", () => {
       mock.data["staffHolidays.list"].items = [];
       await render();
       await draft();
-      await click("Send to Max for approval");
+      await click("Request leave");
       expect(container.textContent).toContain("Dates saved.");
       expect(container.textContent).not.toContain("Email accepted");
     }
@@ -418,7 +425,7 @@ describe("holiday request form and durable UUID replay", () => {
     mock.writes["staffHolidays.create"] = () => pending.promise;
     await render();
     await draft();
-    await click("Send to Max for approval");
+    await click("Request leave");
     expect(button("Saving request…").disabled).toBe(true);
     expect(mock.mutations).toHaveLength(1);
     await act(async () =>
@@ -438,7 +445,7 @@ describe("holiday request form and durable UUID replay", () => {
       .mockImplementation(() => {
         throw new Error("Storage disabled");
       });
-    await click("Send to Max for approval");
+    await click("Request leave");
     expect(mock.mutations).toEqual([]);
     expect(container.textContent).toContain("No request was sent");
     storage.mockRestore();
@@ -456,7 +463,7 @@ describe("own requests and verified Max approval controls", () => {
       item => item.textContent
     );
     expect(headings.indexOf("Requests & history")).toBeLessThan(
-      headings.indexOf("New request")
+      headings.indexOf("Request leave")
     );
     expect(container.textContent).not.toMatch(
       /version 4|Request #61|authority|overlay|workspace/i
@@ -870,20 +877,29 @@ describe("public projections and independent legacy overlay", () => {
       mock.hooks.filter(h => h.path === "calendar.attendees" && h.enabled)
     ).toEqual([]);
   });
-  it("retains legacy manual holiday Edit and Delete controls", async () => {
+  // Intentional policy change: legacy calendar entries are not approved requests.
+  // Ordinary staff must not edit/delete them or bypass approval through New Event.
+  it("keeps legacy manual holidays visible but read-only for ordinary staff", async () => {
     await calendar();
     const manual = [...container.querySelectorAll("span")].find(
-      item => item.textContent?.trim() === "Staff: Manual legacy holiday"
+      item =>
+        item.textContent?.trim() === "Staff: Manual legacy holiday · Legacy"
     );
     expect(manual).toBeTruthy();
     await act(async () => manual!.click());
-    expect(button("Edit")).toBeTruthy();
-    expect(button("Delete")).toBeTruthy();
+    expect(button("Edit")).toBeUndefined();
+    expect(button("Delete")).toBeUndefined();
+    expect(button("Remove legacy entry")).toBeUndefined();
+    expect(button("Cancel Event & Notify Agents")).toBeUndefined();
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
+      "not an approved leave request"
+    );
+    expect(mock.mutations).toEqual([]);
   });
   it("keeps the normal calendar usable while independently warning about projection failure", async () => {
     await calendar(true);
     expect(container.textContent).toContain("Manual legacy holiday");
-    expect(button("New Event")).toBeTruthy();
+    expect(button("New event")).toBeTruthy();
     expect(container.textContent).toContain(
       "Approved leave could not be checked"
     );
@@ -954,6 +970,188 @@ describe("public projections and independent legacy overlay", () => {
   );
 });
 
+function CalendarRoutes() {
+  return React.createElement(
+    React.Fragment,
+    null,
+    React.createElement(Link, { href: "/admin/calendar" }, "Team calendar"),
+    React.createElement(
+      Switch,
+      null,
+      React.createElement(Route, {
+        path: "/admin/calendar",
+        component: AdminCalendar,
+      }),
+      React.createElement(Route, {
+        path: "/admin/staff-holidays",
+        component: StaffHolidays,
+      })
+    )
+  );
+}
+
+async function followLink(label: string) {
+  const link = [...container.querySelectorAll<HTMLAnchorElement>("a")].find(
+    item => item.textContent?.trim() === label
+  );
+  expect(link, label).toBeTruthy();
+  await act(async () => link!.click());
+  await flush();
+  await flush();
+}
+
+function calendarFixture(extra: Record<string, any> = {}) {
+  const today = new Date();
+  return {
+    ...approvedHolidayEvent({
+      id: 61,
+      staffId: 9,
+      staffName: "Staff Nine",
+      startDate: "2026-12-10",
+      endDate: "2026-12-12",
+    }),
+    id: 71,
+    title: "Legacy time off",
+    startDate: new Date(today.getFullYear(), today.getMonth(), today.getDate()),
+    endDate: new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate(),
+      23,
+      59,
+      59
+    ),
+    ...extra,
+  };
+}
+
+async function openCalendarItem(title: string) {
+  const item = [...container.querySelectorAll("span")].find(
+    element => element.textContent?.trim() === title
+  );
+  expect(item, title).toBeTruthy();
+  await act(async () => item!.click());
+  await flush();
+}
+
+async function expectNoManualLeaveType() {
+  const trigger =
+    container.querySelector<HTMLButtonElement>('[role="combobox"]');
+  expect(trigger).toBeTruthy();
+  await act(async () => {
+    trigger!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+    );
+  });
+  await flush();
+  const options = [...document.querySelectorAll('[role="option"]')].map(item =>
+    item.textContent?.trim()
+  );
+  expect(options).toEqual(["Company Event", "Task", "Rota"]);
+  expect(document.querySelector('[role="listbox"]')?.textContent).not.toContain(
+    "Holiday / Leave"
+  );
+}
+
+describe("calendar leave toolbar and direct request navigation", () => {
+  it.each(["staff", "Max"])(
+    "groups a primary Request leave beside secondary New event and opens %s's own form",
+    async actor => {
+      if (actor === "Max") max();
+      window.history.replaceState(null, "", "/admin/calendar");
+      await render(React.createElement(CalendarRoutes));
+      const toolbar = container.querySelector('[role="toolbar"]')!;
+      expect(toolbar.getAttribute("aria-label")).toBe("Calendar actions");
+      const actions = [...toolbar.querySelectorAll('[data-slot="button"]')];
+      expect(actions.map(item => item.textContent?.trim())).toEqual(
+        actor === "Max"
+          ? ["Request leave", "New event", "Manage leave"]
+          : ["Request leave", "New event"]
+      );
+      expect(actions[0].getAttribute("href")).toBe(
+        "/admin/staff-holidays?request=1#request-leave"
+      );
+      expect(actions[0].className).toContain("bg-primary");
+      expect(actions[0].className).not.toContain("underline");
+      expect(actions[1].className).toContain("bg-transparent");
+      expect(actions[0].parentElement).toBe(actions[1].parentElement);
+      expect(toolbar.parentElement?.children).toHaveLength(2);
+
+      await followLink("Request leave");
+      expect(window.location.pathname).toBe("/admin/staff-holidays");
+      expect(window.location.search).toBe("?request=1");
+      expect(container.querySelector("h1")?.textContent).toBe("Request leave");
+      expect(container.querySelectorAll("form")).toHaveLength(1);
+      const headings = [...container.querySelectorAll("h2")].map(
+        item => item.textContent
+      );
+      expect(headings.indexOf("Request leave")).toBeLessThan(
+        headings.indexOf("Requests & history")
+      );
+      expect(container.querySelector("#request-leave form")).toBeTruthy();
+      expect(document.activeElement).toBe(field("Start date"));
+      expect(
+        mock.hooks.filter(h => h.path === "staffHolidays.list").at(-1)?.input
+      ).toMatchObject({ scope: "mine" });
+      await draft();
+      await click("Request leave");
+      expect(Object.keys(mock.mutations[0].input).sort()).toEqual([
+        "clientRequestId",
+        "endDate",
+        "note",
+        "startDate",
+      ]);
+      expect(mock.mutations[0].path).toBe("staffHolidays.create");
+      expect(container.textContent).toContain(
+        "Once approved, leave appears on the team calendar automatically; do not add it manually."
+      );
+      expect(mock.mutations.some(item => item.path === "calendar.create")).toBe(
+        false
+      );
+    }
+  );
+
+  it("opens Max's default pending queue through Manage leave rather than the request form", async () => {
+    max();
+    window.history.replaceState(null, "", "/admin/calendar");
+    await render(React.createElement(CalendarRoutes));
+    await followLink("Manage leave");
+    expect(window.location.search).toBe("");
+    expect(
+      mock.hooks.filter(h => h.path === "staffHolidays.list").at(-1)?.input
+    ).toMatchObject({ scope: "approvals", status: "pending" });
+    const headings = [...container.querySelectorAll("h2")].map(
+      item => item.textContent
+    );
+    expect(headings.indexOf("Requests & history")).toBeLessThan(
+      headings.indexOf("Request leave")
+    );
+    expect(container.textContent).not.toMatch(
+      /authority|projection|version 4/i
+    );
+  });
+
+  it("does not expose Manage leave from a super-admin role or unresolved context", async () => {
+    max();
+    const pending = deferred<any>();
+    mock.reads["staffHolidays.context"] = () => pending.promise;
+    await render(React.createElement(AdminCalendar));
+    expect(
+      container.querySelector('[role="toolbar"]')?.textContent
+    ).not.toContain("Manage leave");
+    await act(async () =>
+      pending.resolve({
+        ...mock.data["staffHolidays.context"],
+        canApprove: false,
+      })
+    );
+    await flush();
+    expect(
+      container.querySelector('[role="toolbar"]')?.textContent
+    ).not.toContain("Manage leave");
+  });
+});
+
 describe("delegated holiday route remains inside the staff workspace", () => {
   it.each(["instructor", "engagement"])(
     "exposes the holiday route to %s without personal-agent navigation",
@@ -986,4 +1184,315 @@ describe("delegated holiday route remains inside the staff workspace", () => {
     expect(container.querySelector("form")).toBeNull();
     expect(mock.hooks.map(h => h.path)).not.toContain("staffHolidays.context");
   });
+});
+
+describe("legacy leave actions and ordinary calendar events", () => {
+  it("lets freshly verified Max remove legacy leave but never edit or notify cancellation", async () => {
+    max();
+    mock.data["staffHolidays.calendar"].actorId = 47;
+    mock.data["calendar.list"] = [
+      calendarFixture({ agentFacing: true, registrationEnabled: true }),
+    ];
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirm);
+    await render(React.createElement(AdminCalendar));
+    await openCalendarItem("Staff: Legacy time off · Legacy");
+    expect(button("Edit")).toBeUndefined();
+    expect(button("Delete")).toBeUndefined();
+    expect(button("Cancel Event & Notify Agents")).toBeUndefined();
+    expect(button("Remove legacy entry")).toBeTruthy();
+    expect(
+      mock.hooks.filter(
+        item => item.path === "calendar.attendees" && item.enabled
+      )
+    ).toEqual([]);
+    await click("Remove legacy entry");
+    expect(confirm).toHaveBeenCalledWith('Delete "Legacy time off · Legacy"?');
+    expect(mock.mutations).toEqual([
+      { path: "calendar.delete", input: { id: 71 } },
+    ]);
+  });
+
+  it("hides Max legacy removal while focus authority is unresolved, then after revocation", async () => {
+    max();
+    mock.data["staffHolidays.calendar"].actorId = 47;
+    mock.data["calendar.list"] = [calendarFixture()];
+    await render(React.createElement(AdminCalendar));
+    await openCalendarItem("Staff: Legacy time off · Legacy");
+    expect(button("Remove legacy entry")).toBeTruthy();
+    const pending = deferred<any>();
+    mock.reads["staffHolidays.context"] = () => pending.promise;
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(button("Remove legacy entry")).toBeUndefined();
+    expect(
+      container.querySelector('[role="toolbar"]')?.textContent
+    ).not.toContain("Manage leave");
+    await act(async () =>
+      pending.resolve({
+        ...mock.data["staffHolidays.context"],
+        canApprove: false,
+      })
+    );
+    await flush();
+    expect(button("Remove legacy entry")).toBeUndefined();
+    expect(button("Edit")).toBeUndefined();
+    expect(container.textContent).toContain("Legacy time off");
+    expect(mock.mutations).toEqual([]);
+  });
+
+  it.each(["event", "task", "rota"])(
+    "retains Edit/Delete for nonholiday %s and agent notifications for company events",
+    async type => {
+      mock.data["calendar.list"] = [
+        calendarFixture({
+          title: "Ordinary calendar item",
+          type,
+          agentFacing: type === "event",
+        }),
+      ];
+      await render(React.createElement(AdminCalendar));
+      await openCalendarItem("Ordinary calendar item");
+      expect(button("Edit")).toBeTruthy();
+      expect(button("Delete")).toBeTruthy();
+      expect(!!button("Cancel Event & Notify Agents")).toBe(type === "event");
+      expect(button("Remove legacy entry")).toBeUndefined();
+      await click("Edit");
+      expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
+        "Edit Event"
+      );
+      expect(button("Save Changes")).toBeTruthy();
+      await expectNoManualLeaveType();
+    }
+  );
+
+  it.each(["staff", "Max"])(
+    "does not offer holiday creation through %s's calendar day shortcut",
+    async actor => {
+      if (actor === "Max") max();
+      await render(React.createElement(AdminCalendar));
+      const day = container.querySelector('[class*="min-h-[90px]"]');
+      expect(day).toBeTruthy();
+      await act(async () => (day as HTMLElement).click());
+      expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
+        "New Event"
+      );
+      await expectNoManualLeaveType();
+      expect(mock.mutations).toEqual([]);
+    }
+  );
+});
+
+describe("approved requests appear automatically in every calendar view", () => {
+  function dateToday() {
+    const date = new Date();
+    return [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0"),
+    ].join("-");
+  }
+
+  function liveRequests() {
+    max();
+    const today = dateToday();
+    const requests = [
+      own({
+        id: 61,
+        startDate: today,
+        endDate: today,
+        requesterName: "Approved Person",
+        note: "PRIVATE APPROVAL NOTE",
+        status: "pending",
+      }),
+      own({
+        id: 62,
+        requesterId: 10,
+        requesterName: "Pending Person",
+        startDate: today,
+        endDate: today,
+        status: "pending",
+      }),
+      own({
+        id: 63,
+        requesterId: 11,
+        requesterName: "Declined Person",
+        startDate: today,
+        endDate: today,
+        status: "declined",
+      }),
+      own({
+        id: 64,
+        requesterId: 12,
+        requesterName: "Cancelled Person",
+        startDate: today,
+        endDate: today,
+        status: "cancelled",
+      }),
+    ];
+    mock.reads["staffHolidays.list"] = async input => ({
+      actorId: 47,
+      items: requests.filter(
+        request =>
+          (input.scope === "approvals" || request.requesterId === 47) &&
+          (!input.status || request.status === input.status)
+      ),
+      nextCursor: null,
+    });
+    // This mirrors the public approved-only endpoint; no UI status inference or
+    // manual calendar write is involved in the request lifecycle.
+    mock.reads["staffHolidays.calendar"] = async input => ({
+      actorId: 47,
+      items: requests
+        .filter(
+          request =>
+            request.status === "approved" &&
+            request.startDate <= input.to &&
+            request.endDate >= input.from
+        )
+        .map(request => ({
+          id: request.id,
+          staffId: request.requesterId,
+          staffName: request.requesterName,
+          startDate: request.startDate,
+          endDate: request.endDate,
+        })),
+      truncated: false,
+    });
+    mock.writes["staffHolidays.decide"] = async input => {
+      const request = requests.find(request => request.id === input.id)!;
+      request.status = input.decision;
+      request.version += 1;
+      return { ...request, notificationStatus: "sent" };
+    };
+    mock.writes["staffHolidays.cancel"] = async input => {
+      const request = requests.find(request => request.id === input.id)!;
+      request.status = "cancelled";
+      request.version += 1;
+      return { ...request, notificationStatus: "sent" };
+    };
+    return requests;
+  }
+
+  async function selectView(view: string) {
+    if (view !== "month") await click(view);
+  }
+
+  function expectOtherStatusesAbsent() {
+    expect(container.textContent).not.toMatch(
+      /Pending Person|Declined Person|Cancelled Person|PRIVATE APPROVAL NOTE/
+    );
+  }
+
+  it.each(["month", "week", "agenda"])(
+    "automatically loads newly approved leave on return to %s, then removes cancelled leave without a calendar mutation",
+    async view => {
+      liveRequests();
+      window.history.replaceState(null, "", "/admin/calendar");
+      await render(React.createElement(CalendarRoutes));
+      await selectView(view);
+      expect(container.textContent).not.toContain("Approved holiday");
+      expect(container.textContent).not.toContain("Away today:");
+      expectOtherStatusesAbsent();
+
+      await followLink("Manage leave");
+      const request = container.querySelector(
+        '[aria-label="Holiday request #61"]'
+      )!;
+      const approve = [
+        ...request.querySelectorAll<HTMLButtonElement>("button"),
+      ].find(item => item.textContent === "Approve")!;
+      await act(async () => approve.click());
+      await flush();
+      const readsBeforeReturn = mock.hooks.filter(
+        item => item.path === "staffHolidays.calendar"
+      ).length;
+      await followLink("Team calendar");
+      await selectView(view);
+      expect(
+        mock.hooks.filter(item => item.path === "staffHolidays.calendar").length
+      ).toBeGreaterThan(readsBeforeReturn);
+      expect(container.textContent).toContain("Approved holiday");
+      expect(container.textContent).toContain("Away today:");
+      expect(container.textContent).toContain("Approved Person");
+      expectOtherStatusesAbsent();
+
+      if (view === "agenda") {
+        const title = [...container.querySelectorAll("p")].find(
+          item => item.textContent?.trim() === "Approved holiday"
+        )!;
+        await act(async () => title.click());
+      } else {
+        await openCalendarItem("Approved: Approved holiday");
+      }
+      expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
+        "Approved holiday request"
+      );
+      expect(button("Edit")).toBeUndefined();
+      expect(button("Delete")).toBeUndefined();
+      expect(button("Remove legacy entry")).toBeUndefined();
+      expect(button("Cancel Event & Notify Agents")).toBeUndefined();
+
+      await followLink("Manage leave");
+      await click("All requests");
+      await click("Cancel approved leave");
+      await click("Confirm cancel approved leave");
+      await followLink("Team calendar");
+      await selectView(view);
+      expect(container.textContent).not.toContain("Approved holiday");
+      expect(container.textContent).not.toContain("Approved Person");
+      expect(container.textContent).not.toContain("Away today:");
+      expectOtherStatusesAbsent();
+      expect(mock.mutations.map(item => item.path)).toEqual([
+        "staffHolidays.decide",
+        "staffHolidays.cancel",
+      ]);
+    }
+  );
+
+  it.each(["month", "week", "agenda"])(
+    "rechecks current approvals after focus in %s and removes declined or cancelled projections",
+    async view => {
+      const requests = liveRequests();
+      await render(React.createElement(AdminCalendar));
+      await selectView(view);
+      expect(container.textContent).not.toContain("Approved holiday");
+      requests[0].status = "approved";
+      await act(async () => window.dispatchEvent(new Event("focus")));
+      await flush();
+      expect(container.textContent).toContain("Approved holiday");
+      expect(container.textContent).toContain("Approved Person");
+      expectOtherStatusesAbsent();
+      requests[0].status = "cancelled";
+      await act(async () => window.dispatchEvent(new Event("focus")));
+      await flush();
+      expect(container.textContent).not.toContain("Approved holiday");
+      expect(container.textContent).not.toContain("Away today:");
+      expect(mock.mutations).toEqual([]);
+    }
+  );
+});
+
+describe("New/Edit event types cannot bypass leave approval", () => {
+  it.each([
+    ["staff", "new"],
+    ["staff", "edit"],
+    ["Max", "new"],
+    ["Max", "edit"],
+  ])(
+    "offers only ordinary event types to %s in %s mode",
+    async (actor, mode) => {
+      if (actor === "Max") max();
+      mock.data["calendar.list"] = [
+        calendarFixture({ type: "event", title: "Company meeting" }),
+      ];
+      await render(React.createElement(AdminCalendar));
+      if (mode === "new") await click("New event");
+      else {
+        await openCalendarItem("Company meeting");
+        await click("Edit");
+      }
+      await expectNoManualLeaveType();
+      expect(mock.mutations).toEqual([]);
+    }
+  );
 });
