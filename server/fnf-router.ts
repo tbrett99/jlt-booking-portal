@@ -80,20 +80,23 @@ async function getActiveAllocation(db: any, agentId: number) {
 // ─── Router ───────────────────────────────────────────────────────────────────
 
 /** Standalone helper — call from other routers (e.g. create booking) */
-export async function applyFnfVoucherToBooking(bookingId: number, appliedById: number, appliedByName: string): Promise<{ remaining: number }> {
+export async function applyFnfVoucherToBooking(bookingId: number, appliedById: number, appliedByName: string, expectedAgentId: number): Promise<{ remaining: number }> {
   const { getDb } = await import('./db');
   const db = await getDb();
   if (!db) throw new Error('DB unavailable');
   const { bookings, fnfVoucherUses } = await import('../drizzle/schema');
   const { eq } = await import('drizzle-orm');
-  const [booking] = await db.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1);
+  return db.transaction(async (writer: any) => {
+  const [booking] = await writer.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1).for("update");
   if (!booking) throw new Error('Booking not found');
+  if (booking.agentId !== expectedAgentId) throw new TRPCError({ code: "CONFLICT", message: "The booking agent has changed. Refresh and try again." });
   if (booking.fnfVoucherUsed) throw new Error('Voucher already applied');
-  const result = await getActiveAllocation(db, booking.agentId);
+  const result = await getActiveAllocation(writer, booking.agentId);
   if (!result || result.remaining <= 0) throw new Error('No F&F vouchers remaining');
-  await db.insert(fnfVoucherUses).values({ allocationId: result.allocation.id, agentId: booking.agentId, bookingId, appliedById });
-  await db.update(bookings).set({ fnfVoucherUsed: true } as any).where(eq(bookings.id, bookingId));
+  await writer.insert(fnfVoucherUses).values({ allocationId: result.allocation.id, agentId: booking.agentId, bookingId, appliedById });
+  await writer.update(bookings).set({ fnfVoucherUsed: true } as any).where(eq(bookings.id, bookingId));
   return { remaining: result.remaining - 1 };
+  });
 }
 
 export const fnfRouter = router({
@@ -148,8 +151,9 @@ export const fnfRouter = router({
       const { bookings, fnfVoucherUses } = await import("../drizzle/schema");
       const { eq, and, isNull } = await import("drizzle-orm");
 
+      const apply = async (connection: any) => {
       // Load booking
-      const [booking] = await db.select().from(bookings).where(eq(bookings.id, input.bookingId)).limit(1);
+      const [booking] = await connection.select().from(bookings).where(eq(bookings.id, input.bookingId)).limit(1).for("update");
       if (!booking) throw new TRPCError({ code: "NOT_FOUND", message: "Booking not found" });
 
       // Determine which agent owns this booking
@@ -162,13 +166,13 @@ export const fnfRouter = router({
 
       // Get the agent's active allocation
       const agentId = booking.agentId;
-      const result = await getActiveAllocation(db, agentId);
+      const result = await getActiveAllocation(connection, agentId);
       if (!result || result.remaining <= 0) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "No Friends & Family vouchers remaining for this agent" });
       }
 
       // Record the use
-      await db.insert(fnfVoucherUses).values({
+      await connection.insert(fnfVoucherUses).values({
         allocationId: result.allocation.id,
         agentId,
         bookingId: input.bookingId,
@@ -176,9 +180,11 @@ export const fnfRouter = router({
       });
 
       // Flag the booking
-      await db.update(bookings).set({ fnfVoucherUsed: true }).where(eq(bookings.id, input.bookingId));
+      await connection.update(bookings).set({ fnfVoucherUsed: true }).where(eq(bookings.id, input.bookingId));
 
       return { success: true, remaining: result.remaining - 1 };
+      };
+      return writer ? apply(writer) : db.transaction(apply);
     }, "operate", { operation: "booking_voucher_applied" })),
 
   /** Admin only: remove a voucher from a booking (returns it to the agent's balance) */

@@ -937,6 +937,29 @@ export const appRouter = router({
       const rows = await getBookingsByAgent(scope.ownerUserId, undefined, scope.managed);
       return scope.managed ? rows.map(withoutStaffClaimFields) : rows;
     }),
+    reassignmentAgents: adminProcedure
+      .input(z.object({ query: z.string().trim().min(2).max(100) }).strict())
+      .query(async ({ input, ctx }) => {
+        const { searchBookingReassignmentAgents } = await import("./booking-reassignment");
+        return searchBookingReassignmentAgents(input, ctx.user);
+      }),
+    reassignmentHistory: adminProcedure
+      .input(z.object({ bookingId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }).strict())
+      .query(async ({ input, ctx }) => {
+        const { getBookingReassignmentHistory } = await import("./booking-reassignment");
+        return getBookingReassignmentHistory(input.bookingId, ctx.user);
+      }),
+    reassignAgent: adminProcedure
+      .input(z.object({
+        bookingId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+        newAgentId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+        expectedAgentId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+        reason: z.string().trim().min(3).max(500),
+      }).strict())
+      .mutation(async ({ input, ctx }) => {
+        const { reassignBookingAgent } = await import("./booking-reassignment");
+        return reassignBookingAgent(input, ctx.user);
+      }),
     all: adminProcedure
       .input(
         z.object({
@@ -1053,7 +1076,7 @@ export const appRouter = router({
         if (input.useFnfVoucher && booking?.id && !input.isPersonalBooking) {
           try {
             const { applyFnfVoucherToBooking } = await import("./fnf-router");
-            await applyFnfVoucherToBooking(booking.id, ctx.user.id, ctx.user.name ?? "Agent");
+            await applyFnfVoucherToBooking(booking.id, ctx.user.id, ctx.user.name ?? "Agent", booking.agentId);
           } catch (fnfErr: any) { console.error("[create booking] F&F voucher apply failed:", fnfErr?.message); }
         }
         return actorScope.managed && booking ? withoutStaffClaimFields(booking) : booking;
@@ -1411,12 +1434,15 @@ export const appRouter = router({
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
         const { bookings: bookingsTable } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
-        await db.update(bookingsTable).set({ commissionPreAuthorised: input.preAuthorised }).where(eq(bookingsTable.id, input.bookingId));
-        await createNote({
-          bookingId: input.bookingId,
-          authorId: ctx.user.id,
-          content: `[System] Commission pre-authorisation ${input.preAuthorised ? 'enabled' : 'disabled'} by ${ctx.user.name ?? 'Agent'}.`,
-          isInternal: false,
+        const { withCurrentBookingOwner } = await import("./booking-owner-write-guard");
+        await withCurrentBookingOwner(db, booking.id, booking.agentId, async (writer) => {
+          await writer.update(bookingsTable).set({ commissionPreAuthorised: input.preAuthorised }).where(eq(bookingsTable.id, input.bookingId));
+          await createNote({
+            bookingId: input.bookingId,
+            authorId: ctx.user.id,
+            content: `[System] Commission pre-authorisation ${input.preAuthorised ? 'enabled' : 'disabled'} by ${ctx.user.name ?? 'Agent'}.`,
+            isInternal: false,
+          }, writer);
         });
         return { success: true };
       }),
@@ -2676,7 +2702,7 @@ export const appRouter = router({
           const current = await getBookingById(input.bookingId, writer);
           if (!current) throw new TRPCError({ code: "NOT_FOUND" });
           await assertFormalBookingAccess(ctx, current, "operate");
-          const requestId = await createAmendment({ ...input, agentId: scope.ownerUserId, lineItems: input.lineItems }, writer, ctx.user);
+          const requestId = await createAmendment({ ...input, agentId: current.agentId, lineItems: input.lineItems }, writer, ctx.user);
           await createNote({
             bookingId: input.bookingId,
             authorId: ctx.user.id,
@@ -2869,7 +2895,7 @@ export const appRouter = router({
           const current = await getBookingById(input.bookingId, writer);
           if (!current) throw new TRPCError({ code: "NOT_FOUND" });
           await assertFormalBookingAccess(ctx, current, "operate");
-          const requestId = await createCancellation({ bookingId: input.bookingId, agentId: scope.ownerUserId }, writer);
+          const requestId = await createCancellation({ bookingId: input.bookingId, agentId: current.agentId }, writer);
           await updateBookingStage(input.bookingId, "Cancellation Requested", ctx.user.id, writer);
           await createNote({
             bookingId: input.bookingId,
@@ -2995,7 +3021,7 @@ export const appRouter = router({
           await assertFormalBookingAccess(ctx, current, "operate");
           const requestId = await createRefund({
             ...input,
-            agentId: scope.ownerUserId,
+            agentId: current.agentId,
             clientBankName: encryptOptional(input.clientBankName) ?? undefined,
             clientSortCode: encryptOptional(input.clientSortCode) ?? undefined,
             clientAccountNumber: encryptOptional(input.clientAccountNumber) ?? undefined,

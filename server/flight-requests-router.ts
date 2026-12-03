@@ -78,14 +78,15 @@ export const flightRequestsRouter = router({
           throw new TRPCError({ code: "BAD_REQUEST", message: "Cancellation PNR, departure date and ticketing deadline are required when request type is Both." });
         }
       }
-      return withBookingActorWrite(ctx, input.bookingId, async (writer, scope) => {
+      return withBookingActorWrite(ctx, input.bookingId, async (writer) => {
       return withWorkTransaction(db, writer, async connection => {
-      const current = await getBookingById(input.bookingId, connection);
+      const [current] = await connection.select().from(bookings)
+        .where(eq(bookings.id, input.bookingId)).limit(1).for("update");
       if (!current) throw new TRPCError({ code: "NOT_FOUND" });
       await assertBookingActorAccess(ctx, current, "operate");
       const result = await connection.insert(flightRequests).values({
         bookingId: input.bookingId,
-        agentId: scope.ownerUserId,
+        agentId: current.agentId,
         requestType: input.requestType,
         supplier: input.supplier,
         pnr: input.pnr,

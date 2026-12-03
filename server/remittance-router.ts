@@ -249,7 +249,9 @@ export const remittanceRouter = router({
       // Insert all lines one by one to capture insertIds for claim linking
       for (let i = 0; i < lineValues.length; i++) {
         const lineVal = lineValues[i];
-        const [lineResult] = await db.insert(remittanceLines).values(lineVal);
+        const { withCurrentBookingOwner } = await import("./booking-owner-write-guard");
+        const [lineResult] = await withCurrentBookingOwner(db, lineVal.bookingId, lineVal.agentId,
+          async (writer) => writer.insert(remittanceLines).values(lineVal));
         const lineId = (lineResult as any).insertId as number;
 
         // A remittance line confirms the payment run, not that the agent has
@@ -759,7 +761,8 @@ export const remittanceRouter = router({
         recalcJlt20 = netRemittance > 0 ? (netRemittance * (1 - matchLineAgentRate)).toFixed(2) : undefined;
       }
 
-      await db
+      const { withCurrentBookingOwner } = await import("./booking-owner-write-guard");
+      await withCurrentBookingOwner(db, booking.id, booking.agentId, async (writer) => writer
         .update(remittanceLines)
         .set({
           bookingId: booking.id,
@@ -771,7 +774,7 @@ export const remittanceRouter = router({
           vatFromPortal,
           ...(recalcRemit80 !== undefined ? { remit80: recalcRemit80, jlt20: recalcJlt20 } : {}),
         })
-        .where(eq(remittanceLines.id, input.lineId));
+        .where(eq(remittanceLines.id, input.lineId)));
 
       // Link the remittance without treating it as agent payment receipt.
       if (!processingClaimId) {

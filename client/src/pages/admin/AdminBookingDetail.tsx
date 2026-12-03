@@ -21,6 +21,7 @@ import CountrySelect from "@/components/CountrySelect";
 import TaskFormDialog from "./TaskFormDialog";
 import AmendmentMessageThread from "@/components/AmendmentMessageThread";
 import { ReimbursementAwaitingAgentDialog } from "@/components/ReimbursementAwaitingAgentDialog";
+import { BookingAgentReassignment } from "@/components/BookingAgentReassignment";
 import {
   hasOutstandingAmendmentAction,
   hasOutstandingRefundAction,
@@ -1747,6 +1748,14 @@ export default function AdminBookingDetail() {
                 <dt className="text-muted-foreground">Agent</dt>
                 <dd className="font-medium mt-0.5">
                   {(booking as any).agentName ?? `Agent #${booking.agentId}`}
+                  {isAdmin && (
+                    <BookingAgentReassignment
+                      bookingId={bookingId}
+                      currentAgentId={booking.agentId}
+                      currentAgentName={(booking as any).agentName ?? `Agent #${booking.agentId}`}
+                      isAdmin={isAdmin}
+                    />
+                  )}
                 </dd>
               </div>
               <div>

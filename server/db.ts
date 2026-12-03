@@ -1,4 +1,5 @@
 import { and, desc, eq, gte, inArray, like, lte, not, or, sql } from "drizzle-orm";
+import { TRPCError } from "@trpc/server";
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
 import {
@@ -895,6 +896,17 @@ export async function getLastAdminNoteAuthor(bookingId: number): Promise<{ id: n
 
 // ─── Amendments ───────────────────────────────────────────────────────────────
 
+// Reuse the caller's transaction: a child must not retain an owner read before a transfer.
+async function lockBookingCreationOwner(tx: any, bookingId: number, expectedAgentId: number) {
+  const [booking] = await tx.select({ id: bookings.id, agentId: bookings.agentId })
+    .from(bookings).where(eq(bookings.id, bookingId)).limit(1).for("update");
+  if (!booking) throw new TRPCError({ code: "NOT_FOUND", message: "Booking not found." });
+  if (booking.agentId !== expectedAgentId) {
+    throw new TRPCError({ code: "CONFLICT", message: "The booking agent has changed. Refresh and try again." });
+  }
+  return booking;
+}
+
 export async function createAmendment(data: {
   bookingId: number;
   agentId: number;
@@ -911,6 +923,7 @@ export async function createAmendment(data: {
   const db = writer ?? await getDb();
   if (!db) throw new Error("DB unavailable");
   return withWorkTransaction(db, writer, async (tx) => {
+  await lockBookingCreationOwner(tx, data.bookingId, data.agentId);
   const receivedAt = new Date();
   const [result] = await tx.insert(amendments).values({
     bookingId: data.bookingId,
@@ -1087,8 +1100,11 @@ export async function rejectAmendment(amendmentId: number, adminId: number, reas
 export async function createCancellation(data: { bookingId: number; agentId: number }, writer?: any) {
   const db = writer ?? await getDb();
   if (!db) throw new Error("DB unavailable");
-  const result = await db.insert(cancellations).values(data);
-  return Number(result[0]?.insertId ?? result.insertId);
+  return withWorkTransaction(db, writer, async tx => {
+    await lockBookingCreationOwner(tx, data.bookingId, data.agentId);
+    const result = await tx.insert(cancellations).values(data);
+    return Number(result[0]?.insertId ?? result.insertId);
+  });
 }
 
 export async function getAllCancellations() {
@@ -1135,15 +1151,18 @@ export async function createRefund(data: {
 }, writer?: any) {
   const db = writer ?? await getDb();
   if (!db) throw new Error("DB unavailable");
+  return withWorkTransaction(db, writer, async tx => {
+  await lockBookingCreationOwner(tx, data.bookingId, data.agentId);
   const { suppliers, ...refundData } = data;
-  const result = await db.insert(refunds).values(refundData as any);
+  const result = await tx.insert(refunds).values(refundData as any);
   const refundId = (result as any)[0]?.insertId ?? (result as any).insertId;
   if (suppliers.length > 0) {
-    await db.insert(refundSuppliers).values(
+    await tx.insert(refundSuppliers).values(
       suppliers.map((s) => ({ refundId, supplierName: s.supplierName, amountDue: String(s.amountDue) }))
     );
   }
   return refundId;
+  });
 }
 
 export async function getRefundsByBooking(bookingId: number) {
@@ -1450,45 +1469,62 @@ export async function createCommissionClaim(bookingId: number, agentId: number, 
 }) {
   const db = await getDb();
   if (!db) throw new Error("DB unavailable");
-  // Prevent duplicate claims
-  const existing = await db
-    .select()
-    .from(commissionClaims)
-    .where(eq(commissionClaims.bookingId, bookingId))
-    .limit(1);
-  if (existing.length > 0) return existing[0];
-  // VAT is entered at the Commission Due stage and stored against the booking.
-  // Every claim-creation path must inherit it so Commission Management and
-  // remittance processing use the same VAT figure.
-  const [booking] = await db
-    .select({ commissionVat: bookings.commissionVat })
-    .from(bookings)
-    .where(eq(bookings.id, bookingId))
-    .limit(1);
-  try {
-    await db.insert(commissionClaims).values({
-      bookingId,
-      agentId,
-      bookingType,
-      grossAmount: grossAmount?.toString() ?? null,
-      vatAmount: booking?.commissionVat ?? null,
-      ...(initialStatus ? { status: initialStatus } : {}),
-      ...(extraFields ?? {}),
-    });
-  } catch (error: any) {
-    // The database unique constraint is the final safeguard if two requests
-    // arrive at the same time. Return the original claim rather than creating
-    // a second financial lifecycle for one booking.
-    if (error?.code !== "ER_DUP_ENTRY" && error?.cause?.code !== "ER_DUP_ENTRY") throw error;
+  const outcome = await db.transaction(async tx => {
+    // VAT and owner must come from the same locked parent as the child write.
+    const [booking] = await tx
+      .select({ commissionVat: bookings.commissionVat, agentId: bookings.agentId })
+      .from(bookings)
+      .where(eq(bookings.id, bookingId))
+      .limit(1)
+      .for("update");
+    if (!booking) throw new TRPCError({ code: "NOT_FOUND", message: "Booking not found." });
+    if (booking.agentId !== agentId) {
+      throw new TRPCError({ code: "CONFLICT", message: "The booking agent has changed. Refresh and try again." });
+    }
+    // Prevent duplicate claims, but never return an inconsistent legacy owner.
+    const existing = await tx
+      .select()
+      .from(commissionClaims)
+      .where(eq(commissionClaims.bookingId, bookingId))
+      .limit(1);
+    if (existing.length > 0) {
+      if (existing[0].agentId !== booking.agentId) {
+        throw new TRPCError({ code: "CONFLICT", message: "The claim does not match the booking agent. Refresh and try again." });
+      }
+      return { claim: existing[0], notify: false };
+    }
+    // VAT is entered at the Commission Due stage and stored against the booking.
+    // Every claim-creation path must inherit it so Commission Management and
+    // remittance processing use the same VAT figure.
+    try {
+      await tx.insert(commissionClaims).values({
+        bookingId,
+        agentId,
+        bookingType,
+        grossAmount: grossAmount?.toString() ?? null,
+        vatAmount: booking?.commissionVat ?? null,
+        ...(initialStatus ? { status: initialStatus } : {}),
+        ...(extraFields ?? {}),
+      });
+    } catch (error: any) {
+      // Retain the database unique constraint as the final duplicate safeguard.
+      if (error?.code !== "ER_DUP_ENTRY" && error?.cause?.code !== "ER_DUP_ENTRY") throw error;
+    }
+    const result = await tx
+      .select()
+      .from(commissionClaims)
+      .where(eq(commissionClaims.bookingId, bookingId))
+      .limit(1);
+    if (result[0] && result[0].agentId !== booking.agentId) {
+      throw new TRPCError({ code: "CONFLICT", message: "The claim does not match the booking agent. Refresh and try again." });
+    }
+    return { claim: result[0], notify: true };
+  });
+  // Notify Orbit only after successful commit; existing claims have no new event.
+  if (outcome.notify) {
+    import("./orbit-sync").then(({ pushClaimStatusToOrbit }) => pushClaimStatusToOrbit(bookingId)).catch(() => {});
   }
-  const result = await db
-    .select()
-    .from(commissionClaims)
-    .where(eq(commissionClaims.bookingId, bookingId))
-    .limit(1);
-  // Notify Orbit of new claim status (fire-and-forget)
-  import("./orbit-sync").then(({ pushClaimStatusToOrbit }) => pushClaimStatusToOrbit(bookingId)).catch(() => {});
-  return result[0];
+  return outcome.claim;
 }
 
 export async function getCommissionClaimsByAgent(agentId: number) {
@@ -1592,6 +1628,16 @@ export async function recordHistoricalCommissionPaid(data: {
   if (!db) throw new Error("DB unavailable");
 
   return db.transaction(async (tx) => {
+    const bookingRows = await tx
+      .select({ id: bookings.id, agentId: bookings.agentId, currentStage: bookings.currentStage })
+      .from(bookings)
+      .where(eq(bookings.id, data.bookingId))
+      .limit(1)
+      .for("update");
+    const booking = bookingRows[0];
+    if (!booking) throw new Error("Booking not found");
+    if (booking.agentId !== data.agentId) throw new Error("Booking agent does not match the historical commission record.");
+
     const existingClaims = await tx
       .select()
       .from(commissionClaims)
@@ -1602,15 +1648,6 @@ export async function recordHistoricalCommissionPaid(data: {
     if (existingClaim && !canReconcileHistoricalCommissionClaim(existingClaim)) {
       throw new Error("A commission claim already exists for this booking.");
     }
-
-    const bookingRows = await tx
-      .select({ id: bookings.id, agentId: bookings.agentId, currentStage: bookings.currentStage })
-      .from(bookings)
-      .where(eq(bookings.id, data.bookingId))
-      .limit(1);
-    const booking = bookingRows[0];
-    if (!booking) throw new Error("Booking not found");
-    if (booking.agentId !== data.agentId) throw new Error("Booking agent does not match the historical commission record.");
 
     const grossAmount = data.grossAmount.toFixed(2);
     const vatAmount = data.vatAmount === null ? null : data.vatAmount.toFixed(2);
@@ -2738,6 +2775,13 @@ export async function createReimbursementItems(items: Array<{
   // Delegated operations must use the caller's locked transaction. The ordinary
   // provider-compatible prepared path below intentionally stays unchanged.
   if (writer) {
+    for (const bookingId of Array.from(new Set(items.map(item => item.bookingId))).sort((a, b) => a - b)) {
+      const bookingItems = items.filter(item => item.bookingId === bookingId);
+      const booking = await lockBookingCreationOwner(writer, bookingId, bookingItems[0].agentId);
+      if (bookingItems.some(item => item.agentId !== booking.agentId)) {
+        throw new TRPCError({ code: "CONFLICT", message: "The booking agent has changed. Refresh and try again." });
+      }
+    }
     const createdIds: number[] = [];
     for (const item of items) {
       const result = await writer.insert(reimbursementItems).values({
@@ -2777,6 +2821,16 @@ export async function createReimbursementItems(items: Array<{
   const createdIds: number[] = [];
   try {
     await connection.beginTransaction();
+    for (const bookingId of Array.from(new Set(items.map(item => item.bookingId))).sort((a, b) => a - b)) {
+      const [rows] = await connection.execute<mysql.RowDataPacket[]>(
+        "SELECT id, agentId FROM bookings WHERE id = ? FOR UPDATE", [bookingId],
+      );
+      const booking = rows[0];
+      if (!booking) throw new TRPCError({ code: "NOT_FOUND", message: "Booking not found." });
+      if (items.some(item => item.bookingId === bookingId && item.agentId !== booking.agentId)) {
+        throw new TRPCError({ code: "CONFLICT", message: "The booking agent has changed. Refresh and try again." });
+      }
+    }
     for (const item of items) {
       const receivedAt = new Date();
       const [result] = await connection.execute(

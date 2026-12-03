@@ -103,6 +103,11 @@ function fixture() {
     staged: null as Map<any, any[]> | null,
     beginTransaction: vi.fn(async () => { raw.staged = new Map(Array.from(rows, ([table, values]) => [table, structuredClone(values)])); }),
     execute: vi.fn(async (sql: string, params: any[]) => {
+      if (!raw.staged) throw new Error("Unexpected query outside transaction");
+      if (sql === "SELECT id, agentId FROM bookings WHERE id = ? FOR UPDATE") {
+        expect(params).toHaveLength(1);
+        return [raw.staged.get(schema.bookings)!.filter(row => row.id === params[0]).map(row => ({ id: row.id, agentId: row.agentId }))];
+      }
       const match = /^INSERT INTO ([a-z_]+)\s*\(([^)]+)\)/i.exec(sql);
       if (!match || !raw.staged) throw new Error("Unexpected prepared query");
       const table = Array.from(rows.keys()).find(table => getTableName(table) === match[1]);
@@ -329,6 +334,7 @@ describe("actual reimbursement helpers", () => {
     expect(created).toHaveLength(1);
     const event = f.events()[0]; expect(event.sourceEventId).toBe(f.audits("reimbursement")[0].id);
     expect(event.receivedAt).toEqual(created[0].createdAt); expect(f.raw.commit).toHaveBeenCalledOnce();
+    expect(f.raw.execute.mock.calls[0]).toEqual(["SELECT id, agentId FROM bookings WHERE id = ? FOR UPDATE", [100]]);
   });
   it("prepared creation rolls back all items and audit if ledger storage is missing", async () => {
     f.fail(schema.staffWorkEvents);
