@@ -3383,3 +3383,43 @@ export const managementHqDatasets = mysqlTable("management_hq_datasets", {
   state: json("state").notNull(),
   updatedAt: timestamp("updatedAt", { fsp: 3 }).default(sql`CURRENT_TIMESTAMP(3)`).notNull(),
 }, t => [index("management_hq_owner_idx").on(t.ownerUserId, t.mode)]);
+
+// Staff holidays are private requests, not calendar_events rows.
+export const staffHolidayRequests = /* @__PURE__ */ mysqlTable("staff_holiday_requests", {
+  id: int("id").autoincrement().primaryKey(),
+  clientRequestId: varchar("clientRequestId", { length: 36 }).notNull(),
+  requesterId: int("requesterId").notNull(),
+  startDate: varchar("startDate", { length: 10 }).notNull(),
+  endDate: varchar("endDate", { length: 10 }).notNull(),
+  note: text("note"),
+  status: mysqlEnum("status", ["pending", "approved", "declined", "cancelled"]).default("pending").notNull(),
+  version: int("version").default(1).notNull(),
+  decidedById: int("decidedById"),
+  decidedAt: timestamp("decidedAt", { fsp: 3 }),
+  decisionNote: text("decisionNote"),
+  cancelledById: int("cancelledById"),
+  cancelledAt: timestamp("cancelledAt", { fsp: 3 }),
+  createdAt: timestamp("createdAt", { fsp: 3 }).default(sql`CURRENT_TIMESTAMP(3)`).notNull(),
+  updatedAt: timestamp("updatedAt", { fsp: 3 }).default(sql`CURRENT_TIMESTAMP(3)`).notNull(),
+}, t => [uniqueIndex("staff_holiday_client_uq").on(t.clientRequestId), index("staff_holiday_owner_idx").on(t.requesterId, t.id), index("staff_holiday_dates_idx").on(t.status, t.startDate, t.endDate)]);
+export type StaffHolidayRequest = typeof staffHolidayRequests.$inferSelect;
+
+// Safe immutable email payload only; private request and decision notes never enter it.
+export const staffHolidayNotifications = /* @__PURE__ */ mysqlTable("staff_holiday_notifications", {
+  id: int("id").autoincrement().primaryKey(),
+  requestId: int("requestId").notNull(),
+  version: int("version").notNull(),
+  kind: mysqlEnum("kind", ["request", "decision", "withdrawal", "cancellation"]).notNull(),
+  recipientId: int("recipientId").notNull(),
+  state: mysqlEnum("state", ["pending", "sending", "sent", "failed", "unavailable"]).default("pending").notNull(),
+  subject: varchar("subject", { length: 255 }).notNull(),
+  bodyHtml: text("bodyHtml").notNull(),
+  payload: json("payload"),
+  payloadHash: varchar("payloadHash", { length: 64 }),
+  claimToken: varchar("claimToken", { length: 36 }),
+  firstAttemptAt: timestamp("firstAttemptAt", { fsp: 3 }),
+  sentAt: timestamp("sentAt", { fsp: 3 }),
+  createdAt: timestamp("createdAt", { fsp: 3 }).default(sql`CURRENT_TIMESTAMP(3)`).notNull(),
+  updatedAt: timestamp("updatedAt", { fsp: 3 }).default(sql`CURRENT_TIMESTAMP(3)`).notNull(),
+}, t => [uniqueIndex("staff_holiday_notification_uq").on(t.requestId, t.version, t.kind), index("staff_holiday_notification_state_idx").on(t.state, t.createdAt), foreignKey({ name: "staff_holiday_notification_request_fk", columns: [t.requestId], foreignColumns: [staffHolidayRequests.id] }).onDelete("restrict")]);
+export type StaffHolidayNotification = typeof staffHolidayNotifications.$inferSelect;

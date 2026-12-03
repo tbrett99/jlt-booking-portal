@@ -187,6 +187,7 @@ import { agentDevelopmentRouter } from "./agent-development-router";
 import { libraryRouter } from "./library-router";
 import { staffHandbookRouter } from "./staff-handbook-router";
 import { staffCallsRouter } from "./staff-calls-router";
+import { staffHolidaysRouter } from "./staff-holidays-router";
 import { managementHqRouter } from "./management-hq-router";
 import { agentSupportRouter } from "./agent-support-router";
 import { membershipPaymentsRouter } from "./membership-payment-issues-router";
@@ -477,6 +478,7 @@ export const appRouter = router({
   managementHq: managementHqRouter,
   staffHandbook: staffHandbookRouter,
   staffCalls: staffCallsRouter,
+  staffHolidays: staffHolidaysRouter,
   agentSupport: agentSupportRouter,
   membershipPayments: membershipPaymentsRouter,
   agentMerge: agentMergeRouter,

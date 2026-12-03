@@ -15,6 +15,7 @@ import NotFound from "@/pages/NotFound";
 const Instructor = lazy(() => import("./StaffInstructor"));
 const Engagement = lazy(() => import("./StaffEngagement"));
 const Calls = lazy(() => import("./StaffCalls"));
+const Holidays = lazy(() => import("./StaffHolidays"));
 export type StaffAuthority = {
   instructor: boolean;
   engagement: boolean;
@@ -202,6 +203,7 @@ function StaffLanding() {
           A focused space for the work you have been assigned. Your personal
           bookings, finance and learning remain in My Agent Portal.
         </p>
+        <Link href="/staff/holidays" className="mt-3 inline-block text-sm font-semibold text-emerald-800 underline">Holidays · request leave and view decisions →</Link>
       </div>
       <div className="grid gap-4 md:grid-cols-2">
         {access.instructor && (
@@ -293,6 +295,7 @@ export default function StaffWorkspace() {
               </Link>
             )}
             {access.engagement && <Link href="/staff/calls" className={`rounded-lg px-3 py-2 text-sm ${location === "/staff/calls" ? "bg-emerald-50 font-semibold text-emerald-800" : "hover:bg-slate-50"}`}>My Call Diary</Link>}
+            {hasAccess && <Link href="/staff/holidays" className={`rounded-lg px-3 py-2 text-sm ${location === "/staff/holidays" ? "bg-emerald-50 font-semibold text-emerald-800" : "hover:bg-slate-50"}`}>Holidays</Link>}
           </nav>
           <Link
             href="/dashboard"
@@ -334,6 +337,7 @@ export default function StaffWorkspace() {
                     <Route path="/staff/engagement" component={Engagement} />
                   )}
                   {access.engagement && <Route path="/staff/calls" component={Calls} />}
+                  {hasAccess && <Route path="/staff/holidays" component={Holidays} />}
                   <Route component={NotFound} />
                 </Switch>
               )}

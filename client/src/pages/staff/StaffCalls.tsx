@@ -7,6 +7,7 @@ import { CalendarDays } from "lucide-react";
 import BookCall from "@/components/staff-calls/BookCall";
 import CallDetail from "@/components/staff-calls/CallDetail";
 import { useOwnedCallQuery } from "@/components/staff-calls/useOwnedCallQuery";
+import { ApprovedLeaveBanner } from "@/components/staff-holidays/ApprovedHolidays";
 import {
   CallCard,
   control,
@@ -164,6 +165,7 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          <Link href={context.canViewTeam ? "/admin/staff-holidays" : "/staff/holidays"} className="text-sm font-semibold text-emerald-800 underline">Holidays</Link>
           {!booking && (
             <Button onClick={() => setBooking(true)}>Book a call</Button>
           )}
@@ -355,6 +357,7 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
               booking times. Use the booking form to check available slots.
             </p>
           </section>
+          <ApprovedLeaveBanner actorId={context.actorId} from={day} to={view === "week" ? shiftLocalDay(day, 6) : day} staffIds={context.canViewTeam ? (selectedHosts.length ? selectedHosts : undefined) : [context.actorId]} />
           <QueryState query={diary} empty={!diary.data?.items.length}>
             <QueryState query={hosts}>
               <div

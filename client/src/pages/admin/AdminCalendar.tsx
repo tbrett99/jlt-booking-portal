@@ -1,6 +1,8 @@
 import { useState, useMemo } from "react";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
+import { Link } from "wouter";
+import { approvedHolidayEvent, ApprovedHolidayLink, HolidayProjectionState, useApprovedHolidays } from "@/components/staff-holidays/ApprovedHolidays";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -158,6 +160,7 @@ function EventFormDialog({ open, onClose, event, defaultDate, adminUsers, onSave
   const isLoading = createMutation.isPending || updateMutation.isPending;
 
   function handleSubmit() {
+    if (event && event.id <= 0) return;
     if (!title.trim()) return;
     let start: Date;
     let end: Date;
@@ -409,7 +412,7 @@ function EventDetail({ event, onEdit, onDelete, onCancelAndNotify, isCancelling,
   const end   = event.occurrenceEnd;
   const { data: attendees } = trpc.calendar.attendees.useQuery(
     { eventId: event.id },
-    { enabled: event.type === "event" && !!event.registrationEnabled }
+    { enabled: event.id > 0 && event.type === "event" && !!event.registrationEnabled }
   );
   return (
     <div className="p-4 space-y-3 min-w-[280px]">
@@ -470,6 +473,7 @@ function EventDetail({ event, onEdit, onDelete, onCancelAndNotify, isCancelling,
           <p className="italic">No RSVPs yet</p>
         )}
       </div>
+      {event.id < 0 ? <ApprovedHolidayLink requestId={-event.id} /> : (
       <div className="flex flex-col gap-2 pt-1">
         <div className="flex gap-2">
           <Button size="sm" variant="outline" onClick={onEdit} className="flex-1 gap-1"><Pencil size={12} />Edit</Button>
@@ -481,6 +485,7 @@ function EventDetail({ event, onEdit, onDelete, onCancelAndNotify, isCancelling,
           </Button>
         )}
       </div>
+      )}
     </div>
   );
 }
@@ -518,16 +523,17 @@ export default function AdminCalendar() {
     { from, to },
     { refetchOnWindowFocus: false }
   );
+  const approvedHolidays = useApprovedHolidays({ from: toLocalDateString(from), to: toLocalDateString(to) });
 
   // Expand recurring events into individual occurrences
   const events = useMemo<CalEventOccurrence[]>(() => {
     const result: CalEventOccurrence[] = [];
-    for (const ev of rawEvents as CalEvent[]) {
+    for (const ev of [...rawEvents as CalEvent[], ...approvedHolidays.items.map(approvedHolidayEvent)]) {
       const occurrences = expandRecurring(ev, from, to);
       result.push(...occurrences);
     }
     return result;
-  }, [rawEvents, from, to]);
+  }, [rawEvents, approvedHolidays.items, from, to]);
 
   const { data: adminUsers = [] } = trpc.users.listAdmins.useQuery();
 
@@ -559,17 +565,20 @@ export default function AdminCalendar() {
     setFormOpen(true);
   }
   function openEdit(ev: CalEventOccurrence) {
+    if (ev.id <= 0) return;
     // Edit the base event (not the occurrence)
     setEditingEvent(ev as CalEvent);
     setSelectedEvent(null);
     setFormOpen(true);
   }
   function handleDelete(ev: CalEventOccurrence) {
+    if (ev.id <= 0) return;
     if (confirm(`Delete "${ev.title}"?${ev.isRecurring ? "\n\nThis will delete all occurrences of this recurring event." : ""}`)) {
       deleteMutation.mutate({ id: ev.id });
     }
   }
   function handleCancelAndNotify(ev: CalEventOccurrence) {
+    if (ev.id <= 0) return;
     if (confirm(`Cancel "${ev.title}" and send a cancellation email to all active agents?`)) {
       cancelAndNotifyMutation.mutate({ id: ev.id });
     }
@@ -613,10 +622,12 @@ export default function AdminCalendar() {
           <h1 className="text-2xl font-bold text-[#414141]">Team Calendar</h1>
           <p className="text-sm text-muted-foreground">Holidays, events and tasks for the admin team</p>
         </div>
+        <Link href="/admin/staff-holidays" className="text-sm font-semibold text-emerald-800 underline">Holidays · requests & approvals</Link>
         <Button onClick={() => openCreate()} style={{ background: "#02E6D2", color: "#414141" }} className="gap-2">
           <Plus size={16} /> New Event
         </Button>
       </div>
+      <HolidayProjectionState query={approvedHolidays} />
 
       {/* Who's away today */}
       {todayAway.length > 0 && (
@@ -720,14 +731,14 @@ export default function AdminCalendar() {
       )}
 
       {/* Event Detail Dialog */}
-      {selectedEvent && (
+      {selectedEvent && (selectedEvent.id > 0 || events.some(event => event.id === selectedEvent.id)) && (
         <Dialog open onOpenChange={(v) => !v && setSelectedEvent(null)}>
           <DialogContent className="max-w-sm">
             <EventDetail
               event={selectedEvent}
               onEdit={() => openEdit(selectedEvent)}
               onDelete={() => handleDelete(selectedEvent)}
-              onCancelAndNotify={selectedEvent.agentFacing ? () => handleCancelAndNotify(selectedEvent) : undefined}
+              onCancelAndNotify={selectedEvent.id > 0 && selectedEvent.agentFacing ? () => handleCancelAndNotify(selectedEvent) : undefined}
               isCancelling={cancelAndNotifyMutation.isPending}
               onClose={() => setSelectedEvent(null)}
             />

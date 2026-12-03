@@ -75,6 +75,7 @@ const AdminNotifPrefs = lazy(() => import("./pages/admin/AdminNotifPrefs"));
 const AdminTasks = lazy(() => import("./pages/admin/AdminTasks"));
 const AdminCalendar = lazy(() => import("./pages/admin/AdminCalendar"));
 const StaffCalls = lazy(() => import("./pages/staff/StaffCalls"));
+const StaffHolidays = lazy(() => import("./pages/staff/StaffHolidays"));
 const StaffCallReports = lazy(() => import("./pages/admin/StaffCallReports"));
 const AgentCalls = lazy(() => import("./pages/agent/AgentCalls"));
 const AdminReimbursements = lazy(() => import("./pages/admin/AdminReimbursements"));
@@ -550,6 +551,7 @@ export function AuthRouter() {
         <Route path="/notif-prefs" component={AdminNotifPrefs} />
         <Route path="/admin/tasks" component={AdminTasks} />
         <Route path="/admin/calendar" component={AdminCalendar} />
+        <Route path="/admin/staff-holidays" component={StaffHolidays} />
         <Route path="/admin/staff-calls" component={StaffCalls} />
         <Route path="/admin/staff-call-reports" component={StaffCallReports} />
         <Route path="/admin/reimbursements" component={AdminReimbursements} />
