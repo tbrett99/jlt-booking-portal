@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { StaffCallErrorDiagnostic } from "./staff-call-errors";
 
 export const STAFF_CALL_REASONS = [
   { key: "onboarding", label: "Onboarding" },
@@ -301,4 +302,5 @@ export type StaffCallOperationResult = {
   state: "pending" | "succeeded" | "needs_recovery" | "failed";
   status: z.infer<typeof staffCallStatus>;
   message: string | null;
+  diagnostic?: StaffCallErrorDiagnostic;
 };

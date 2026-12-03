@@ -56,6 +56,10 @@ import {
   staffCallAgentHistoryInput,
 } from "../shared/staff-calls";
 import {
+  staffCallErrorDiagnostic,
+  staffCallErrorMessage,
+} from "../shared/staff-call-errors";
+import {
   StaffCallsProvider,
   STAFF_CALL_CONNECTION_DIAGNOSTICS,
   configuredSelfServiceHostIds,
@@ -1383,13 +1387,31 @@ function createProviderOperations(d: OperationDependencies) {
   const resultFor = (
     operation: StaffCallOperation,
     call: StaffCall
-  ): StaffCallOperationResult => ({
-    requestId: operation.requestId,
-    callId: call.id,
-    state: operation.state,
-    status: call.status,
-    message: operation.lastError,
-  });
+  ): StaffCallOperationResult => {
+    const saved = operation.result;
+    const diagnostic =
+      (operation.state === "failed" || operation.state === "needs_recovery") &&
+      call.format === "one_to_one" &&
+      saved !== null &&
+      typeof saved === "object" &&
+      !Array.isArray(saved) &&
+      Object.keys(saved).length === 1 &&
+      Object.prototype.hasOwnProperty.call(saved, "diagnostic")
+        ? staffCallErrorDiagnostic(
+            (saved as { diagnostic?: unknown }).diagnostic
+          )
+        : null;
+    return {
+      requestId: operation.requestId,
+      callId: call.id,
+      state: operation.state,
+      status: call.status,
+      message: diagnostic
+        ? staffCallErrorMessage(diagnostic)
+        : operation.lastError,
+      ...(diagnostic ? { diagnostic } : {}),
+    };
+  };
   const replay = async (
     db: StaffCallDb,
     actor: StaffCallActor,
@@ -1535,7 +1557,15 @@ function createProviderOperations(d: OperationDependencies) {
           : await bookingIdentity(tx, call, ps[0]!);
       let accepted = response.ok;
       let uncertain = !response.ok && (response.uncertain || recovery);
-      let message: string | null = !response.ok ? response.message : null;
+      // Group results own durable seat/cursor progress; only actual one-to-one
+      // provider failures may use the diagnostic-only result marker.
+      const diagnostic =
+        !response.ok && call.format === "one_to_one"
+          ? staffCallErrorDiagnostic(response.diagnostic)
+          : null;
+      let message: string | null = !response.ok
+        ? (staffCallErrorMessage(diagnostic) ?? response.message)
+        : null;
       const booking = response.ok ? response.value : null;
       const expectedParticipant = operation.participantId ?? ps[0]?.id;
       if (
@@ -1699,7 +1729,11 @@ function createProviderOperations(d: OperationDependencies) {
         ...operation,
         state,
         lastError: message,
-        result: booking ? snapshot(booking) : null,
+        result: booking
+          ? snapshot(booking)
+          : diagnostic
+            ? { diagnostic }
+            : null,
         updatedAt: timestamp,
       };
       await tx

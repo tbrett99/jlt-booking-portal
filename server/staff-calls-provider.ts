@@ -1,4 +1,8 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import {
+  staffCallErrorDiagnostic,
+  type StaffCallErrorDiagnostic,
+} from "../shared/staff-call-errors";
 
 // Server-only pilot. No request, timer, secret lookup or connection at import time.
 const ORIGIN = "https://api.cal.com";
@@ -159,6 +163,7 @@ export type StaffProviderResult<T> =
       code: StaffProviderErrorCode;
       message: string;
       uncertain: boolean;
+      diagnostic?: StaffCallErrorDiagnostic;
     };
 export interface StaffCallIdentity {
   callId: number;
@@ -258,12 +263,17 @@ const MESSAGES: Record<StaffProviderErrorCode, string> = {
   UNCERTAIN:
     "The provider operation may have completed. Reconcile before retrying.",
 };
-function fail<T = never>(code: StaffProviderErrorCode): StaffProviderResult<T> {
+function fail<T = never>(
+  code: StaffProviderErrorCode,
+  diagnostic?: StaffCallErrorDiagnostic
+): StaffProviderResult<T> {
+  const safeDiagnostic = staffCallErrorDiagnostic(diagnostic);
   return {
     ok: false,
     code,
     message: MESSAGES[code],
     uncertain: code === "UNCERTAIN",
+    ...(safeDiagnostic ? { diagnostic: safeDiagnostic } : {}),
   };
 }
 function success<T>(value: T): StaffProviderResult<T> {
@@ -925,20 +935,49 @@ export class StaffCallsProvider {
     host: HostConfig,
     path: string,
     version: string | undefined,
-    body?: unknown
+    body?: unknown,
+    diagnosticStage?: "account" | "event_type" | "create"
   ): Promise<StaffProviderResult<{ data: unknown; pagination?: unknown }>> {
     const write = body !== undefined;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-    const bad = () => fail(write ? "UNCERTAIN" : "INVALID_PROVIDER_RESPONSE");
+    const failure = (
+      code: StaffProviderErrorCode,
+      reason:
+        | "http_error"
+        | "timeout"
+        | "network_error"
+        | "response_unverified",
+      httpStatus?: number
+    ) =>
+      fail(
+        code,
+        diagnosticStage
+          ? {
+              stage: diagnosticStage,
+              reason,
+              ...(httpStatus !== undefined ? { httpStatus } : {}),
+            }
+          : undefined
+      );
+    const bad = () =>
+      failure(
+        write ? "UNCERTAIN" : "INVALID_PROVIDER_RESPONSE",
+        "response_unverified"
+      );
     try {
       const work = async (): Promise<
         StaffProviderResult<{ data: unknown; pagination?: unknown }>
       > => {
         const payload = write ? JSON.stringify(body) : undefined;
         if (payload && Buffer.byteLength(payload) > 16 * 1024)
-          return fail("INVALID_INPUT");
+          return fail(
+            "INVALID_INPUT",
+            diagnosticStage
+              ? { stage: "local_validation", reason: "invalid_request" }
+              : undefined
+          );
         const response = await this._fetch(`${ORIGIN}${path}`, {
           method: write ? "POST" : "GET",
           redirect: "manual",
@@ -954,7 +993,7 @@ export class StaffCallsProvider {
         });
         if (controller.signal.aborted) {
           void response.body?.cancel().catch(() => {});
-          return fail(write ? "UNCERTAIN" : "PROVIDER_FAILURE");
+          return failure(write ? "UNCERTAIN" : "PROVIDER_FAILURE", "timeout");
         }
         if (!response.ok) {
           // Never read, return, throw or log provider error bodies/URLs/headers.
@@ -977,7 +1016,7 @@ export class StaffCallsProvider {
                         : write
                           ? "UNCERTAIN"
                           : "PROVIDER_FAILURE";
-          return fail(code);
+          return failure(code, "http_error", response.status);
         }
         const length = response.headers.get("content-length");
         if (
@@ -1030,12 +1069,17 @@ export class StaffCallsProvider {
           timer = setTimeout(() => {
             controller.abort();
             void reader?.cancel().catch(() => {});
-            resolve(fail(write ? "UNCERTAIN" : "PROVIDER_FAILURE"));
+            resolve(
+              failure(write ? "UNCERTAIN" : "PROVIDER_FAILURE", "timeout")
+            );
           }, TIMEOUT_MS);
         }),
       ]);
     } catch {
-      return fail(write ? "UNCERTAIN" : "PROVIDER_FAILURE");
+      return failure(
+        write ? "UNCERTAIN" : "PROVIDER_FAILURE",
+        controller.signal.aborted ? "timeout" : "network_error"
+      );
     } finally {
       if (timer) clearTimeout(timer);
       controller.abort();
@@ -1043,27 +1087,63 @@ export class StaffCallsProvider {
   }
   private async _ready(
     input: StaffCallTarget,
-    write = false
+    write = false,
+    diagnostics = false
   ): Promise<StaffProviderResult<Ready>> {
-    if (!target(input)) return fail("INVALID_INPUT");
+    if (!target(input))
+      return fail(
+        "INVALID_INPUT",
+        diagnostics
+          ? { stage: "local_validation", reason: "invalid_request" }
+          : undefined
+      );
     const host = configs().get(input.hostUserId),
       event = host && configuredEvent(host, input);
-    if (!host || !event) return fail("UNCONNECTED");
+    if (!host || !event)
+      return fail(
+        "UNCONNECTED",
+        diagnostics
+          ? { stage: "local_validation", reason: "configuration_unverified" }
+          : undefined
+      );
     if (write && input.kind === "group" && event.seatedWritesEnabled !== true)
-      return fail("UNAVAILABLE");
-    const me = await this._request(host, "/v2/me", undefined);
+      return fail(
+        "UNAVAILABLE",
+        diagnostics
+          ? { stage: "event_type", reason: "configuration_unverified" }
+          : undefined
+      );
+    const me = await this._request(
+      host,
+      "/v2/me",
+      undefined,
+      undefined,
+      diagnostics ? "account" : undefined
+    );
     if (!me.ok) return me;
     if (!object(me.value.data) || me.value.data.id !== host.expectedCalUserId)
-      return fail("UNCONNECTED");
+      return fail(
+        "UNCONNECTED",
+        diagnostics
+          ? { stage: "account", reason: "configuration_unverified" }
+          : undefined
+      );
     const type = await this._request(
       host,
       `/v2/event-types/${event.eventTypeId}`,
-      STAFF_CAL_API_VERSIONS.eventType
+      STAFF_CAL_API_VERSIONS.eventType,
+      undefined,
+      diagnostics ? "event_type" : undefined
     );
     if (!type.ok) return type;
     return eventVerified(type.value.data, host, event, input.kind)
       ? success({ host, event })
-      : fail("UNCONNECTED");
+      : fail(
+          "UNCONNECTED",
+          diagnostics
+            ? { stage: "event_type", reason: "configuration_unverified" }
+            : undefined
+        );
   }
   /** Read-only, bounded to the authenticated account and the exact configured event. */
   async checkConnection(
@@ -1316,7 +1396,10 @@ export class StaffCallsProvider {
       (input.expectedBookingUid !== undefined &&
         (input.kind !== "group" || !uid(input.expectedBookingUid)))
     )
-      return fail("INVALID_INPUT");
+      return fail("INVALID_INPUT", {
+        stage: "local_validation",
+        reason: "invalid_request",
+      });
     const supportBooking =
       input.kind === "oneToOne" && input.appointmentType === "support";
     let bookingTitle = "Support call";
@@ -1328,13 +1411,24 @@ export class StaffCallsProvider {
         input.bookingTitle.trim().length > 120 ||
         /[\x00-\x1f\x7f]/.test(input.bookingTitle)
       )
-        return fail("INVALID_INPUT");
+        return fail("INVALID_INPUT", {
+          stage: "local_validation",
+          reason: "invalid_title",
+        });
       bookingTitle = input.bookingTitle.trim();
     }
-    if (!groupProofInput(input)) return fail("UNCERTAIN");
+    if (!groupProofInput(input))
+      return fail("UNCERTAIN", {
+        stage: "local_validation",
+        reason: "group_unverified",
+      });
     const person = await this._participant(input);
-    if (!person) return fail("FORBIDDEN");
-    const ready = await this._ready(input, true);
+    if (!person)
+      return fail("FORBIDDEN", {
+        stage: "participant",
+        reason: "participant_unverified",
+      });
+    const ready = await this._ready(input, true, true);
     if (!ready.ok) return ready;
     if (input.kind === "group" && input.expectedBookingUid) {
       const before = await this._meeting(
@@ -1342,7 +1436,12 @@ export class StaffCallsProvider {
         ready.value,
         input.expectedBookingUid
       );
-      if (!before.ok) return before;
+      // Group reads keep their original transport contract; do not infer a cause.
+      if (!before.ok)
+        return fail(before.code, {
+          stage: "local_validation",
+          reason: "group_unverified",
+        });
       if (
         iso(before.value.start) !== start ||
         !["accepted", "pending"].includes(String(before.value.status)) ||
@@ -1350,9 +1449,16 @@ export class StaffCallsProvider {
           a => invitedMetadata(a.metadata, input) === input.participantId
         )
       )
-        return fail("UNCERTAIN");
+        return fail("UNCERTAIN", {
+          stage: "local_validation",
+          reason: "group_unverified",
+        });
     }
-    if (typeof guard !== "function") return fail("FORBIDDEN");
+    if (typeof guard !== "function")
+      return fail("FORBIDDEN", {
+        stage: "local_validation",
+        reason: "authorization_missing",
+      });
     // Outside _request's transport catch; core errors propagate unchanged.
     // _request begins fetch synchronously, with no intervening async preflight.
     await guard();
@@ -1368,7 +1474,8 @@ export class StaffCallsProvider {
           ? { bookingFieldsResponses: { title: bookingTitle } }
           : {}),
         metadata: metadata(input),
-      }
+      },
+      "create"
     );
     if (!response.ok) return response;
     // The first private-group seat must not silently join a pre-existing session.
@@ -1381,7 +1488,10 @@ export class StaffCallsProvider {
         !Array.isArray(data.attendees) ||
         data.attendees.length !== 1
       )
-        return fail("UNCERTAIN");
+        return fail("UNCERTAIN", {
+          stage: "create",
+          reason: "group_unverified",
+        });
     }
     const booking = project(response.value.data, ready.value, input, {
       start,
@@ -1389,7 +1499,10 @@ export class StaffCallsProvider {
       bookingUid: input.expectedBookingUid,
     });
     if (!booking || !["accepted", "pending"].includes(booking.status))
-      return fail("UNCERTAIN");
+      return fail("UNCERTAIN", {
+        stage: "create",
+        reason: "response_unverified",
+      });
     if (input.kind === "group") {
       const full = await this._meeting(input, ready.value, booking.bookingUid);
       if (
@@ -1398,7 +1511,10 @@ export class StaffCallsProvider {
           ((full.value.attendees as unknown[]).length !== 1 ||
             !matchesMetadata(full.value.metadata, input)))
       )
-        return fail("UNCERTAIN");
+        return fail("UNCERTAIN", {
+          stage: "create",
+          reason: "group_unverified",
+        });
       const verified = project(full.value, ready.value, input, {
         start,
         person,
@@ -1407,7 +1523,7 @@ export class StaffCallsProvider {
       });
       return verified && verified.status === booking.status
         ? success(verified)
-        : fail("UNCERTAIN");
+        : fail("UNCERTAIN", { stage: "create", reason: "group_unverified" });
     }
     return success(booking);
   }

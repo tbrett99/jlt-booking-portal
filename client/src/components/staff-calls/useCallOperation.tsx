@@ -2,6 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { callTime, type CallOutputs } from "./CallUI";
+import {
+  staffCallErrorDiagnostic,
+  staffCallErrorMessage,
+  staffCallErrorReference,
+} from "@shared/staff-call-errors";
 
 type Result = CallOutputs["reconcile"];
 type Frozen<T> = { payload: T; result?: Result; error?: string };
@@ -251,6 +256,10 @@ export function OperationStatus<T extends { requestId: string }>({
 }) {
   const { frozen, pending, storageError } = operation;
   if (!frozen && !storageError) return null;
+  const diagnostic =
+    frozen?.result && ["failed", "needs_recovery"].includes(frozen.result.state)
+      ? staffCallErrorDiagnostic(frozen.result.diagnostic)
+      : null;
   return (
     <section
       className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"
@@ -271,12 +280,26 @@ export function OperationStatus<T extends { requestId: string }>({
             <code className="break-all text-xs">
               {frozen.payload.requestId}
             </code>
+            {diagnostic && (
+              <p className="mt-2 break-all text-xs">
+                Support code: <code>{staffCallErrorReference(diagnostic)}</code>
+              </p>
+            )}
           </details>
           <p>
-            {frozen.result?.message ||
+            {staffCallErrorMessage(diagnostic) ||
+              frozen.result?.message ||
               frozen.error ||
               "Awaiting a definitive calendar result."}
           </p>
+          {!diagnostic &&
+            frozen.result?.message === "Invalid staff-call request." && (
+              <p className="text-xs">
+                Detailed failure information was not saved for this request.
+                Changing the booking details or checking again cannot recover
+                that missing information.
+              </p>
+            )}
           {"startAt" in frozen.payload && (
             <p>Requested time: {callTime(frozen.payload.startAt as Date)}</p>
           )}
