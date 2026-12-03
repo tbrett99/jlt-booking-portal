@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getTableName, type SQL } from "drizzle-orm";
+import { getTableName, isNotNull, type SQL } from "drizzle-orm";
 import { MySqlDialect } from "drizzle-orm/mysql-core";
+import { academyLessonProgress } from "../drizzle/schema";
 import type { TrpcContext } from "./_core/context";
 
 const mocks = vi.hoisted(() => ({ database: vi.fn() }));
@@ -47,10 +48,16 @@ function predicateMatches(context: Context, predicate?: SQL): boolean {
   if (!predicate) return true;
   const { sql, params } = dialect.sqlToQuery(predicate);
   const pattern =
-    /`([^`]+)`\.`([^`]+)`\s*(=|<>|>=|<=|>|<|in)\s*(\?|`[^`]+`\.`[^`]+`|\([^)]*\))/gi;
+    /`([^`]+)`\.`([^`]+)`\s*(?:(is\s+(?:not\s+)?null)|(=|<>|>=|<=|>|<|in)\s*(\?|`[^`]+`\.`[^`]+`|\([^)]*\)))/gi;
   for (const match of sql.matchAll(pattern)) {
-    const [, table, column, operator, right] = match;
+    const [, table, column, nullOperator, operator, right] = match;
     const left = context[table]?.[column];
+    if (nullOperator) {
+      const isNull = left == null;
+      if (nullOperator.toLowerCase().includes("not") ? isNull : !isNull)
+        return false;
+      continue;
+    }
     const parameterIndex = (sql.slice(0, match.index).match(/\?/g) ?? [])
       .length;
     let target =
@@ -288,6 +295,51 @@ function participant(id: number, callId: number, agentId = 12): Row {
     providerSeatUid: sentinel,
   };
 }
+function lesson(id: number, moduleId: number, title: string): Row {
+  return {
+    id,
+    moduleId,
+    title,
+    sortOrder: id,
+    archivedAt: null,
+    summary: sentinel,
+    contentHtml: sentinel,
+    videoUrl: sentinel,
+    videoTranscript: sentinel,
+    attachmentUrl: sentinel,
+    attachmentKey: sentinel,
+    assessmentTemplateKey: sentinel,
+    assessmentTemplateName: sentinel,
+  };
+}
+function progress(
+  id: number,
+  enrollmentId: number,
+  lessonId: number,
+  completedAt: Date | null = earlier
+): Row {
+  return {
+    id,
+    enrollmentId,
+    lessonId,
+    startedAt: earlier,
+    lastViewedAt: now,
+    acknowledgedAt: now,
+    completedAt,
+    updatedAt: now,
+    completionNote: sentinel,
+    evidenceUrl: sentinel,
+  };
+}
+function completedLesson(
+  lessonId = 101,
+  lessonTitle = "Current lesson",
+  moduleTitle = "Current module",
+  courseTitle = "Current learning",
+  completedAt = earlier
+) {
+  return { lessonId, lessonTitle, moduleTitle, courseTitle, completedAt };
+}
 function caller(id: number | null = 7, role = "agent") {
   return staffCallsRouter.createCaller({
     user: id === null ? null : { id, role },
@@ -394,6 +446,16 @@ beforeEach(() => {
         enrolledAt: now,
       },
     ]),
+    academy_modules: [
+      { id: 11, courseId: 1, title: "Current module", sortOrder: 99 },
+      { id: 21, courseId: 2, title: "Archived module", sortOrder: 1 },
+    ],
+    academy_lessons: [
+      lesson(101, 11, "Current lesson"),
+      lesson(102, 11, "Another current lesson"),
+      lesson(201, 21, "Archived lesson"),
+    ],
+    academy_lesson_progress: [],
     academy_action_plans: [
       {
         id: 1,
@@ -668,6 +730,7 @@ describe("read-only bounded scopes and allowlisted DTO", () => {
     expect(result.academy.enrollments.map(row => row.id)).toEqual([
       7, 6, 5, 4, 3,
     ]);
+    expect(result.academy.lastCompletedLesson).toBeNull();
     expect(result.academy.actions.map(row => row.id)).toEqual([7, 6, 5, 4, 3]);
     expect(
       queries.some(query =>
@@ -733,6 +796,7 @@ describe("read-only bounded scopes and allowlisted DTO", () => {
       "staff_calls",
       "agent_engagement_interactions",
       "academy_enrollments",
+      "academy_lesson_progress",
       "academy_action_assignments",
       "agent_teams",
       "bookings",
@@ -755,6 +819,16 @@ describe("read-only bounded scopes and allowlisted DTO", () => {
       "sharedSummary",
       "email",
       "adminNotes",
+      "contentHtml",
+      "videoUrl",
+      "videoTranscript",
+      "attachmentUrl",
+      "attachmentKey",
+      "assessmentTemplateKey",
+      "assessmentTemplateName",
+      "answers",
+      "answerOptions",
+      "correctAnswerIndex",
     ];
     expect(
       queries
@@ -772,6 +846,308 @@ describe("read-only bounded scopes and allowlisted DTO", () => {
     tables.staff_calls = [tables.staff_calls[0]];
     expect((await read()).previousCalls).toEqual([]);
   });
+});
+
+describe("last truly completed Academy lesson", () => {
+  it.each([null, undefined, earlier])(
+    "executes SQL IS NOT NULL for completion value %s",
+    completedAt => {
+      expect(
+        predicateMatches(
+          { academy_lesson_progress: { completedAt } },
+          isNotNull(academyLessonProgress.completedAt)
+        )
+      ).toBe(completedAt != null);
+    }
+  );
+
+  it.each([
+    "empty",
+    "started",
+    "viewed",
+    "acknowledged",
+    "course-completed",
+    "waived",
+  ])(
+    "returns required null for %s without a lesson completion",
+    async scenario => {
+      if (scenario !== "empty") {
+        tables.academy_lesson_progress = [
+          {
+            id: 1,
+            enrollmentId: 7,
+            lessonId: 101,
+            completedAt: null,
+            startedAt: earlier,
+            lastViewedAt: scenario === "viewed" ? now : null,
+            acknowledgedAt: scenario === "acknowledged" ? now : null,
+            updatedAt: now,
+          },
+        ];
+      }
+      if (scenario === "course-completed" || scenario === "waived") {
+        Object.assign(tables.academy_enrollments.find(row => row.id === 7)!, {
+          status: scenario === "waived" ? "waived" : "completed",
+          completedAt: now,
+        });
+      }
+      const result = await read();
+      expect(result.academy).toHaveProperty("lastCompletedLesson", null);
+    }
+  );
+
+  it.each([7, 9])(
+    "returns exact completed title metadata to permitted actor %s without widening other scopes",
+    async actorId => {
+      tables.academy_lesson_progress = [progress(1, 7, 101)];
+      const result = await read(actorId);
+      expect(result.academy.lastCompletedLesson).toEqual(completedLesson());
+      expect(result.academy.enrollments.map(row => row.id)).toEqual([
+        7, 6, 5, 4, 3,
+      ]);
+      expect(result.academy.actions.map(row => row.id)).toEqual([
+        7, 6, 5, 4, 3,
+      ]);
+      expect(result.bookings === null).toBe(actorId === 7);
+      expect(result.communications.emails === null).toBe(actorId === 7);
+      expect(result.membership === null).toBe(actorId === 7);
+    }
+  );
+
+  it("uses latest completion timestamp across courses, not curriculum order, progress ID or recent activity", async () => {
+    tables.academy_courses.push({
+      id: 3,
+      title: "Other course",
+      status: "published",
+    });
+    tables.academy_modules.push({
+      id: 31,
+      courseId: 3,
+      title: "Earlier module",
+      sortOrder: 0,
+    });
+    tables.academy_lessons.push({
+      ...lesson(301, 31, "Latest completion"),
+      sortOrder: 0,
+      updatedAt: earlier,
+    });
+    tables.academy_enrollments.push({
+      id: 300,
+      agentId: 12,
+      courseId: 3,
+      status: "in_progress",
+      enrolledAt: earlier,
+    });
+    tables.academy_lesson_progress = [
+      progress(900, 7, 101),
+      {
+        ...progress(1, 300, 301, new Date("2026-11-15T12:00:00Z")),
+        lastViewedAt: earlier,
+        updatedAt: earlier,
+      },
+      progress(999, 7, 102, null),
+    ];
+    expect((await read()).academy.lastCompletedLesson).toEqual(
+      completedLesson(
+        301,
+        "Latest completion",
+        "Earlier module",
+        "Other course",
+        new Date("2026-11-15T12:00:00Z")
+      )
+    );
+  });
+
+  it("breaks equal completion timestamps by descending progress ID, not lesson ID or input order", async () => {
+    tables.academy_lesson_progress = [progress(7, 7, 102), progress(9, 7, 101)];
+    expect((await read()).academy.lastCompletedLesson).toEqual(
+      completedLesson()
+    );
+  });
+
+  it("finds a completion in an enrollment older than the five displayed enrollments", async () => {
+    tables.academy_lesson_progress = [progress(1, 1, 101)];
+    const result = await read();
+    expect(result.academy.enrollments.map(row => row.id)).toEqual([
+      7, 6, 5, 4, 3,
+    ]);
+    expect(result.academy.enrollments.some(row => row.id === 1)).toBe(false);
+    expect(result.academy.lastCompletedLesson).toEqual(completedLesson());
+  });
+
+  it("excludes another agent's newer completion and follows the exact selected group participant", async () => {
+    tables.academy_lesson_progress = [
+      progress(1, 7, 101),
+      progress(500, 500, 102, now),
+    ];
+    expect((await read()).academy.lastCompletedLesson).toEqual(
+      completedLesson()
+    );
+    expect(
+      (await read(9, { callId: 31, participantId: 52 })).academy
+        .lastCompletedLesson
+    ).toEqual(
+      completedLesson(
+        102,
+        "Another current lesson",
+        "Current module",
+        "Current learning",
+        now
+      )
+    );
+  });
+
+  it("rejects a newer malformed enrollment-to-lesson cross-course binding", async () => {
+    tables.academy_lesson_progress = [
+      progress(1, 7, 101),
+      progress(999, 7, 201, now),
+    ];
+    expect((await read()).academy.lastCompletedLesson).toEqual(
+      completedLesson()
+    );
+  });
+
+  it.each(["enrollment", "lesson", "module", "course"])(
+    "excludes orphaned completion with missing %s metadata",
+    async missing => {
+      tables.academy_lesson_progress = [
+        progress(1, 7, 101),
+        progress(999, 99, 201, now),
+      ];
+      if (missing === "enrollment")
+        tables.academy_enrollments = tables.academy_enrollments.filter(
+          row => row.id !== 99
+        );
+      if (missing === "lesson")
+        tables.academy_lessons = tables.academy_lessons.filter(
+          row => row.id !== 201
+        );
+      if (missing === "module")
+        tables.academy_modules = tables.academy_modules.filter(
+          row => row.id !== 21
+        );
+      if (missing === "course")
+        tables.academy_courses = tables.academy_courses.filter(
+          row => row.id !== 2
+        );
+      expect((await read()).academy.lastCompletedLesson).toEqual(
+        completedLesson()
+      );
+    }
+  );
+
+  it.each(["course", "lesson", "both"])(
+    "retains historical completion when %s was subsequently archived",
+    async archived => {
+      if (archived === "lesson")
+        tables.academy_courses.find(row => row.id === 2)!.status = "published";
+      if (archived !== "course")
+        tables.academy_lessons.find(row => row.id === 201)!.archivedAt = now;
+      tables.academy_lesson_progress = [
+        progress(1, 7, 101),
+        progress(9, 99, 201, now),
+      ];
+      const result = await read();
+      expect(result.academy.lastCompletedLesson).toEqual(
+        completedLesson(
+          201,
+          "Archived lesson",
+          "Archived module",
+          "Archived learning",
+          now
+        )
+      );
+      if (archived !== "lesson")
+        expect(result.academy.enrollments.some(row => row.id === 99)).toBe(
+          false
+        );
+      expect(JSON.stringify(result)).not.toContain(sentinel);
+    }
+  );
+
+  it("selects exactly five safe fields with all relational bindings, an actual completion predicate and deterministic LIMIT 1", async () => {
+    tables.academy_lesson_progress = [progress(1, 7, 101), progress(2, 7, 102)];
+    const result = await read(9);
+    expect(Object.keys(result.academy).sort()).toEqual([
+      "actions",
+      "enrollments",
+      "lastCompletedLesson",
+    ]);
+    expect(result.academy.lastCompletedLesson).toEqual(
+      completedLesson(102, "Another current lesson")
+    );
+    const learning = queries.filter(
+      query => query.table === "academy_lesson_progress"
+    );
+    expect(learning).toHaveLength(1);
+    expect(learning[0].columns).toEqual([
+      "lessonId",
+      "lessonTitle",
+      "moduleTitle",
+      "courseTitle",
+      "completedAt",
+    ]);
+    expect(learning[0].sql).toBe(
+      "(`academy_enrollments`.`agentId` = ? and `academy_lesson_progress`.`completedAt` is not null)"
+    );
+    expect(learning[0].params).toEqual([12]);
+    expect(learning[0].joinSql).toBe(
+      "`academy_lesson_progress`.`enrollmentId` = `academy_enrollments`.`id` `academy_lesson_progress`.`lessonId` = `academy_lessons`.`id` (`academy_lessons`.`moduleId` = `academy_modules`.`id` and `academy_modules`.`courseId` = `academy_enrollments`.`courseId`) `academy_courses`.`id` = `academy_enrollments`.`courseId`"
+    );
+    expect(learning[0].joinParams).toEqual([]);
+    expect(learning[0].order).toBe(
+      "`academy_lesson_progress`.`completedAt` desc, `academy_lesson_progress`.`id` desc"
+    );
+    expect(learning[0].limit).toBe(1);
+    expect(JSON.stringify(result)).not.toContain(sentinel);
+  });
+
+  it.each([
+    "actor",
+    "grant",
+    "host",
+    "participant",
+    "participant-agent",
+    "target",
+    "admin-downgrade",
+  ])(
+    "denies final %s revocation immediately after the learning read",
+    async scenario => {
+      const actorId = scenario === "admin-downgrade" ? 9 : 7;
+      tables.academy_lesson_progress = [progress(1, 7, 101)];
+      afterRead = query => {
+        if (query.table !== "academy_lesson_progress") return;
+        afterRead = undefined;
+        if (scenario === "actor") findUser(7).isActive = false;
+        if (scenario === "grant") tables.staff_role_assignments = [];
+        if (scenario === "host")
+          tables.staff_calls.find(row => row.id === 31)!.hostUserId = 8;
+        if (scenario === "participant")
+          tables.staff_call_participants =
+            tables.staff_call_participants.filter(row => row.id !== 51);
+        if (scenario === "participant-agent")
+          tables.staff_call_participants.find(row => row.id === 51)!.agentId =
+            13;
+        if (scenario === "target") findUser(12).isActive = false;
+        if (scenario === "admin-downgrade") {
+          findUser(9).role = "agent";
+          tables.staff_role_assignments.push({
+            id: 9,
+            userId: 9,
+            staffRole: "agent_engagement",
+            isActive: true,
+          });
+          tables.staff_calls.find(row => row.id === 31)!.hostUserId = 9;
+        }
+      };
+      await expect(read(actorId)).rejects.toMatchObject({
+        code: scenario === "participant" ? "NOT_FOUND" : "FORBIDDEN",
+      });
+      expect(
+        queries.some(query => query.table === "academy_lesson_progress")
+      ).toBe(true);
+    }
+  );
 });
 
 describe("fresh final authority and exact call binding", () => {

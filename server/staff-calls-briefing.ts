@@ -1,11 +1,14 @@
 import { TRPCError } from "@trpc/server";
-import { and, count, desc, eq, inArray, lt, ne } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, lt, ne } from "drizzle-orm";
 import { z } from "zod";
 import {
   academyActionAssignments,
   academyActionPlans,
   academyCourses,
   academyEnrollments,
+  academyLessonProgress,
+  academyLessons,
+  academyModules,
   agentCrmProfiles,
   agentEmails,
   agentEngagementInteractions,
@@ -94,6 +97,13 @@ export interface StaffCallParticipantBriefing {
   };
   academy: {
     enrollments: Array<{ id: number; courseTitle: string; status: string }>;
+    lastCompletedLesson: null | {
+      lessonId: number;
+      lessonTitle: string;
+      moduleTitle: string;
+      courseTitle: string;
+      completedAt: Date;
+    };
     actions: Array<{
       id: number;
       title: string;
@@ -276,6 +286,47 @@ export function createStaffCallBriefing(deps: BriefingDependencies = {}) {
       )
       .orderBy(desc(academyEnrollments.enrolledAt), desc(academyEnrollments.id))
       .limit(5);
+    // Staff history includes retained archived titles, across every enrollment.
+    // Only completedAt records completion; views, acknowledgements and course status do not.
+    const [lastCompletedLesson] = await db
+      .select({
+        lessonId: academyLessons.id,
+        lessonTitle: academyLessons.title,
+        moduleTitle: academyModules.title,
+        courseTitle: academyCourses.title,
+        completedAt: academyLessonProgress.completedAt,
+      })
+      .from(academyLessonProgress)
+      .innerJoin(
+        academyEnrollments,
+        eq(academyLessonProgress.enrollmentId, academyEnrollments.id)
+      )
+      .innerJoin(
+        academyLessons,
+        eq(academyLessonProgress.lessonId, academyLessons.id)
+      )
+      .innerJoin(
+        academyModules,
+        and(
+          eq(academyLessons.moduleId, academyModules.id),
+          eq(academyModules.courseId, academyEnrollments.courseId)
+        )
+      )
+      .innerJoin(
+        academyCourses,
+        eq(academyCourses.id, academyEnrollments.courseId)
+      )
+      .where(
+        and(
+          eq(academyEnrollments.agentId, agentId),
+          isNotNull(academyLessonProgress.completedAt)
+        )
+      )
+      .orderBy(
+        desc(academyLessonProgress.completedAt),
+        desc(academyLessonProgress.id)
+      )
+      .limit(1);
     const actions = await db
       .select({
         id: academyActionAssignments.id,
@@ -437,6 +488,16 @@ export function createStaffCallBriefing(deps: BriefingDependencies = {}) {
           courseTitle: row.courseTitle,
           status: row.status,
         })),
+        lastCompletedLesson:
+          lastCompletedLesson?.completedAt != null
+            ? {
+                lessonId: lastCompletedLesson.lessonId,
+                lessonTitle: lastCompletedLesson.lessonTitle,
+                moduleTitle: lastCompletedLesson.moduleTitle,
+                courseTitle: lastCompletedLesson.courseTitle,
+                completedAt: lastCompletedLesson.completedAt,
+              }
+            : null,
         actions: actions.map(row => ({
           id: row.id,
           title: row.title,

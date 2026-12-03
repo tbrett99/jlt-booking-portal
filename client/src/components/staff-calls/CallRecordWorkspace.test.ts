@@ -68,6 +68,7 @@ vi.mock("@/lib/trpc", () => {
 import CallDetail from "./CallDetail";
 import AgentCallBriefing from "./AgentCallBriefing";
 import { appointmentLabel } from "./appointmentTypes";
+import { callTime } from "./CallUI";
 
 const context = {
   actorId: 9,
@@ -185,6 +186,13 @@ function briefing() {
       ],
     },
     academy: {
+      lastCompletedLesson: {
+        lessonId: 24,
+        lessonTitle: "Confident first conversations",
+        moduleTitle: "Supporting your first clients",
+        courseTitle: "Getting started",
+        completedAt: new Date("2026-11-30T14:37:28Z"),
+      },
       enrollments: [
         { id: 1, courseTitle: "Getting started", status: "enrolled" },
       ],
@@ -443,6 +451,7 @@ describe("read-only permission-aware context", () => {
     expect(container.textContent).not.toMatch(
       /Gold membership|Spencer Travel|32327681|Lisbon|Welcome aboard/
     );
+    expect(container.textContent).toContain("Confident first conversations");
     expect(container.querySelector('a[href^="/bookings/"]')).toBeNull();
     expect(container.querySelector('a[href^="/crm/"]')).toBeNull();
     expect(
@@ -468,7 +477,7 @@ describe("read-only permission-aware context", () => {
       previousCalls: [],
       bookings: { total: 0, recent: [] },
       communications: { engagement: [], emails: [] },
-      academy: { enrollments: [], actions: [] },
+      academy: { lastCompletedLesson: null, enrollments: [], actions: [] },
     });
     await render(brief());
     expect(container.textContent).toContain(
@@ -503,11 +512,235 @@ describe("read-only permission-aware context", () => {
       await render(brief());
       expect(container.textContent).toContain("has not been verified");
       expect(container.textContent).not.toMatch(
-        /Gold membership|Private earlier-call insight|Spencer Travel/
+        /Gold membership|Private earlier-call insight|Spencer Travel|Confident first conversations/
       );
       expect(container.querySelector("a")).toBeNull();
     }
   );
+});
+
+describe("compact call briefing", () => {
+  it("shows the latest completed lesson outside the closed Academy disclosure and before calls or bookings", async () => {
+    await render(brief());
+    const learning = container.querySelector(
+      '[aria-label="Academy learning"]'
+    )!;
+    const title = learning.querySelector("h4")!;
+    const lesson = learning.querySelector("p")!;
+    const disclosure = learning.querySelector("details")!;
+    expect(title.textContent).toBe("Last lesson completed");
+    expect(lesson.textContent).toBe("Confident first conversations");
+    expect(lesson.closest("details")).toBeNull();
+    expect(disclosure.open).toBe(false);
+    expect(learning.querySelector("time")?.dateTime).toBe(
+      "2026-11-30T14:37:28.000Z"
+    );
+    expect(learning.querySelector("time")?.textContent).toBe(
+      callTime(mock.briefing.academy.lastCompletedLesson.completedAt)
+    );
+    expect(learning.textContent).toContain(
+      "Course: Getting started · Module: Supporting your first clients"
+    );
+    for (const label of ["Previous calls", "Recent bookings"]) {
+      expect(
+        learning.compareDocumentPosition(
+          container.querySelector(`[aria-label="${label}"]`)!
+        ) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    }
+    await act(async () => disclosure.querySelector("summary")!.click());
+    expect(disclosure.open).toBe(true);
+    expect(disclosure.textContent).toContain("Getting started · enrolled");
+    expect(disclosure.textContent).toContain("Review goals · draft");
+    expect(mock.mutations).toEqual([]);
+  });
+
+  it("uses the completion timestamp rather than sign-in, enrollment or action dates", async () => {
+    mock.briefing.academy.lastCompletedLesson.completedAt = new Date(
+      "2026-08-12T09:26:00Z"
+    );
+    mock.briefing.academy.actions[0].dueAt = new Date("2026-12-01T10:00:00Z");
+    await render(brief());
+    const time = container.querySelector(
+      '[aria-label="Academy learning"] time'
+    )!;
+    expect(time.getAttribute("datetime")).toBe("2026-08-12T09:26:00.000Z");
+    expect(time.textContent).toBe(callTime(new Date("2026-08-12T09:26:00Z")));
+    expect(time.textContent).not.toBe(
+      callTime(mock.briefing.agent.lastSignedIn)
+    );
+  });
+
+  it.each(["null", "missing", "no enrollment"])(
+    "keeps %s completion honest without inferring inactivity",
+    async kind => {
+      if (kind === "missing") delete mock.briefing.academy.lastCompletedLesson;
+      else mock.briefing.academy.lastCompletedLesson = null;
+      if (kind === "no enrollment") mock.briefing.academy.enrollments = [];
+      await render(brief());
+      const learning = container.querySelector(
+        '[aria-label="Academy learning"]'
+      )!;
+      const message = learning.querySelector("p")!;
+      expect(message.textContent).toBe(
+        "No completed Academy lessons recorded."
+      );
+      expect(message.closest("details")).toBeNull();
+      expect(learning.querySelector("time")).toBeNull();
+      expect(learning.textContent).not.toMatch(
+        /inactive|no activity|never|not started/i
+      );
+      if (kind === "no enrollment")
+        expect(learning.textContent).toContain(
+          "No Academy enrollments recorded."
+        );
+    }
+  );
+
+  it("keeps outbound emails closed, secondary and separate from logged support contacts", async () => {
+    await render(brief());
+    const contextSection = container.querySelector(
+      '[aria-label="Agent context"]'
+    )!;
+    const emails = contextSection.lastElementChild as HTMLDetailsElement;
+    const contacts = container.querySelector(
+      '[aria-label="Support contacts"]'
+    )!;
+    expect(emails.tagName).toBe("DETAILS");
+    expect(emails.open).toBe(false);
+    expect(emails.querySelector("summary")?.textContent).toBe(
+      "Portal email records · 2 shown"
+    );
+    expect(emails.className).toContain("text-xs");
+    expect(emails.className).not.toMatch(/bg-card|rounded-xl|min-h|h-full/);
+    expect(emails.parentElement).toBe(contextSection);
+    expect(contacts.textContent).toContain("phone · Discussed goals");
+    expect(contacts.textContent).not.toContain("Welcome aboard");
+    expect(emails.textContent).not.toContain("Discussed goals");
+    expect(emails.textContent).toContain(
+      "Outbound records, not agent activity."
+    );
+    expect(emails.textContent).toContain(
+      "not delivery confirmation or proof of reading"
+    );
+    expect(emails.textContent).not.toMatch(/broadcast|bulk|individual/i);
+    await act(async () => emails.querySelector("summary")!.click());
+    expect(emails.open).toBe(true);
+    expect(emails.textContent).toContain("Welcome aboard");
+    expect(emails.textContent).toContain(
+      `Sent · ${callTime(mock.briefing.communications.emails[0].sentAt)}`
+    );
+    expect(emails.textContent).toContain("Follow-up message");
+    expect(emails.textContent).toContain(
+      `Failed · ${callTime(mock.briefing.communications.emails[1].sentAt)}`
+    );
+    expect(mock.mutations).toEqual([]);
+  });
+
+  it("leaves empty email history as a small closed bottom disclosure, not an empty card", async () => {
+    mock.briefing.communications.emails = [];
+    await render(brief());
+    const emails = container.querySelector('[aria-label="Agent context"]')!
+      .lastElementChild as HTMLDetailsElement;
+    expect(emails.querySelector("summary")?.textContent).toBe(
+      "Portal email records"
+    );
+    expect(emails.open).toBe(false);
+    expect(emails.textContent).toContain("No Portal email records.");
+    expect(emails.querySelector("ul")).toBeNull();
+    expect(emails.className).not.toMatch(/bg-card|p-4|p-5|grid|min-h|h-full/);
+    expect(
+      container.querySelector('[aria-label="Support contacts"]')?.textContent
+    ).toContain("Discussed goals");
+  });
+
+  it("uses independent content-height column stacks rather than a matched two-by-two card grid", async () => {
+    await render(brief());
+    const learning = container.querySelector(
+      '[aria-label="Academy learning"]'
+    )!;
+    const calls = container.querySelector('[aria-label="Previous calls"]')!;
+    const bookings = container.querySelector('[aria-label="Recent bookings"]')!;
+    const contacts = container.querySelector(
+      '[aria-label="Support contacts"]'
+    )!;
+    const main = learning.parentElement!;
+    const secondary = bookings.parentElement!;
+    const columns = main.parentElement!;
+    expect(main).toBe(calls.parentElement);
+    expect(secondary).toBe(contacts.parentElement);
+    expect(main).not.toBe(secondary);
+    expect(columns.children).toHaveLength(2);
+    expect(main.children).toHaveLength(2);
+    expect(secondary.children).toHaveLength(2);
+    expect(columns.className).toContain("items-start");
+    expect(columns.className).toContain(
+      "lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]"
+    );
+    for (const stack of [main, secondary]) {
+      expect(stack.className).toContain("space-y-3");
+      expect(stack.className).toContain("min-w-0");
+      expect(stack.className).not.toMatch(/grid|h-full|auto-rows|grid-rows/);
+    }
+    for (const section of [learning, calls, bookings, contacts])
+      expect(section.className).not.toMatch(/h-full|min-h|row-span/);
+    expect(columns.previousElementSibling?.getAttribute("aria-label")).toBe(
+      "Membership and status"
+    );
+  });
+
+  it("wraps long lesson, course and module titles as escaped text without unsafe HTML", async () => {
+    const unsafe = '<img src="x" onerror="alert(1)"><script>alert(2)</script>';
+    const long = "LongUnbrokenAcademyTitle".repeat(30);
+    Object.assign(mock.briefing.academy.lastCompletedLesson, {
+      lessonTitle: `${long}${unsafe}`,
+      courseTitle: `Course ${long}${unsafe}`,
+      moduleTitle: `Module ${long}${unsafe}`,
+    });
+    await render(brief());
+    const learning = container.querySelector(
+      '[aria-label="Academy learning"]'
+    )!;
+    expect(learning.textContent).toContain(`${long}${unsafe}`);
+    expect(learning.textContent).toContain(`Course: Course ${long}${unsafe}`);
+    expect(learning.textContent).toContain(`Module: Module ${long}${unsafe}`);
+    expect(container.querySelector("img,script")).toBeNull();
+    expect(learning.className).toContain("min-w-0");
+    expect(
+      learning.closest('[aria-label="Agent context"]')?.className
+    ).toContain("[overflow-wrap:anywhere]");
+    expect(learning.querySelector("p")?.className).not.toMatch(
+      /truncate|line-clamp/
+    );
+  });
+
+  it("retains latest-five caps for every list while showing completion independently", async () => {
+    const six = (item: any) =>
+      Array.from({ length: 6 }, (_, index) => ({
+        ...item,
+        id: index + 1000,
+      }));
+    mock.briefing.previousCalls = six(mock.briefing.previousCalls[0]);
+    mock.briefing.bookings.recent = six(mock.briefing.bookings.recent[0]);
+    mock.briefing.communications.engagement = six(
+      mock.briefing.communications.engagement[0]
+    );
+    mock.briefing.communications.emails = six(
+      mock.briefing.communications.emails[0]
+    );
+    mock.briefing.academy.enrollments = six(
+      mock.briefing.academy.enrollments[0]
+    );
+    mock.briefing.academy.actions = six(mock.briefing.academy.actions[0]);
+    await render(brief());
+    const lists = container.querySelectorAll("ul");
+    expect(lists).toHaveLength(6);
+    for (const list of lists) expect(list.children).toHaveLength(5);
+    expect(
+      container.querySelector('[aria-label="Academy learning"] time')
+    ).toBeTruthy();
+    expect(mock.mutations).toEqual([]);
+  });
 });
 
 describe("private query ownership and draft retention", () => {
@@ -534,7 +767,7 @@ describe("private query ownership and draft retention", () => {
       );
       expect(container.textContent).toContain("Loading agent context");
       expect(container.textContent).not.toMatch(
-        /Private earlier-call insight|Gold membership|Welcome aboard/
+        /Private earlier-call insight|Gold membership|Welcome aboard|Confident first conversations/
       );
       expect(container.querySelector("a")).toBeNull();
       await act(async () => {
@@ -544,6 +777,9 @@ describe("private query ownership and draft retention", () => {
       expect(container.textContent).toContain("has not been verified");
       expect(container.textContent).not.toContain(
         "Private earlier-call insight"
+      );
+      expect(container.textContent).not.toContain(
+        "Confident first conversations"
       );
     }
   );
@@ -588,6 +824,9 @@ describe("private query ownership and draft retention", () => {
     await click("Reload agent context");
     expect(container.textContent).toContain("Loading agent context");
     expect(container.textContent).not.toContain("Private earlier-call insight");
+    expect(container.textContent).not.toContain(
+      "Confident first conversations"
+    );
     expect(container.querySelector("a")).toBeNull();
     await act(async () => {
       failedRefresh.reject(new Error("Revoked again"));
@@ -595,6 +834,9 @@ describe("private query ownership and draft retention", () => {
     });
     expect(container.textContent).toContain("Agent context unavailable");
     expect(container.textContent).not.toContain("Private earlier-call insight");
+    expect(container.textContent).not.toContain(
+      "Confident first conversations"
+    );
   });
   it.each(["actor", "call", "access", "denied"])(
     "strictly unmounts all previous private detail and drafts on %s scope switch",

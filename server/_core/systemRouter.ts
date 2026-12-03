@@ -47,6 +47,7 @@ export const systemRouter = router({
       staffCallReasonsAndMeetingLinks: 1,
       staffCallBookingFailureDiagnostics: 1,
       staffCallBookingRejectionDetails: 1,
+      staffCallLearningFirstOverview: 1,
       amendmentDepartureFilters: 1,
       staffHandbookSimpleSave: 1,
       staffHandbookFirstUse: 1,
