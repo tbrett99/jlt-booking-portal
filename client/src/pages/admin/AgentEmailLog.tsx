@@ -25,6 +25,7 @@ import { toast } from "sonner";
 function normaliseTriggerKey(key: string | null | undefined): string {
   if (!key) return "";
   if (key.startsWith("gc_receipt")) return "gc_receipt";
+  if (key.startsWith("gc_payment_failed_strike_")) return "gc_payment_failed";
   if (key.startsWith("campaign")) return "campaign";
   return key;
 }
@@ -32,6 +33,7 @@ function normaliseTriggerKey(key: string | null | undefined): string {
 const TRIGGER_LABELS: Record<string, string> = {
   gc_receipt: "Membership Receipt",
   gc_payment_failed: "Payment Failed",
+  membership_payment_outbox: "Membership Notifications",
   payment_received: "Client Payment",
   direct: "Direct Message",
   credentials: "Login Credentials",
@@ -46,6 +48,7 @@ const TRIGGER_LABELS: Record<string, string> = {
 const TRIGGER_COLORS: Record<string, string> = {
   gc_receipt: "bg-emerald-100 text-emerald-800",
   gc_payment_failed: "bg-red-100 text-red-800",
+  membership_payment_outbox: "bg-slate-100 text-slate-800",
   payment_received: "bg-blue-100 text-blue-800",
   direct: "bg-purple-100 text-purple-800",
   credentials: "bg-amber-100 text-amber-800",

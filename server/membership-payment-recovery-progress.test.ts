@@ -96,7 +96,34 @@ describe("bounded recovery progress and truthful completion", () => {
     await membershipPaymentRecoveryHandler(req, res as unknown as Response);
     expect(res.status).toHaveBeenCalledWith(503);
     expect(h.control.lastError).toContain("HTTP 429");
-    expect(h.control.lastSuccessAt).toBeNull(); expect(mocks.outbox).not.toHaveBeenCalled();
+    expect(h.control.lastSuccessAt).toBeNull();
+    expect(mocks.outbox).toHaveBeenCalledTimes(1);
+    expect(mocks.outbox).toHaveBeenCalledWith(50);
+  });
+  it("retains the provider failure if the independent bounded outbox attempt also fails", async () => {
+    const h = harness({ pending: 2 });
+    const before = h.control.lastEventSyncAt;
+    h.fetcher.mockResolvedValueOnce({ ok: false, status: 429 } as any);
+    mocks.outbox.mockRejectedValueOnce(new Error("mail store unavailable"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await expect(reconcileMembershipPayments()).rejects.toThrow("HTTP 429");
+      expect(mocks.outbox).toHaveBeenCalledTimes(1);
+      expect(mocks.outbox).toHaveBeenCalledWith(50);
+      expect(h.control.lastError).toContain("HTTP 429");
+      expect(h.control.lastSuccessAt).toBeNull();
+      expect(h.control.lastEventSyncAt).toEqual(before);
+      expect(h.control.syncLockToken).toBeNull();
+    } finally { log.mockRestore(); }
+  });
+  it("does not immediately retry a failed outbox drain after a successful provider scan", async () => {
+    const h = harness();
+    mocks.outbox.mockRejectedValueOnce(new Error("mail store unavailable"));
+    await expect(reconcileMembershipPayments()).rejects.toThrow("mail store unavailable");
+    expect(mocks.outbox).toHaveBeenCalledTimes(1);
+    expect(mocks.outbox).toHaveBeenCalledWith(50);
+    expect(h.control.lastSuccessAt).toBeNull();
+    expect(h.control.lastError).toBe("mail store unavailable");
   });
   it("does not advance the provider checkpoint if a page is invalid", async () => {
     const h = harness(); const before = h.control.lastEventSyncAt;

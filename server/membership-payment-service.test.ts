@@ -950,6 +950,42 @@ describe("durable membership account processing", () => {
 });
 
 describe("leased membership notification outbox", () => {
+  it.each([true, false, null])(
+    "warns on the first failure about funds, suspension and fees without inventing a retry date (%s)",
+    async willAttemptRetry => {
+      const h = harness();
+      h.state.control!.feePolicyApproved = false;
+      await h.record("FIRST-WARNING", 1, { willAttemptRetry });
+      await h.api.processMembershipPaymentAccount(7);
+      await h.api.processMembershipPaymentOutbox();
+      const notice = h.sendAgent.mock.calls[0][0];
+      expect(notice.html).toContain("sufficient funds");
+      expect(notice.html).toContain("next payment attempt");
+      expect(notice.html).toContain("confirm the collection arrangements");
+      expect(notice.html).toContain("suspension of portal access");
+      expect(notice.html).toContain("administration fee");
+      expect(notice.html).not.toContain("has been assessed");
+      expect(notice.html).not.toContain("will be retried automatically");
+      expect(notice.html).not.toContain("£25.00");
+      expect(h.state.fees).toHaveLength(0);
+      expect(h.state.user!.portalStatus).toBe("active");
+    }
+  );
+
+  it("does not request retry funds or threaten a fee when that payment's arrears are already clear", async () => {
+    const h = harness();
+    await h.record("FAILURE-NOW-CLEAR", 1, { willAttemptRetry: true });
+    await h.record("PAYMENT-RECOVERED", 2, { action: "confirmed" });
+    await h.api.processMembershipPaymentAccount(7);
+    await h.api.processMembershipPaymentOutbox();
+    const notice = h.sendAgent.mock.calls.find(([mail]) => mail.subject.includes("Failed"))![0];
+    expect(notice.html).toContain("arrears recorded on your account are now clear");
+    expect(notice.html).not.toContain("sufficient funds");
+    expect(notice.html).not.toContain("administration fee");
+    expect(h.state.user!.portalStatus).toBe("active");
+    expect(h.state.fees).toHaveLength(0);
+  });
+
   it("initial recovery remains email-free before and after first activation, including historic confirmations", async () => {
     const h = harness();
     h.state.control!.enabled = false;
@@ -1003,7 +1039,7 @@ describe("leased membership notification outbox", () => {
     expect(
       notices.every(s => !s.html.includes("will be retried automatically"))
     ).toBe(true);
-    expect(notices[0].html).not.toContain("administration fee");
+    expect(notices[0].html).not.toContain("has been assessed");
     expect(notices[1].html).toContain("£25.00");
     expect(
       h.sends.filter(s => s.toEmail === "support@thejltgroup.co.uk")
@@ -1194,5 +1230,298 @@ describe("leased membership notification outbox", () => {
       h.record("X", 1, { resource_type: "mandates" })
     ).rejects.toThrow();
     expect(h.state.events).toHaveLength(0);
+  });
+});
+
+const notificationActivation = new Date("2026-11-01T11:00:00Z");
+function independentWarnings(h: ReturnType<typeof harness>, enabled = true) {
+  h.state.failureNotifications = { version: 1, enabled, activatedAt: notificationActivation };
+}
+async function newFailure(h: ReturnType<typeof harness>, eventId = "NEW-FAILURE") {
+  await h.record(eventId, 1, { occurredAt: notificationActivation });
+}
+function afterClaim(h: ReturnType<typeof harness>, change: () => void) {
+  const transaction = h.store.transaction.bind(h.store);
+  let changed = false;
+  h.store.transaction = async (memberId, work) => {
+    const result = await transaction(memberId, work);
+    if (!changed && h.state.outbox.some(row => row.lockToken && !row.firstAttemptAt)) {
+      changed = true;
+      change();
+    }
+    return result;
+  };
+}
+
+describe("independent future failed-payment warnings", () => {
+  it("sends new failure warnings with never-activated enforcement disabled, without financial activation", async () => {
+    const h = harness();
+    h.state.control!.enabled = false;
+    h.state.control!.activatedAt = null;
+    independentWarnings(h);
+    await newFailure(h);
+    await h.api.processMembershipPaymentAccount(7);
+    expect(h.state.outbox.map(row => row.kind)).toEqual(["failure", "failure_support"]);
+    expect(h.state.events[0].status).toBe("processed"); // Original never-activated checkpoint.
+    expect(h.state.fees).toHaveLength(0);
+    expect(h.state.user!.portalStatus).toBe("active");
+    expect(await h.api.processMembershipPaymentOutbox()).toMatchObject({ accepted: 2 });
+    expect(h.sendAgent).toHaveBeenCalledTimes(1);
+    expect(h.sendSupport).toHaveBeenCalledTimes(1);
+    expect(h.state.control).toMatchObject({ enabled: false, activatedAt: null });
+    expect(h.state.fees).toHaveLength(0);
+    await h.api.processMembershipPaymentAccount(7);
+    await newFailure(h);
+    await h.api.processMembershipPaymentAccount(7);
+    await h.api.processMembershipPaymentOutbox();
+    expect(h.state.outbox).toHaveLength(2);
+    expect(h.sendAgent).toHaveBeenCalledTimes(1);
+    expect(h.sendSupport).toHaveBeenCalledTimes(1);
+  });
+
+  it("retains original historical review-only fees and no suspension across repeated independent warnings", async () => {
+    const h = harness();
+    h.state.control!.enabled = false;
+    h.state.control!.activatedAt = null;
+    independentWarnings(h);
+    for (let n = 1; n <= 3; n++) {
+      await h.record(`NEW-${n}`, n, { occurredAt: new Date(notificationActivation.getTime() + n) });
+      await h.api.processMembershipPaymentAccount(7);
+    }
+    expect(h.state.outbox.filter(row => row.kind === "failure")).toHaveLength(3);
+    expect(h.state.fees.map(fee => fee.status)).toEqual(["review"]);
+    expect(h.state.user!.portalStatus).toBe("active");
+    expect(h.state.outbox.some(row => row.kind === "suspension_support")).toBe(false);
+    expect(h.state.account.historyReviewRequired).toBe(true);
+  });
+
+  it("enqueues once while enforcement is paused without consuming its future pending checkpoint", async () => {
+    const h = harness();
+    h.state.control!.enabled = false;
+    independentWarnings(h);
+    for (let n = 1; n <= 3; n++) await h.record(`PAUSED-${n}`, n, { occurredAt: new Date(notificationActivation.getTime() + n) });
+    await h.api.processMembershipPaymentAccount(7);
+    await h.api.processMembershipPaymentAccount(7);
+    expect(h.state.events.every(event => event.status === "pending")).toBe(true);
+    expect(h.state.outbox).toHaveLength(6);
+    expect(h.state.fees).toHaveLength(0);
+    expect(h.state.user!.portalStatus).toBe("active");
+    await h.api.processMembershipPaymentOutbox();
+    h.state.control!.enabled = true;
+    await h.api.processMembershipPaymentAccount(7);
+    expect(h.state.events.every(event => event.status === "processed")).toBe(true);
+    expect(h.state.outbox.filter(row => row.kind === "failure")).toHaveLength(3);
+    expect(h.state.fees.map(fee => fee.status)).toEqual(["assessed"]);
+    expect(h.state.user!.portalStatus).toBe("suspended");
+    await h.api.processMembershipPaymentOutbox();
+    expect(h.sendAgent).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(["old_occurrence", "preexisting_receipt", "processed", "ignored", "history", "historical", "backfill", "bulk_history"] as const)(
+    "never creates a catch-up failure intent from %s", async variation => {
+      const h = harness();
+      h.state.control!.enabled = false;
+      h.state.control!.activatedAt = null;
+      independentWarnings(h);
+      await newFailure(h);
+      const event = h.state.events[0];
+      if (variation === "old_occurrence") event.occurredAt = new Date(notificationActivation.getTime() - 1);
+      else if (variation === "preexisting_receipt") event.createdAt = new Date(notificationActivation.getTime() - 1);
+      else if (["processed", "ignored"].includes(variation)) event.status = variation;
+      else event.source = variation;
+      await h.api.processMembershipPaymentAccount(7);
+      await h.api.processMembershipPaymentOutbox();
+      expect(h.state.outbox).toHaveLength(0);
+      expect(h.sends).toHaveLength(0);
+      expect(h.state.user!.portalStatus).toBe("active");
+    }
+  );
+
+  it("requires both timestamps at the cutoff, with an inclusive boundary", async () => {
+    const h = harness();
+    h.state.control!.enabled = false;
+    h.state.control!.activatedAt = null;
+    independentWarnings(h);
+    await newFailure(h);
+    h.state.events[0].createdAt = notificationActivation;
+    await h.api.processMembershipPaymentAccount(7);
+    expect(await h.api.processMembershipPaymentOutbox()).toMatchObject({ accepted: 2 });
+  });
+
+  it.each(["absent", "null"] as const)("preserves exact legacy occurrence-only semantics when independent is %s", async missing => {
+    const h = harness();
+    if (missing === "null") h.state.failureNotifications = null;
+    await h.record("LEGACY", 1);
+    h.state.events[0].createdAt = new Date(activation.getTime() - 1);
+    await h.api.processMembershipPaymentAccount(7);
+    expect(await h.api.processMembershipPaymentOutbox()).toMatchObject({ accepted: 2 });
+  });
+
+  it("an explicit independent pause overrides legacy enabled for failure notices, not receipts or enforcement", async () => {
+    const h = harness();
+    independentWarnings(h, false);
+    for (let n = 1; n <= 3; n++) await h.record(`FAIL-${n}`, n);
+    await h.record("SUCCESS", 4, { paymentId: "PM-other", action: "confirmed" });
+    await h.api.processMembershipPaymentAccount(7);
+    expect(h.state.outbox.map(row => row.kind).sort()).toEqual(["receipt", "suspension_support"]);
+    expect(h.state.fees[0].status).toBe("assessed");
+    expect(h.state.user!.portalStatus).toBe("suspended");
+    expect(await h.api.processMembershipPaymentOutbox()).toMatchObject({ accepted: 2 });
+  });
+
+  it("independent enable does not enable receipt creation or dispatch", async () => {
+    const h = harness();
+    await h.record("ORIGINAL-RECEIPT", 1, { action: "confirmed" });
+    await h.api.processMembershipPaymentAccount(7);
+    h.state.control!.enabled = false;
+    h.state.control!.activatedAt = null;
+    independentWarnings(h);
+    await h.record("NEW-RECEIPT", 1, { action: "confirmed", paymentId: "PM-other", occurredAt: notificationActivation });
+    await h.api.processMembershipPaymentAccount(7);
+    await h.api.processMembershipPaymentOutbox();
+    expect(h.state.outbox).toHaveLength(1);
+    expect(h.state.outbox[0]).toMatchObject({ kind: "receipt", status: "pending", firstAttemptAt: null });
+    expect(h.sends).toHaveLength(0);
+  });
+
+  it.each(["admin", "exempt", "cancelled", "departed", "inactive"] as const)("requires notification eligibility at enqueue: %s", async variation => {
+    const h = harness();
+    independentWarnings(h);
+    if (variation === "admin") h.state.user!.role = "admin";
+    if (variation === "exempt") h.state.profile!.paymentExempt = true;
+    if (variation === "cancelled") h.state.user!.portalStatus = "cancelled";
+    if (variation === "departed") h.state.profile!.agentStatus = "departed";
+    if (variation === "inactive") h.state.user!.isActive = false;
+    await newFailure(h);
+    await h.api.processMembershipPaymentAccount(7);
+    expect(h.state.outbox).toHaveLength(0);
+  });
+
+  it("global pause wins over independently enabled failure warnings", async () => {
+    const h = harness();
+    independentWarnings(h);
+    await newFailure(h);
+    await h.api.processMembershipPaymentAccount(7);
+    h.paused(true);
+    await h.api.processMembershipPaymentOutbox();
+    expect(h.sends).toHaveLength(0);
+    expect(h.state.outbox.every(row => row.firstAttemptAt === null)).toBe(true);
+  });
+
+  it("current independent pause blocks previously enqueued legacy notices at claim", async () => {
+    const h = harness();
+    await newFailure(h);
+    await h.api.processMembershipPaymentAccount(7);
+    independentWarnings(h, false);
+    await h.api.processMembershipPaymentOutbox();
+    expect(h.sends).toHaveLength(0);
+    expect(h.state.outbox.every(row => row.firstAttemptAt === null)).toBe(true);
+  });
+
+  it.each(["old_occurrence", "preexisting_receipt", "backfill", "ignored"] as const)("rechecks independent source/cutoff at claim: %s", async variation => {
+    const h = harness();
+    await newFailure(h);
+    await h.api.processMembershipPaymentAccount(7);
+    independentWarnings(h);
+    if (variation === "old_occurrence") h.state.failureNotifications!.activatedAt = new Date(notificationActivation.getTime() + 1);
+    if (variation === "preexisting_receipt") h.state.events[0].createdAt = new Date(notificationActivation.getTime() - 1);
+    if (variation === "backfill") h.state.events[0].source = "backfill";
+    if (variation === "ignored") h.state.events[0].status = "ignored";
+    await h.api.processMembershipPaymentOutbox();
+    expect(h.sends).toHaveLength(0);
+    expect(h.state.outbox.every(row => row.status === "review")).toBe(true);
+  });
+
+  it.each(["pause", "cutoff", "createdAt", "backfill", "ignored"] as const)("freshly rechecks independent policy/source after claim before provider: %s", async variation => {
+    const h = harness();
+    independentWarnings(h);
+    await newFailure(h);
+    await h.api.processMembershipPaymentAccount(7);
+    afterClaim(h, () => {
+      if (variation === "pause") h.state.failureNotifications!.enabled = false;
+      if (variation === "cutoff") h.state.failureNotifications!.activatedAt = new Date(notificationActivation.getTime() + 1);
+      if (variation === "createdAt") h.state.events[0].createdAt = new Date(notificationActivation.getTime() - 1);
+      if (variation === "backfill") h.state.events[0].source = "backfill";
+      if (variation === "ignored") h.state.events[0].status = "ignored";
+    });
+    await h.api.processMembershipPaymentOutbox(1);
+    expect(h.sends).toHaveLength(0);
+    expect(h.state.outbox[0].firstAttemptAt).toBeNull();
+    expect(h.state.outbox[0].lockToken).toBeNull();
+    expect(h.state.outbox[0].status).toBe(variation === "pause" ? "pending" : "review");
+  });
+
+  it.each(["received", "ignored"] as const)("staff %s resolution suppresses queued and later independent chasers", async resolutionKind => {
+    const h = harness();
+    h.state.control!.enabled = false;
+    h.state.control!.activatedAt = null;
+    independentWarnings(h);
+    await newFailure(h);
+    await h.api.processMembershipPaymentAccount(7);
+    if (resolutionKind === "received") {
+      await h.api.recordManualMembershipSettlement({ userId: 7, actorId: 11, paymentId: "PM-old", amountPence: 8700, reference: "BANK", notes: "Full receipt verified", settledAt: notificationActivation });
+    } else {
+      await h.api.ignoreMembershipPayment({ userId: 7, actorId: 11, paymentId: "PM-old", amountPence: 8700, reason: "Staff approved full write-off" });
+    }
+    await h.record("LATER-FAILURE", 1, { occurredAt: new Date("2026-11-01T12:01:00Z") });
+    h.tick(120_000);
+    await h.api.processMembershipPaymentAccount(7);
+    await h.api.processMembershipPaymentOutbox();
+    expect(h.state.outbox).toHaveLength(2);
+    expect(h.state.outbox.every(row => row.status === "cancelled")).toBe(true);
+    expect(h.sends).toHaveLength(0);
+    expect(h.state.fees).toHaveLength(0);
+  });
+
+  it("staff resolution committed after claim suppresses independent provider send", async () => {
+    const h = harness();
+    independentWarnings(h);
+    await newFailure(h);
+    await h.api.processMembershipPaymentAccount(7);
+    afterClaim(h, () => {
+      h.state.settlements.push({ id: 1, userId: 7, paymentId: "PM-old", settledAt: notificationActivation, decisionAt: notificationActivation, resolutionKind: "ignored" } as State["settlements"][number]);
+    });
+    await h.api.processMembershipPaymentOutbox(1);
+    expect(h.sends).toHaveLength(0);
+    expect(h.state.outbox[0]).toMatchObject({ status: "cancelled", firstAttemptAt: null, lockToken: null });
+  });
+});
+
+describe("independent warning send-boundary safeguards", () => {
+  it("global pause after claim releases the lease without a provider attempt", async () => {
+    const h = harness();
+    independentWarnings(h);
+    await newFailure(h);
+    await h.api.processMembershipPaymentAccount(7);
+    afterClaim(h, () => h.paused(true));
+    await h.api.processMembershipPaymentOutbox(1);
+    expect(h.sends).toHaveLength(0);
+    expect(h.state.outbox[0]).toMatchObject({ status: "pending", lockToken: null, firstAttemptAt: null, attempts: 0 });
+  });
+
+  it("newly ineligible agent after claim is held without discarding corporate support intent", async () => {
+    const h = harness();
+    independentWarnings(h);
+    await newFailure(h);
+    await h.api.processMembershipPaymentAccount(7);
+    afterClaim(h, () => { h.state.profile!.paymentExempt = true; });
+    await h.api.processMembershipPaymentOutbox(1);
+    expect(h.sendAgent).not.toHaveBeenCalled();
+    expect(h.state.outbox[0]).toMatchObject({ status: "review", lockToken: null, firstAttemptAt: null });
+    await h.api.processMembershipPaymentOutbox();
+    expect(h.sendSupport).toHaveBeenCalledTimes(1);
+  });
+
+  it("an independent control without a cutoff never enqueues or dispatches despite enabled legacy enforcement", async () => {
+    const h = harness();
+    await newFailure(h, "ALREADY-QUEUED");
+    await h.api.processMembershipPaymentAccount(7);
+    h.state.failureNotifications = { version: 1, enabled: true, activatedAt: null };
+    await newFailure(h, "AFTER-INVALID-SETTING");
+    await h.api.processMembershipPaymentAccount(7);
+    await h.api.processMembershipPaymentOutbox();
+    expect(h.state.outbox).toHaveLength(2);
+    expect(h.sends).toHaveLength(0);
+    expect(h.state.outbox.every(row => row.status === "review" && row.firstAttemptAt === null)).toBe(true);
   });
 });

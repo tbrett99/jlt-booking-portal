@@ -176,6 +176,7 @@ describe("membership payment control boundaries", () => {
       [
         "refreshFromProvider",
         "setAutomation",
+        "setFailureNotifications",
         "approveFeePolicy",
         "recordSettlement",
         "ignorePayment",

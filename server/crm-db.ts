@@ -848,6 +848,20 @@ export async function getAgentEmailLog(params: {
     } else if (params.triggerKey === "gc_receipt") {
       // Receipts are stored with payment ID suffix: gc_receipt_PM01XND...
       conditions.push(like(agentEmails.triggerKey, "gc_receipt%"));
+    } else if (params.triggerKey === "gc_payment_failed") {
+      // Match the literal strike prefix; LIKE would treat its underscores as wildcards.
+      // The durable outbox also logs receipts, so its key alone is not a failure.
+      conditions.push(or(
+        eq(agentEmails.triggerKey, "gc_payment_failed"),
+        sql`left(${agentEmails.triggerKey}, ${"gc_payment_failed_strike_".length}) = ${"gc_payment_failed_strike_"}`,
+        and(
+          eq(agentEmails.triggerKey, "membership_payment_outbox"),
+          or(
+            like(agentEmails.subject, "Membership Payment Failed — Attempt %"),
+            like(agentEmails.subject, "Membership Payment Charged Back — Attempt %")
+          )
+        )
+      ));
     } else {
       conditions.push(eq(agentEmails.triggerKey, params.triggerKey));
     }

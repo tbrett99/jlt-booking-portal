@@ -6,8 +6,10 @@ import { getDb } from "./db";
 import { membershipPaymentControl as control, membershipPaymentFees as fees, membershipPaymentInbox as inbox } from "../drizzle/schema";
 import { reconcileMembershipPayments } from "./membership-payment-sync";
 import { recordManualMembershipSettlement, ignoreMembershipPayment } from "./membership-payment-service";
+import { membershipPaymentNotificationProcedures } from "./membership-payment-notification-procedures";
 
 export const membershipPaymentControlProcedures = {
+  ...membershipPaymentNotificationProcedures,
   refreshFromProvider: adminProcedure.input(z.object({})).mutation(async () => reconcileMembershipPayments()),
   setAutomation: adminProcedure.input(z.object({ enabled: z.boolean(), confirmation: z.string() })).mutation(async ({ ctx, input }) => {
     if (ctx.user.role !== "super_admin") throw new TRPCError({ code: "FORBIDDEN", message: "Super Admin approval is required." });

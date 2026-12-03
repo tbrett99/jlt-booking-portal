@@ -263,7 +263,9 @@ describe("payment controls UI safety", () => {
     ])
       expect(canRecordFeeSettlement("admin", status)).toBe(false);
     expect(source).toContain("canRecordFeeSettlement(user?.role, fee.status)");
-    expect(source).toContain("canRecordPaymentSettlement(user?.role, payment)");
+    expect(source).toMatch(
+      /canRecordPaymentSettlement\(\s*user\?\.role,\s*payment\s*\)/
+    );
     expect(source).toMatch(
       /canIgnoreOutstandingPayment\(\s*user\?\.role,\s*payment\s*\)/
     );

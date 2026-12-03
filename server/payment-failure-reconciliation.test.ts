@@ -19,7 +19,8 @@ describe("event-based membership reconciliation", () => {
     const core = fs.readFileSync(path.resolve(import.meta.dirname, "_core/index.ts"), "utf8");
     expect(scheduler).not.toContain('cron.schedule("17 * * * *"');
     expect(scheduler).not.toContain("reconcilePaymentFailureSuspensions");
-    expect(core).toContain("receiveMembershipProviderEvent(canonicalEvent");
+    expect(core).toMatch(/await receiveMembershipProviderEvent\(\s*event as unknown as import\("\.\.\/membership-payment-sync"\)\.MembershipProviderEvent,\s*"webhook",?\s*\)/);
+    expect(core.indexOf("await receiveMembershipProviderEvent(")).toBeLessThan(core.indexOf("const manualJoiningFee = await hasManualJoiningFeeReceiptForBillingRequest"));
     expect(core).toContain("registerMembershipPaymentRoutes(app)");
     expect(core).not.toContain("Ignoring replayed GoCardless event");
     expect(core).not.toContain("newConsecutive = (existing.consecutiveFailures");

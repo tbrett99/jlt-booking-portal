@@ -114,6 +114,7 @@ function loadUi(accounts = [baseAccount], fetching = false) {
         },
         refreshFromProvider: { useMutation },
         setAutomation: { useMutation },
+        setFailureNotifications: { useMutation },
         approveFeePolicy: { useMutation },
       },
     },

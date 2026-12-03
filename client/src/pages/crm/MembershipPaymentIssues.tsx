@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
+import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -242,11 +243,108 @@ function useVerifiedPaymentRefresh() {
 type ControlHealth = {
   enabled: boolean;
   activatedAt: Date | string | null;
+  failureNotifications?: {
+    enabled: boolean;
+    activatedAt: Date | string | null;
+    source: "independent" | "payment_rules";
+    pausedGlobally?: boolean;
+  };
   controlPresent: boolean;
   feePolicyApproved?: boolean;
   feeAmountPence?: number | null;
   feeCollectionMode?: string | null;
 };
+function FailureNotificationControls({
+  health,
+  unavailable,
+}: {
+  health: ControlHealth | undefined;
+  unavailable: boolean;
+}) {
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === "super_admin";
+  const utils = trpc.useUtils();
+  // Older overviews retain the existing payment-rule notification behaviour.
+  const notifications = health?.failureNotifications ?? health;
+  const pausedGlobally = health?.failureNotifications?.pausedGlobally;
+  const mutation = trpc.membershipPayments.setFailureNotifications.useMutation({
+    onSuccess: async result => {
+      toast.success(
+        result.enabled
+          ? `Failed-payment emails enabled for new failures only. Fees and automatic suspension unchanged.${pausedGlobally ? " All notification emails are paused." : ""}`
+          : "Failed-payment emails paused. Payment rules unchanged."
+      );
+      await utils.membershipPayments.overview.invalidate();
+    },
+    onError: error => {
+      toast.error(
+        `Failed-payment email setting not confirmed: ${error.message}`
+      );
+    },
+  });
+  return (
+    <section
+      aria-label="Failed-payment emails"
+      className="border-t pt-3 text-xs space-y-2"
+    >
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-2">
+          <h3 className="font-semibold">Failed-payment emails</h3>
+          <Badge
+            variant={notifications?.enabled ? "secondary" : "outline"}
+            title={`Activated: ${stamp(notifications?.activatedAt)}`}
+          >
+            {notifications
+              ? notifications.enabled
+                ? "Enabled"
+                : "Paused"
+              : "Unavailable"}
+          </Badge>
+        </div>
+        {isSuperAdmin && (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label={
+              notifications?.enabled
+                ? "Pause failed-payment emails"
+                : "Enable failed-payment emails"
+            }
+            disabled={
+              mutation.isPending || unavailable || !health?.controlPresent
+            }
+            onClick={() => {
+              if (
+                !isSuperAdmin ||
+                mutation.isPending ||
+                unavailable ||
+                !health?.controlPresent
+              )
+                return;
+              mutation.mutate({ enabled: !notifications?.enabled });
+            }}
+          >
+            {mutation.isPending
+              ? "Saving…"
+              : notifications?.enabled
+                ? "Pause"
+                : "Enable"}
+          </Button>
+        )}
+      </div>
+      <p className="text-muted-foreground">
+        New failures only. Does not enable fees or automatic suspension.
+        Historical events stay under review.
+      </p>
+      {pausedGlobally && (
+        <p role="status" className="text-amber-700 dark:text-amber-400">
+          All notification emails are paused.
+        </p>
+      )}
+    </section>
+  );
+}
+
 function PaymentControls({
   health,
   unavailable,
@@ -1104,7 +1202,10 @@ function AccountReview({
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex flex-wrap justify-end gap-2">
-                            {canRecordPaymentSettlement(user?.role, payment) && (
+                            {canRecordPaymentSettlement(
+                              user?.role,
+                              payment
+                            ) && (
                               <Button
                                 size="sm"
                                 variant="outline"
@@ -1452,6 +1553,14 @@ export default function MembershipPaymentIssues() {
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
+          <FailureNotificationControls
+            health={health}
+            unavailable={
+              Boolean(overview.error) ||
+              overview.isLoading ||
+              overview.isFetching
+            }
+          />
           {recoveryHealth && !error && !overview.isLoading && (
             <section
               aria-label="Provider event recovery"
@@ -1543,7 +1652,9 @@ export default function MembershipPaymentIssues() {
           </p>
           <PaymentControls
             health={health}
-            unavailable={Boolean(error) || overview.isLoading || overview.isFetching}
+            unavailable={
+              Boolean(error) || overview.isLoading || overview.isFetching
+            }
           />
         </CardContent>
       </Card>
@@ -1661,13 +1772,16 @@ export default function MembershipPaymentIssues() {
           </p>
           <p className="text-xs text-muted-foreground">
             Mandate warnings refresh when you return to this page. Refreshing
-            re-reads stored CRM records only; it does not collect payments or run
-            provider reconciliation.
+            re-reads stored CRM records only; it does not collect payments or
+            run provider reconciliation.
           </p>
         </CardHeader>
         <CardContent className="p-0">
           {(issues.isLoading || overview.isLoading || refreshing) && !error ? (
-            <div role="status" className="flex items-center justify-center gap-2 p-12 text-muted-foreground text-sm">
+            <div
+              role="status"
+              className="flex items-center justify-center gap-2 p-12 text-muted-foreground text-sm"
+            >
               <Loader2 className="h-4 w-4 animate-spin" /> Checking current
               mandate and payment records…
             </div>

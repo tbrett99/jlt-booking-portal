@@ -6,6 +6,11 @@ import { getDb } from "./db";
 import { getArchivedAgentMergeIds } from "./agent-merge-identity";
 import { membershipPaymentControlProcedures } from "./membership-payment-control-procedures";
 import {
+  MEMBERSHIP_FAILURE_NOTIFICATIONS_KEY,
+  parseMembershipFailureNotificationControl,
+  resolveMembershipFailureNotifications,
+} from "./membership-payment-notification-control";
+import {
   DIRECT_DEBIT_CONCERN_MEMBERSHIP_STATUSES,
   isDirectDebitConcernMembership,
   resolveMembershipConcernStatus,
@@ -23,6 +28,7 @@ import {
   membershipPaymentInbox as inbox,
   membershipPaymentSettlements as settlements,
   businessStaffMemberships,
+  systemSettings,
 } from "../drizzle/schema";
 
 const SCHEMA_ERROR =
@@ -308,11 +314,15 @@ export const membershipPaymentsRouter = router({
         feePolicyApproved: boolean | number;
         feeAmountPence: number;
         feeCollectionMode: string;
+        failureNotificationSetting: string | null;
+        notificationsPaused: string | null;
       }>(
         db,
         sql`SELECT ${control.enabled} AS enabled, ${control.activatedAt} AS activatedAt,
       ${control.lastEventSyncAt} AS lastEventSyncAt, ${control.lastSuccessAt} AS lastSuccessAt,
       ${control.feePolicyApproved} AS feePolicyApproved, ${control.feeAmountPence} AS feeAmountPence, ${control.feeCollectionMode} AS feeCollectionMode,
+      (SELECT ${systemSettings.value} FROM ${systemSettings} WHERE ${systemSettings.key} = ${MEMBERSHIP_FAILURE_NOTIFICATIONS_KEY} LIMIT 1) AS failureNotificationSetting,
+      (SELECT ${systemSettings.value} FROM ${systemSettings} WHERE ${systemSettings.key} = ${"notifications_paused"} LIMIT 1) AS notificationsPaused,
       ${control.lastError} AS lastError, ${control.updatedAt} AS updatedAt FROM ${control} WHERE ${control.id} = 1 LIMIT 1`
       );
       const [counts] = await readRows<Record<string, number>>(
@@ -352,6 +362,13 @@ export const membershipPaymentsRouter = router({
           schemaReady: true,
           controlPresent: Boolean(state),
           enabled: Boolean(Number(state?.enabled ?? 0)),
+          failureNotifications: {
+            ...resolveMembershipFailureNotifications(
+              state ? { enabled: Boolean(Number(state.enabled)), activatedAt: state.activatedAt ? new Date(state.activatedAt) : null } : null,
+              parseMembershipFailureNotificationControl(state?.failureNotificationSetting)
+            ),
+            pausedGlobally: state?.notificationsPaused === "true",
+          },
           activatedAt: state?.activatedAt ?? null,
           lastEventSyncAt: state?.lastEventSyncAt ?? null,
           lastSuccessAt,

@@ -328,6 +328,31 @@ describe("membershipPayments read-only API", () => {
     });
   });
 
+  it("reports email-only activation separately from failed historical recovery and enforcement", async () => {
+    const cutoff = "2026-12-03T17:30:00.000Z";
+    results([], [{ enabled: 0, activatedAt: null, lastSuccessAt: null, lastError: "118 payment events require review", failureNotificationSetting: JSON.stringify({ version: 1, enabled: true, activatedAt: cutoff }), notificationsPaused: "false" }], [{}], [{ pendingEvents: 5, failedEvents: 118 }]);
+    const data = await caller().overview({});
+    expect(data.health).toMatchObject({ enabled: false, activatedAt: null, recoveryState: "review_required", stale: true, failureNotifications: { enabled: true, activatedAt: new Date(cutoff), source: "independent", pausedGlobally: false } });
+    expect(queryAt(1).params).toContain("membership_failure_notifications_v1");
+    expect(queryAt(1).params).toContain("notifications_paused");
+    expect(mocks.execute).toHaveBeenCalledTimes(4);
+  });
+
+  it("shows a global notification pause without changing the saved email-only switch", async () => {
+    results([], [{ enabled: 0, failureNotificationSetting: JSON.stringify({ version: 1, enabled: true, activatedAt: "2026-12-03T17:30:00.000Z" }), notificationsPaused: "true" }], [{}], [{ pendingEvents: 0, failedEvents: 0 }]);
+    const data = await caller().overview({});
+    expect(data.health.failureNotifications).toMatchObject({ enabled: true, source: "independent", pausedGlobally: true });
+  });
+
+  it("retains legacy notification state only when the independent setting is absent, not malformed", async () => {
+    for (const value of [null, "not-json"]) {
+      results([], [{ enabled: 1, activatedAt: "2026-10-01T00:00:00.000Z", failureNotificationSetting: value }], [{}], [{ pendingEvents: 0, failedEvents: 0 }]);
+      const data = await caller().overview({});
+      expect(data.health.failureNotifications.enabled).toBe(value === null);
+      expect(data.health.failureNotifications.source).toBe(value === null ? "payment_rules" : "independent");
+    }
+  });
+
   it.each(["pending", "failed", "complete"] as const)("reports %s queue state independently of provider-read timestamps", async kind => {
     const now = new Date();
     results([], [{ enabled: 0, lastEventSyncAt: now, lastSuccessAt: now, lastError: null }], [{}],

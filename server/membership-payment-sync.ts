@@ -174,6 +174,7 @@ export async function reconcileMembershipPayments() {
   const lease = await db.update(membershipPaymentControl).set({ syncLockToken: lockToken, syncLockedUntil: new Date(started.getTime() + 10 * 60 * 1000) })
     .where(and(eq(membershipPaymentControl.id, 1), or(isNull(membershipPaymentControl.syncLockedUntil), lte(membershipPaymentControl.syncLockedUntil, started))));
   if (!(lease as any)[0]?.affectedRows) return { skipped: "another reconciliation is running" };
+  let outboxAttempted = false;
   try {
     const [control] = await db.select().from(membershipPaymentControl).where(eq(membershipPaymentControl.id, 1));
     const since = control.lastEventSyncAt ? new Date(control.lastEventSyncAt.getTime() - 24 * 60 * 60 * 1000) : new Date(started);
@@ -194,6 +195,7 @@ export async function reconcileMembershipPayments() {
     } while (cursor);
     await db.update(membershipPaymentControl).set({ lastEventSyncAt: started }).where(and(eq(membershipPaymentControl.id, 1), eq(membershipPaymentControl.syncLockToken, lockToken)));
     const recovered = await recoverPendingMembershipEvents(250, started.getTime() + 85000);
+    outboxAttempted = true;
     const notifications = await processMembershipPaymentOutbox(50);
     if (recovered.errors || recovered.failed) throw new MembershipRecoveryReviewError(recovered);
     if (recovered.pending) {
@@ -206,6 +208,13 @@ export async function reconcileMembershipPayments() {
     await db.update(membershipPaymentControl).set({ lastSuccessAt: new Date(), lastError: null }).where(and(eq(membershipPaymentControl.id, 1), eq(membershipPaymentControl.syncLockToken, lockToken)));
     return { status: "complete" as const, eventCount, pages, recovered, notifications, automationEnabled: control.enabled };
   } catch (error) {
+    // Already-queued mail does not depend on the provider list being available.
+    // Existing outbox controls still gate every send; never retry an attempted drain here.
+    if (!outboxAttempted) {
+      outboxAttempted = true;
+      try { await processMembershipPaymentOutbox(50); }
+      catch { console.error("[MembershipPaymentRecovery] Queued notification processing also failed; the original recovery error is retained."); }
+    }
     await db.update(membershipPaymentControl).set({ lastError: String((error as Error).message).slice(0, 2000) }).where(and(eq(membershipPaymentControl.id, 1), eq(membershipPaymentControl.syncLockToken, lockToken)));
     throw error;
   } finally {
