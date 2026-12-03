@@ -153,16 +153,27 @@ describe("discoverable support call entry points", () => {
       ).toBe(false);
     }
   );
-  it("adds a direct booking action near the agent dashboard greeting, not below the page", async () => {
-    await render(React.createElement(AgentDashboard));
-    const link = container.querySelector<HTMLAnchorElement>(
-      'a[href="/my-calls?book=1"]'
-    );
-    expect(link?.textContent).toContain("Book a support call");
-    expect(link?.closest("section")).toBe(container.querySelector("section"));
-    expect(link?.querySelector("button")).toBeNull();
-    expect(link?.getAttribute("href")).not.toContain("agentId");
-  });
+  it.each([
+    ["agent", false],
+    ["admin", true],
+    ["super_admin", true],
+  ] as const)(
+    "temporarily hides the dashboard call-booking action for %s with agent view=%s",
+    async (role, agentView) => {
+      state.role = role;
+      state.agentView = agentView;
+      await render(React.createElement(AgentDashboard));
+      expect(container.querySelector('a[href="/my-calls?book=1"]')).toBeNull();
+      expect(container.textContent).not.toContain("Book a support call");
+      const header = container.querySelector("section")!;
+      expect(
+        header.querySelector('a[href="/messages"]')?.textContent
+      ).toContain("Message support");
+      expect(
+        header.querySelector('a[href="/my-bookings"]')?.textContent
+      ).toContain("My bookings");
+    }
+  );
   it("adds the preview route without adding a public route or changing identity guards", () => {
     const app = readFileSync(
       resolve(process.cwd(), "client/src/App.tsx"),
