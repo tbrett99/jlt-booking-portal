@@ -2,7 +2,9 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import {
   staffCallErrorDiagnostic,
   type StaffCallErrorDiagnostic,
+  type StaffCallRejectionCode,
 } from "../shared/staff-call-errors";
+import { inspectStaffCallRejection } from "./staff-calls-rejection";
 
 // Server-only pilot. No request, timer, secret lookup or connection at import time.
 const ORIGIN = "https://api.cal.com";
@@ -942,6 +944,8 @@ export class StaffCallsProvider {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    // A received create 400 is definite even if optional inspection fails later.
+    let knownCreateRejection: StaffProviderResult<never> | undefined;
     const failure = (
       code: StaffProviderErrorCode,
       reason:
@@ -949,7 +953,8 @@ export class StaffCallsProvider {
         | "timeout"
         | "network_error"
         | "response_unverified",
-      httpStatus?: number
+      httpStatus?: number,
+      rejectionCode?: StaffCallRejectionCode
     ) =>
       fail(
         code,
@@ -958,6 +963,7 @@ export class StaffCallsProvider {
               stage: diagnosticStage,
               reason,
               ...(httpStatus !== undefined ? { httpStatus } : {}),
+              ...(rejectionCode ? { rejectionCode } : {}),
             }
           : undefined
       );
@@ -996,7 +1002,21 @@ export class StaffCallsProvider {
           return failure(write ? "UNCERTAIN" : "PROVIDER_FAILURE", "timeout");
         }
         if (!response.ok) {
-          // Never read, return, throw or log provider error bodies/URLs/headers.
+          if (
+            write &&
+            diagnosticStage === "create" &&
+            response.status === 400
+          ) {
+            knownCreateRejection = failure("INVALID_INPUT", "http_error", 400);
+            const rejectionCode = await inspectStaffCallRejection(
+              response.body,
+              controller.signal
+            );
+            return rejectionCode && !controller.signal.aborted
+              ? failure("INVALID_INPUT", "http_error", 400, rejectionCode)
+              : knownCreateRejection;
+          }
+          // All other errors stay unread: no bodies/URLs/headers/statusText.
           void response.body?.cancel().catch(() => {});
           const code: StaffProviderErrorCode =
             response.status === 401 || response.status === 403
@@ -1070,15 +1090,19 @@ export class StaffCallsProvider {
             controller.abort();
             void reader?.cancel().catch(() => {});
             resolve(
-              failure(write ? "UNCERTAIN" : "PROVIDER_FAILURE", "timeout")
+              knownCreateRejection ??
+                failure(write ? "UNCERTAIN" : "PROVIDER_FAILURE", "timeout")
             );
           }, TIMEOUT_MS);
         }),
       ]);
     } catch {
-      return failure(
-        write ? "UNCERTAIN" : "PROVIDER_FAILURE",
-        controller.signal.aborted ? "timeout" : "network_error"
+      return (
+        knownCreateRejection ??
+        failure(
+          write ? "UNCERTAIN" : "PROVIDER_FAILURE",
+          controller.signal.aborted ? "timeout" : "network_error"
+        )
       );
     } finally {
       if (timer) clearTimeout(timer);

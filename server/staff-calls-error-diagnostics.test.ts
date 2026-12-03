@@ -381,7 +381,7 @@ describe("numeric HTTP diagnostics never read or retain provider error data", ()
     }
   );
 
-  it.each(["account", "event_type", "create"] as const)(
+  it.each(["account", "event_type"] as const)(
     "never reads error body, headers, or status text at %s",
     async stage => {
       const cancel = vi.fn(async () => {});
@@ -435,9 +435,77 @@ describe("numeric HTTP diagnostics never read or retain provider error data", ()
         warn,
       ])
         expect(read).not.toHaveBeenCalled();
-      expect(posts(h)).toHaveLength(stage === "create" ? 1 : 0);
+      expect(posts(h)).toHaveLength(0);
     }
   );
+
+  it("inspects only bounded create 400 bytes without reading metadata or retaining private output", async () => {
+    const sensitiveRead = vi.fn(() => {
+      throw new Error(
+        "Sensitive metadata and convenience readers must stay unread"
+      );
+    });
+    const base = {
+      status: "error",
+      error: {
+        code: "BAD_REQUEST",
+        message: "responses - {title}error_required_field, ",
+      },
+      private: secret,
+      padding: "",
+    };
+    const bytes = Buffer.from(
+      JSON.stringify({
+        ...base,
+        padding: "x".repeat(8_192 - Buffer.byteLength(JSON.stringify(base))),
+      })
+    );
+    expect(bytes.byteLength).toBe(8_192);
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce({ done: false, value: bytes })
+      .mockResolvedValueOnce({ done: true });
+    const cancel = vi.fn(async () => {});
+    const releaseLock = vi.fn();
+    const getReader = vi.fn(() => ({ read, cancel, releaseLock }));
+    const response = {
+      ok: false,
+      status: 400,
+      body: { getReader, cancel },
+      text: sensitiveRead,
+      json: sensitiveRead,
+      get headers() {
+        return sensitiveRead();
+      },
+      get url() {
+        return sensitiveRead();
+      },
+      get statusText() {
+        return sensitiveRead();
+      },
+    } as unknown as Response;
+    const error = vi.spyOn(console, "error");
+    const warn = vi.spyOn(console, "warn");
+    const h = adapter("create", () => response);
+    expectDiagnostic(
+      await h.provider.createBooking(input, allowWrite),
+      "INVALID_INPUT",
+      {
+        stage: "create",
+        reason: "http_error",
+        httpStatus: 400,
+        rejectionCode: "required_title",
+      }
+    );
+    expect(getReader).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(releaseLock).toHaveBeenCalledTimes(1);
+    expect(cancel).not.toHaveBeenCalled();
+    for (const spy of [sensitiveRead, error, warn])
+      expect(spy).not.toHaveBeenCalled();
+    expect(posts(h)).toHaveLength(1);
+    expect(h.fetch).toHaveBeenCalledTimes(3);
+  });
 
   it.each([99, 600, 400.5, NaN, "400", undefined, 204])(
     "abstains from diagnostic for invalid or inconsistent HTTP status %s",
