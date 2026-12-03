@@ -22,6 +22,10 @@ import {
 } from "../shared/staff-calls";
 import { staffCallsService } from "./staff-calls-service";
 import { getStaffCallReport } from "./staff-calls-reporting";
+import {
+  getStaffCallParticipantBriefing,
+  staffCallParticipantBriefingInput,
+} from "./staff-calls-briefing";
 
 // Database/provider internals may contain SQL including notes; never serialize those errors.
 const procedure = protectedProcedure.use(async ({ ctx, next }) => {
@@ -87,6 +91,11 @@ export const staffCallsRouter = router({
   agents: procedure
     .input(staffCallAgentsInput)
     .query(({ ctx, input }) => staffCallsService.agents(ctx.user.id, input)),
+  participantBriefing: procedure
+    .input(staffCallParticipantBriefingInput)
+    .query(({ ctx, input }) =>
+      getStaffCallParticipantBriefing(ctx.user.id, input)
+    ),
   diary: procedure
     .input(staffCallDiaryInput)
     .query(({ ctx, input }) => staffCallsService.diary(ctx.user.id, input)),

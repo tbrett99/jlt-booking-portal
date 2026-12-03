@@ -268,12 +268,7 @@ function fakeDb(tx = false): any {
                   out[k] =
                     ct === "staff_call_participants" && joinTable
                       ? clone(r[`participant_${column.name}`])
-                      : clone(
-                          r[column.name] ??
-                            (k === "archiveId" || k === "businessId"
-                              ? null
-                              : undefined)
-                        );
+                      : clone(r[column.name]);
                 } else out[k] = r[k];
               }
               return out;
@@ -1080,6 +1075,16 @@ describe("actual staffCalls router with offline ORM/provider mocks", () => {
       status: "cancelled",
       meetingUrl: null,
     });
+    for (const summary of [detail.call, mine.items[0]])
+      for (const key of [
+        "bookingIssue",
+        "bookedAt",
+        "providerBookingUid",
+        "providerBookingId",
+        "activeOperationId",
+      ])
+        expect(summary).not.toHaveProperty(key);
+    expect(detail.call.participantCount).toBe(1);
     expect(tables.staff_calls[0].status).toBe("booked");
     expect(tables.staff_call_participants[1].status).toBe("active");
   });
@@ -1101,6 +1106,14 @@ describe("actual staffCalls router with offline ORM/provider mocks", () => {
       participantCount: 1,
     });
     expect(detail.participants.map(p => p.agentId)).toEqual([12]);
+    for (const key of [
+      "bookingIssue",
+      "bookedAt",
+      "providerBookingUid",
+      "providerBookingId",
+      "activeOperationId",
+    ])
+      expect(detail.call).not.toHaveProperty(key);
   });
   it("admin CRM history includes exact participant outcomes and independently queried next appointment", async () => {
     tables.staff_calls = [call({ startAt: start, endAt: end })];
@@ -3434,6 +3447,353 @@ describe("immutable appointment profile in safe call summaries", () => {
     await expect(caller(12).get({ callId: 31 })).rejects.toMatchObject({
       code: "PRECONDITION_FAILED",
     });
+  });
+});
+
+describe("staff-only failed booking display evidence", () => {
+  const window = {
+    from: new Date("2020-01-01T00:00:00Z"),
+    to: new Date("2020-01-03T00:00:00Z"),
+  };
+  const privateSummaryKeys = [
+    "bookedAt",
+    "providerBookingUid",
+    "activeOperationId",
+    "providerBookingId",
+    "providerEventTypeId",
+    "providerHostId",
+    "payload",
+    "result",
+    "lastError",
+    "requestId",
+    "payloadHash",
+  ];
+  function seedFailedCreate(overrides: any = {}, state: any = "failed") {
+    tables.staff_calls = [
+      call({
+        status: "cancelled",
+        bookedAt: null,
+        providerBookingUid: null,
+        providerBookingId: null,
+        providerEventTypeId: null,
+        providerHostId: null,
+        activeOperationId: null,
+        meetingUrl: null,
+        reasonExplanation: "private failed request reason",
+        ...overrides,
+      }),
+    ];
+    tables.staff_call_participants = [
+      participant({
+        status: "cancelled",
+        bookedAt: null,
+        privateNotes: "staff-only failed note",
+      }),
+    ];
+    tables.staff_call_operations = [
+      {
+        id: 1,
+        callId: 31,
+        actorId: 7,
+        kind: "book",
+        state,
+        requestId,
+        payloadHash: "private hash",
+        payload: {
+          appointmentType: "development",
+          privateDetail: "private payload",
+        },
+        result: { message: "private operation result" },
+        lastError: "private provider error",
+      },
+    ];
+  }
+  function expectPrivateColumnsOmitted(summary: unknown) {
+    for (const key of privateSummaryKeys)
+      expect(summary).not.toHaveProperty(key);
+    const serialized = JSON.stringify(summary);
+    for (const secret of [
+      requestId,
+      "private hash",
+      "private payload",
+      "private operation result",
+      "private provider error",
+    ])
+      expect(serialized).not.toContain(secret);
+  }
+  function expectReadOnly(before: unknown) {
+    expect(tables).toEqual(before);
+    expect(writes).toEqual([]);
+    for (const provider of [
+      mocks.status,
+      mocks.slots,
+      mocks.create,
+      mocks.get,
+      mocks.cancel,
+      mocks.reschedule,
+      mocks.scan,
+      mocks.verify,
+    ])
+      expect(provider).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  }
+
+  it.each([
+    { id: 7, role: "agent" as const },
+    { id: 20, role: "admin" as const },
+  ])(
+    "adds a display-only issue for confirmed failed creation to staff $id without changing stored state",
+    async ({ id, role }) => {
+      seedFailedCreate();
+      const before = clone(tables);
+      const staff = caller(id, role);
+      const diary = await staff.diary(window);
+      const detail = await staff.get({ callId: 31 });
+      const summaries = [diary.items[0], detail.call];
+      if (role === "admin") {
+        const history = await staff.agentHistory({ agentId: 12 });
+        expect(history.items[0].privateNotes).toBe("staff-only failed note");
+        summaries.push(history.items[0]);
+      }
+      for (const summary of summaries) {
+        expect(summary).toMatchObject({
+          id: 31,
+          status: "cancelled",
+          version: 1,
+          bookingIssue: "creation_failed",
+          appointmentType: "development",
+          meetingUrl: null,
+        });
+        expectPrivateColumnsOmitted(summary);
+      }
+      expectReadOnly(before);
+    }
+  );
+
+  it.each([
+    {
+      label: "genuine cancellation",
+      state: "succeeded",
+      overrides: { bookedAt: ended, providerBookingUid: "confirmed-booking" },
+    },
+    {
+      label: "succeeded original without a meeting URL",
+      state: "succeeded",
+      overrides: {},
+    },
+    { label: "pending original", state: "pending", overrides: {} },
+    { label: "recovery original", state: "needs_recovery", overrides: {} },
+    { label: "missing original state", state: null, overrides: {} },
+    {
+      label: "saved confirmation date",
+      state: "failed",
+      overrides: { bookedAt: ended },
+    },
+    {
+      label: "saved provider link",
+      state: "failed",
+      overrides: { providerBookingUid: "confirmed-booking" },
+    },
+    {
+      label: "saved provider booking ID",
+      state: "failed",
+      overrides: { providerBookingId: "99" },
+    },
+    {
+      label: "ambiguous empty provider UID",
+      state: "failed",
+      overrides: { providerBookingUid: "" },
+    },
+    {
+      label: "active operation",
+      state: "failed",
+      overrides: { activeOperationId: 17 },
+    },
+    {
+      label: "saved meeting URL",
+      state: "failed",
+      overrides: { meetingUrl: "https://meet.example.test/confirmed" },
+    },
+    {
+      label: "booked without a meeting URL",
+      state: "failed",
+      overrides: { status: "booked" },
+    },
+    {
+      label: "current recovery",
+      state: "failed",
+      overrides: { status: "needs_recovery" },
+    },
+    {
+      label: "current pending",
+      state: "failed",
+      overrides: { status: "pending" },
+    },
+  ])(
+    "does not label $label as failed creation",
+    async ({ state, overrides }) => {
+      seedFailedCreate(overrides, state);
+      const before = clone(tables);
+      const diary = await caller().diary(window);
+      const detail = await caller().get({ callId: 31 });
+      for (const summary of [diary.items[0], detail.call]) {
+        expect(summary.status).toBe(tables.staff_calls[0].status);
+        expect(summary).not.toHaveProperty("bookingIssue");
+        expectPrivateColumnsOmitted(summary);
+      }
+      expectReadOnly(before);
+    }
+  );
+
+  it.each([
+    "bookedAt",
+    "providerBookingUid",
+    "providerBookingId",
+    "activeOperationId",
+    "meetingUrl",
+  ])(
+    "conservatively omits the issue when %s is undefined or absent instead of explicitly null",
+    async key => {
+      seedFailedCreate({ [key]: undefined });
+      for (const absent of [false, true]) {
+        if (absent) delete tables.staff_calls[0][key];
+        const before = clone(tables);
+        const diary = await caller().diary(window);
+        const detail = await caller().get({ callId: 31 });
+        for (const summary of [diary.items[0], detail.call]) {
+          expect(summary.status).toBe("cancelled");
+          expect(summary).not.toHaveProperty("bookingIssue");
+          expectPrivateColumnsOmitted(summary);
+        }
+        expectReadOnly(before);
+      }
+    }
+  );
+
+  it("keeps unknown cancellation unchanged when the original book ledger is absent", async () => {
+    seedFailedCreate();
+    tables.staff_call_operations = [];
+    const before = clone(tables);
+    const detail = await caller().get({ callId: 31 });
+    expect(detail.call.status).toBe("cancelled");
+    expect(detail.call).not.toHaveProperty("bookingIssue");
+    expectReadOnly(before);
+  });
+
+  it("does not infer failed creation from a book operation with no saved state", async () => {
+    seedFailedCreate();
+    delete tables.staff_call_operations[0].state;
+    const before = clone(tables);
+    const detail = await caller().get({ callId: 31 });
+    expect(detail.call.status).toBe("cancelled");
+    expect(detail.call).not.toHaveProperty("bookingIssue");
+    expectReadOnly(before);
+  });
+
+  it.each([false, true])(
+    "omits staff evidence from nonmanager participant get even with an engagement grant=%s",
+    async engagement => {
+      seedFailedCreate();
+      if (engagement)
+        tables.staff_role_assignments.push({
+          id: 2,
+          userId: 12,
+          staffRole: "agent_engagement",
+          isActive: true,
+        });
+      const before = clone(tables);
+      const detail = await caller(12).get({ callId: 31 });
+      expect(detail.call).toMatchObject({
+        status: "cancelled",
+        reasonExplanation: null,
+        participantCount: 1,
+      });
+      expect(detail.call).not.toHaveProperty("bookingIssue");
+      expectPrivateColumnsOmitted(detail.call);
+      expect(detail.participants).toHaveLength(1);
+      expect(detail.participants[0]).not.toHaveProperty("privateNotes");
+      expect(detail.history).toEqual([]);
+      expectReadOnly(before);
+    }
+  );
+
+  it.each([
+    { id: 12, role: "agent" as const },
+    { id: 7, role: "agent" as const },
+    { id: 20, role: "admin" as const },
+  ])(
+    "always omits the staff issue and private columns from mine for $role $id",
+    async ({ id, role }) => {
+      seedFailedCreate();
+      tables.staff_call_participants[0].agentId = id;
+      const before = clone(tables);
+      const mine = await caller(id, role).mine(window);
+      expect(mine.items).toHaveLength(1);
+      expect(mine.items[0]).toMatchObject({
+        status: "cancelled",
+        reasonExplanation: null,
+        participantCount: 1,
+      });
+      expect(mine.items[0]).not.toHaveProperty("bookingIssue");
+      expectPrivateColumnsOmitted(mine.items[0]);
+      expectReadOnly(before);
+    }
+  );
+
+  it("keeps the failed original independent of an unrelated later successful booking UUID and appointment time", async () => {
+    seedFailedCreate();
+    const beforeDetail = await caller().get({ callId: 31 });
+    tables.staff_calls.push(
+      call({
+        id: 32,
+        startAt: new Date("2020-01-02T14:00:00Z"),
+        endAt: new Date("2020-01-02T14:30:00Z"),
+      })
+    );
+    tables.staff_call_participants.push(participant({ id: 52, callId: 32 }));
+    tables.staff_call_operations.unshift({
+      id: 2,
+      callId: 32,
+      actorId: 7,
+      kind: "book",
+      state: "succeeded",
+      requestId: "22222222-2222-4222-8222-222222222222",
+      payload: { appointmentType: "support" },
+    });
+    const before = clone(tables);
+    const diary = await caller().diary(window);
+    const detail = await caller().get({ callId: 31 });
+    expect(detail.call).toEqual(beforeDetail.call);
+    expect(diary.items.find(c => c.id === 31)).toEqual(beforeDetail.call);
+    expect(detail.call).toMatchObject({
+      status: "cancelled",
+      bookingIssue: "creation_failed",
+    });
+    const succeeded = diary.items.find(c => c.id === 32);
+    expect(succeeded).toMatchObject({
+      status: "booked",
+      appointmentType: "support",
+    });
+    expect(succeeded).not.toHaveProperty("bookingIssue");
+    expectReadOnly(before);
+  });
+
+  it("uses the earliest book state rather than a later failed book or other operation", async () => {
+    seedFailedCreate({}, "succeeded");
+    tables.staff_call_operations.unshift(
+      { ...clone(tables.staff_call_operations[0]), id: 3, state: "failed" },
+      {
+        ...clone(tables.staff_call_operations[0]),
+        id: 2,
+        kind: "cancel",
+        state: "failed",
+      }
+    );
+    const before = clone(tables);
+    const detail = await caller().get({ callId: 31 });
+    expect(detail.call.status).toBe("cancelled");
+    expect(detail.call).not.toHaveProperty("bookingIssue");
+    expectReadOnly(before);
   });
 });
 

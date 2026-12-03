@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { CalendarDays } from "lucide-react";
 import BookCall from "@/components/staff-calls/BookCall";
 import CallDetail from "@/components/staff-calls/CallDetail";
+import { useOwnedCallQuery } from "@/components/staff-calls/useOwnedCallQuery";
 import {
   CallCard,
   control,
@@ -444,7 +445,19 @@ function FocusedCall({
 }) {
   const inspect = focus !== "all" && +new Date(call.endAt) <= Date.now();
   const input = useMemo(() => ({ callId: call.id }), [call.id]);
-  const detail = trpc.staffCalls.get.useQuery(input, { retry: false });
+  const utils = trpc.useUtils();
+  const detail = useOwnedCallQuery(
+    `diary-agent:${context.actorId}:${context.canViewTeam ? "team" : "own"}:${call.id}:${call.hostUserId}`,
+    () => utils.client.staffCalls.get.query(input),
+    context.canManage
+  );
+  const matchingDetail =
+    !detail.error &&
+    !detail.isFetching &&
+    detail.data?.call?.id === call.id &&
+    detail.data.call.hostUserId === call.hostUserId
+      ? detail.data
+      : undefined;
   if (focus !== "all") {
     if (call.status === "needs_recovery" && focus === "rebooking")
       return <CallCard call={call} reasons={context.reasons} open={open} />;
@@ -460,13 +473,13 @@ function FocusedCall({
     const matches =
       focus === "notes"
         ? call.status === "booked" &&
-          detail.data?.participants.some(
+          matchingDetail?.participants.some(
             participant =>
               participant.status === "active" &&
               (!participant.privateNotes?.trim() ||
                 participant.attendance === "awaiting")
           )
-        : detail.data?.participants.some(
+        : matchingDetail?.participants.some(
             participant =>
               participant.attendance === "no_show" ||
               participant.outcome === "follow_up_required" ||
@@ -476,14 +489,19 @@ function FocusedCall({
   }
   return (
     <div>
-      <CallCard call={call} reasons={context.reasons} open={open} />
-      <p className="mt-2 px-1 text-xs text-muted-foreground">
-        {detail.error
-          ? "Invited agents unavailable; reopen the call record to retry."
-          : detail.isLoading
+      <CallCard
+        call={call}
+        reasons={context.reasons}
+        open={open}
+        participants={matchingDetail?.participants}
+      />
+      {!matchingDetail && (
+        <p className="mt-2 px-1 text-xs text-muted-foreground">
+          {detail.isLoading
             ? "Loading invited Portal agents…"
-            : `Invited agents: ${detail.data?.participants.map(participant => `${participant.name || "Agent"} #${participant.agentId}${participant.status === "cancelled" ? " (cancelled)" : ""}`).join(", ") || "Not recorded"}`}
-      </p>
+            : "Invited agents unavailable; reopen the call record to retry."}
+        </p>
+      )}
     </div>
   );
 }

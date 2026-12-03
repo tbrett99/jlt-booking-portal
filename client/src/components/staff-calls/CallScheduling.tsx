@@ -18,12 +18,12 @@ type CancelPayload = CallInputs["cancel"] | CallInputs["cancelParticipant"];
 export default function CallScheduling({
   detail,
   actorId,
-  connected,
   refresh,
 }: {
   detail: CallDetailData;
   actorId: number;
-  connected: boolean;
+  /** Compatibility only: the viewer's calendar is not the call host's connection. */
+  connected?: boolean;
   refresh: () => void;
 }) {
   const { call, participants } = detail;
@@ -116,7 +116,7 @@ export default function CallScheduling({
           </Button>
         </div>
       )}
-      {!hostConnected && (
+      {call.status === "booked" && !hostConnected && (
         <p className="text-sm text-amber-800">
           The call host's provider connection has not been verified.{" "}
           {hostCheck.error?.message || hostCheck.data?.message} Scheduling
@@ -283,8 +283,7 @@ export default function CallScheduling({
       </fieldset>
       {call.status !== "booked" && (
         <p className="text-sm text-muted-foreground">
-          Only provider-confirmed booked sessions can be rescheduled or
-          cancelled. Pending/recovery calls require reconciliation.
+          Scheduling changes are only available for confirmed bookings.
         </p>
       )}
     </section>

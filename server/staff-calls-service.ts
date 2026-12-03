@@ -299,9 +299,20 @@ const summaryColumns = {
   status: staffCalls.status,
   version: staffCalls.version,
   meetingUrl: staffCalls.meetingUrl,
+  bookedAt: staffCalls.bookedAt,
+  providerBookingUid: staffCalls.providerBookingUid,
+  providerBookingId: staffCalls.providerBookingId,
+  activeOperationId: staffCalls.activeOperationId,
   participantCount: sql<number>`(SELECT COUNT(*) FROM staff_call_participants sc_count WHERE sc_count.callId = ${staffCalls.id} AND sc_count.status = 'active')`,
 };
-type SummaryRow = Omit<StaffCallSummary, "hostName">;
+type SummaryRow = Omit<StaffCallSummary, "hostName" | "bookingIssue"> &
+  Pick<
+    StaffCall,
+    | "bookedAt"
+    | "providerBookingUid"
+    | "providerBookingId"
+    | "activeOperationId"
+  >;
 const staffCallConnectionInput = z
   .object({
     hostUserId: z.number().int().positive().safe(),
@@ -511,6 +522,17 @@ export function createStaffCallsService(
     const profile = original ? appointmentProfile(original) : {};
     const status =
       safe && ownStatus === "cancelled" ? "cancelled" : call.status;
+    // Explicit nulls prove only the absence of saved Portal confirmation, not
+    // the absence of a remote appointment. Missing or conflicting facts abstain.
+    const creationFailed =
+      !safe &&
+      call.status === "cancelled" &&
+      original?.state === "failed" &&
+      call.bookedAt === null &&
+      call.providerBookingUid === null &&
+      call.providerBookingId === null &&
+      call.activeOperationId === null &&
+      call.meetingUrl === null;
     return {
       id: call.id,
       hostUserId: call.hostUserId,
@@ -522,6 +544,7 @@ export function createStaffCallsService(
       startAt: call.startAt,
       endAt: call.endAt,
       status,
+      ...(creationFailed ? { bookingIssue: "creation_failed" as const } : {}),
       version: call.version,
       participantCount: safe ? 1 : Number(call.participantCount),
       meetingUrl: status === "booked" ? call.meetingUrl : null,

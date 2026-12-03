@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,18 @@ import {
   type CallInputs,
 } from "./CallUI";
 type Participant = CallDetailData["participants"][number];
+export type ParticipantRecordDraft = {
+  version: number;
+  attendance: CallInputs["saveNotes"]["attendance"] | "";
+  outcome: CallInputs["saveNotes"]["outcome"] | "";
+  notes: string;
+  recap: string;
+  shareConfirm: boolean;
+  draft: { title: string; instructions: string; dueAt: string };
+  planId: number | null;
+  saved: string;
+  sharedAt: Participant["sharedAt"];
+};
 export default function ParticipantRecord({
   participant,
   callId,
@@ -19,32 +31,77 @@ export default function ParticipantRecord({
   staffMode,
   refresh,
   showBriefing,
+  draftStore,
 }: {
   participant: Participant;
   callId: number;
   ended: boolean;
   staffMode: boolean;
   refresh: () => void;
-  showBriefing: () => void;
+  showBriefing?: () => void;
+  draftStore?: Map<number, ParticipantRecordDraft>;
 }) {
-  const [version, setVersion] = useState(participant.version);
+  const initial = draftStore?.get(participant.id);
+  const [version, setVersion] = useState(
+    initial?.version ?? participant.version
+  );
   const [attendance, setAttendance] = useState<
     CallInputs["saveNotes"]["attendance"] | ""
-  >(participant.attendance === "awaiting" ? "" : participant.attendance);
+  >(
+    initial?.attendance ??
+      (participant.attendance === "awaiting" ? "" : participant.attendance)
+  );
   const [outcome, setOutcome] = useState<
     CallInputs["saveNotes"]["outcome"] | ""
-  >(participant.outcome ?? "");
-  const [notes, setNotes] = useState(participant.privateNotes ?? "");
-  const [recap, setRecap] = useState(participant.sharedSummary ?? "");
-  const [shareConfirm, setShareConfirm] = useState(false);
-  const [draft, setDraft] = useState({
-    title: "",
-    instructions: "",
-    dueAt: "",
-  });
-  const [planId, setPlanId] = useState<number | null>(null);
-  const [saved, setSaved] = useState("");
-  const [sharedAt, setSharedAt] = useState(participant.sharedAt);
+  >(initial?.outcome ?? participant.outcome ?? "");
+  const [notes, setNotes] = useState(
+    initial?.notes ?? participant.privateNotes ?? ""
+  );
+  const [recap, setRecap] = useState(
+    initial?.recap ?? participant.sharedSummary ?? ""
+  );
+  const [shareConfirm, setShareConfirm] = useState(
+    initial?.shareConfirm ?? false
+  );
+  const [draft, setDraft] = useState(
+    initial?.draft ?? {
+      title: "",
+      instructions: "",
+      dueAt: "",
+    }
+  );
+  const [planId, setPlanId] = useState<number | null>(initial?.planId ?? null);
+  const [saved, setSaved] = useState(initial?.saved ?? "");
+  const [sharedAt, setSharedAt] = useState(
+    initial?.sharedAt ?? participant.sharedAt
+  );
+  useEffect(() => {
+    draftStore?.set(participant.id, {
+      version,
+      attendance,
+      outcome,
+      notes,
+      recap,
+      shareConfirm,
+      draft,
+      planId,
+      saved,
+      sharedAt,
+    });
+  }, [
+    draftStore,
+    participant.id,
+    version,
+    attendance,
+    outcome,
+    notes,
+    recap,
+    shareConfirm,
+    draft,
+    planId,
+    saved,
+    sharedAt,
+  ]);
   const notesMutation = trpc.staffCalls.saveNotes.useMutation();
   const share = trpc.staffCalls.shareRecap.useMutation();
   const followUp = trpc.staffCalls.draftFollowUp.useMutation();
@@ -101,17 +158,17 @@ export default function ParticipantRecord({
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="font-semibold">
-            {participant.name || `Agent #${participant.agentId}`} · #
-            {participant.agentId}
+            Record for {participant.name || "this agent"}
           </h3>
           <p className="mt-1 text-xs text-muted-foreground">
-            Invitation {participant.status} · participant #{participant.id} ·
-            record version {version}
+            Invitation {participant.status} · private until explicitly shared
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={showBriefing}>
-          View permitted briefing
-        </Button>
+        {showBriefing && (
+          <Button variant="outline" size="sm" onClick={showBriefing}>
+            View permitted briefing
+          </Button>
+        )}
       </header>
       <p className="text-xs text-muted-foreground">
         Manual attendance is never inferred from time elapsed or a meeting link
@@ -217,8 +274,10 @@ export default function ParticipantRecord({
             Save private call record
           </Button>
         </section>
-        <section className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50/40 p-4">
-          <h4 className="font-semibold">Shared recap · this agent only</h4>
+        <details className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50/40 p-4">
+          <summary className="cursor-pointer font-semibold">
+            Shared recap · this agent only
+          </summary>
           <p className="text-xs leading-5 text-muted-foreground">
             This is a separate field. Saving private notes does not copy them
             here, share them, publish an Action or send email.
@@ -299,7 +358,7 @@ export default function ParticipantRecord({
               Share recap explicitly
             </Button>
           )}
-        </section>
+        </details>
         <details className="rounded-lg border p-4">
           <summary className="cursor-pointer font-semibold">
             Academy next steps · create a draft separately
@@ -399,6 +458,15 @@ export default function ParticipantRecord({
           </div>
         </details>
       </fieldset>
+      <details className="text-xs text-muted-foreground">
+        <summary className="cursor-pointer">
+          Participant record identifiers
+        </summary>
+        <p className="mt-2">
+          Agent #{participant.agentId} · participant #{participant.id} · record
+          version {version}
+        </p>
+      </details>
       {saved && (
         <p role="status" className="text-sm font-medium text-emerald-800">
           {saved}

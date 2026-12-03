@@ -265,6 +265,8 @@ export type StaffCallSummary = {
   startAt: Date;
   endAt: Date;
   status: z.infer<typeof staffCallStatus>;
+  /** Staff-only display hint; not a claim about remote appointment existence. */
+  bookingIssue?: "creation_failed";
   version: number;
   participantCount: number;
   meetingUrl: string | null;

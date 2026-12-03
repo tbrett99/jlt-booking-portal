@@ -43,6 +43,7 @@ export const systemRouter = router({
       staffCallBookingNameNormalization: 1,
       staffCallSlotWindowProjection: 1,
       staffCallRequiredBookingTitle: 1,
+      staffCallAgentWorkspace: 1,
       amendmentDepartureFilters: 1,
       staffHandbookSimpleSave: 1,
       staffHandbookFirstUse: 1,

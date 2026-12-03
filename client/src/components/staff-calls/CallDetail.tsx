@@ -1,287 +1,363 @@
-import { useMemo, useState } from "react";
+import { useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Link } from "wouter";
 import {
   callTime,
+  CallStatusBadge,
   localZone,
   MeetingLink,
   panel,
   QueryState,
   reasonLabel,
+  type CallDetailData,
   type CallOutputs,
 } from "./CallUI";
-import ParticipantRecord from "./ParticipantRecord";
+import ParticipantRecord, {
+  type ParticipantRecordDraft,
+} from "./ParticipantRecord";
 import CallScheduling from "./CallScheduling";
-export default function CallDetail({
-  callId,
-  context,
-  close,
-  refresh,
-}: {
+import AgentCallBriefing from "./AgentCallBriefing";
+import { appointmentLabel, isAppointmentType } from "./appointmentTypes";
+import { useOwnedCallQuery } from "./useOwnedCallQuery";
+
+type Props = {
   callId: number;
   context: CallOutputs["context"];
   close: () => void;
   refresh: () => void;
-}) {
-  const input = useMemo(() => ({ callId }), [callId]);
-  const detail = trpc.staffCalls.get.useQuery(input, {
-    enabled: context.canManage && callId > 0,
-    retry: false,
-    staleTime: 0,
-  });
-  const [briefingId, setBriefingId] = useState<number | null>(null);
+};
+
+export default function CallDetail(props: Props) {
+  // Privacy boundaries also apply when mounted outside the parent workspace.
+  const scope = `${props.context.actorId}:${props.context.canManage}:${props.context.canViewTeam}:${props.callId}`;
+  return <OwnedCallDetail key={scope} {...props} scope={scope} />;
+}
+
+function OwnedCallDetail({
+  callId,
+  context,
+  close,
+  refresh,
+  scope,
+}: Props & { scope: string }) {
+  const client = trpc.useUtils().client;
+  const detail = useOwnedCallQuery<CallDetailData>(
+    `call-detail:${scope}`,
+    () => client.staffCalls.get.query({ callId }),
+    context.canManage && callId > 0
+  );
+  const retained = useRef<CallDetailData | undefined>(undefined);
+  const drafts = useRef(new Map<number, ParticipantRecordDraft>());
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [participantPage, setParticipantPage] = useState(0);
+  const verified =
+    !detail.error && !detail.isLoading && detail.data?.call.id === callId;
+  if (verified) retained.current = detail.data;
+  const record = verified ? detail.data : undefined;
+  const formRecord = record ?? retained.current;
+  const page =
+    formRecord?.participants.slice(
+      participantPage * 10,
+      (participantPage + 1) * 10
+    ) ?? [];
+  const selected = page.find(item => item.id === selectedId) ?? page[0];
   const refreshAll = () => {
     void detail.refetch();
     refresh();
   };
   return (
-    <section className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
+    <section className="space-y-5" aria-label="Call record workspace">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Button variant="outline" onClick={close}>
           ← Back to diary
         </Button>
-        <Button variant="ghost" onClick={() => void detail.refetch()}>
-          Reload current call record
-        </Button>
+        {context.canManage && (
+          <Button variant="ghost" onClick={() => void detail.refetch()}>
+            Reload current call record
+          </Button>
+        )}
       </div>
-      {(detail.error || detail.isLoading) && (
-        <QueryState query={detail}>{null}</QueryState>
-      )}
-      <div
-        hidden={!!detail.error || detail.isLoading}
-        inert={!!detail.error || detail.isLoading}
-        className="space-y-5"
-      >
-        {detail.data && (
-          <>
-            <header className={panel}>
-              <div className="flex flex-wrap justify-between gap-3">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">
-                    Private support call #{callId}
-                  </p>
-                  <h2 className="mt-2 text-2xl font-semibold">
-                    {reasonLabel(detail.data.call.reasonKey, context.reasons)}
-                  </h2>
+      {!context.canManage ? (
+        <p role="alert" className={panel}>
+          Call record management access is not granted.
+        </p>
+      ) : (
+        <>
+          {(detail.error || detail.isLoading) && (
+            <QueryState query={detail}>{null}</QueryState>
+          )}
+          {!detail.error && !detail.isLoading && !verified && (
+            <p role="alert" className={panel}>
+              This call record has not been verified for the current selection.
+            </p>
+          )}
+          {record && (
+            <>
+              <header className="space-y-4 rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-card to-card p-5 shadow-sm sm:p-6">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">
+                      Private agent support ·{" "}
+                      {record.call.format === "group"
+                        ? "group call"
+                        : "1:1 call"}
+                    </p>
+                    <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
+                      {record.participants.length
+                        ? record.participants
+                            .slice(0, 10)
+                            .map(item => item.name || "Unnamed agent")
+                            .join(", ")
+                        : "No participants recorded"}
+                      {record.participants.length > 10
+                        ? ` + ${record.participants.length - 10} more`
+                        : ""}
+                    </h2>
+                    <p className="mt-2 text-base">
+                      <span className="text-muted-foreground">Reason: </span>
+                      <span className="font-medium">
+                        {reasonLabel(record.call.reasonKey, context.reasons)}
+                      </span>
+                    </p>
+                  </div>
+                  <CallStatusBadge call={record.call} />
                 </div>
-                <span className="text-sm font-semibold">
-                  {detail.data.call.status.replaceAll("_", " ")}
-                </span>
-              </div>
-              <p className="text-sm">
-                Hosted by{" "}
-                {detail.data.call.hostName ||
-                  `Host #${detail.data.call.hostUserId}`}{" "}
-                ·{" "}
-                {detail.data.call.format === "group" ? "Private group" : "1:1"}{" "}
-                · scheduling version {detail.data.call.version}
-              </p>
-              <p className="text-sm font-medium">
-                {callTime(detail.data.call.startAt)} –{" "}
-                {callTime(detail.data.call.endAt)} ({localZone()})
-              </p>
-              {detail.data.call.reasonExplanation && (
-                <p className="text-sm">
-                  Other reason: {detail.data.call.reasonExplanation}
-                </p>
-              )}
-              <MeetingLink url={detail.data.call.meetingUrl} />
-              <p className="text-xs text-muted-foreground">
-                Provider connection:{" "}
-                {context.provider.connected
-                  ? "Configured; actual availability is verified per host"
-                  : "Unconnected"}
-                . {context.provider.message}
-              </p>
-              {["pending", "needs_recovery"].includes(
-                detail.data.call.status
-              ) && (
-                <p
-                  role="alert"
-                  className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
-                >
-                  This call is not a confirmed booking. Open the retained
-                  booking operation and check provider recovery; never submit a
-                  replacement with a new request ID.
-                </p>
-              )}
-            </header>
-            <CallScheduling
-              key={callId}
-              detail={detail.data}
-              actorId={context.actorId}
-              connected={context.provider.connected}
-              refresh={refreshAll}
-            />
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="text-lg font-semibold">
-                Individual participant records
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                {detail.data.participants.length} invitations · attendance and
-                outcomes recorded per person
-              </p>
-            </div>
-            {briefingId && (
-              <PermittedBriefing
-                agentId={briefingId}
-                close={() => setBriefingId(null)}
-              />
-            )}
-            {detail.data.participants
-              .slice(participantPage * 10, (participantPage + 1) * 10)
-              .map(participant => (
-                <ParticipantRecord
-                  key={participant.id}
-                  participant={participant}
-                  callId={callId}
-                  ended={+new Date(detail.data!.call.endAt) <= Date.now()}
-                  staffMode={!context.canViewTeam}
-                  refresh={refreshAll}
-                  showBriefing={() => setBriefingId(participant.agentId)}
-                />
-              ))}
-            {detail.data.participants.length > 10 && (
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  disabled={participantPage === 0}
-                  onClick={() => setParticipantPage(page => page - 1)}
-                >
-                  Previous participants
-                </Button>
-                <Button
-                  variant="outline"
-                  disabled={
-                    (participantPage + 1) * 10 >=
-                    detail.data.participants.length
-                  }
-                  onClick={() => setParticipantPage(page => page + 1)}
-                >
-                  Next participants
-                </Button>
-              </div>
-            )}
-            {!!detail.data.followUps.length && (
-              <section className={panel}>
-                <h3 className="font-semibold">
-                  Linked Academy draft follow-ups
-                </h3>
-                {detail.data.followUps.map(item => (
-                  <p key={item.planId} className="text-sm">
-                    Action #{item.planId} · participant #{item.participantId}
+                <dl className="grid gap-4 border-t border-emerald-100 pt-4 text-sm sm:grid-cols-2 xl:grid-cols-3">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Call host</dt>
+                    <dd className="mt-1 font-medium">
+                      {record.call.hostName || "Host name not recorded"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">
+                      Local date & time · {localZone()}
+                    </dt>
+                    <dd className="mt-1 font-medium">
+                      {callTime(record.call.startAt)} –{" "}
+                      {callTime(record.call.endAt)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">
+                      Appointment type
+                    </dt>
+                    <dd className="mt-1 font-medium">
+                      {isAppointmentType(record.call.appointmentType)
+                        ? appointmentLabel(record.call.appointmentType)
+                        : "Not recorded · legacy appointment"}
+                    </dd>
+                  </div>
+                </dl>
+                {record.call.reasonExplanation && (
+                  <div className="rounded-lg border border-emerald-100 bg-background/70 p-3 text-sm">
+                    <p className="mb-1 text-xs font-semibold text-emerald-800">
+                      Agenda
+                    </p>
+                    <p className="whitespace-pre-wrap">
+                      {record.call.reasonExplanation}
+                    </p>
+                  </div>
+                )}
+                <MeetingLink url={record.call.meetingUrl} />
+                {record.call.bookingIssue === "creation_failed" ? (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+                  >
+                    The original booking request failed in Portal. This is not
+                    proof that no meeting exists with the provider. This record
+                    does not confirm a cancellation.
                   </p>
-                ))}
-                <Link
-                  className="text-sm font-semibold text-emerald-800 underline"
-                  href={
-                    context.canViewTeam
-                      ? "/admin/academy/actions"
-                      : "/staff/engagement"
-                  }
+                ) : (
+                  ["pending", "needs_recovery"].includes(
+                    record.call.status
+                  ) && (
+                    <p
+                      role="alert"
+                      className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+                    >
+                      This booking is not yet confirmed. Keep the original
+                      booking request for review; do not submit a replacement
+                      while its status is uncertain.
+                    </p>
+                  )
+                )}
+              </header>
+              {record.participants.length > 1 && (
+                <section
+                  className="space-y-3 rounded-xl border bg-muted/20 p-4"
+                  aria-label="Choose participant"
                 >
-                  Open existing Academy assignment lifecycle →
-                </Link>
-              </section>
-            )}
-            <details className={panel}>
-              <summary className="cursor-pointer font-semibold">
-                Scheduling and record history
-              </summary>
-              <ol className="mt-3 space-y-2 text-sm">
-                {detail.data.history.map(item => (
-                  <li key={item.id}>
-                    {callTime(item.createdAt)} ·{" "}
-                    {item.action.replaceAll("_", " ")}
-                    <details>
-                      <summary className="cursor-pointer text-xs">
-                        Before / after audit state
-                      </summary>
-                      <pre className="overflow-auto whitespace-pre-wrap text-xs">
-                        {JSON.stringify(
-                          { before: item.beforeState, after: item.afterState },
-                          null,
-                          2
-                        )}
-                      </pre>
-                    </details>
-                  </li>
-                ))}
-              </ol>
-            </details>
-          </>
-        )}
-      </div>
-    </section>
-  );
-}
-function PermittedBriefing({
-  agentId,
-  close,
-}: {
-  agentId: number;
-  close: () => void;
-}) {
-  const input = useMemo(() => ({ agentId }), [agentId]);
-  const briefing = trpc.agentDevelopment.admin.staffActivity.useQuery(input, {
-    retry: false,
-  });
-  return (
-    <section className={panel}>
-      <div className="flex justify-between gap-3">
-        <h3 className="font-semibold">
-          Permitted Academy and engagement briefing
-        </h3>
-        <Button variant="ghost" onClick={close}>
-          Close briefing
-        </Button>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Read-only activity; no booking, customer, finance or unrelated CRM
-        notes.
-      </p>
-      <QueryState query={briefing}>
-        {briefing.data && (
-          <>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <p className="text-sm">
-                Last sign-in
-                <br />
-                <strong>{callTime(briefing.data.agent?.lastSignedIn)}</strong>
-              </p>
-              <p className="text-sm">
-                Latest Academy activity
-                <br />
-                <strong>
-                  {callTime(briefing.data.activity.lastActivityAt)}
-                </strong>
-              </p>
-              <p className="text-sm">
-                Completed lessons
-                <br />
-                <strong>{briefing.data.activity.completedLessons}</strong>
-              </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold">
+                      Focus on one agent
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      {record.participants.length} invitations · private records
+                      stay separate
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {page.map(item => (
+                      <Button
+                        key={item.id}
+                        size="sm"
+                        variant={
+                          selected?.id === item.id ? "default" : "outline"
+                        }
+                        aria-pressed={selected?.id === item.id}
+                        onClick={() => setSelectedId(item.id)}
+                      >
+                        {item.name || "Unnamed agent"}
+                      </Button>
+                    ))}
+                  </div>
+                  {record.participants.length > 10 && (
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={participantPage === 0}
+                        onClick={() => {
+                          setParticipantPage(value => value - 1);
+                          setSelectedId(null);
+                        }}
+                      >
+                        Previous participants
+                      </Button>
+                      <span className="text-xs text-muted-foreground">
+                        Page {participantPage + 1}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={
+                          (participantPage + 1) * 10 >=
+                          record.participants.length
+                        }
+                        onClick={() => {
+                          setParticipantPage(value => value + 1);
+                          setSelectedId(null);
+                        }}
+                      >
+                        Next participants
+                      </Button>
+                    </div>
+                  )}
+                </section>
+              )}
+              {selected && (
+                <AgentCallBriefing
+                  callId={callId}
+                  participantId={selected.id}
+                  agentId={selected.agentId}
+                  context={context}
+                />
+              )}
+            </>
+          )}
+          {/* Same-scope editors retain drafts on reload; briefing/header/history are removed. */}
+          {formRecord && (
+            <div hidden={!verified} inert={!verified} className="space-y-4">
+              {page.map(participant => (
+                <div
+                  key={participant.id}
+                  hidden={participant.id !== selected?.id}
+                  inert={participant.id !== selected?.id}
+                >
+                  <ParticipantRecord
+                    participant={participant}
+                    callId={callId}
+                    ended={+new Date(formRecord.call.endAt) <= Date.now()}
+                    staffMode={!context.canViewTeam}
+                    refresh={refreshAll}
+                    draftStore={drafts.current}
+                  />
+                </div>
+              ))}
+              <details className="rounded-xl border bg-card px-5 py-4">
+                <summary className="cursor-pointer text-sm font-semibold">
+                  Manage booking
+                </summary>
+                <div className="mt-4">
+                  <CallScheduling
+                    detail={formRecord}
+                    actorId={context.actorId}
+                    refresh={refreshAll}
+                  />
+                </div>
+              </details>
             </div>
-            <ul className="space-y-2 text-sm">
-              {briefing.data.enrollments.map(item => (
-                <li key={item.id}>
-                  {item.courseTitle} · {item.status.replaceAll("_", " ")}
-                </li>
-              ))}
-            </ul>
-            <ul className="space-y-2 text-sm">
-              {briefing.data.actions.map(item => (
-                <li key={item.id}>
-                  Action: {item.title} · {item.status.replaceAll("_", " ")} ·
-                  due {callTime(item.dueAt)}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </QueryState>
+          )}
+          {record && (
+            <>
+              {!!record.followUps.length && (
+                <details className={panel}>
+                  <summary className="cursor-pointer text-sm font-semibold">
+                    Linked Academy draft follow-ups · {record.followUps.length}
+                  </summary>
+                  {record.followUps.map(item => (
+                    <p key={item.planId} className="text-sm">
+                      Action #{item.planId} · participant #{item.participantId}
+                    </p>
+                  ))}
+                  <Link
+                    className="text-sm font-semibold text-emerald-800 underline"
+                    href={
+                      context.canViewTeam
+                        ? "/admin/academy/actions"
+                        : "/staff/engagement"
+                    }
+                  >
+                    Open existing Academy assignment lifecycle →
+                  </Link>
+                </details>
+              )}
+              <details className={panel}>
+                <summary className="cursor-pointer text-sm font-semibold">
+                  Scheduling and record history
+                </summary>
+                <p className="text-xs text-muted-foreground">
+                  Call #{callId} · host #{record.call.hostUserId} · scheduling
+                  version {record.call.version} · raw status:{" "}
+                  {record.call.status}
+                </p>
+                {record.history.length ? (
+                  <ol className="space-y-2 text-sm">
+                    {record.history.map(item => (
+                      <li key={item.id}>
+                        {callTime(item.createdAt)} ·{" "}
+                        {item.action.replaceAll("_", " ")}
+                        <details>
+                          <summary className="cursor-pointer text-xs">
+                            Before / after audit state
+                          </summary>
+                          <pre className="overflow-auto whitespace-pre-wrap text-xs">
+                            {JSON.stringify(
+                              {
+                                before: item.beforeState,
+                                after: item.afterState,
+                              },
+                              null,
+                              2
+                            )}
+                          </pre>
+                        </details>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    No record history is available.
+                  </p>
+                )}
+              </details>
+            </>
+          )}
+        </>
+      )}
     </section>
   );
 }

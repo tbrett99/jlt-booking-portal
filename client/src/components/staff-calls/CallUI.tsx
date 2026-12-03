@@ -166,26 +166,69 @@ export function reasonLabel(
     key.replaceAll("_", " ")
   );
 }
+type PresentedCall = Pick<CallSummary, "status"> & {
+  bookingIssue?: "creation_failed";
+};
+export function callStatusLabel(call: PresentedCall) {
+  if (call.status === "cancelled" && call.bookingIssue === "creation_failed")
+    return "Booking not completed";
+  return {
+    pending: "Booking pending",
+    booked: "Booked",
+    needs_recovery: "Checking booking",
+    cancelled: "Cancelled",
+  }[call.status];
+}
+export function CallStatusBadge({ call }: { call: PresentedCall }) {
+  const colour =
+    call.status === "booked"
+      ? "bg-emerald-50 text-emerald-800 ring-emerald-200"
+      : call.status === "cancelled" && call.bookingIssue !== "creation_failed"
+        ? "bg-slate-100 text-slate-700 ring-slate-200"
+        : "bg-amber-50 text-amber-900 ring-amber-200";
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset ${colour}`}
+    >
+      {callStatusLabel(call)}
+    </span>
+  );
+}
 export function CallCard({
   call,
   reasons,
   open,
   showCount = true,
+  participants,
 }: {
   call: CallSummary;
   reasons: readonly { key: string; label: string }[];
   open: () => void;
   showCount?: boolean;
+  participants?: readonly Pick<
+    CallDetailData["participants"][number],
+    "name" | "agentId" | "status"
+  >[];
 }) {
+  const names = participants?.map(
+    participant => participant.name || `Agent #${participant.agentId}`
+  );
   return (
     <article className="rounded-xl border bg-card p-4 text-card-foreground shadow-sm">
       <div className="flex items-start justify-between gap-3">
-        <h3 className="font-semibold">
-          {reasonLabel(call.reasonKey, reasons)}
-        </h3>
-        <span className="rounded-full bg-muted px-2 py-1 text-xs">
-          {call.status.replaceAll("_", " ")}
-        </span>
+        <div className="min-w-0">
+          <h3 className="font-semibold leading-6">
+            {names?.length
+              ? `${names.slice(0, 2).join(" & ")}${names.length > 2 ? ` + ${names.length - 2} more` : ""}`
+              : reasonLabel(call.reasonKey, reasons)}
+          </h3>
+          {!!names?.length && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {reasonLabel(call.reasonKey, reasons)}
+            </p>
+          )}
+        </div>
+        <CallStatusBadge call={call} />
       </div>
       <p className="mt-2 text-sm">
         {callTime(call.startAt)} – {callTime(call.endAt)}
