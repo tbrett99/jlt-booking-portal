@@ -1294,7 +1294,12 @@ export class StaffCallsProvider {
   }
   async createBooking(
     input: StaffCallTarget &
-      StaffCallIdentity & { start: string; expectedBookingUid?: string },
+      StaffCallIdentity & {
+        start: string;
+        expectedBookingUid?: string;
+        /** Server-derived category only; never attendee identity or private notes. */
+        bookingTitle?: string;
+      },
     guard?: StaffCallWriteGuard
   ): Promise<StaffProviderResult<StaffCallBooking>> {
     const start = iso(input.start);
@@ -1306,6 +1311,20 @@ export class StaffCallsProvider {
         (input.kind !== "group" || !uid(input.expectedBookingUid)))
     )
       return fail("INVALID_INPUT");
+    const supportBooking =
+      input.kind === "oneToOne" && input.appointmentType === "support";
+    let bookingTitle = "Support call";
+    if (supportBooking && input.bookingTitle !== undefined) {
+      if (
+        typeof input.bookingTitle !== "string" ||
+        !input.bookingTitle.trim() ||
+        // Local safety bound, not a provider field-limit assertion.
+        input.bookingTitle.trim().length > 120 ||
+        /[\x00-\x1f\x7f]/.test(input.bookingTitle)
+      )
+        return fail("INVALID_INPUT");
+      bookingTitle = input.bookingTitle.trim();
+    }
     if (!groupProofInput(input)) return fail("UNCERTAIN");
     const person = await this._participant(input);
     if (!person) return fail("FORBIDDEN");
@@ -1339,6 +1358,9 @@ export class StaffCallsProvider {
         eventTypeId: ready.value.event.eventTypeId,
         start,
         attendee: { ...person, timeZone: "UTC", language: "en" },
+        ...(supportBooking
+          ? { bookingFieldsResponses: { title: bookingTitle } }
+          : {}),
         metadata: metadata(input),
       }
     );

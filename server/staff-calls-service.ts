@@ -2694,6 +2694,13 @@ function createProviderOperations(d: OperationDependencies) {
               ...(input.appointmentType
                 ? { appointmentType: input.appointmentType }
                 : {}),
+              ...(input.appointmentType === "support"
+                ? {
+                    bookingTitle:
+                      STAFF_CALL_REASONS.find(r => r.key === input.reasonKey)
+                        ?.label ?? "Support call",
+                  }
+                : {}),
               callId,
               participantId,
               operationId: input.requestId,

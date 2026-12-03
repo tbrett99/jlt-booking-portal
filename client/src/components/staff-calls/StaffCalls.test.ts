@@ -727,12 +727,13 @@ describe("group scheduling and role/privacy boundaries", () => {
     expect(container.textContent).not.toContain("Open call #41");
     expect(container.querySelector('[role="status"]')).toBeTruthy();
     mock.data["staffCalls.mine"] = { actorId: 4, items: [], nextCursor: null };
-    await change(
-      field(
-        `Appointments from (${Intl.DateTimeFormat().resolvedOptions().timeZone})`
-      ),
-      "2026-12-03"
-    );
+    const fromField = field(
+      `Appointments from (${Intl.DateTimeFormat().resolvedOptions().timeZone})`
+    ) as HTMLInputElement;
+    // Always change the date, even when the test runs on 3 December 2026.
+    const nextDay = new Date(`${fromField.value}T12:00:00Z`);
+    nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+    await change(fromField, nextDay.toISOString().slice(0, 10));
     await render(React.createElement(AgentCalls));
     expect(container.textContent).toContain("No matching call records");
   });

@@ -591,6 +591,9 @@ describe.each(profileTypes)("exact %s profile lifecycle and recovery", type => {
       eventTypeId: eventId(type),
       start,
       attendee: { ...person, timeZone: "UTC", language: "en" },
+      ...(type === "support"
+        ? { bookingFieldsResponses: { title: "Support call" } }
+        : {}),
       metadata: meta(type),
     });
     expect(JSON.stringify(result)).not.toMatch(

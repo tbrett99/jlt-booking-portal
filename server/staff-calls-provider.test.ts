@@ -2653,3 +2653,310 @@ describe("fully validated slot-window intersection", () => {
     }
   );
 });
+describe("server-only support booking title", () => {
+  const supportEnd = "2026-12-01T10:15:00.000Z";
+  const category = "Training and skills";
+  const supportProfiles = ["support"] as const;
+
+  beforeEach(() => {
+    vi.stubEnv(
+      "JLT_STAFF_CAL_HOSTS_JSON",
+      JSON.stringify(
+        config({ oneToOne: { eventTypeId: 8144304, durationMinutes: 15 } })
+      )
+    );
+  });
+
+  function requiredTitleProvider(
+    appointmentType: (typeof supportProfiles)[number],
+    responseOverrides = {}
+  ) {
+    const write = vi.fn((_url: URL, init: RequestInit) => {
+      const body = JSON.parse(init.body as string);
+      if (
+        typeof body.bookingFieldsResponses?.title !== "string" ||
+        !body.bookingFieldsResponses.title.trim()
+      )
+        return new Response(null, { status: 400 });
+      return json(
+        booking(false, {
+          eventType: { id: 8144304 },
+          eventTypeId: 8144304,
+          end: supportEnd,
+          duration: 15,
+          metadata: meta(
+            appointmentType ? { jltAppointmentType: appointmentType } : {}
+          ),
+          ...responseOverrides,
+        }),
+        201
+      );
+    });
+    return {
+      ...mockProvider(
+        routes(write, event(false, { id: 8144304, lengthInMinutes: 15 }))
+      ),
+      write,
+    };
+  }
+
+  describe.each(supportProfiles)("profile %s", appointmentType => {
+    it("satisfies a required-title mock with the fixed fallback, never the private event title", async () => {
+      const { provider, fetch, write } = requiredTitleProvider(appointmentType);
+      expect(
+        write(new URL("https://api.cal.com/v2/bookings"), {
+          body: JSON.stringify({ eventTypeId: 8144304, start }),
+        }).status
+      ).toBe(400);
+      write.mockClear();
+      expect(
+        await provider.createBooking(
+          { ...target, ...identity, appointmentType, start },
+          allowTestWrite
+        )
+      ).toMatchObject({ ok: true, value: { eventTypeId: 8144304 } });
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(write.mock.calls[0][1].body as string)).toHaveProperty(
+        "bookingFieldsResponses",
+        { title: "Support call" }
+      );
+      expect(
+        fetch.mock.calls.filter(([, init]) => init?.method === "POST")
+      ).toHaveLength(1);
+    });
+
+    it("sends the supplied category exactly while excluding surplus private and notes data", async () => {
+      const { provider, write, resolveParticipant } =
+        requiredTitleProvider(appointmentType);
+      resolveParticipant.mockResolvedValue({
+        ...person,
+        title: "PRIVATE resolver title",
+        bookingTitle: "PRIVATE resolver booking title",
+        notes: "PRIVATE resolver notes",
+        privateData: { token: "PRIVATE resolver token" },
+      } as never);
+      const result = await provider.createBooking(
+        {
+          ...target,
+          ...identity,
+          appointmentType,
+          start,
+          bookingTitle: category,
+          name: "PRIVATE caller name",
+          email: "private-caller@example.test",
+          title: "PRIVATE caller title",
+          notes: "PRIVATE caller notes",
+          privateData: "PRIVATE caller data",
+          bookingFieldsResponses: {
+            title: "PRIVATE caller override",
+            notes: "PRIVATE",
+          },
+        } as never,
+        allowTestWrite
+      );
+      expect(result).toMatchObject({ ok: true });
+      expect(resolveParticipant).toHaveBeenCalledWith(identity, 42);
+      expect(JSON.parse(write.mock.calls[0][1].body as string)).toEqual({
+        eventTypeId: 8144304,
+        start,
+        attendee: { ...person, timeZone: "UTC", language: "en" },
+        bookingFieldsResponses: { title: category },
+        metadata: meta(
+          appointmentType ? { jltAppointmentType: appointmentType } : {}
+        ),
+      });
+      expect(JSON.stringify(result)).not.toMatch(
+        /PRIVATE|Training|bookingTitle|notes|email/
+      );
+    });
+
+    it("trims a supplied title and accepts the 120-character boundary", async () => {
+      const { provider, write } = requiredTitleProvider(appointmentType);
+      const title = "x".repeat(120);
+      expect(
+        await provider.createBooking(
+          {
+            ...target,
+            ...identity,
+            appointmentType,
+            start,
+            bookingTitle: `  ${title}  `,
+          },
+          allowTestWrite
+        )
+      ).toMatchObject({ ok: true });
+      expect(JSON.parse(write.mock.calls[0][1].body as string)).toHaveProperty(
+        "bookingFieldsResponses",
+        { title }
+      );
+    });
+
+    it.each(["", "   ", "x".repeat(121), null, 42, {}])(
+      "rejects invalid supplied title %j with zero requests or guard calls",
+      async bookingTitle => {
+        const { provider, fetch, resolveParticipant } =
+          requiredTitleProvider(appointmentType);
+        const guard = vi.fn(allowTestWrite);
+        expect(
+          await provider.createBooking(
+            {
+              ...target,
+              ...identity,
+              appointmentType,
+              start,
+              bookingTitle,
+            } as never,
+            guard
+          )
+        ).toMatchObject({ ok: false, code: "INVALID_INPUT", uncertain: false });
+        expect(fetch).not.toHaveBeenCalled();
+        expect(resolveParticipant).not.toHaveBeenCalled();
+        expect(guard).not.toHaveBeenCalled();
+      }
+    );
+
+    it("rejects every ASCII control, including leading and trailing whitespace controls, with zero POSTs", async () => {
+      const { provider, fetch } = requiredTitleProvider(appointmentType);
+      for (const code of [...Array.from({ length: 32 }, (_, i) => i), 127]) {
+        const control = String.fromCharCode(code);
+        for (const bookingTitle of [`${control}Support`, `Support${control}`]) {
+          expect(
+            await provider.createBooking(
+              { ...target, ...identity, appointmentType, start, bookingTitle },
+              allowTestWrite
+            )
+          ).toMatchObject({
+            ok: false,
+            code: "INVALID_INPUT",
+            uncertain: false,
+          });
+        }
+      }
+      expect(fetch).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    ["legacy", 11, 30],
+    ["development", 13, 30],
+    ["accountability", 14, 15],
+    ["orbit_support", 15, 30],
+    ["group", 12, 30],
+  ] as const)(
+    "leaves the %s body unchanged even with a surplus bookingTitle",
+    async (profile, eventTypeId, duration) => {
+      vi.stubEnv(
+        "JLT_STAFF_CAL_HOSTS_JSON",
+        JSON.stringify(
+          config({
+            development: { eventTypeId: 13, durationMinutes: 30 },
+            accountability: { eventTypeId: 14, durationMinutes: 15 },
+            orbitSupport: { eventTypeId: 15, durationMinutes: 30 },
+          })
+        )
+      );
+      const group = profile === "group";
+      const appointmentType =
+        group || profile === "legacy" ? undefined : profile;
+      const { provider, fetch } = mockProvider(
+        routes(
+          () =>
+            json(
+              booking(group, {
+                eventType: { id: eventTypeId },
+                eventTypeId,
+                duration,
+                end: duration === 15 ? supportEnd : end,
+                metadata: meta(
+                  appointmentType ? { jltAppointmentType: appointmentType } : {}
+                ),
+              })
+            ),
+          event(group, { id: eventTypeId, lengthInMinutes: duration })
+        )
+      );
+      for (const bookingTitle of [
+        undefined,
+        category,
+        "\nPRIVATE invalid surplus title",
+      ]) {
+        expect(
+          await provider.createBooking(
+            {
+              ...(group ? groupLink : target),
+              ...identity,
+              appointmentType,
+              start,
+              bookingTitle,
+            },
+            allowTestWrite
+          )
+        ).toMatchObject({ ok: true });
+      }
+      const posts = fetch.mock.calls.filter(
+        ([, init]) => init?.method === "POST"
+      );
+      expect(posts).toHaveLength(3);
+      for (const [, init] of posts)
+        expect(JSON.parse(init!.body as string)).toEqual({
+          eventTypeId,
+          start,
+          attendee: { ...person, timeZone: "UTC", language: "en" },
+          metadata: meta(
+            appointmentType ? { jltAppointmentType: appointmentType } : {}
+          ),
+        });
+    }
+  );
+
+  it("still propagates the exact fresh support guard denial with zero POSTs", async () => {
+    const { provider, fetch } = requiredTitleProvider("support");
+    const denial = new TRPCError({
+      code: "FORBIDDEN",
+      message: "Fresh core denial",
+    });
+    const guard = vi.fn(async () => {
+      throw denial;
+    });
+    await expect(
+      provider.createBooking(
+        {
+          ...target,
+          ...identity,
+          start,
+          appointmentType: "support",
+          bookingTitle: category,
+        },
+        guard
+      )
+    ).rejects.toBe(denial);
+    expect(guard).toHaveBeenCalledTimes(1);
+    expect(
+      fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)
+    ).toEqual(["/v2/me", "/v2/event-types/8144304"]);
+    expect(
+      fetch.mock.calls.filter(([, init]) => init?.method === "POST")
+    ).toHaveLength(0);
+  });
+
+  it("keeps malformed support success uncertain after exactly one POST, without retry", async () => {
+    const { provider, fetch } = requiredTitleProvider("support", {
+      attendees: [],
+    });
+    expect(
+      await provider.createBooking(
+        {
+          ...target,
+          ...identity,
+          start,
+          appointmentType: "support",
+          bookingTitle: category,
+        },
+        allowTestWrite
+      )
+    ).toMatchObject({ ok: false, code: "UNCERTAIN", uncertain: true });
+    expect(
+      fetch.mock.calls.filter(([, init]) => init?.method === "POST")
+    ).toHaveLength(1);
+  });
+});

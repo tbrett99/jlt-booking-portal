@@ -389,6 +389,7 @@ beforeEach(() => {
     "DRIZZLE_DATABASE_URL",
     "MYSQL_URL",
     "DB_HOST",
+    "TEST_DATABASE_URL",
   ])
     delete process.env[key];
   vi.stubGlobal(
@@ -3446,6 +3447,16 @@ describe("server-derived attendee name normalization (real adapter, offline)", (
   const actors = ["host", "admin", "self"] as const;
   const dbName = "Zoë  李\u00a0Álvarez";
   const dbEmail = "Agent.MixedCase@Example.test";
+  const groupProfile = { eventTypeId: 15, minutes: 30 };
+  const reasonCategories = [
+    { reasonKey: "onboarding", title: "Onboarding" },
+    { reasonKey: "accelerator_support", title: "Accelerator support" },
+    { reasonKey: "business_review", title: "Business review" },
+    { reasonKey: "welfare_check_in", title: "Welfare check-in" },
+    { reasonKey: "training_follow_up", title: "Training follow-up" },
+    { reasonKey: "other", title: "Other" },
+  ] as const;
+  const explanation = "PRIVATE explanation, not a calendar title";
 
   async function fixture() {
     const actual = await vi.importActual<
@@ -3461,12 +3472,19 @@ describe("server-derived attendee name normalization (real adapter, offline)", (
           development: { eventTypeId: 12, durationMinutes: 30 },
           accountability: { eventTypeId: 13, durationMinutes: 15 },
           orbitSupport: { eventTypeId: 14, durationMinutes: 30 },
+          group: {
+            eventTypeId: 15,
+            durationMinutes: 30,
+            capacity: 4,
+            seatedWritesEnabled: true,
+          },
           selfServiceEnabled: true,
         },
       })
     );
     mocks.selfHosts.mockReturnValue([7]);
     const posts: any[] = [];
+    let groupBooking: any;
     const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
       const url = new URL(String(input));
       const json = (data: unknown) =>
@@ -3478,8 +3496,11 @@ describe("server-derived attendee name normalization (real adapter, offline)", (
           throw new Error("Unexpected mocked write: " + url.pathname);
         const body = JSON.parse(String(init.body));
         posts.push(body);
-        const profile = profiles.find(p => p.eventTypeId === body.eventTypeId)!;
-        return json({
+        const group = body.eventTypeId === groupProfile.eventTypeId;
+        const profile = group
+          ? groupProfile
+          : profiles.find(p => p.eventTypeId === body.eventTypeId)!;
+        const booking = {
           id: 99,
           uid: "name-normalized-booking",
           eventType: { id: profile.eventTypeId },
@@ -3491,11 +3512,28 @@ describe("server-derived attendee name normalization (real adapter, offline)", (
           ).toISOString(),
           duration: profile.minutes,
           metadata: body.metadata,
-          attendees: [{ name: body.attendee.name, email: body.attendee.email }],
-        });
+          attendees: [
+            {
+              name: body.attendee.name,
+              email: body.attendee.email,
+              ...(group
+                ? {
+                    seatUid: "mock-seat-1",
+                    metadata: body.metadata,
+                    confirmationStatus: "accepted",
+                  }
+                : {}),
+            },
+          ],
+          ...(group ? { seatUid: "mock-seat-1" } : {}),
+        };
+        if (group) groupBooking = booking;
+        return json(booking);
       }
       if (url.pathname === "/v2/me") return json({ id: 123 });
-      const profile = profiles.find(
+      if (url.pathname === "/v2/bookings/name-normalized-booking")
+        return json(groupBooking);
+      const profile = [...profiles, groupProfile].find(
         p => url.pathname === `/v2/event-types/${p.eventTypeId}`
       );
       if (profile)
@@ -3506,11 +3544,18 @@ describe("server-derived attendee name normalization (real adapter, offline)", (
           lengthInMinutes: profile.minutes,
           isInstantEvent: false,
           recurrence: null,
-          seatsPerTimeSlot: null,
-          seats: null,
+          seatsPerTimeSlot: profile === groupProfile ? 4 : null,
+          seats:
+            profile === groupProfile
+              ? {
+                  seatsPerTimeSlot: 4,
+                  showAttendeeInfo: false,
+                  showAvailabilityCount: true,
+                }
+              : null,
         });
       if (url.pathname === "/v2/slots") {
-        const selected = profiles.find(
+        const selected = [...profiles, groupProfile].find(
           p => String(p.eventTypeId) === url.searchParams.get("eventTypeId")
         )!;
         return json({
@@ -3532,25 +3577,36 @@ describe("server-derived attendee name normalization (real adapter, offline)", (
     });
     function book(
       actor: (typeof actors)[number],
-      profile: (typeof profiles)[number]
+      profile: (typeof profiles)[number],
+      options: {
+        reasonKey?: (typeof reasonCategories)[number]["reasonKey"];
+        reasonExplanation?: string;
+        legacy?: boolean;
+      } = {}
     ) {
       const input = {
         requestId,
         hostUserId: 7,
-        appointmentType: profile.appointmentType,
-        reasonKey: "onboarding" as const,
+        ...(options.legacy ? {} : { appointmentType: profile.appointmentType }),
+        reasonKey: options.reasonKey ?? "onboarding",
+        ...(options.reasonExplanation
+          ? { reasonExplanation: options.reasonExplanation }
+          : {}),
         startAt: start,
         endAt: new Date(start.getTime() + profile.minutes * 60_000),
       };
       return actor === "self"
-        ? service.selfBook(12, input)
+        ? service.selfBook(12, {
+            ...input,
+            appointmentType: profile.appointmentType,
+          })
         : service.book(actor === "admin" ? 20 : 7, {
             ...input,
             format: "one_to_one",
             agentIds: [12],
           });
     }
-    return { posts, fetch, book };
+    return { posts, fetch, book, service };
   }
 
   it.each(
@@ -3592,6 +3648,9 @@ describe("server-derived attendee name normalization (real adapter, offline)", (
             jltOperationId: requestId,
             jltAppointmentType: test.appointmentType,
           },
+          ...(test.appointmentType === "support"
+            ? { bookingFieldsResponses: { title: "Onboarding" } }
+            : {}),
         });
         expect(tables.staff_calls[0]).toMatchObject({
           hostUserId: 7,
@@ -3654,6 +3713,168 @@ describe("server-derived attendee name normalization (real adapter, offline)", (
       expect(fetch).not.toHaveBeenCalled();
       expect(tables.users).toEqual(originalUsers);
       expect(writes).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each(
+    actors.flatMap(actor =>
+      reasonCategories.map(reason => ({ actor, ...reason }))
+    )
+  )(
+    "support title: $actor sends only $title and same-UUID replay never POSTs again",
+    async test => {
+      try {
+        const { book, posts } = await fixture();
+        const input = {
+          reasonKey: test.reasonKey,
+          reasonExplanation: explanation,
+        };
+        const result = await book(test.actor, profiles[0], input);
+        expect(result).toMatchObject({ state: "succeeded", status: "booked" });
+        expect(posts).toHaveLength(1);
+        expect(posts[0].bookingFieldsResponses).toEqual({ title: test.title });
+        expect(JSON.stringify(posts[0])).not.toContain(explanation);
+        const saved = clone(tables);
+        const savedWrites = clone(writes);
+        expect(await book(test.actor, profiles[0], input)).toEqual(result);
+        await expect(
+          book(test.actor, profiles[0], {
+            ...input,
+            reasonKey: test.reasonKey === "other" ? "onboarding" : "other",
+          })
+        ).rejects.toMatchObject({ code: "CONFLICT" });
+        expect(posts).toHaveLength(1);
+        expect(tables).toEqual(saved);
+        expect(writes).toEqual(savedWrites);
+        expect(tables.staff_call_operations[0].payload).not.toHaveProperty(
+          "bookingTitle"
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+  );
+
+  it.each(["host", "admin"] as const)(
+    "support title: legacy %s omitted profile keeps its exact existing body",
+    async actor => {
+      try {
+        const { book, posts } = await fixture();
+        expect(
+          await book(actor, profiles[0], {
+            legacy: true,
+            reasonKey: "welfare_check_in",
+            reasonExplanation: explanation,
+          })
+        ).toMatchObject({ state: "succeeded" });
+        expect(posts).toEqual([
+          {
+            eventTypeId: 11,
+            start: start.toISOString(),
+            attendee: {
+              name: "Person 12",
+              email: "p12@example.test",
+              timeZone: "UTC",
+              language: "en",
+            },
+            metadata: {
+              jltNamespace: "jlt-staff-calls",
+              jltHostUserId: "7",
+              jltCallId: "1",
+              jltParticipantId: "1",
+              jltOperationId: requestId,
+            },
+          },
+        ]);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+  );
+
+  it("support title: existing terminal failed saved UUID stays unchanged without any provider request", async () => {
+    try {
+      const { service, posts, fetch } = await fixture();
+      const input = {
+        ...bookingInput(),
+        appointmentType: "support" as const,
+        reasonKey: "other" as const,
+        reasonExplanation: explanation,
+        endAt: new Date(start.getTime() + 15 * 60_000),
+      };
+      tables.staff_calls = [
+        call({
+          status: "cancelled",
+          reasonKey: "other",
+          reasonExplanation: explanation,
+        }),
+      ];
+      tables.staff_call_participants = [
+        participant({ privateNotes: "PRIVATE notes" }),
+      ];
+      tables.staff_call_operations = [
+        {
+          id: 1,
+          requestId,
+          actorId: 7,
+          kind: "book",
+          callId: 31,
+          state: "failed",
+          payload: clone(input),
+          payloadHash: staffCallPayloadHash({ kind: "book", ...input }),
+          lastError: "Previously rejected; do not retry",
+          result: null,
+          createdAt: ended,
+          updatedAt: ended,
+        },
+      ];
+      const saved = clone(tables);
+      expect(await service.book(7, input)).toMatchObject({
+        requestId,
+        state: "failed",
+        status: "cancelled",
+        message: "Previously rejected; do not retry",
+      });
+      expect(posts).toEqual([]);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(tables).toEqual(saved);
+      expect(writes).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("support title: group booking keeps its exact existing outgoing body without a title", async () => {
+    try {
+      const { service, posts } = await fixture();
+      expect(
+        await service.book(7, {
+          ...bookingInput(),
+          format: "group",
+          reasonExplanation: explanation,
+        })
+      ).toMatchObject({ state: "succeeded", status: "booked" });
+      expect(posts).toEqual([
+        {
+          eventTypeId: 15,
+          start: start.toISOString(),
+          attendee: {
+            name: "Person 12",
+            email: "p12@example.test",
+            timeZone: "UTC",
+            language: "en",
+          },
+          metadata: {
+            jltNamespace: "jlt-staff-calls",
+            jltHostUserId: "7",
+            jltCallId: "1",
+            jltParticipantId: "1",
+            jltOperationId: requestId,
+          },
+        },
+      ]);
     } finally {
       vi.unstubAllEnvs();
     }
@@ -3853,6 +4074,7 @@ describe("provider slot-window projection (real service and adapter, offline)", 
               jltOperationId: requestId,
               jltAppointmentType: "support",
             },
+            bookingFieldsResponses: { title: "Onboarding" },
           },
         ]);
         expect(tables.staff_calls).toHaveLength(1);
