@@ -8,7 +8,6 @@ vi.mock("./db", () => ({ getDb: mocks.getDb }));
 // Import the real service AND its real eligibleBusinessBookingAccount helper.
 // No app router, email, payment provider, network, or live database is imported.
 import {
-  BOOKING_REASSIGNMENT_FINANCIAL_BLOCK,
   getBookingReassignmentHistory,
   reassignBookingAgent,
   searchBookingReassignmentAgents,
@@ -525,6 +524,57 @@ async function unchanged(
 }
 const transfer = () => reassignBookingAgent(input, actor);
 
+async function transferred(
+  financialChanges: (expected: Record<string, Row[]>) => void = () => {}
+) {
+  const expected = structuredClone(f.tables);
+  Object.assign(expected.bookings[0], {
+    agentId: 11,
+    commissionPreAuthorised: false,
+  });
+  for (const table of childTables)
+    for (const row of expected[getTableName(table)])
+      if (row.bookingId === 44) row.agentId = 11;
+  financialChanges(expected);
+  await expect(transfer()).resolves.toEqual({
+    success: true,
+    bookingId: 44,
+    previousAgentId: 10,
+    agentId: 11,
+  });
+  for (const table of ["staff_work_events", "notes", "in_app_notifications"])
+    expected[table].push(f.tables[table].at(-1)!);
+  expect(f.tables).toEqual(expected);
+}
+
+function addUnpaidFinance() {
+  f.tables.commission_claims.push(
+    fullRow(schema.commissionClaims, {
+      id: 1,
+      bookingId: 44,
+      agentId: 10,
+      status: "processing",
+      agentPaymentReceivedAt: null,
+      // Preparation is not settlement, and must be retained exactly.
+      paidAt: date,
+      remittanceLineId: 1,
+    })
+  );
+  f.tables.remittance_lines.push(
+    fullRow(schema.remittanceLines, {
+      id: 1,
+      bookingId: 44,
+      agentId: 10,
+      agentName: "Previous Owner",
+      agentEmail: "previous@example.test",
+      pushedToAgent: true,
+      pushedAt: date,
+      isMatched: true,
+      processingClaimId: 1,
+    })
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   use();
@@ -587,19 +637,25 @@ describe("booking agent reassignment real service", () => {
         previousAgentId: 10,
         newAgentId: 11,
         reason: "Correct allocation",
+        unpaidCommissionClaimsTransferred: 0,
+        remittanceLinesTransferred: 0,
+        financialPolicy: "unpaid_commission_to_new_agent",
       },
     });
     expect(Object.keys(event.metadata).sort()).toEqual([
+      "financialPolicy",
       "newAgentId",
       "previousAgentId",
       "reason",
+      "remittanceLinesTransferred",
+      "unpaidCommissionClaimsTransferred",
     ]);
     expect(f.tables.notes.at(-1)).toMatchObject({
       bookingId: 44,
       authorId: 7,
       isInternal: true,
       content:
-        "[System] Booking agent reassigned from Previous Owner (#10) to Target Owner (#11) by Fresh Administrator (#7). Reason: Correct allocation. Previous owner's commission pre-authorisation cleared. No financial payee or historical record changed.",
+        "[System] Booking agent reassigned from Previous Owner (#10) to Target Owner (#11) by Fresh Administrator (#7). Reason: Correct allocation. Previous owner's commission pre-authorisation cleared. Unpaid commission moves to the new agent (0 claims; 0 remittance lines transferred). Settled payments, reimbursement and voucher history unchanged. Financial amounts and payment fields unchanged.",
     });
     expect(f.tables.in_app_notifications.at(-1)).toMatchObject({
       userId: 11,
@@ -615,6 +671,7 @@ describe("booking agent reassignment real service", () => {
       ["users", [7], "update"],
       ["users", [11], "update"],
     ]);
+    expect(f.reads[1].fields).toContain("email");
     for (const table of [
       "agent_crm_profiles",
       "agent_record_merges",
@@ -651,39 +708,191 @@ describe("booking agent reassignment real service", () => {
   });
 
   it.each([
-    ["commission_claims", "pending"],
-    ["commission_claims", "rejected"],
-    ["commission_claims", "paid"],
-    ["reimbursement_items", "draft"],
-    ["reimbursement_items", "paid"],
-    ["reimbursement_items", "removed"],
-    ["remittance_lines", "pending"],
-    ["remittance_lines", "void"],
-    ["remittance_lines", "paid"],
-    ["fnf_voucher_uses", "active"],
-    ["fnf_voucher_uses", "removed"],
+    "pending",
+    "processing",
+    "awaiting_payment",
+    "top_up_required",
+    "notice_hold",
+    "rejected",
   ])(
-    "ANY %s history (%s), even closed/removed, has no financial override",
-    async (table, status) => {
-      f.tables[table].push({
-        id: 1,
-        bookingId: 44,
-        agentId: 10,
-        status,
-        removedAt: status === "removed" ? date : null,
+    "unpaid claim %s and already-pushed remittance move payees only, preserving every amount, declaration, flag, reference, actor and timestamp",
+    async status => {
+      addUnpaidFinance();
+      Object.assign(f.tables.commission_claims[0], {
+        status: "paid",
+        agentPaymentReceivedAt: date,
       });
-      await unchanged(
-        transfer,
-        "BAD_REQUEST",
-        BOOKING_REASSIGNMENT_FINANCIAL_BLOCK
+      f.tables.commission_claims.at(-1)!.status = status;
+      await transferred(expected => {
+        expected.commission_claims.at(-1)!.agentId = 11;
+        Object.assign(expected.remittance_lines.at(-1)!, {
+          agentId: 11,
+          agentName: "Target Owner",
+          agentEmail: "target@example.test",
+        });
+      });
+      const financialWrites = f.writes.filter(write =>
+        ["commission_claims", "remittance_lines"].includes(write.table)
       );
-      for (const financial of financialTables)
-        expect(
-          f.reads.some(
-            read =>
-              read.table === getTableName(financial) && read.lock === "update"
-          )
-        ).toBe(true);
+      expect(financialWrites).toEqual([
+        expect.objectContaining({
+          table: "commission_claims",
+          values: { agentId: 11, updatedAt: date },
+          params: [1, 44],
+        }),
+        expect.objectContaining({
+          table: "remittance_lines",
+          values: {
+            agentId: 11,
+            agentName: "Target Owner",
+            agentEmail: "target@example.test",
+          },
+          params: [44],
+        }),
+      ]);
+      expect(f.tables.staff_work_events.at(-1)!.metadata).toEqual({
+        previousAgentId: 10,
+        newAgentId: 11,
+        reason: "Correct allocation",
+        unpaidCommissionClaimsTransferred: 1,
+        remittanceLinesTransferred: 1,
+        financialPolicy: "unpaid_commission_to_new_agent",
+      });
+      expect(f.tables.notes.at(-1)!.content).toContain(
+        "Unpaid commission moves to the new agent (1 claims; 1 remittance lines transferred)"
+      );
+      for (const table of financialTables) {
+        const read = f.reads.find(read => read.table === getTableName(table))!;
+        expect(read.lock).toBe("update");
+        expect(read.params).toEqual([44]);
+        expect(read.sql).toBe(`\`${getTableName(table)}\`.\`bookingId\` = ?`);
+      }
+    }
+  );
+
+  it.each([
+    ["paid", null],
+    ["paid", date],
+    ["pending", date],
+    ["processing", date],
+  ])(
+    "settled claim status=%s receivedAt=%s preserves the entire original claim and all remittance payees",
+    async (status, receivedAt) => {
+      addUnpaidFinance();
+      Object.assign(f.tables.commission_claims.at(-1)!, {
+        status,
+        agentPaymentReceivedAt: receivedAt,
+      });
+      await transferred();
+      expect(
+        f.writes.some(write =>
+          financialTables.some(table => getTableName(table) === write.table)
+        )
+      ).toBe(false);
+      expect(f.tables.staff_work_events.at(-1)!.metadata).toMatchObject({
+        unpaidCommissionClaimsTransferred: 0,
+        remittanceLinesTransferred: 0,
+      });
+    }
+  );
+
+  it.each([false, true])(
+    "remittances without any claim transfer snapshots even when pushedToAgent=%s, preserving all financial and push fields",
+    async pushedToAgent => {
+      addUnpaidFinance();
+      f.tables.commission_claims.pop();
+      f.tables.remittance_lines.at(-1)!.pushedToAgent = pushedToAgent;
+      f.tables.remittance_lines.push(
+        fullRow(schema.remittanceLines, {
+          id: 2,
+          bookingId: 44,
+          agentId: null,
+          isMatched: false,
+        })
+      );
+      await transferred(expected => {
+        for (const row of expected.remittance_lines)
+          if (row.bookingId === 44)
+            Object.assign(row, {
+              agentId: 11,
+              agentName: "Target Owner",
+              agentEmail: "target@example.test",
+            });
+      });
+      expect(f.tables.staff_work_events.at(-1)!.metadata).toMatchObject({
+        unpaidCommissionClaimsTransferred: 0,
+        remittanceLinesTransferred: 2,
+      });
+    }
+  );
+
+  it("mixed booking claim rows transfer only unpaid claims, keep settled remittances, and never touch unrelated booking/agent rows", async () => {
+    addUnpaidFinance();
+    f.tables.commission_claims.push(
+      fullRow(schema.commissionClaims, {
+        id: 2,
+        bookingId: 44,
+        agentId: 99,
+        status: "paid",
+        agentPaymentReceivedAt: null,
+      }),
+      fullRow(schema.commissionClaims, {
+        id: 3,
+        bookingId: 45,
+        agentId: 88,
+        status: "pending",
+        agentPaymentReceivedAt: null,
+      })
+    );
+    await transferred(expected => {
+      expected.commission_claims.find(row => row.id === 1)!.agentId = 11;
+    });
+    expect(f.tables.staff_work_events.at(-1)!.metadata).toMatchObject({
+      unpaidCommissionClaimsTransferred: 1,
+      remittanceLinesTransferred: 0,
+    });
+  });
+
+  it.each([
+    "pending",
+    "awaiting_agent",
+    "scheduled",
+    "paid",
+    "draft",
+    "removed",
+  ])(
+    "reimbursement %s history never blocks and remains completely unchanged",
+    async status => {
+      f.tables.reimbursement_items.push(
+        fullRow(schema.reimbursementItems, {
+          id: 1,
+          bookingId: 44,
+          agentId: 10,
+          status,
+        })
+      );
+      await transferred();
+      expect(
+        f.writes.some(write => write.table === "reimbursement_items")
+      ).toBe(false);
+    }
+  );
+
+  it.each(["active", "removed"])(
+    "voucher %s ledger never blocks and retains original allocation, agent, actors and timestamps",
+    async status => {
+      f.tables.fnf_voucher_uses.push(
+        fullRow(schema.fnfVoucherUses, {
+          id: 1,
+          bookingId: 44,
+          agentId: 10,
+          removedAt: status === "removed" ? date : null,
+        })
+      );
+      await transferred();
+      expect(f.writes.some(write => write.table === "fnf_voucher_uses")).toBe(
+        false
+      );
     }
   );
 
@@ -692,23 +901,15 @@ describe("booking agent reassignment real service", () => {
     "Commission Due for Payment",
     "Commission Paid",
   ])(
-    "financial stage %s blocks without requiring financial rows",
+    "financial stage %s allows reassignment and is preserved without requiring financial rows",
     async stage => {
       f.tables.bookings[0].currentStage = stage;
-      await unchanged(
-        transfer,
-        "BAD_REQUEST",
-        BOOKING_REASSIGNMENT_FINANCIAL_BLOCK
-      );
+      await transferred();
     }
   );
-  it("voucher-used flag alone blocks", async () => {
+  it("voucher-used flag permits reassignment and is preserved", async () => {
     f.tables.bookings[0].fnfVoucherUsed = true;
-    await unchanged(
-      transfer,
-      "BAD_REQUEST",
-      BOOKING_REASSIGNMENT_FINANCIAL_BLOCK
-    );
+    await transferred();
   });
   it.each(childTables.map(getTableName))(
     "inconsistent %s child ownership denies atomically",
@@ -721,7 +922,8 @@ describe("booking agent reassignment real service", () => {
       );
     }
   );
-  it("inactive former owner with no profile is still correctable", async () => {
+  it("inactive former owner with no CRM profile and financial history is still correctable", async () => {
+    addUnpaidFinance();
     Object.assign(f.tables.users[1], {
       isActive: false,
       portalStatus: "cancelled",
@@ -729,8 +931,14 @@ describe("booking agent reassignment real service", () => {
     f.tables.agent_crm_profiles = f.tables.agent_crm_profiles.filter(
       row => row.userId !== 10
     );
-    await expect(transfer()).resolves.toMatchObject({ agentId: 11 });
-    expect(f.tables.bookings[0].commissionPreAuthorised).toBe(false);
+    await transferred(expected => {
+      expected.commission_claims.at(-1)!.agentId = 11;
+      Object.assign(expected.remittance_lines.at(-1)!, {
+        agentId: 11,
+        agentName: "Target Owner",
+        agentEmail: "target@example.test",
+      });
+    });
   });
 
   const invalidTargets: Array<
@@ -902,8 +1110,9 @@ describe("booking agent reassignment real service", () => {
   );
 
   it.each(["staff_work_events", "notes", "in_app_notifications"])(
-    "%s insert failure rolls back booking, every child, and all earlier side effects",
+    "%s insert failure rolls back booking, every child, unpaid claim/remittance changes and all earlier side effects",
     async table => {
+      addUnpaidFinance();
       f.controls.failInsert = table;
       await unchanged(
         transfer,
@@ -916,9 +1125,12 @@ describe("booking agent reassignment real service", () => {
           write => write.table === table && write.operation === "insert"
         )
       ).toBe(true);
+      for (const financial of ["commission_claims", "remittance_lines"])
+        expect(f.attempts.some(write => write.table === financial)).toBe(true);
     }
   );
-  it("CAS affectedRows=0 is a conflict and leaves all rows and histories unchanged", async () => {
+  it("CAS affectedRows=0 is a conflict and leaves unpaid finance, all rows and histories unchanged", async () => {
+    addUnpaidFinance();
     f.controls.casZero = true;
     await unchanged(transfer, "CONFLICT");
     expect(f.attempts).toHaveLength(1);
@@ -928,8 +1140,9 @@ describe("booking agent reassignment real service", () => {
     });
   });
   it.each(["inactive", "demoted", "merged"])(
-    "fresh post-write admin %s revocation rolls back completed writes",
+    "fresh post-write admin %s revocation rolls back completed ownership and financial writes",
     async state => {
+      addUnpaidFinance();
       f.controls.afterInsert = table => {
         if (table !== "in_app_notifications") return;
         if (state === "inactive") f.tables.users[0].isActive = false;
@@ -938,7 +1151,9 @@ describe("booking agent reassignment real service", () => {
           f.tables.agent_record_merges.push({ id: 1, sourceUserId: 7 });
       };
       await unchanged(transfer, "FORBIDDEN");
-      expect(f.attempts).toHaveLength(8);
+      expect(f.attempts).toHaveLength(10);
+      for (const financial of ["commission_claims", "remittance_lines"])
+        expect(f.attempts.some(write => write.table === financial)).toBe(true);
     }
   );
   it.each([

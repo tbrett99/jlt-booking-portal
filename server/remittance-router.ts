@@ -28,6 +28,40 @@ function toDecimalStr(n: number): string {
   return n.toFixed(2);
 }
 
+// Call only after locking the parent booking. Operational ownership can change
+// without changing a settled claim's financial payee.
+async function resolveRemittancePayee(writer: any, booking: { id: number; agentId: number }) {
+  const claims = await writer
+    .select({
+      id: commissionClaims.id,
+      agentId: commissionClaims.agentId,
+      status: commissionClaims.status,
+      vatAmount: commissionClaims.vatAmount,
+      agentPaymentReceivedAt: commissionClaims.agentPaymentReceivedAt,
+    })
+    .from(commissionClaims)
+    .where(eq(commissionClaims.bookingId, booking.id))
+    .for("update");
+  const claim = claims.find((c: any) => c.status === "awaiting_payment")
+    ?? claims.find((c: any) => c.status === "processing")
+    ?? claims.find((c: any) => c.status === "paid")
+    ?? claims.find((c: any) => c.agentPaymentReceivedAt != null)
+    ?? claims[0];
+  const agentId = claim ? claim.agentId : booking.agentId;
+  const agentRows = await writer
+    .select({ name: users.name, email: users.email, commissionRatePct: users.commissionRatePct })
+    .from(users)
+    .where(eq(users.id, agentId))
+    .limit(1);
+  return {
+    claim,
+    agentId,
+    agent: agentRows[0] ?? { name: null, email: null, commissionRatePct: 80 },
+    settled: claim?.status === "paid" || claim?.agentPaymentReceivedAt != null,
+    hasSettledClaim: claims.some((c: any) => c.status === "paid" || c.agentPaymentReceivedAt != null),
+  };
+}
+
 type CsvRow = Record<string, string>;
 
 // ─── Router ───────────────────────────────────────────────────────────────────
@@ -93,7 +127,7 @@ export const remittanceRouter = router({
       let matchedCount = 0;
       let unmatchedCount = 0;
       let processingFlagCount = 0;
-      const lineValues: (typeof remittanceLines.$inferInsert & { _processingClaimId?: number })[] = [];
+      const lineValues: (typeof remittanceLines.$inferInsert & { _bookingOwnerId?: number; _rawRemittanceAmount: number; _rawVatAmount: number })[] = [];
 
       for (const rawRow of dataRows) {
         const ref = (rawRow["Booking Reference"] ?? "").trim();
@@ -115,106 +149,24 @@ export const remittanceRouter = router({
             .limit(1);
         }
 
-        const ptsRef = ref;
-
         let bookingId: number | null = null;
-        let agentId: number | null = null;
-        let agentName: string | null = null;
-        let agentEmail: string | null = null;
-        let agentCommissionRate = 80; // default 80%, overridden per agent
         let isMatched = false;
-        let processingClaimId: number | null = null;
-        let vatFromPortalAmt: number | null = null;
 
         if (matchedBookingRows.length > 0) {
           const booking = matchedBookingRows[0];
           bookingId = booking.id;
-          agentId = booking.agentId;
           isMatched = true;
           matchedCount++;
-
-          // Look up agent details (including commission rate)
-          const agentRows = await db
-            .select({ name: users.name, email: users.email, commissionRatePct: users.commissionRatePct })
-            .from(users)
-            .where(eq(users.id, agentId))
-            .limit(1);
-          if (agentRows.length > 0) {
-            agentName = agentRows[0].name ?? null;
-            agentEmail = agentRows[0].email ?? null;
-            agentCommissionRate = agentRows[0].commissionRatePct ?? 80;
-          }
-
-          // Check for awaiting_payment claim → auto-advance to paid (normal flow)
-          const awaitingClaims = await db
-            .select({ id: commissionClaims.id, vatAmount: commissionClaims.vatAmount })
-            .from(commissionClaims)
-            .where(
-              and(
-                eq(commissionClaims.bookingId, bookingId),
-                eq(commissionClaims.status, "awaiting_payment")
-              )
-            )
-            .limit(1);
-
-          if (awaitingClaims.length > 0) {
-            // Capture portal VAT from the claim
-            const claimVat = awaitingClaims[0].vatAmount;
-            if (claimVat !== null && claimVat !== undefined) {
-              vatFromPortalAmt = parseFloat(String(claimVat));
-            }
-          } else {
-            // Check if there's a processing claim — flag for admin review
-            const processingClaims = await db
-              .select({ id: commissionClaims.id, vatAmount: commissionClaims.vatAmount })
-              .from(commissionClaims)
-              .where(
-                and(
-                  eq(commissionClaims.bookingId, bookingId),
-                  eq(commissionClaims.status, "processing")
-                )
-              )
-              .limit(1);
-
-            if (processingClaims.length > 0) {
-              processingClaimId = processingClaims[0].id;
-              processingFlagCount++;
-              // Still capture VAT from processing claim
-              const claimVat = processingClaims[0].vatAmount;
-              if (claimVat !== null && claimVat !== undefined) {
-                vatFromPortalAmt = parseFloat(String(claimVat));
-              }
-            } else {
-              // Fallback: claim may already be 'paid' (e.g. re-upload of a batch).
-              // VAT amount doesn't change after payment, so it's safe to read it.
-              const paidClaims = await db
-                .select({ id: commissionClaims.id, vatAmount: commissionClaims.vatAmount })
-                .from(commissionClaims)
-                .where(
-                  and(
-                    eq(commissionClaims.bookingId, bookingId),
-                    eq(commissionClaims.status, "paid")
-                  )
-                )
-                .limit(1);
-              if (paidClaims.length > 0) {
-                const claimVat = paidClaims[0].vatAmount;
-                if (claimVat !== null && claimVat !== undefined) {
-                  vatFromPortalAmt = parseFloat(String(claimVat));
-                }
-              }
-            }
-          }
         } else {
           unmatchedCount++;
         }
 
-        // Calculate agent/JLT split — deduct VAT from remittance first
+        // Stage the default split; matched payees and claim VAT are resolved
+        // under the booking lock immediately before insertion.
         const vatAmt = parseNum(rawRow["VAT"]);
-        // Use vatFromPortal (from claim) if available, otherwise use VAT from PTS CSV
-        const effectiveVat = vatFromPortalAmt !== null ? vatFromPortalAmt : (vatAmt > 0 ? vatAmt : 0);
+        const effectiveVat = vatAmt > 0 ? vatAmt : 0;
         const netRemittance = Math.max(0, remittanceAmt - effectiveVat);
-        const agentRate = agentCommissionRate / 100;
+        const agentRate = 80 / 100;
         const remit80 = parseFloat((netRemittance * agentRate).toFixed(2));
         const jlt20 = parseFloat((netRemittance * (1 - agentRate)).toFixed(2));
 
@@ -233,46 +185,70 @@ export const remittanceRouter = router({
           pts: rawRow["PTS"] ? toDecimalStr(parseNum(rawRow["PTS"])) : null,
           vatFromPts: vatAmt > 0 ? toDecimalStr(vatAmt) : null,
           remittance: toDecimalStr(remittanceAmt),
-          vatFromPortal: vatFromPortalAmt !== null ? toDecimalStr(vatFromPortalAmt) : null,
+          vatFromPortal: null,
           remit80: toDecimalStr(remit80),
           jlt20: toDecimalStr(jlt20),
           bookingId,
-          agentId,
-          agentName: agentName ?? (rawRow["Agent"]?.trim() || null),
-          agentEmail: agentEmail ?? (rawRow["Email"]?.trim() || null),
+          agentId: null,
+          agentName: rawRow["Agent"]?.trim() || null,
+          agentEmail: rawRow["Email"]?.trim() || null,
           isMatched,
           pushedToAgent: false,
-          processingClaimId,
+          processingClaimId: null,
+          _bookingOwnerId: matchedBookingRows[0]?.agentId,
+          _rawRemittanceAmount: remittanceAmt,
+          _rawVatAmount: vatAmt,
         });
       }
 
       // Insert all lines one by one to capture insertIds for claim linking
       for (let i = 0; i < lineValues.length; i++) {
-        const lineVal = lineValues[i];
+        const { _bookingOwnerId, _rawRemittanceAmount, _rawVatAmount, ...lineVal } = lineValues[i];
         const { withCurrentBookingOwner } = await import("./booking-owner-write-guard");
-        const [lineResult] = await withCurrentBookingOwner(db, lineVal.bookingId, lineVal.agentId,
-          async (writer) => writer.insert(remittanceLines).values(lineVal));
-        const lineId = (lineResult as any).insertId as number;
-
-        // A remittance line confirms the payment run, not that the agent has
-        // received the funds. Keep the claim awaiting receipt confirmation.
-        if (lineVal.bookingId && lineVal.isMatched && !lineVal.processingClaimId) {
-          const vatFromCsvStr = lineVal.vatFromPts ?? null;
-          await db
-            .update(commissionClaims)
-            .set({
-              status: "awaiting_payment",
-              remittanceLineId: lineId,
-              paidAt: new Date(),
-              ...(vatFromCsvStr !== null ? { vatAmount: vatFromCsvStr } : {}),
-            })
-            .where(
-              and(
-                eq(commissionClaims.bookingId, lineVal.bookingId),
-                eq(commissionClaims.status, "awaiting_payment")
-              )
-            );
-          await updateBookingStage(lineVal.bookingId, "Commission Due for Payment", ctx.user.id);
+        const advancePaymentRun = await withCurrentBookingOwner(db, lineVal.bookingId, _bookingOwnerId,
+          async (writer) => {
+            const payee = lineVal.bookingId != null
+              ? await resolveRemittancePayee(writer, { id: lineVal.bookingId, agentId: _bookingOwnerId! })
+              : null;
+            if (payee) {
+              const claimVat = payee.claim?.vatAmount;
+              const portalVat = claimVat != null ? parseFloat(String(claimVat)) : null;
+              const effectiveVat = portalVat !== null ? portalVat : (_rawVatAmount > 0 ? _rawVatAmount : 0);
+              const netRemittance = Math.max(0, _rawRemittanceAmount - effectiveVat);
+              const agentRate = (payee.agent.commissionRatePct ?? 80) / 100;
+              Object.assign(lineVal, {
+                agentId: payee.agentId,
+                agentName: payee.agent.name ?? lineVal.agentName,
+                agentEmail: payee.agent.email ?? lineVal.agentEmail,
+                vatFromPortal: portalVat !== null ? toDecimalStr(portalVat) : null,
+                remit80: toDecimalStr(netRemittance * agentRate),
+                jlt20: toDecimalStr(netRemittance * (1 - agentRate)),
+                processingClaimId: payee.claim?.status === "processing" ? payee.claim.id : null,
+              });
+              if (lineVal.processingClaimId) processingFlagCount++;
+            }
+            const [lineResult] = await writer.insert(remittanceLines).values(lineVal);
+            // A payment run is not receipt confirmation; settled history stays untouched.
+            const advance = !!lineVal.bookingId && !!lineVal.isMatched
+              && !lineVal.processingClaimId && !payee?.settled;
+            if (advance && payee?.claim?.status === "awaiting_payment") {
+              const vatFromCsvStr = lineVal.vatFromPts ?? null;
+              await writer
+                .update(commissionClaims)
+                .set({
+                  status: "awaiting_payment",
+                  remittanceLineId: (lineResult as any).insertId as number,
+                  paidAt: new Date(),
+                  ...(vatFromCsvStr !== null ? { vatAmount: vatFromCsvStr } : {}),
+                })
+                .where(eq(commissionClaims.id, payee.claim.id));
+            }
+            if (advance) {
+              await updateBookingStage(lineVal.bookingId!, "Commission Due for Payment", ctx.user.id, writer);
+            }
+            return advance;
+          });
+        if (advancePaymentRun && lineVal.bookingId) {
           // Notify Orbit (fire-and-forget)
           pushClaimStatusToOrbit(lineVal.bookingId).catch(() => {});
         }
@@ -692,102 +668,69 @@ export const remittanceRouter = router({
         throw new TRPCError({ code: "NOT_FOUND", message: "Booking not found" });
       }
       const booking = bookingRows[0];
-      const agentRows = await db
-        .select({ name: users.name, email: users.email, commissionRatePct: users.commissionRatePct })
-        .from(users)
-        .where(eq(users.id, booking.agentId))
-        .limit(1);
-      const agent = agentRows[0] ?? { name: null, email: null, commissionRatePct: 80 };
-      const matchLineAgentRate = (agent.commissionRatePct ?? 80) / 100;
-
-      // Check claim status on this booking
-      let processingClaimId: number | null = null;
-      let vatFromPortal: string | null = null;
-
-      // First: read any VAT the admin already entered on this line — we must not overwrite it
-      const existingLineRows = await db
-        .select({ vatFromPortal: remittanceLines.vatFromPortal })
-        .from(remittanceLines)
-        .where(eq(remittanceLines.id, input.lineId))
-        .limit(1);
-      const existingLineVat = existingLineRows.length > 0 && existingLineRows[0].vatFromPortal !== null
-        ? existingLineRows[0].vatFromPortal
-        : null;
-
-      // Try awaiting_payment first
-      const awaitingClaims = await db
-        .select({ id: commissionClaims.id, vatAmount: commissionClaims.vatAmount })
-        .from(commissionClaims)
-        .where(and(eq(commissionClaims.bookingId, booking.id), eq(commissionClaims.status, "awaiting_payment")))
-        .limit(1);
-
-      if (awaitingClaims.length > 0) {
-        const v = awaitingClaims[0].vatAmount;
-        if (v !== null && v !== undefined) vatFromPortal = parseFloat(String(v)).toFixed(2);
-      } else {
-        // Check for processing claim
-        const processingClaims = await db
-          .select({ id: commissionClaims.id, vatAmount: commissionClaims.vatAmount })
-          .from(commissionClaims)
-          .where(and(eq(commissionClaims.bookingId, booking.id), eq(commissionClaims.status, "processing")))
-          .limit(1);
-        if (processingClaims.length > 0) {
-          processingClaimId = processingClaims[0].id;
-          const v = processingClaims[0].vatAmount;
-          if (v !== null && v !== undefined) vatFromPortal = parseFloat(String(v)).toFixed(2);
-        }
-      }
-
-      // Preserve the admin-entered VAT on the line if no claim VAT was found
-      if (vatFromPortal === null && existingLineVat !== null) {
-        vatFromPortal = existingLineVat;
-      }
-
-      // Recalculate remit80/jlt20 using vatFromPortal if available
-      const lineForCalc = await db
-        .select({ remittance: remittanceLines.remittance, vatFromPts: remittanceLines.vatFromPts })
-        .from(remittanceLines)
-        .where(eq(remittanceLines.id, input.lineId))
-        .limit(1);
-      let recalcRemit80: string | undefined;
-      let recalcJlt20: string | undefined;
-      if (lineForCalc.length > 0) {
-        const remittanceAmt = parseNum(lineForCalc[0].remittance);
-        const vatPortal = vatFromPortal !== null ? parseFloat(vatFromPortal) : null;
-        const vatPts = lineForCalc[0].vatFromPts ? parseNum(lineForCalc[0].vatFromPts) : 0;
-        const effectiveVat = vatPortal !== null ? vatPortal : vatPts;
-        const netRemittance = Math.max(0, remittanceAmt - effectiveVat);
-        recalcRemit80 = netRemittance > 0 ? (netRemittance * matchLineAgentRate).toFixed(2) : undefined;
-        recalcJlt20 = netRemittance > 0 ? (netRemittance * (1 - matchLineAgentRate)).toFixed(2) : undefined;
-      }
-
       const { withCurrentBookingOwner } = await import("./booking-owner-write-guard");
-      await withCurrentBookingOwner(db, booking.id, booking.agentId, async (writer) => writer
-        .update(remittanceLines)
-        .set({
-          bookingId: booking.id,
-          agentId: booking.agentId,
-          agentName: agent.name ?? null,
-          agentEmail: agent.email ?? null,
-          isMatched: true,
-          processingClaimId,
-          vatFromPortal,
-          ...(recalcRemit80 !== undefined ? { remit80: recalcRemit80, jlt20: recalcJlt20 } : {}),
-        })
-        .where(eq(remittanceLines.id, input.lineId)));
+      const { processingClaimId, advancePaymentRun, unchanged } = await withCurrentBookingOwner(
+        db, booking.id, booking.agentId, async (writer) => {
+          const payee = await resolveRemittancePayee(writer, booking);
+          const [line] = await writer
+            .select()
+            .from(remittanceLines)
+            .where(eq(remittanceLines.id, input.lineId))
+            .limit(1)
+            .for("update");
+          if (!line) throw new TRPCError({ code: "NOT_FOUND", message: "Line not found" });
+          // This endpoint matches unmatched lines, not historical payments to a
+          // different booking. Never rewrite a settled line's payee or amounts.
+          if (line.bookingId != null && line.bookingId !== booking.id) {
+            throw new TRPCError({ code: "CONFLICT", message: "Line is already matched to another booking" });
+          }
+          if (line.bookingId === booking.id && payee.hasSettledClaim) {
+            return { processingClaimId: line.processingClaimId, advancePaymentRun: false, unchanged: true };
+          }
+          const processingClaimId = payee.claim?.status === "processing" ? payee.claim.id : null;
+          const claimVat = payee.claim?.vatAmount;
+          // Preserve admin-entered VAT if the selected claim has none.
+          const vatFromPortal = claimVat != null ? parseFloat(String(claimVat)).toFixed(2) : line.vatFromPortal;
+          const remittanceAmt = parseNum(line.remittance);
+          const vatPortal = vatFromPortal !== null ? parseFloat(vatFromPortal) : null;
+          const vatPts = line.vatFromPts ? parseNum(line.vatFromPts) : 0;
+          const effectiveVat = vatPortal !== null ? vatPortal : vatPts;
+          const netRemittance = Math.max(0, remittanceAmt - effectiveVat);
+          const matchLineAgentRate = (payee.agent.commissionRatePct ?? 80) / 100;
+          const recalcRemit80 = netRemittance > 0 ? (netRemittance * matchLineAgentRate).toFixed(2) : undefined;
+          const recalcJlt20 = netRemittance > 0 ? (netRemittance * (1 - matchLineAgentRate)).toFixed(2) : undefined;
+
+          await writer
+            .update(remittanceLines)
+            .set({
+              bookingId: booking.id,
+              agentId: payee.agentId,
+              agentName: payee.agent.name ?? null,
+              agentEmail: payee.agent.email ?? null,
+              isMatched: true,
+              processingClaimId,
+              vatFromPortal,
+              ...(recalcRemit80 !== undefined ? { remit80: recalcRemit80, jlt20: recalcJlt20 } : {}),
+            })
+            .where(eq(remittanceLines.id, input.lineId));
+
+          const advancePaymentRun = !processingClaimId && !payee.settled;
+          // Link the payment run without treating it as agent receipt.
+          if (advancePaymentRun && payee.claim?.status === "awaiting_payment") {
+            await writer
+              .update(commissionClaims)
+              .set({ status: "awaiting_payment", remittanceLineId: input.lineId, paidAt: new Date() })
+              .where(eq(commissionClaims.id, payee.claim.id));
+          }
+          if (advancePaymentRun) {
+            await updateBookingStage(booking.id, "Commission Due for Payment", ctx.user.id, writer);
+          }
+          return { processingClaimId, advancePaymentRun, unchanged: false };
+        });
+      if (unchanged) return { ok: true, needsReview: processingClaimId != null };
 
       // Link the remittance without treating it as agent payment receipt.
-      if (!processingClaimId) {
-        await db
-          .update(commissionClaims)
-          .set({ status: "awaiting_payment", remittanceLineId: input.lineId, paidAt: new Date() })
-          .where(
-            and(
-              eq(commissionClaims.bookingId, booking.id),
-              eq(commissionClaims.status, "awaiting_payment")
-            )
-          );
-        await updateBookingStage(booking.id, "Commission Due for Payment", ctx.user.id);
+      if (advancePaymentRun) {
         // Notify Orbit (fire-and-forget)
         pushClaimStatusToOrbit(booking.id).catch(() => {});
       }

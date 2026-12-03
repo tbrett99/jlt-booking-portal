@@ -28,7 +28,6 @@ const REASSIGNMENT_ERROR =
   "This booking could not be reassigned. Refresh the booking to check its current agent and financial records, then review your selection and reason before trying again.";
 
 const SAFE_REASSIGNMENT_ERRORS = new Set([
-  "This booking cannot be reassigned because it has commission, reimbursement, remittance or Friends & Family voucher history. Continue the existing financial workflow; reassignment has no override.",
   "The booking agent has changed. Refresh the booking before trying again.",
   "Choose an active independent agent with an active CRM profile.",
   "This booking has inconsistent request ownership. Resolve it before reassignment.",
@@ -237,9 +236,10 @@ function AdminBookingAgentReassignment({
                 notes remain staff-only.
               </p>
               <p>
-                Bookings with commission, reimbursement, remittance or Friends &
-                Family voucher history cannot be reassigned here. Existing
-                commission pre-authorisation will be cleared.
+                The booking and any unpaid commission will move to the new
+                agent. Completed payments, reimbursement payees and Friends &
+                Family voucher history will not be changed. Existing commission
+                pre-authorisation will be cleared.
               </p>
               <p className="font-medium">
                 This changes the booking in Portal only—not Orbit or PTS.

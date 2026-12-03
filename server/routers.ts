@@ -5027,9 +5027,11 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         const booking = await getBookingById(input.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         await assertFormalBookingAccess(ctx, booking);
-        // Authorize the booking even when no items exist, and validate every
-        // item owner before the helper loads documents or creates signed URLs.
-        return getReimbursementsByBooking(input.bookingId, booking.agentId);
+        // Historical reimbursement payees do not change with booking ownership.
+        // Admins retain the full workspace; agents see only the current payee's
+        // items, with documents filtered before any download URLs are created.
+        const isAdmin = ctx.user.role === "admin" || ctx.user.role === "super_admin";
+        return getReimbursementsByBooking(input.bookingId, isAdmin ? undefined : booking.agentId);
       }),
 
     // Admin: list all reimbursements with optional status filter
@@ -5228,7 +5230,8 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         const booking = await getBookingById(item.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         const scope = await assertFormalBookingAccess(ctx, booking, "operate");
-        if (item.agentId !== booking.agentId) throw new TRPCError({ code: "FORBIDDEN" });
+        const isAdmin = ctx.user.role === "admin" || ctx.user.role === "super_admin";
+        if (!isAdmin && item.agentId !== booking.agentId) throw new TRPCError({ code: "FORBIDDEN" });
         if (scope.managed) {
           const match = /^data:([^;]+);base64,(.+)$/.exec(input.fileUrl);
           if (!match) throw new TRPCError({ code: "FORBIDDEN", message: "Business staff must upload the document itself, not an existing file URL or storage key." });
@@ -5275,7 +5278,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           if (!currentBooking) throw new TRPCError({ code: "NOT_FOUND" });
           await assertFormalBookingAccess(ctx, currentBooking, "operate");
           const currentItem = await getReimbursementItemById(input.reimbursementItemId, writer, !!writer);
-          if (!currentItem || currentItem.bookingId !== input.bookingId || currentItem.agentId !== currentBooking.agentId) {
+          if (!currentItem || currentItem.bookingId !== input.bookingId || (!isAdmin && currentItem.agentId !== currentBooking.agentId)) {
             throw new TRPCError({ code: "FORBIDDEN", message: "Reimbursement item has changed." });
           }
           const docs = await addReimbursementItemDoc({
@@ -5328,7 +5331,8 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         const booking = await getBookingById(item.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         const scope = await assertFormalBookingAccess(ctx, booking);
-        if (item.agentId !== booking.agentId) throw new TRPCError({ code: "FORBIDDEN" });
+        const isAdmin = ctx.user.role === "admin" || ctx.user.role === "super_admin";
+        if (!isAdmin && item.agentId !== booking.agentId) throw new TRPCError({ code: "FORBIDDEN" });
         const docs = await getReimbursementItemDocs(item.id, item.bookingId);
         return scope.managed ? docs.map(doc => ({ ...doc, fileUrl: sharedReimbursementAttachmentUrl(doc) })) : docs;
       }),

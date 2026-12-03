@@ -39,7 +39,7 @@ describe("commission payment lifecycle", () => {
     );
 
     expect(paymentHelper).toContain('status: "paid"');
-    expect(paymentHelper).toContain('updateBookingStage(bookingId, "Commission Paid", movedById)');
+    expect(paymentHelper).toContain('updateBookingStage(bookingId, "Commission Paid", movedById, tx)');
     expect(paymentHelper).toContain("agentPaymentReceivedAt");
     expect(paymentHelper).toContain("Agent confirmed that their commission payment has been received");
   });

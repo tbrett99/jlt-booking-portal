@@ -1576,35 +1576,58 @@ export async function markCommissionPaid(claimIds: number[], paidById: number) {
 export async function markCommissionAgentPaid(claimIds: number[], movedById: number) {
   const db = await getDb();
   if (!db) throw new Error("DB unavailable");
-  const receivedAt = new Date();
-  for (const id of claimIds) {
-    const claimRows = await db
-      .select({ bookingId: commissionClaims.bookingId })
-      .from(commissionClaims)
-      .where(eq(commissionClaims.id, id))
-      .limit(1);
-    const bookingId = claimRows[0]?.bookingId;
-    await db
-      .update(commissionClaims)
-      .set({
+  const ids = Array.from(new Set(claimIds)).sort((a, b) => a - b);
+  if (ids.length === 0) return;
+  // Discovery is not authorization: handover may commit before these locks.
+  const claimRows = await db
+    .select({ id: commissionClaims.id, bookingId: commissionClaims.bookingId })
+    .from(commissionClaims)
+    .where(inArray(commissionClaims.id, ids));
+  if (claimRows.length !== ids.length) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "Commission claim not found." });
+  }
+  const bookingIds = Array.from(new Set(claimRows.map(claim => claim.bookingId))).sort((a, b) => a - b);
+  await db.transaction(async tx => {
+    // Match handover's parent-before-financial-row order, including batch calls.
+    for (const bookingId of bookingIds) {
+      const [booking] = await tx.select({ id: bookings.id })
+        .from(bookings).where(eq(bookings.id, bookingId)).limit(1).for("update");
+      if (!booking) throw new TRPCError({ code: "NOT_FOUND", message: "Booking not found." });
+    }
+    const lockedClaims = [];
+    for (const id of ids) {
+      const [claim] = await tx.select().from(commissionClaims)
+        .where(eq(commissionClaims.id, id)).limit(1).for("update");
+      if (!claim) throw new TRPCError({ code: "NOT_FOUND", message: "Commission claim not found." });
+      if (claim.bookingId !== claimRows.find(row => row.id === id)?.bookingId
+        || claim.agentId !== movedById
+        || claim.status !== "awaiting_payment"
+        || claim.agentPaymentReceivedAt != null
+        || claim.agentPaymentReceivedById != null) {
+        throw new TRPCError({ code: "CONFLICT", message: "The commission claim has changed. Refresh and try again." });
+      }
+      lockedClaims.push(claim);
+    }
+    const receivedAt = new Date();
+    for (const claim of lockedClaims) {
+      const bookingId = claim.bookingId;
+      await tx.update(commissionClaims).set({
         status: "paid",
         agentPaymentReceivedAt: receivedAt,
         agentPaymentReceivedById: movedById,
-      })
-      .where(eq(commissionClaims.id, id));
-    if (bookingId) {
-      await updateBookingStage(bookingId, "Commission Paid", movedById);
+      }).where(eq(commissionClaims.id, claim.id));
+      await updateBookingStage(bookingId, "Commission Paid", movedById, tx);
       await createNote({
         bookingId,
         authorId: movedById,
         content: "[System] Agent confirmed that their commission payment has been received.",
         isInternal: true,
-      });
+      }, tx);
     }
-    // Notify Orbit (fire-and-forget)
-    if (bookingId) {
-      import("./orbit-sync").then(({ pushClaimStatusToOrbit }) => pushClaimStatusToOrbit(bookingId)).catch(() => {});
-    }
+  });
+  // Notify Orbit (fire-and-forget) only after the complete batch commits.
+  for (const bookingId of bookingIds) {
+    import("./orbit-sync").then(({ pushClaimStatusToOrbit }) => pushClaimStatusToOrbit(bookingId)).catch(() => {});
   }
 }
 
@@ -2899,22 +2922,26 @@ export async function getReimbursementsByBooking(bookingId: number, expectedAgen
   if (!db) return [];
   const { reimbursementItemDocs } = await import("../drizzle/schema");
   // Fetch items
-  const items = await db
+  const allItems = await db
     .select()
     .from(reimbursementItems)
     .where(eq(reimbursementItems.bookingId, bookingId))
     .orderBy(reimbursementItems.createdAt);
-  if (items.length === 0) return [];
-  if (expectedAgentId !== undefined && items.some((item: any) => item.agentId !== expectedAgentId || item.bookingId !== bookingId)) {
+  if (allItems.some((item: any) => item.bookingId !== bookingId)) {
     const { TRPCError } = await import("@trpc/server");
-    throw new TRPCError({ code: "FORBIDDEN", message: "Reimbursement does not match its booking owner." });
+    throw new TRPCError({ code: "FORBIDDEN", message: "Reimbursement does not match its booking." });
   }
-  // Fetch all docs for this booking
-  const docs = await db
+  // Booking handover never redirects reimbursement payees. Filter historical
+  // payee items before touching documents; undefined is the admin-only caller.
+  const items = expectedAgentId === undefined ? allItems : allItems.filter((item: any) => item.agentId === expectedAgentId);
+  if (items.length === 0) return [];
+  const visibleItemIds = new Set(items.map((item: any) => item.id));
+  const allDocs = await db
     .select()
     .from(reimbursementItemDocs)
     .where(eq(reimbursementItemDocs.bookingId, bookingId))
     .orderBy(reimbursementItemDocs.createdAt);
+  const docs = allDocs.filter((doc: any) => doc.bookingId === bookingId && visibleItemIds.has(doc.reimbursementItemId));
   // Generate presigned download URLs for each doc
   const { storageGet } = await import("./storage");
   const docsWithUrls = await Promise.all(

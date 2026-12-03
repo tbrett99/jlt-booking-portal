@@ -30,6 +30,7 @@ export const systemRouter = router({
       businessStaffPortalResources: 1,
       businessStaffStandardBookings: 1,
       adminBookingAgentReassignment: 1,
+      adminBookingFinancialHandover: 1,
       flightRequestsFaremine: 1,
       financialsGoCardlessOnlyVat: 1,
       staffHandbookInternal: 1,

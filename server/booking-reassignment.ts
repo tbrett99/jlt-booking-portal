@@ -36,8 +36,6 @@ const transferInput = z
   .strict();
 const unavailable =
   "Booking reassignment is temporarily unavailable. No booking was changed.";
-export const BOOKING_REASSIGNMENT_FINANCIAL_BLOCK =
-  "This booking cannot be reassigned because it has commission, reimbursement, remittance or Friends & Family voucher history. Continue the existing financial workflow; reassignment has no override.";
 async function safe<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work();
@@ -156,7 +154,7 @@ export async function searchBookingReassignmentAgents(
   });
 }
 
-/** Portal ownership only: no identity merge, financial payee changes, provider writes or emails. */
+/** Transfer ownership and unpaid commission payees; preserve settled payments and financial history. */
 export async function reassignBookingAgent(
   input: {
     bookingId: number;
@@ -181,6 +179,7 @@ export async function reassignBookingAgent(
             .select({
               id: users.id,
               name: users.name,
+              email: users.email,
               role: users.role,
               isActive: users.isActive,
               portalStatus: users.portalStatus,
@@ -218,8 +217,6 @@ export async function reassignBookingAgent(
           .select({
             id: bookings.id,
             agentId: bookings.agentId,
-            currentStage: bookings.currentStage,
-            fnfVoucherUsed: bookings.fnfVoucherUsed,
           })
           .from(bookings)
           .where(eq(bookings.id, data.bookingId))
@@ -242,9 +239,22 @@ export async function reassignBookingAgent(
             message: "Choose a different agent.",
           });
         // Every rowset (including removed vouchers and closed financial records) is locked.
-        let financialHistory = false;
+        const claims = await tx
+          .select({
+            id: commissionClaims.id,
+            status: commissionClaims.status,
+            agentPaymentReceivedAt: commissionClaims.agentPaymentReceivedAt,
+            updatedAt: commissionClaims.updatedAt,
+          })
+          .from(commissionClaims)
+          .where(eq(commissionClaims.bookingId, booking.id))
+          .for("update");
+        const isSettled = (claim: (typeof claims)[number]) =>
+          claim.status === "paid" || claim.agentPaymentReceivedAt != null;
+        const unpaidClaims = claims.filter(claim => !isSettled(claim));
+        const hasSettledClaim = claims.some(isSettled);
+        let lockedRemittanceLines: { id: number }[] = [];
         for (const table of [
-          commissionClaims,
           reimbursementItems,
           remittanceLines,
           fnfVoucherUses,
@@ -254,21 +264,7 @@ export async function reassignBookingAgent(
             .from(table)
             .where(eq(table.bookingId, booking.id))
             .for("update");
-          financialHistory ||= rows.length > 0;
-        }
-        if (
-          financialHistory ||
-          booking.fnfVoucherUsed ||
-          [
-            "Commission Claimed",
-            "Commission Due for Payment",
-            "Commission Paid",
-          ].includes(booking.currentStage)
-        ) {
-          throw new TRPCError({
-            code: "BAD_REQUEST",
-            message: BOOKING_REASSIGNMENT_FINANCIAL_BLOCK,
-          });
+          if (table === remittanceLines) lockedRemittanceLines = rows;
         }
         const children = [
           amendments,
@@ -323,6 +319,32 @@ export async function reassignBookingAgent(
                 eq(table.agentId, booking.agentId)
               )
             );
+        for (const claim of unpaidClaims)
+          await tx
+            .update(commissionClaims)
+            .set({
+              agentId: data.newAgentId,
+              // Avoid the database's ON UPDATE timestamp changing claim history.
+              updatedAt: claim.updatedAt,
+            })
+            .where(
+              and(
+                eq(commissionClaims.id, claim.id),
+                eq(commissionClaims.bookingId, booking.id)
+              )
+            );
+        const remittanceLinesTransferred = hasSettledClaim
+          ? 0
+          : lockedRemittanceLines.length;
+        if (remittanceLinesTransferred)
+          await tx
+            .update(remittanceLines)
+            .set({
+              agentId: data.newAgentId,
+              agentName: target.name,
+              agentEmail: target.email,
+            })
+            .where(eq(remittanceLines.bookingId, booking.id));
         const occurredAt = new Date();
         await tx.insert(staffWorkEvents).values({
           eventKey: `booking:${booking.id}:agent_reassigned:${randomUUID()}`,
@@ -338,13 +360,16 @@ export async function reassignBookingAgent(
             previousAgentId: booking.agentId,
             newAgentId: data.newAgentId,
             reason: data.reason,
+            unpaidCommissionClaimsTransferred: unpaidClaims.length,
+            remittanceLinesTransferred,
+            financialPolicy: "unpaid_commission_to_new_agent",
           },
         });
         await tx.insert(notes).values({
           bookingId: booking.id,
           authorId: administrator.id,
           isInternal: true,
-          content: `[System] Booking agent reassigned from ${previous?.name ?? "Agent"} (#${booking.agentId}) to ${target.name ?? "Agent"} (#${data.newAgentId}) by ${administrator.name ?? "Admin"} (#${administrator.id}). Reason: ${data.reason}. Previous owner's commission pre-authorisation cleared. No financial payee or historical record changed.`,
+          content: `[System] Booking agent reassigned from ${previous?.name ?? "Agent"} (#${booking.agentId}) to ${target.name ?? "Agent"} (#${data.newAgentId}) by ${administrator.name ?? "Admin"} (#${administrator.id}). Reason: ${data.reason}. Previous owner's commission pre-authorisation cleared. Unpaid commission moves to the new agent (${unpaidClaims.length} claims; ${remittanceLinesTransferred} remittance lines transferred). Settled payments, reimbursement and voucher history unchanged. Financial amounts and payment fields unchanged.`,
         });
         await tx.insert(inAppNotifications).values({
           userId: data.newAgentId,

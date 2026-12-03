@@ -294,7 +294,7 @@ describe("booking agent reassignment access and search", () => {
       "The new agent will see this booking’s details, documents and shared messages. The previous agent will lose access. Internal notes remain staff-only."
     );
     expect(text()).toContain(
-      "Bookings with commission, reimbursement, remittance or Friends & Family voucher history cannot be reassigned here. Existing commission pre-authorisation will be cleared."
+      "The booking and any unpaid commission will move to the new agent. Completed payments, reimbursement payees and Friends & Family voucher history will not be changed. Existing commission pre-authorisation will be cleared."
     );
     expect(text()).toContain(
       "This changes the booking in Portal only—not Orbit or PTS."
@@ -485,19 +485,30 @@ describe("booking agent reassignment submission and races", () => {
     expect(mocks.mutateAsync).toHaveBeenCalledOnce();
   });
 
-  it("shows the exact fixed financial blocker and preserves the selected agent and reason", async () => {
-    const message =
-      "This booking cannot be reassigned because it has commission, reimbursement, remittance or Friends & Family voucher history. Continue the existing financial workflow; reassignment has no override.";
-    mocks.mutateAsync.mockRejectedValue(new Error(message));
+  it("successfully reassigns with unpaid commission handover wording and no extra approval controls", async () => {
     await ready();
-    await click("Reassign booking");
-    expect(text()).toContain(message);
-    expect(text()).toContain("Selected new agent: New Agent · #34");
-    expect(field("Reason for change (required)").value).toBe(
-      "  Requested handover  "
+    expect(text()).toContain(
+      "The booking and any unpaid commission will move to the new agent. Completed payments, reimbursement payees and Friends & Family voucher history will not be changed. Existing commission pre-authorisation will be cleared."
     );
-    expectNoInvalidation();
+    expect(
+      document.querySelector('[role="checkbox"], input[type="checkbox"]')
+    ).toBeNull();
+    expect(button("Reassign booking").disabled).toBe(false);
+    await click("Reassign booking");
     expect(mocks.mutateAsync).toHaveBeenCalledOnce();
+    expect(mocks.mutateAsync).toHaveBeenCalledWith({
+      bookingId: 101,
+      newAgentId: 34,
+      expectedAgentId: 12,
+      reason: "Requested handover",
+    });
+    expect(mocks.byId).toHaveBeenCalledWith({ id: 101 });
+    expect(mocks.all).toHaveBeenCalledOnce();
+    expect(mocks.myBookings).toHaveBeenCalledOnce();
+    expect(mocks.notes).toHaveBeenCalledWith({ bookingId: 101 });
+    expect(dialog()).toBeNull();
+    expect(mocks.success).toHaveBeenCalledWith("Booking agent reassigned.");
+    expect(mocks.warning).not.toHaveBeenCalled();
   });
 
   it("refreshes every required cache before closing/resetting and showing success", async () => {
