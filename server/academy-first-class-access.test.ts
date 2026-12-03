@@ -124,9 +124,100 @@ describe("exact current CRM membership and fail-closed elapsed UTC release", () 
   });
 });
 
+describe("saved own CRM membership precedence regression", () => {
+  it.each(["First Class", "First Class Duo", "First Class Trio", "first_class", "first_class_duo", "first_class_trio", " FIRST--CLASS__DUO "])("saved %s grants helper, course, home and private HTTP despite Business team", async tier => {
+    linkTeam("Business Duo", tier); const before = history();
+    await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(true);
+    expect((await caller().agent.course({ enrollmentId: 44 })).modules[0].releaseLocked).toBe(false);
+    expect((await caller().agent.home()).enrolments).toHaveLength(1);
+    for (const kind of ["inline", "attachment", "template", "submission"] as const) {
+      const res = await http(kind); expect(res.statusCode).toBe(200); expect(res.send).toHaveBeenCalledWith(pdf);
+    }
+    expect(mock.reads.filter(read => read.table === "agent_teams")).toEqual([]);
+    expect(history()).toEqual(before); expect(mock.writes).toEqual([]);
+  });
+  it.each(["Business Class", "Business Duo", "Economy", "Unknown plan", "First Class VIP", "First Class Duo cancelled", "first_class_duo_"])("saved nonblank %s denies helper, course, home and private HTTP despite eligible team", async tier => {
+    linkTeam("First Class Duo", tier); const before = history();
+    await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(false);
+    await expect(caller().agent.course({ enrollmentId: 44 })).rejects.toMatchObject({ code: "FORBIDDEN", message: FIRST_CLASS_UPGRADE_MESSAGE });
+    expect(await caller().agent.home()).toMatchObject({ enrolments: [], firstClassCourses: [{ id: 33, accessState: "upgrade_required" }] });
+    for (const kind of ["inline", "attachment", "template", "submission"] as const) {
+      const res = await http(kind); expect(res.statusCode).toBe(404); expect(res.send).not.toHaveBeenCalled();
+    }
+    expect(mock.reads.filter(read => read.table === "agent_teams")).toEqual([]);
+    expect(state.decrypted).not.toHaveBeenCalled(); expect(history()).toEqual(before); expect(mock.writes).toEqual([]);
+  });
+  it.each([1, false, {}, [], { trim: () => "" }])("malformed saved tier %j denies without team fallback", async tier => {
+    linkTeam("First Class Duo"); mock.tables.agent_crm_profiles[0].membershipTier = tier;
+    await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(false);
+    expect(mock.reads.map(read => read.table)).toEqual(["agent_crm_profiles"]); expect(mock.writes).toEqual([]);
+  });
+  it.each([null, undefined, "", " \t\n "])("only unset saved tier %j permits exact linked-team fallback", async tier => {
+    linkTeam("First Class Duo"); mock.tables.agent_crm_profiles[0].membershipTier = tier;
+    await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(true);
+    mock.tables.agent_teams[1].membershipTier = "Business Duo";
+    await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(false);
+    mock.tables.agent_teams[1].membershipTier = "First Class VIP";
+    await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(false);
+    mock.tables.agent_teams[1].membershipTier = " \t ";
+    await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(false);
+    mock.tables.agent_teams.pop();
+    await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(false);
+    expect(mock.writes).toEqual([]);
+  });
+  it.each([null, undefined, 0, -1, 1.5, NaN, Infinity, "71"])("unset saved tier and invalid team ID %j cannot inherit another team", async teamId => {
+    linkTeam("First Class Duo", ""); mock.tables.agent_crm_profiles[0].teamId = teamId;
+    await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(false);
+    expect(mock.reads.map(read => read.table)).toEqual(["agent_crm_profiles"]);
+  });
+  it.each(["First Class", "Business Class", "First Class VIP"])("saved %s ignores an irrelevant failing team read", async tier => {
+    linkTeam("First Class Duo", tier); failTeamRead();
+    await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(tier === "First Class");
+    expect(mock.reads.map(read => read.table)).toEqual(["agent_crm_profiles"]); expect(mock.writes).toEqual([]);
+  });
+  it("re-reads own saved upgrade and downgrade on every helper/course/home check", async () => {
+    linkTeam("First Class Duo", "Business Class");
+    await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(false);
+    mock.tables.agent_crm_profiles[0].membershipTier = "First Class Trio";
+    mock.tables.agent_teams[1].membershipTier = "Business Duo";
+    await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(true);
+    expect((await caller().agent.course({ enrollmentId: 44 })).modules[0].releaseLocked).toBe(false);
+    expect((await caller().agent.home()).enrolments).toHaveLength(1);
+    mock.tables.agent_crm_profiles[0].membershipTier = "Business Class";
+    mock.tables.agent_teams[1].membershipTier = "First Class Duo";
+    await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(false);
+    await expect(caller().agent.course({ enrollmentId: 44 })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect((await caller().agent.home()).enrolments).toEqual([]); expect(mock.writes).toEqual([]);
+  });
+  it.each(["inline", "attachment", "template", "submission"] as const)("fresh own downgrade during %s storage denies despite eligible team without history writes", async kind => {
+    linkTeam("First Class Duo"); const before = history();
+    state.decrypted.mockImplementation(async () => { mock.tables.agent_crm_profiles[0].membershipTier = "Business Class"; return pdf; });
+    const res = await http(kind); expect(res.statusCode).toBe(404); expect(res.send).not.toHaveBeenCalled();
+    expect(state.decrypted).toHaveBeenCalledOnce(); expect(history()).toEqual(before); expect(mock.writes).toEqual([]);
+  });
+  it.each(["inline", "attachment", "template", "submission"] as const)("fresh own upgrade during %s storage supersedes now-Business fallback team without history writes", async kind => {
+    linkTeam("First Class Duo", ""); const before = history();
+    state.decrypted.mockImplementation(async () => {
+      mock.tables.agent_crm_profiles[0].membershipTier = "First Class Trio";
+      mock.tables.agent_teams[1].membershipTier = "Business Duo"; return pdf;
+    });
+    const res = await http(kind); expect(res.statusCode).toBe(200); expect(res.send).toHaveBeenCalledWith(pdf);
+    expect(state.decrypted).toHaveBeenCalledOnce(); expect(history()).toEqual(before); expect(mock.writes).toEqual([]);
+  });
+  it("fresh own downgrade during submission storage denies despite eligible team before assessment/history writes", async () => {
+    linkTeam("First Class Duo"); vi.setSystemTime(new Date(anchor.getTime() + FIRST_CLASS_WEEK_MS));
+    mock.tables.academy_lesson_progress.push({ id: 6, enrollmentId: 44, lessonId: 12, acknowledgedAt: anchor });
+    mock.tables.academy_assessment_attempts = []; const before = history();
+    state.encrypted.mockImplementation(async (objectKey: string) => { mock.tables.agent_crm_profiles[0].membershipTier = "Business Class"; return { key: objectKey }; });
+    await expect(caller().agent.submitDocumentAssessment({ enrollmentId: 44, lessonId: 12, fileName: "Synthetic.pdf", fileBase64: pdf.toString("base64"), mimeType: "application/pdf" })).rejects.toMatchObject({ code: "FORBIDDEN", message: FIRST_CLASS_UPGRADE_MESSAGE });
+    expect(state.encrypted).toHaveBeenCalledOnce(); expect(history()).toEqual(before); expect(mock.writes).toEqual([]);
+    expect(state.raw).not.toHaveBeenCalled(); expect(state.notify).not.toHaveBeenCalled(); expect(state.emails).not.toHaveBeenCalled();
+  });
+});
+
 describe("actual own-profile/current-team membership helper", () => {
-  it.each(["First Class", "First Class Duo", "First Class Trio", " FIRST--CLASS__DUO ", "first\tclass trio"])("current team %s grants despite stale Business profile", async tier => {
-    linkTeam(tier, "Business Class");
+  it.each(["First Class", "First Class Duo", "First Class Trio", " FIRST--CLASS__DUO ", "first\tclass trio"])("current team %s grants when saved own tier is unset", async tier => {
+    linkTeam(tier, "");
     await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(true);
     expect(mock.reads).toEqual([
       { table: "agent_crm_profiles", projection: { membershipTier: agentCrmProfiles.membershipTier, teamId: agentCrmProfiles.teamId } },
@@ -134,8 +225,8 @@ describe("actual own-profile/current-team membership helper", () => {
     ]);
     expect(mock.writes).toEqual([]);
   });
-  it.each(["Business Duo", "Business Class Duo", "Business Trio", "Economy", "Unknown plan", "Not First Class", "first-class-duo-old"])("nonblank current team %s overrides stale First Class profile and denies", async tier => {
-    linkTeam(tier);
+  it.each(["Business Duo", "Business Class Duo", "Business Trio", "Economy", "Unknown plan", "Not First Class", "first-class-duo-old"])("nonblank current team %s denies when saved own tier is unset", async tier => {
+    linkTeam(tier, "");
     await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(false);
   });
   it.each([null, undefined, "", " \t\n "])("blank team tier %j falls back to the exact saved profile", async tier => {
@@ -157,8 +248,8 @@ describe("actual own-profile/current-team membership helper", () => {
     mock.tables.agent_crm_profiles[0].membershipTier = "Business Class";
     await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(false);
   });
-  it("re-reads own changed team link and changed current team tier on every check", async () => {
-    linkTeam("First Class Duo"); mock.tables.agent_teams.push({ id: 72, membershipTier: "Business Duo" });
+  it("re-reads own changed team link and current team tier on every unset-profile fallback check", async () => {
+    linkTeam("First Class Duo", ""); mock.tables.agent_teams.push({ id: 72, membershipTier: "Business Duo" });
     await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(true);
     mock.tables.agent_crm_profiles[0].teamId = 72;
     await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(false);
@@ -172,8 +263,8 @@ describe("actual own-profile/current-team membership helper", () => {
     await expect(hasCurrentFirstClassMembership(10)).resolves.toBe(false);
     expect(mock.reads.map(read => read.table)).toEqual(["agent_crm_profiles"]);
   });
-  it("failed team read throws instead of using a saved eligible profile", async () => {
-    linkTeam("First Class Duo"); const error = failTeamRead();
+  it("failed team fallback read throws when saved own tier is unset", async () => {
+    linkTeam("First Class Duo", ""); const error = failTeamRead();
     await expect(hasCurrentFirstClassMembership(10)).rejects.toBe(error);
   });
   it("unavailable database fails closed", async () => {
@@ -190,8 +281,8 @@ describe("actual tRPC learner course, home and mutation access", () => {
     expect(dto.modules[1].lessons[0]).toMatchObject({ locked: true, contentHtml: null, videoUrl: null, attachmentKey: null, attachmentUrl: null, attachmentName: null, assessmentTemplateName: null, hasAssessmentTemplate: false, embedPdf: false, questions: [], attempts: [], progress: null });
     expect(JSON.stringify(dto)).not.toContain("Staff only transcript");
   });
-  it("current First Class Duo team grants real course, home and template despite stale Business profile", async () => {
-    linkTeam("First Class Duo", "Business Class");
+  it("current First Class Duo fallback team grants real course, home and template when saved tier is unset", async () => {
+    linkTeam("First Class Duo", "");
     const dto = await caller().agent.course({ enrollmentId: 44 });
     expect(dto.modules[0]).toMatchObject({ releaseLocked: false });
     expect(dto.modules[0].lessons[0].contentHtml).toBe("<p>Private teaching content</p>");
@@ -199,12 +290,12 @@ describe("actual tRPC learner course, home and mutation access", () => {
     const template = await caller().agent.getDocumentAssessmentTemplate({ enrollmentId: 44, lessonId: 11, origin: "https://example.test" });
     expect(template.url).toContain("assessment-document/"); expect(mock.writes).toEqual([]);
   });
-  it("fresh current-team Business Duo downgrade revokes held course ID and home despite stale First Class profile", async () => {
-    linkTeam("First Class Duo"); await caller().agent.course({ enrollmentId: 44 });
+  it("fresh fallback-team Business Duo downgrade revokes held course ID and home when saved tier is unset", async () => {
+    linkTeam("First Class Duo", ""); await caller().agent.course({ enrollmentId: 44 });
     mock.tables.agent_teams[1].membershipTier = "Business Duo";
     await expect(caller().agent.course({ enrollmentId: 44 })).rejects.toMatchObject({ code: "FORBIDDEN", message: FIRST_CLASS_UPGRADE_MESSAGE });
     expect((await caller().agent.home())).toMatchObject({ enrolments: [], firstClassCourses: [{ id: 33, accessState: "upgrade_required" }] });
-    expect(mock.tables.agent_crm_profiles[0].membershipTier).toBe("First Class"); expect(mock.writes).toEqual([]);
+    expect(mock.tables.agent_crm_profiles[0].membershipTier).toBe(""); expect(mock.writes).toEqual([]);
   });
   it.each(["missing", "blank"])("%s team uses saved own profile for actual tRPC", async mode => {
     linkTeam(" \t "); if (mode === "missing") mock.tables.agent_teams.pop();
@@ -213,13 +304,13 @@ describe("actual tRPC learner course, home and mutation access", () => {
     await expect(caller().agent.course({ enrollmentId: 44 })).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect((await caller().agent.home()).enrolments).toEqual([]);
   });
-  it("unknown nonblank team denies actual course/home, not profile fallback", async () => {
-    linkTeam("First Class Duo old");
+  it("unknown nonblank fallback team denies actual course/home when saved tier is unset", async () => {
+    linkTeam("First Class Duo old", "");
     await expect(caller().agent.course({ enrollmentId: 44 })).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect((await caller().agent.home()).enrolments).toEqual([]); expect(mock.writes).toEqual([]);
   });
-  it("team database error fails actual tRPC course/home closed without saved-tier fallback", async () => {
-    linkTeam("First Class Duo"); failTeamRead();
+  it("team database error fails actual tRPC course/home closed when saved tier is unset", async () => {
+    linkTeam("First Class Duo", ""); failTeamRead();
     await expect(caller().agent.course({ enrollmentId: 44 })).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
     await expect(caller().agent.home()).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
     expect(mock.writes).toEqual([]); expect(state.raw).not.toHaveBeenCalled();
@@ -270,8 +361,8 @@ describe("actual tRPC learner course, home and mutation access", () => {
     ["document", api => api.submitDocumentAssessment({ enrollmentId: 44, lessonId: 12, fileName: "Synthetic.pdf", fileBase64: pdf.toString("base64"), mimeType: "application/pdf" })],
     ["failed feedback", api => api.acknowledgeAssessmentFeedback({ attemptId: 66 })],
   ];
-  it.each(actions)("denies direct %s for current Business Duo team despite stale First Class profile", async (_name, action) => {
-    linkTeam("Business Duo");
+  it.each(actions)("denies direct %s for current Business Duo fallback team when saved tier is unset", async (_name, action) => {
+    linkTeam("Business Duo", "");
     await expect(action(caller().agent)).rejects.toMatchObject({ code: "FORBIDDEN", message: FIRST_CLASS_UPGRADE_MESSAGE });
     expect(mock.writes).toEqual([]); expect(state.raw).not.toHaveBeenCalled(); expect(state.encrypted).not.toHaveBeenCalled(); expect(state.emails).not.toHaveBeenCalled();
   });
@@ -296,8 +387,8 @@ describe("actual tRPC learner course, home and mutation access", () => {
     await expect(caller().agent.submitDocumentAssessment({ enrollmentId: 44, lessonId: 12, fileName: "Synthetic.pdf", fileBase64: pdf.toString("base64"), mimeType: "application/pdf" })).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(state.encrypted).toHaveBeenCalledOnce(); expect(mock.writes).toEqual([]); expect(state.raw).not.toHaveBeenCalled();
   });
-  it.each(["changed team link", "current team downgrade", "team read error"])("rechecks %s during submission storage before historical writes", async mode => {
-    linkTeam("First Class Duo"); mock.tables.agent_teams.push({ id: 72, membershipTier: "Business Duo" });
+  it.each(["changed team link", "current team downgrade", "team read error"])("rechecks fallback %s during submission storage before historical writes", async mode => {
+    linkTeam("First Class Duo", ""); mock.tables.agent_teams.push({ id: 72, membershipTier: "Business Duo" });
     vi.setSystemTime(new Date(anchor.getTime() + FIRST_CLASS_WEEK_MS));
     mock.tables.academy_lesson_progress.push({ id: 6, enrollmentId: 44, lessonId: 12, acknowledgedAt: anchor });
     mock.tables.academy_assessment_attempts = []; const before = history();
@@ -332,17 +423,17 @@ describe("actual tRPC learner course, home and mutation access", () => {
 });
 
 describe("actual private HTTP token/template/submission/teaching attachment and PDF boundaries", () => {
-  it.each(["inline", "attachment", "template", "submission"] as const)("current First Class Duo team grants %s despite stale Business profile", async kind => {
-    linkTeam("First Class Duo", "Business Class"); const before = history();
+  it.each(["inline", "attachment", "template", "submission"] as const)("current First Class Duo fallback team grants %s when saved tier is unset", async kind => {
+    linkTeam("First Class Duo", ""); const before = history();
     const res = await http(kind); expect(res.statusCode).toBe(200); expect(res.send).toHaveBeenCalledWith(pdf);
     expect(res.headers["Cache-Control"]).toBe("private, no-store, max-age=0"); expect(history()).toEqual(before); expect(mock.writes).toEqual([]);
   });
-  it.each(["inline", "attachment", "template", "submission"] as const)("current Business Duo team denies %s despite stale First Class profile before storage", async kind => {
-    linkTeam("Business Duo"); const res = await http(kind);
+  it.each(["inline", "attachment", "template", "submission"] as const)("current Business Duo fallback team denies %s when saved tier is unset before storage", async kind => {
+    linkTeam("Business Duo", ""); const res = await http(kind);
     expect(res.statusCode).toBe(404); expect(res.send).not.toHaveBeenCalled(); expect(state.decrypted).not.toHaveBeenCalled(); expect(mock.writes).toEqual([]);
   });
-  it.each(["inline", "attachment", "template", "submission"] as const)("unknown nonblank team denies %s without eligible profile fallback", async kind => {
-    linkTeam("First Class Duo expired"); const res = await http(kind);
+  it.each(["inline", "attachment", "template", "submission"] as const)("unknown nonblank fallback team denies %s when saved tier is unset", async kind => {
+    linkTeam("First Class Duo expired", ""); const res = await http(kind);
     expect(res.statusCode).toBe(404); expect(res.send).not.toHaveBeenCalled(); expect(state.decrypted).not.toHaveBeenCalled();
   });
   it.each(["inline", "attachment", "template", "submission"] as const)("missing/blank team tier uses saved own profile for %s", async kind => {
@@ -351,24 +442,24 @@ describe("actual private HTTP token/template/submission/teaching attachment and 
     mock.tables.agent_crm_profiles[0].membershipTier = "Business Duo"; state.decrypted.mockClear();
     res = await http(kind); expect(res.statusCode).toBe(404); expect(state.decrypted).not.toHaveBeenCalled(); expect(mock.writes).toEqual([]);
   });
-  it.each(["inline", "attachment", "template", "submission"] as const)("failed team database read denies %s before storage, not saved-tier fallback", async kind => {
-    linkTeam("First Class Duo"); failTeamRead(); vi.spyOn(console, "error").mockImplementation(() => {});
+  it.each(["inline", "attachment", "template", "submission"] as const)("failed fallback-team database read denies %s before storage when saved tier is unset", async kind => {
+    linkTeam("First Class Duo", ""); failTeamRead(); vi.spyOn(console, "error").mockImplementation(() => {});
     const res = await http(kind); expect(res.statusCode).toBe(500); expect(res.send).not.toHaveBeenCalledWith(pdf);
     expect(state.decrypted).not.toHaveBeenCalled(); expect(mock.writes).toEqual([]);
   });
-  it.each(["inline", "attachment", "template", "submission"] as const)("rechecks changed own team link during %s storage before returning bytes", async kind => {
-    linkTeam("First Class Duo"); mock.tables.agent_teams.push({ id: 72, membershipTier: "Business Duo" }); const before = history();
+  it.each(["inline", "attachment", "template", "submission"] as const)("rechecks changed own fallback-team link during %s storage before returning bytes", async kind => {
+    linkTeam("First Class Duo", ""); mock.tables.agent_teams.push({ id: 72, membershipTier: "Business Duo" }); const before = history();
     state.decrypted.mockImplementation(async () => { mock.tables.agent_crm_profiles[0].teamId = 72; return pdf; });
     const res = await http(kind); expect(res.statusCode).toBe(404); expect(res.send).not.toHaveBeenCalled(); expect(state.decrypted).toHaveBeenCalledOnce();
     expect(history()).toEqual(before); expect(mock.writes).toEqual([]);
   });
-  it.each(["inline", "attachment", "template", "submission"] as const)("rechecks current team downgrade during %s storage despite stale eligible profile", async kind => {
-    linkTeam("First Class Duo");
+  it.each(["inline", "attachment", "template", "submission"] as const)("rechecks current fallback-team downgrade during %s storage when saved tier is unset", async kind => {
+    linkTeam("First Class Duo", "");
     state.decrypted.mockImplementation(async () => { mock.tables.agent_teams[1].membershipTier = "Business Duo"; return pdf; });
     const res = await http(kind); expect(res.statusCode).toBe(404); expect(res.send).not.toHaveBeenCalled(); expect(state.decrypted).toHaveBeenCalledOnce();
   });
-  it.each(["inline", "attachment", "template", "submission"] as const)("failed team read after %s storage never falls back or releases bytes", async kind => {
-    linkTeam("First Class Duo"); vi.spyOn(console, "error").mockImplementation(() => {});
+  it.each(["inline", "attachment", "template", "submission"] as const)("failed fallback-team read after %s storage never releases bytes when saved tier is unset", async kind => {
+    linkTeam("First Class Duo", ""); vi.spyOn(console, "error").mockImplementation(() => {});
     state.decrypted.mockImplementation(async () => { failTeamRead(); return pdf; });
     const res = await http(kind); expect(res.statusCode).toBe(500); expect(res.send).not.toHaveBeenCalledWith(pdf); expect(state.decrypted).toHaveBeenCalledOnce(); expect(mock.writes).toEqual([]);
   });

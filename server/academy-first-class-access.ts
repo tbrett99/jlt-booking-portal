@@ -14,16 +14,18 @@ export async function hasCurrentFirstClassMembership(agentId: number): Promise<b
   // Only the learner's own current CRM link can select a team; never inherit
   // a business owner's profile or infer entitlement from historic records.
   if (!profile) return false;
-  let tier = profile.membershipTier;
+  // Match current CRM authority: a nonblank saved tier wins, including unknown
+  // tiers which deny. Malformed saved values must not unlock team fallback.
+  const tier = profile.membershipTier;
+  if (tier != null && (typeof tier !== "string" || tier.trim())) return isFirstClassMembershipTier(tier);
   if (typeof profile.teamId === "number" && Number.isSafeInteger(profile.teamId) && profile.teamId > 0) {
     const [team] = await db.select({ membershipTier: agentTeams.membershipTier }).from(agentTeams)
       .where(eq(agentTeams.id, profile.teamId)).limit(1);
-    // Missing/blank team tiers use the saved profile, matching CRM display.
-    // Unknown nonblank tiers override it and deny. Read errors must propagate,
-    // never masquerade as a missing team or fall back to stale entitlement.
-    if (team?.membershipTier?.trim()) tier = team.membershipTier;
+    // Only an unset saved tier reaches this fallback. Missing, blank or unknown
+    // team tiers deny; read errors propagate rather than inventing entitlement.
+    return isFirstClassMembershipTier(team?.membershipTier);
   }
-  return isFirstClassMembershipTier(tier);
+  return false;
 }
 
 export async function requireFirstClassCourseMembership(course: { isFirstClassTraining?: boolean }, agentId: number) {
