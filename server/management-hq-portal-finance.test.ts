@@ -240,9 +240,7 @@ describe("HQ Portal finance exact recorded evidence", () => {
       commissionMinor: 5024,
       paymentCount: 3,
     });
-    expect(JSON.stringify(result)).not.toMatch(
-      /grossIncomeMinor|incomeAfterVatMinor|PM-A|3999/
-    );
+    expect(JSON.stringify(result)).not.toMatch(/grossIncomeMinor|PM-A|3999/);
     expect(result.months[0]).toMatchObject({
       status: "unavailable",
       gcStatus: "unavailable",

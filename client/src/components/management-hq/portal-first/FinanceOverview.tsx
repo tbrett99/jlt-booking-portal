@@ -23,6 +23,7 @@ import {
 } from "@shared/management-hq-history";
 import type { PortalFirstViewProps } from "./contracts";
 import { MONTHS, money, numeric } from "./contracts";
+import { IncomeSummary } from "./IncomeSummary";
 import {
   control,
   panel,
@@ -163,6 +164,7 @@ export function FinanceOverview({ period, finance, manual, targets }: Props) {
       : numeric(targetValue);
   return (
     <section aria-label="Financial understanding" className="space-y-5">
+      <IncomeSummary period={period} finance={finance} />
       <div className="grid gap-4 lg:grid-cols-3">
         <Headline
           label="GoCardless recorded payouts"

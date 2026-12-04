@@ -1,8 +1,13 @@
-import type { HqPortalFinanceResult } from "@shared/management-hq-portal-finance";
+import type {
+  HqPortalFinanceResult,
+  HqPortalFinanceValues,
+} from "@shared/management-hq-portal-finance";
 import type { HqPortalPeopleResult } from "@shared/management-hq-portal-people";
+import { staffWorkLondonMidnight } from "@shared/staff-workload-periods";
 import {
   safeHref,
   validCount,
+  type FinanceIncomeTotals,
   type PortalFinanceView,
   type PortalPeopleView,
   type PeoplePriority,
@@ -21,6 +26,68 @@ const date = (value: unknown) =>
 function sourceAvailable(row: any, source: "gc" | "commission") {
   const status = row?.[`${source}Status`];
   return (status === undefined ? row?.status : status) === "available";
+}
+/** Validate the new fields without creating a second income calculation. Old
+ * gross-only fixtures must never become ex-VAT or cumulative income. */
+function incomeValues(row: HqPortalFinanceValues) {
+  const gc = sourceAvailable(row, "gc");
+  const commission = sourceAvailable(row, "commission");
+  const gross = gc ? minorDecimal(row.gcGrossMinor) : null;
+  const vat = gc ? minorDecimal(row.gcVatMinor) : null;
+  const net = gc ? minorDecimal(row.gcExVatMinor) : null;
+  const share = commission ? minorDecimal(row.commissionMinor) : null;
+  return {
+    goCardless: gross,
+    goCardlessVat: vat,
+    goCardlessExVat: net,
+    remittance: share,
+    incomeAfterVat:
+      row.status === "available" &&
+      gross !== null &&
+      vat !== null &&
+      net !== null &&
+      share !== null
+        ? minorDecimal(row.incomeAfterVatMinor)
+        : null,
+  };
+}
+function incomePeriod(
+  row: HqPortalFinanceResult["months"][number],
+  year: number,
+  asOf: string
+) {
+  const from = staffWorkLondonMidnight(
+    new Date(Date.UTC(year, row.month - 1, 1)).toISOString().slice(0, 10)
+  ).toISOString();
+  const end = staffWorkLondonMidnight(
+    new Date(Date.UTC(year, row.month, 1)).toISOString().slice(0, 10)
+  ).getTime();
+  const cutoff = Math.min(end, Date.parse(asOf));
+  return (
+    row.period !== "not_started" &&
+    row.from === from &&
+    row.to === new Date(cutoff).toISOString() &&
+    cutoff > Date.parse(from)
+  );
+}
+function cumulativeIncome(
+  row: HqPortalFinanceResult["months"][number],
+  year: number,
+  asOf: string
+): FinanceIncomeTotals | undefined {
+  const value = row.yearToDate;
+  if (
+    !value ||
+    !incomePeriod(row, year, asOf) ||
+    value.from !== `${year}-01-01T00:00:00.000Z` ||
+    value.to !== row.to
+  )
+    return;
+  return {
+    from: value.from,
+    toExclusive: value.to,
+    ...incomeValues(value),
+  };
 }
 function currencyBreakdown(row: HqPortalFinanceResult["months"][number]) {
   const values = row.commissionByCurrency;
@@ -196,6 +263,16 @@ export function financeView(
       remittance: sourceAvailable(row, "commission")
         ? minorDecimal(row.commissionMinor)
         : null,
+      goCardlessVat: incomePeriod(row, year, raw.asOf)
+        ? incomeValues(row).goCardlessVat
+        : null,
+      goCardlessExVat: incomePeriod(row, year, raw.asOf)
+        ? incomeValues(row).goCardlessExVat
+        : null,
+      incomeAfterVat: incomePeriod(row, year, raw.asOf)
+        ? incomeValues(row).incomeAfterVat
+        : null,
+      yearToDate: cumulativeIncome(row, year, raw.asOf),
       remittanceByCurrency: breakdown(row),
       goCardlessNote: recordedNote(row),
       remittanceNote:

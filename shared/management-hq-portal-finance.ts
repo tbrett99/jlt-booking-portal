@@ -34,6 +34,8 @@ export interface HqPortalFinanceValues {
   gcVatMinor: number | null;
   gcExVatMinor: number | null;
   commissionMinor: number | null;
+  /** Recorded GC ex-VAT plus saved JLT share; null unless both are valid. */
+  incomeAfterVatMinor?: number | null;
   /** Legacy saved fixtures only. The recorded path never emits currency splits:
    * saved jlt20 is GBP irrespective of the raw CSV transaction currency. */
   commissionByCurrency?: Array<{ currency: string; minor: number }>;
@@ -49,12 +51,20 @@ export interface HqPortalFinanceComparison extends HqPortalFinanceValues {
   to: string | null;
   elapsedMilliseconds: number;
 }
+export interface HqPortalFinanceCumulative extends HqPortalFinanceValues {
+  /** London January 1, inclusive; saved history is not verified complete. */
+  from: string;
+  /** Same exclusive cutoff as the owning month. */
+  to: string | null;
+}
 export interface HqPortalFinanceMonth extends HqPortalFinanceValues {
   month: number;
   period: "complete" | "month_to_date" | "not_started";
   from: string;
   /** Exclusive cutoff, clipped to asOf; null for months not yet started. */
   to: string | null;
+  /** Direct recorded-evidence aggregate, not a sum of monthly values. */
+  yearToDate?: HqPortalFinanceCumulative;
   /** Only the current month has comparisons. Never compare its MTD to a full month. */
   comparisons: {
     previousMonth: HqPortalFinanceComparison;
@@ -87,6 +97,7 @@ export function emptyHqPortalFinanceValues(
     gcVatMinor: null,
     gcExVatMinor: null,
     commissionMinor: null,
+    incomeAfterVatMinor: null,
     paymentCount: null,
     excludedNonGbpPaymentCount: null,
   };
@@ -132,6 +143,7 @@ export function createHqPortalFinanceResult(
   const today = staffWorkLondonDate(asOf),
     currentYear = Number(today.slice(0, 4)),
     currentMonth = Number(today.slice(5, 7));
+  const yearFrom = monthStart(year, 1).toISOString();
   const months = Array.from({ length: 12 }, (_, i): HqPortalFinanceMonth => {
     const month = i + 1,
       from = monthStart(year, month),
@@ -140,6 +152,9 @@ export function createHqPortalFinanceResult(
       complete = end.getTime() <= asOf.getTime();
     const isCurrent = started && year === currentYear && month === currentMonth;
     const elapsed = asOf.getTime() - from.getTime();
+    const to = started
+      ? new Date(Math.min(end.getTime(), asOf.getTime())).toISOString()
+      : null;
     return {
       ...emptyHqPortalFinanceValues(
         started ? "unavailable" : "not_started",
@@ -152,9 +167,16 @@ export function createHqPortalFinanceResult(
           ? "complete"
           : "month_to_date",
       from: from.toISOString(),
-      to: started
-        ? new Date(Math.min(end.getTime(), asOf.getTime())).toISOString()
-        : null,
+      to,
+      ...(started
+        ? {
+            yearToDate: {
+              ...emptyHqPortalFinanceValues("unavailable", "unavailable"),
+              from: yearFrom,
+              to,
+            },
+          }
+        : {}),
       comparisons: isCurrent
         ? {
             previousMonth: comparison(year, month - 1, elapsed),

@@ -12,6 +12,7 @@ import {
   type RecordedPaymentRow,
   type RecordedCommissionRow,
 } from "./recorded-finance-summary";
+import { financialsIncomeFromRecordedSummary } from "./financials-income";
 
 export { hqPortalFinanceInput };
 export type HqPortalFinanceRange = RecordedFinanceRange;
@@ -40,6 +41,7 @@ function windowsFor(result: HqPortalFinanceResult): FinanceWindow[] {
   const windows: FinanceWindow[] = [];
   for (const month of result.months) {
     windows.push(month);
+    if (month.yearToDate) windows.push(month.yearToDate);
     if (month.comparisons)
       windows.push(
         month.comparisons.previousMonth,
@@ -107,16 +109,17 @@ export async function readHqPortalFinance(
     await guard();
     for (const window of windowsFor(result)) {
       if (!window.to) continue;
-      const { gc, commission } = aggregateRecordedFinance(evidence, {
+      // Cumulative windows use the same evidence directly: an empty earlier
+      // month is not a zero, and invalid earlier evidence cannot be skipped.
+      const summary = aggregateRecordedFinance(evidence, {
         from: new Date(window.from),
         to: new Date(window.to),
       });
+      const { gc, commission } = summary;
+      const income = financialsIncomeFromRecordedSummary(summary);
       Object.assign(window, {
-        status:
-          gc.status === "available" && commission.status === "available"
-            ? "available"
-            : "unavailable",
-        reason: gc.reason ?? commission.reason,
+        status: income.available ? "available" : "unavailable",
+        reason: gc.reason ?? commission.reason ?? income.reason,
         gcStatus: gc.status,
         gcReason: gc.reason,
         commissionStatus: commission.status,
@@ -125,6 +128,7 @@ export async function readHqPortalFinance(
         gcVatMinor: gc.vatMinor,
         gcExVatMinor: gc.exVatMinor,
         commissionMinor: commission.minor,
+        incomeAfterVatMinor: income.incomeAfterVatMinor,
         paymentCount: gc.paymentCount,
         excludedNonGbpPaymentCount: gc.excludedNonGbpPaymentCount,
       });

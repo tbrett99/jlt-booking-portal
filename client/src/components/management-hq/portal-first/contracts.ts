@@ -25,10 +25,24 @@ export type PortalSections = {
   >;
 };
 /** Normalised display contract. Amounts are GBP major-unit decimals, never assumed pennies. */
+export interface FinanceIncomeTotals {
+  from: string;
+  toExclusive: string | null;
+  goCardless: string | null;
+  goCardlessVat: string | null;
+  goCardlessExVat: string | null;
+  remittance: string | null;
+  incomeAfterVat: string | null;
+}
 export interface FinanceMonth {
   month: number;
   goCardless: string | null;
   remittance: string | null;
+  /** Shared server-computed values; never reconstructed from gross payouts in the UI. */
+  goCardlessVat?: string | null;
+  goCardlessExVat?: string | null;
+  incomeAfterVat?: string | null;
+  yearToDate?: FinanceIncomeTotals;
   /** Original-currency decimals, never added to the GBP chart. */
   remittanceByCurrency?: Array<{ currency: string; amount: string }>;
   goCardlessNote?: string;

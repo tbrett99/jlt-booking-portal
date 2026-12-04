@@ -43,6 +43,7 @@ export const systemRouter = router({
       managementHqGoCardlessSource: 1,
       managementHqFinanceWindowReliability: 1,
       managementHqSharedRecordedFinance: 1,
+      managementHqRunningRecordedIncome: 1,
       financialsGoCardlessOnlyVat: 1,
       staffHandbookInternal: 1,
       staffWorkloadReporting: 1,
