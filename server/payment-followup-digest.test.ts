@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TRPCError } from "@trpc/server";
 const external = vi.hoisted(() => ({
   db: vi.fn(),
   send: vi.fn(),
@@ -132,11 +133,15 @@ function fixture() {
       settings.scheduleCronTaskUid = uid;
       return true;
     }),
-    recordSetupError: vi.fn(async revision => {
+    recordSetupError: vi.fn(async (revision, failure) => {
       if (+revision.configuredAt! === +settings.configuredAt) {
         settings.enabled = false;
-        settings.lastError = DIGEST_ERRORS.setup;
+        settings.lastError = failure
+          ? `${DIGEST_ERRORS.setup} Report code: DIGEST_${failure.phase}_${failure.classification}.`
+          : DIGEST_ERRORS.setup;
+        return true;
       }
+      return false;
     }),
     recordRun: vi.fn(async (revision, date, error, success) => {
       if (+revision.configuredAt! !== +settings.configuredAt) return;
@@ -623,11 +628,366 @@ describe("payment followup digest service", () => {
     );
     await expect(
       f.service.configure(47, true, "decoded")
-    ).rejects.toMatchObject({ message: DIGEST_ERRORS.setup });
+    ).rejects.toMatchObject({
+      message: `${DIGEST_ERRORS.setup} Report code: DIGEST_ENABLE_UNKNOWN.`,
+    });
     expect(f.scheduler.remove).toHaveBeenCalledWith("created-task", "decoded");
     await f.service.run("created-task");
     expect(f.send).not.toHaveBeenCalled();
-    expect(f.settings.lastError).toBe(DIGEST_ERRORS.setup);
+    expect(f.settings.lastError).toBe(
+      `${DIGEST_ERRORS.setup} Report code: DIGEST_ENABLE_UNKNOWN.`
+    );
+  });
+});
+
+describe("sanitized digest setup diagnostics", () => {
+  const privateDetail =
+    "PRIVATE person@example.test user-123 SELECT secret FROM users https://private.test/?token=SECRET provider-body";
+  const notice = (code: string, paused = true) =>
+    `${paused ? DIGEST_ERRORS.setup : DIGEST_ERRORS.setupUnconfirmed} Report code: DIGEST_${code}.`;
+  const remoteCases = [
+    [
+      "401",
+      "UNAUTHORIZED",
+      () => new TRPCError({ code: "UNAUTHORIZED", message: privateDetail }),
+    ],
+    [
+      "403",
+      "FORBIDDEN",
+      () => new TRPCError({ code: "FORBIDDEN", message: privateDetail }),
+    ],
+    [
+      "404",
+      "NOT_FOUND",
+      () => new TRPCError({ code: "NOT_FOUND", message: privateDetail }),
+    ],
+    [
+      "400",
+      "BAD_REQUEST",
+      () => new TRPCError({ code: "BAD_REQUEST", message: privateDetail }),
+    ],
+    [
+      "409",
+      "CONFLICT",
+      () => new TRPCError({ code: "CONFLICT", message: privateDetail }),
+    ],
+    [
+      "429",
+      "TOO_MANY_REQUESTS",
+      () =>
+        new TRPCError({ code: "TOO_MANY_REQUESTS", message: privateDetail }),
+    ],
+    // The heartbeat adapter exposes network errors only as INTERNAL_SERVER_ERROR.
+    [
+      "network",
+      "INTERNAL_SERVER_ERROR",
+      () =>
+        new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: `network error ${privateDetail}`,
+        }),
+    ],
+    ["unknown", "UNKNOWN", () => new Error(privateDetail)],
+  ] as const;
+  for (const phase of ["CREATE", "UPDATE", "PAUSE"] as const) {
+    it.each(remoteCases)(
+      `${phase} classifies remote %s without exposing private details`,
+      async (_http, classification, error) => {
+        const f = fixture();
+        if (phase === "CREATE") {
+          f.setSettings({ enabled: false, scheduleCronTaskUid: null });
+          f.scheduler.create.mockRejectedValueOnce(error());
+        } else f.scheduler.update.mockRejectedValueOnce(error());
+        await expect(
+          f.service.configure(47, phase !== "PAUSE", "original decoded/session")
+        ).rejects.toMatchObject({
+          code: "INTERNAL_SERVER_ERROR",
+          message: notice(`${phase}_${classification}`),
+        });
+        const status = await f.service.status(47);
+        expect(status).toMatchObject({
+          enabled: false,
+          lastError: notice(`${phase}_${classification}`),
+        });
+        expect(status.lastError).not.toMatch(
+          /PRIVATE|person@|user-123|SELECT|https:|SECRET|provider-body/
+        );
+        expect(f.repository.recordSetupError).toHaveBeenCalledWith(
+          expect.any(Object),
+          { phase, classification }
+        );
+        if (phase === "CREATE") {
+          expect(f.scheduler.create).toHaveBeenCalledTimes(1);
+          expect(f.scheduler.create).toHaveBeenCalledWith(
+            expect.any(Object),
+            "original decoded/session"
+          );
+          expect(f.scheduler.update).not.toHaveBeenCalled();
+        } else {
+          expect(f.scheduler.update).toHaveBeenCalledTimes(1);
+          expect(f.scheduler.update).toHaveBeenCalledWith(
+            "task-1",
+            expect.objectContaining({ enable: phase !== "PAUSE" }),
+            "original decoded/session"
+          );
+          expect(f.scheduler.create).not.toHaveBeenCalled(); // In particular, NOT_FOUND is not authority to create another job.
+        }
+        expect(f.repository.enableConfiguration).not.toHaveBeenCalled();
+        await f.service.run("task-1");
+        await f.service.run("created-task");
+        expect(f.loadQueue).not.toHaveBeenCalled();
+        expect(f.send).not.toHaveBeenCalled();
+      }
+    );
+  }
+  it.each([
+    [{ code: "ER_NO_SUCH_TABLE" }, "DB_SCHEMA"],
+    [{ errno: 1054 }, "DB_SCHEMA"],
+    [{ code: "ER_BAD_DB_ERROR" }, "DB_SCHEMA"],
+    [{ code: "ER_CANT_AGGREGATE_2COLLATIONS" }, "DB_COLLATION"],
+    [{ errno: 1253 }, "DB_COLLATION"],
+    [{ errno: 1271 }, "DB_COLLATION"],
+    [{ errno: 1045 }, "DB_ACCESS"],
+    [{ code: "ER_TABLEACCESS_DENIED_ERROR" }, "DB_ACCESS"],
+    [{ code: "ER_COLUMNACCESS_DENIED_ERROR" }, "DB_ACCESS"],
+    [{ code: "ER_DBACCESS_DENIED_ERROR" }, "DB_ACCESS"],
+    [{ code: "ER_DUP_ENTRY" }, "DB_CONFLICT"],
+    [{ errno: 1213 }, "DB_CONFLICT"],
+    [{ errno: 1205 }, "DB_TIMEOUT"],
+    [{ code: "ER_PRIVATE_TABLE_PERSON_SECRET" }, "UNKNOWN"],
+    [{ errno: 999999 }, "UNKNOWN"],
+    [{ code: "FORBIDDEN" }, "UNKNOWN"], // A plain object's RPC-looking code is not a TRPCError.
+    [{ status: 401, response: { status: 403 } }, "UNKNOWN"],
+    [{ code: "__proto__" }, "UNKNOWN"],
+    [{ code: "constructor" }, "UNKNOWN"],
+  ])(
+    "classifies private DB codes through causes only: %j",
+    async (fields, classification) => {
+      const f = fixture();
+      const error = Object.assign(new Error(privateDetail), fields, {
+        sql: privateDetail,
+        parameters: [privateDetail],
+      });
+      vi.mocked(f.repository.enableConfiguration).mockRejectedValueOnce({
+        message: privateDetail,
+        cause: error,
+      });
+      await expect(
+        f.service.configure(47, true, "decoded")
+      ).rejects.toMatchObject({ message: notice(`ENABLE_${classification}`) });
+      expect(f.settings.lastError).toBe(notice(`ENABLE_${classification}`));
+      expect(f.settings.enabled).toBe(false);
+      expect(f.settings.lastError).not.toMatch(
+        /PRIVATE|person@|SELECT|https:|SECRET|provider-body/
+      );
+      expect(f.scheduler.update).toHaveBeenCalledTimes(1);
+      expect(f.scheduler.create).not.toHaveBeenCalled();
+    }
+  );
+  it("does not interpret raw provider text, response statuses, or provider DB-looking codes", async () => {
+    const f = fixture();
+    f.scheduler.update.mockRejectedValueOnce({
+      code: "ER_NO_SUCH_TABLE",
+      errno: 1146,
+      status: 401,
+      message: `401 UNAUTHORIZED forbidden not found network ER_NO_SUCH_TABLE ${privateDetail}`,
+      response: { status: 403, body: privateDetail },
+    });
+    await expect(
+      f.service.configure(47, true, "decoded")
+    ).rejects.toMatchObject({ message: notice("UPDATE_UNKNOWN") });
+    expect(f.settings.lastError).toBe(notice("UPDATE_UNKNOWN"));
+  });
+  it("recognizes a typed RPC error in a bounded cause chain", async () => {
+    const f = fixture();
+    f.scheduler.update.mockRejectedValueOnce({
+      cause: {
+        cause: new TRPCError({ code: "FORBIDDEN", message: privateDetail }),
+      },
+    });
+    await expect(
+      f.service.configure(47, true, "decoded")
+    ).rejects.toMatchObject({ message: notice("UPDATE_FORBIDDEN") });
+  });
+  it.each(["boundary", "too-deep", "cycle", "accessor"])(
+    "bounds malformed and deep causes: %s",
+    async mode => {
+      const f = fixture();
+      let error: any = { errno: 1146, message: privateDetail };
+      if (mode === "boundary" || mode === "too-deep")
+        for (let i = 0; i < (mode === "boundary" ? 4 : 5); i++)
+          error = { cause: error };
+      if (mode === "cycle") {
+        error = { message: privateDetail };
+        error.cause = error;
+      }
+      if (mode === "accessor")
+        error = Object.defineProperty({}, "code", {
+          get() {
+            throw new Error(privateDetail);
+          },
+        });
+      vi.mocked(f.repository.enableConfiguration).mockRejectedValueOnce(error);
+      const classification = mode === "boundary" ? "DB_SCHEMA" : "UNKNOWN";
+      await expect(
+        f.service.configure(47, true, "decoded")
+      ).rejects.toMatchObject({ message: notice(`ENABLE_${classification}`) });
+      expect(f.settings.lastError).toBe(notice(`ENABLE_${classification}`));
+    }
+  );
+  it("reports BEGIN_CONFIG without claiming a failed transaction paused an existing active configuration", async () => {
+    const f = fixture();
+    vi.mocked(f.repository.beginConfiguration).mockRejectedValueOnce({
+      cause: { errno: 1146, message: privateDetail },
+    });
+    await expect(
+      f.service.configure(47, true, "decoded")
+    ).rejects.toMatchObject({
+      message: notice("BEGIN_CONFIG_DB_SCHEMA", false),
+    });
+    expect(f.settings.enabled).toBe(true);
+    expect(f.repository.recordSetupError).not.toHaveBeenCalled(); // No safely owned revision exists.
+    expect(f.scheduler.update).not.toHaveBeenCalled();
+    expect(f.scheduler.create).not.toHaveBeenCalled();
+    expect(f.send).not.toHaveBeenCalled();
+  });
+  it("reports RECHECK_FORBIDDEN and never enables after fresh super-admin authority is lost", async () => {
+    const f = fixture();
+    f.scheduler.update.mockImplementationOnce(async () => {
+      f.people.set(47, staff(47, { role: "admin" }));
+      return {};
+    });
+    await expect(
+      f.service.configure(47, true, "decoded")
+    ).rejects.toMatchObject({ message: notice("RECHECK_FORBIDDEN") });
+    expect(f.settings.lastError).toBe(notice("RECHECK_FORBIDDEN"));
+    expect(f.repository.enableConfiguration).not.toHaveBeenCalled();
+    expect(f.settings.enabled).toBe(false);
+    await f.service.run("task-1");
+    expect(f.send).not.toHaveBeenCalled();
+  });
+  it("reports RECHECK private DB failure without activating", async () => {
+    const f = fixture();
+    vi.mocked(f.repository.staff)
+      .mockResolvedValueOnce(staff(47))
+      .mockRejectedValueOnce({ errno: 1142, message: privateDetail });
+    await expect(
+      f.service.configure(47, true, "decoded")
+    ).rejects.toMatchObject({ message: notice("RECHECK_DB_ACCESS") });
+    expect(f.settings.lastError).toBe(notice("RECHECK_DB_ACCESS"));
+    expect(f.repository.enableConfiguration).not.toHaveBeenCalled();
+  });
+  it("keeps an unsuccessful guarded enable paused, without retry or replacement create", async () => {
+    const f = fixture();
+    vi.mocked(f.repository.enableConfiguration).mockResolvedValueOnce(false);
+    await expect(
+      f.service.configure(47, true, "decoded")
+    ).rejects.toMatchObject({ message: notice("ENABLE_UNKNOWN") });
+    expect(f.settings.enabled).toBe(false);
+    expect(f.repository.enableConfiguration).toHaveBeenCalledTimes(1);
+    expect(f.scheduler.create).not.toHaveBeenCalled();
+  });
+  it.each(["read-settings", "counts", "authority", "pause-status"])(
+    "catches FINAL_STATUS failure and durably pauses the same revision: %s",
+    async mode => {
+      const f = fixture();
+      const dbError = { cause: { errno: 1146, message: privateDetail } };
+      if (mode === "read-settings")
+        vi.mocked(f.repository.readSettings).mockRejectedValueOnce(dbError);
+      if (mode === "counts" || mode === "pause-status")
+        vi.mocked(f.repository.deliveryCounts).mockRejectedValueOnce(dbError);
+      if (mode === "authority")
+        vi.mocked(f.repository.staff)
+          .mockResolvedValueOnce(staff(47))
+          .mockResolvedValueOnce(staff(47))
+          .mockResolvedValueOnce(null);
+      await expect(
+        f.service.configure(47, mode !== "pause-status", "decoded")
+      ).rejects.toMatchObject({
+        message: notice(
+          `FINAL_STATUS_${mode === "authority" ? "FORBIDDEN" : "DB_SCHEMA"}`
+        ),
+      });
+      expect(f.settings.enabled).toBe(false);
+      expect(f.settings.lastError).toBe(
+        notice(
+          `FINAL_STATUS_${mode === "authority" ? "FORBIDDEN" : "DB_SCHEMA"}`
+        )
+      );
+      expect(f.repository.recordSetupError).toHaveBeenCalledTimes(1);
+      await f.service.run("task-1");
+      expect(f.send).not.toHaveBeenCalled();
+      expect(f.scheduler.create).not.toHaveBeenCalled();
+    }
+  );
+  it.each(["write-rejected", "revision-changed"])(
+    "never claims paused when error persistence cannot confirm it: %s",
+    async mode => {
+      const f = fixture();
+      vi.mocked(f.repository.deliveryCounts).mockRejectedValueOnce({
+        errno: 1146,
+        message: privateDetail,
+      });
+      if (mode === "write-rejected")
+        vi.mocked(f.repository.recordSetupError).mockRejectedValueOnce(
+          new Error(privateDetail)
+        );
+      else
+        vi.mocked(f.repository.recordSetupError).mockImplementationOnce(
+          async () => {
+            f.setSettings({ configuredAt: new Date("2026-12-04T09:00:01Z") });
+            return false;
+          }
+        );
+      await expect(
+        f.service.configure(47, true, "decoded")
+      ).rejects.toMatchObject({
+        message: notice("FINAL_STATUS_DB_SCHEMA", false),
+      });
+      expect(f.settings.enabled).toBe(true);
+      expect(f.repository.enableConfiguration).toHaveBeenCalledTimes(1);
+      expect(f.scheduler.update).toHaveBeenCalledTimes(1);
+      expect(f.send).not.toHaveBeenCalled();
+    }
+  );
+  it("cleanup failure never replaces the original stage/classification or permits orphan callbacks", async () => {
+    const f = fixture();
+    f.setSettings({ enabled: false, scheduleCronTaskUid: null });
+    vi.mocked(f.repository.enableConfiguration).mockRejectedValueOnce({
+      cause: { code: "ER_NO_SUCH_TABLE", message: privateDetail },
+    });
+    f.scheduler.remove.mockRejectedValueOnce(
+      new TRPCError({ code: "UNAUTHORIZED", message: privateDetail })
+    );
+    await expect(
+      f.service.configure(47, true, "original decoded/session")
+    ).rejects.toMatchObject({ message: notice("ENABLE_DB_SCHEMA") });
+    expect(f.settings.lastError).toBe(notice("ENABLE_DB_SCHEMA"));
+    expect(f.scheduler.remove).toHaveBeenCalledTimes(1);
+    expect(f.scheduler.remove).toHaveBeenCalledWith(
+      "created-task",
+      "original decoded/session"
+    );
+    expect(f.scheduler.create).toHaveBeenCalledTimes(1);
+    await f.service.run("created-task");
+    await f.service.run("task-1");
+    expect(f.send).not.toHaveBeenCalled();
+    expect(f.loadQueue).not.toHaveBeenCalled();
+  });
+  it("removes a newly created job after final-status failure, without enabling a replacement", async () => {
+    const f = fixture();
+    f.setSettings({ enabled: false, scheduleCronTaskUid: null });
+    vi.mocked(f.repository.deliveryCounts).mockRejectedValueOnce(
+      new Error(privateDetail)
+    );
+    await expect(
+      f.service.configure(47, true, "decoded")
+    ).rejects.toMatchObject({ message: notice("FINAL_STATUS_UNKNOWN") });
+    expect(f.scheduler.remove).toHaveBeenCalledWith("created-task", "decoded");
+    expect(f.settings.enabled).toBe(false);
+    expect(f.scheduler.create).toHaveBeenCalledTimes(1);
+    await f.service.run("created-task");
+    expect(f.send).not.toHaveBeenCalled();
   });
 });
 
@@ -1030,5 +1390,63 @@ describe("production durable repository adapter", () => {
       )
     ).toBe(false);
     expect(f.tx.update).not.toHaveBeenCalled();
+  });
+  it("persists the allowlisted setup diagnostic and pause in one guarded settings update", async () => {
+    const f = database([]);
+    expect(
+      await createPaymentFollowupDigestRepository().recordSetupError(config(), {
+        phase: "UPDATE",
+        classification: "FORBIDDEN",
+      })
+    ).toBe(true);
+    expect(f.written).toEqual([
+      {
+        table: settingsTable,
+        value: {
+          enabled: false,
+          lastError: `${DIGEST_ERRORS.setup} Report code: DIGEST_UPDATE_FORBIDDEN.`,
+        },
+      },
+    ]);
+  });
+  it("retains the existing generic setup notice when no diagnostic is supplied", async () => {
+    const f = database([]);
+    await createPaymentFollowupDigestRepository().recordSetupError(config());
+    expect(f.written[0].value).toEqual({
+      enabled: false,
+      lastError: DIGEST_ERRORS.setup,
+    });
+  });
+  it.each([
+    {
+      phase: "PRIVATE person@example.test https://secret",
+      classification: "FORBIDDEN",
+    },
+    { phase: "CREATE", classification: "PRIVATE SELECT token" },
+  ])(
+    "rejects unallowlisted diagnostic values at the persistence boundary: %j",
+    async failure => {
+      const f = database([]);
+      await createPaymentFollowupDigestRepository().recordSetupError(
+        config(),
+        failure as any
+      );
+      expect(f.written[0].value).toEqual({
+        enabled: false,
+        lastError: DIGEST_ERRORS.setup,
+      });
+    }
+  );
+  it("does not confirm a pause when its guarded error update affects no row", async () => {
+    const f = database([]);
+    f.tx.update.mockReturnValue({
+      set: () => ({ where: async () => [{ affectedRows: 0 }] }),
+    });
+    expect(
+      await createPaymentFollowupDigestRepository().recordSetupError(config(), {
+        phase: "ENABLE",
+        classification: "UNKNOWN",
+      })
+    ).toBe(false);
   });
 });

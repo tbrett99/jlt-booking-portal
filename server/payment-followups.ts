@@ -200,6 +200,12 @@ function normalizeItem(
 
 // Work starts only for current arrears/DD/onboarding. Review-only, mail-only and
 // historical failures do not create virtual cases. Saved cases remain independent.
+function providerIdsEqual(left: SQL, right: SQL): SQL {
+  // Legacy DD and ledger IDs may have different charsets/collations. Normalize
+  // both operands locally, preserving CI/PAD SPACE equality and SQL NULL semantics.
+  // No binary casts, trimming, schema changes or session-wide collation changes.
+  return sql`CONVERT(${left} USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(${right} USING utf8mb4) COLLATE utf8mb4_unicode_ci`;
+}
 async function queueBase(
   today: string,
   defaultOwnerId: number | null
@@ -223,14 +229,14 @@ async function queueBase(
     WHERE ${inbox.status} IN ('pending', 'failed') AND (
       ${inbox.userId} = u.id
       OR EXISTS (SELECT 1 FROM ${obligations} event_payment
-        WHERE event_payment.userId = u.id AND event_payment.paymentId = ${inbox.paymentId})
+        WHERE event_payment.userId = u.id AND ${providerIdsEqual(sql`event_payment.paymentId`, sql`${inbox.paymentId}`)})
       OR EXISTS (SELECT 1 FROM ${gcMandates} event_mandate
-        WHERE event_mandate.userId = u.id AND event_mandate.mandateId = ${inbox.mandateId})
+        WHERE event_mandate.userId = u.id AND ${providerIdsEqual(sql`event_mandate.mandateId`, sql`${inbox.mandateId}`)})
       OR EXISTS (SELECT 1 FROM ${gcSubscriptions} event_subscription
         WHERE (event_subscription.userId = u.id OR EXISTS (
           SELECT 1 FROM ${gcMandates} subscription_mandate
-          WHERE subscription_mandate.userId = u.id AND subscription_mandate.mandateId = event_subscription.mandateId))
-        AND (event_subscription.subscriptionId = ${inbox.subscriptionId} OR event_subscription.mandateId = ${inbox.mandateId}))
+          WHERE subscription_mandate.userId = u.id AND ${providerIdsEqual(sql`subscription_mandate.mandateId`, sql`event_subscription.mandateId`)}))
+        AND (${providerIdsEqual(sql`event_subscription.subscriptionId`, sql`${inbox.subscriptionId}`)} OR ${providerIdsEqual(sql`event_subscription.mandateId`, sql`${inbox.mandateId}`)}))
     ))`;
   const joined = sql`SELECT u.id AS userId, u.name, u.email, i.uniqueAgentId,
     COALESCE(i.outstandingCount, 0) AS outstandingCount, i.outstandingPence,
@@ -285,22 +291,78 @@ function viewFilter(view: PaymentFollowupView, actorId: number): SQL {
       return sql`status <> 'closed'`;
   }
 }
+function queueFailureCategory(error: unknown) {
+  let current = error;
+  for (
+    let depth = 0;
+    current && typeof current === "object" && depth < 6;
+    depth++
+  ) {
+    const candidate = current as {
+      code?: unknown;
+      errno?: unknown;
+      cause?: unknown;
+    };
+    const code = typeof candidate.code === "string" ? candidate.code : "";
+    const errno = typeof candidate.errno === "number" ? candidate.errno : 0;
+    if (
+      [1267, 1270].includes(errno) ||
+      [
+        "ER_CANT_AGGREGATE_2COLLATIONS",
+        "ER_CANT_AGGREGATE_3COLLATIONS",
+      ].includes(code)
+    )
+      return "COLLATION";
+    if (
+      [1146, 1054].includes(errno) ||
+      ["ER_NO_SUCH_TABLE", "ER_BAD_FIELD_ERROR"].includes(code)
+    )
+      return "SCHEMA";
+    if (errno === 1064 || code === "ER_PARSE_ERROR") return "QUERY_SYNTAX";
+    if (
+      [
+        1040, 1042, 1043, 1045, 1129, 1130, 1203, 2002, 2003, 2006, 2013,
+      ].includes(errno) ||
+      [
+        "ECONNREFUSED",
+        "ECONNRESET",
+        "ETIMEDOUT",
+        "ENOTFOUND",
+        "EAI_AGAIN",
+        "EHOSTUNREACH",
+        "ENETUNREACH",
+        "EPIPE",
+        "PROTOCOL_CONNECTION_LOST",
+        "PROTOCOL_SEQUENCE_TIMEOUT",
+        "ER_CON_COUNT_ERROR",
+        "ER_TOO_MANY_USER_CONNECTIONS",
+        "ER_ACCESS_DENIED_ERROR",
+        "ER_HOST_IS_BLOCKED",
+        "ER_HOST_NOT_PRIVILEGED",
+      ].includes(code)
+    )
+      return "CONNECTION";
+    current = candidate.cause;
+  }
+  return "UNKNOWN";
+}
 /** Read only; digest may use this but this helper never grants route authorization. */
 export async function loadPaymentFollowupQueue(
   input: Partial<PaymentFollowupQueueInput>,
   actorId: number
 ): Promise<PaymentFollowupQueueResult> {
   const parsed = paymentFollowupQueueSchema.parse(input);
-  return readOnly(async db => {
-    await assertActiveAdmin(db, actorId);
-    const now = new Date(),
-      { defaultOwnerId } = await ownersFrom(db),
-      health = await healthFrom(db);
-    const base = await queueBase(londonDate(now), defaultOwnerId),
-      scope = scopeFilter(parsed);
-    const [countRow] = await rows<Record<PaymentFollowupView, number>>(
-      db,
-      sql`SELECT
+  try {
+    return await readOnly(async db => {
+      await assertActiveAdmin(db, actorId);
+      const now = new Date(),
+        { defaultOwnerId } = await ownersFrom(db),
+        health = await healthFrom(db);
+      const base = await queueBase(londonDate(now), defaultOwnerId),
+        scope = scopeFilter(parsed);
+      const [countRow] = await rows<Record<PaymentFollowupView, number>>(
+        db,
+        sql`SELECT
       COALESCE(SUM(status <> 'closed'), 0) AS \`all\`,
       COALESCE(SUM(status <> 'closed' AND ownerId = ${actorId}), 0) AS mine,
       COALESCE(SUM(status <> 'closed' AND isDueToday = 1), 0) AS today,
@@ -308,36 +370,48 @@ export async function loadPaymentFollowupQueue(
       COALESCE(SUM(status <> 'closed' AND contactCount = 0), 0) AS never_contacted,
       COALESCE(SUM(status <> 'closed' AND isEscalated = 1), 0) AS escalated,
       COALESCE(SUM(status = 'closed'), 0) AS closed FROM (${base}) followup_counts WHERE ${scope}`
-    );
-    const counts = Object.fromEntries(
-      [
-        "all",
-        "mine",
-        "today",
-        "overdue",
-        "never_contacted",
-        "escalated",
-        "closed",
-      ].map(key => [key, Number(countRow?.[key as PaymentFollowupView] ?? 0)])
-    ) as Record<PaymentFollowupView, number>;
-    const total = counts[parsed.view],
-      totalPages = Math.max(1, Math.ceil(total / parsed.pageSize)),
-      page = Math.min(parsed.page, totalPages);
-    const selected = await rows<RawItem>(
-      db,
-      sql`SELECT * FROM (${base}) followup_rows WHERE ${scope} AND ${viewFilter(parsed.view, actorId)}
+      );
+      const counts = Object.fromEntries(
+        [
+          "all",
+          "mine",
+          "today",
+          "overdue",
+          "never_contacted",
+          "escalated",
+          "closed",
+        ].map(key => [key, Number(countRow?.[key as PaymentFollowupView] ?? 0)])
+      ) as Record<PaymentFollowupView, number>;
+      const total = counts[parsed.view],
+        totalPages = Math.max(1, Math.ceil(total / parsed.pageSize)),
+        page = Math.min(parsed.page, totalPages);
+      const selected = await rows<RawItem>(
+        db,
+        sql`SELECT * FROM (${base}) followup_rows WHERE ${scope} AND ${viewFilter(parsed.view, actorId)}
       ORDER BY isEscalated DESC, isOverdue DESC, isDueToday DESC, contactCount ASC, nextFollowUpDate ASC, userId ASC
       LIMIT ${parsed.pageSize} OFFSET ${(page - 1) * parsed.pageSize}`
-    );
-    return {
-      items: selected.map(row => normalizeItem(row, health, now)),
-      total,
-      totalPages,
-      page,
-      counts,
-      readAt: now,
-    };
-  });
+      );
+      return {
+        items: selected.map(row => normalizeItem(row, health, now)),
+        total,
+        totalPages,
+        page,
+        counts,
+        readAt: now,
+      };
+    });
+  } catch (error) {
+    if (
+      error instanceof TRPCError &&
+      ["FORBIDDEN", "UNAUTHORIZED", "BAD_REQUEST"].includes(error.code)
+    )
+      throw error;
+    // Never interpolate driver messages, SQL, names, provider payloads or IDs.
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: `Payment follow-up queue unavailable (PF_QUEUE_${queueFailureCategory(error)}). No successful refresh has occurred.`,
+    });
+  }
 }
 export async function loadPaymentFollowupDetail(
   userId: number,

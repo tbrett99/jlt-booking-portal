@@ -29,6 +29,8 @@ export const PAYMENT_FOLLOWUP_DIGEST_PORTAL =
 export const DIGEST_ERRORS = {
   setup:
     "Digest setup could not be completed. Reminders remain paused; contact Max Kelly.",
+  setupUnconfirmed:
+    "Digest setup could not be completed. Reminder status could not be confirmed; contact Max Kelly.",
   paused: "Digest authority or settings changed; no email was sent.",
   run: "The digest check could not be completed. Contact Max Kelly.",
   cap: "The digest queue exceeded the safe scan limit; no emails were sent. Contact Max Kelly.",
@@ -39,6 +41,143 @@ export const DIGEST_ERRORS = {
   recipient:
     "The recipient is no longer an eligible active administrator with a valid email; no email was sent.",
 } as const;
+
+const SETUP_PHASES = [
+  "BEGIN_CONFIG",
+  "CREATE",
+  "UPDATE",
+  "PAUSE",
+  "RECHECK",
+  "ENABLE",
+  "FINAL_STATUS",
+] as const;
+const SETUP_CLASSIFICATIONS = [
+  "UNAUTHORIZED",
+  "FORBIDDEN",
+  "NOT_FOUND",
+  "BAD_REQUEST",
+  "CONFLICT",
+  "TOO_MANY_REQUESTS",
+  "PRECONDITION_FAILED",
+  "TIMEOUT",
+  "INTERNAL_SERVER_ERROR",
+  "DB_SCHEMA",
+  "DB_COLLATION",
+  "DB_ACCESS",
+  "DB_CONFLICT",
+  "DB_TIMEOUT",
+  "UNKNOWN",
+] as const;
+type SetupPhase = (typeof SETUP_PHASES)[number];
+type SetupClassification = (typeof SETUP_CLASSIFICATIONS)[number];
+type SetupFailure = { phase: SetupPhase; classification: SetupClassification };
+const DATABASE_SETUP_CLASSIFICATIONS: Readonly<
+  Record<string, SetupClassification>
+> = {
+  ER_NO_SUCH_TABLE: "DB_SCHEMA",
+  1146: "DB_SCHEMA",
+  ER_BAD_FIELD_ERROR: "DB_SCHEMA",
+  1054: "DB_SCHEMA",
+  ER_BAD_DB_ERROR: "DB_SCHEMA",
+  1049: "DB_SCHEMA",
+  ER_CANT_AGGREGATE_2COLLATIONS: "DB_COLLATION",
+  1267: "DB_COLLATION",
+  ER_COLLATION_CHARSET_MISMATCH: "DB_COLLATION",
+  1253: "DB_COLLATION",
+  ER_CANT_AGGREGATE_NCOLLATIONS: "DB_COLLATION",
+  1271: "DB_COLLATION",
+  ER_DBACCESS_DENIED_ERROR: "DB_ACCESS",
+  1044: "DB_ACCESS",
+  ER_ACCESS_DENIED_ERROR: "DB_ACCESS",
+  1045: "DB_ACCESS",
+  ER_TABLEACCESS_DENIED_ERROR: "DB_ACCESS",
+  1142: "DB_ACCESS",
+  ER_COLUMNACCESS_DENIED_ERROR: "DB_ACCESS",
+  1143: "DB_ACCESS",
+  ER_DUP_ENTRY: "DB_CONFLICT",
+  1062: "DB_CONFLICT",
+  ER_LOCK_DEADLOCK: "DB_CONFLICT",
+  1213: "DB_CONFLICT",
+  ER_LOCK_WAIT_TIMEOUT: "DB_TIMEOUT",
+  1205: "DB_TIMEOUT",
+};
+/** Only typed RPC codes and private DB codes are diagnostic authority, never messages/bodies. */
+function classifySetupFailure(
+  error: unknown,
+  phase: SetupPhase
+): SetupClassification {
+  const databasePhase = [
+    "BEGIN_CONFIG",
+    "RECHECK",
+    "ENABLE",
+    "FINAL_STATUS",
+  ].includes(phase);
+  const seen = new Set<object>();
+  let fallback: SetupClassification = "UNKNOWN";
+  try {
+    for (
+      let depth = 0;
+      depth < 5 && error && typeof error === "object";
+      depth++
+    ) {
+      if (seen.has(error)) break;
+      seen.add(error);
+      if (error instanceof TRPCError) {
+        switch (error.code) {
+          case "UNAUTHORIZED":
+            return "UNAUTHORIZED";
+          case "FORBIDDEN":
+            return "FORBIDDEN";
+          case "NOT_FOUND":
+            return "NOT_FOUND";
+          case "BAD_REQUEST":
+            return "BAD_REQUEST";
+          case "CONFLICT":
+            return "CONFLICT";
+          case "TOO_MANY_REQUESTS":
+            return "TOO_MANY_REQUESTS";
+          case "PRECONDITION_FAILED":
+            return "PRECONDITION_FAILED";
+          case "TIMEOUT":
+            return "TIMEOUT";
+          case "INTERNAL_SERVER_ERROR":
+            fallback = "INTERNAL_SERVER_ERROR";
+        }
+      }
+      const privateError = error as {
+        code?: unknown;
+        errno?: unknown;
+        cause?: unknown;
+      };
+      if (databasePhase) {
+        for (const code of [privateError.code, privateError.errno]) {
+          if (
+            (typeof code === "string" || typeof code === "number") &&
+            Object.prototype.hasOwnProperty.call(
+              DATABASE_SETUP_CLASSIFICATIONS,
+              code
+            )
+          )
+            return DATABASE_SETUP_CLASSIFICATIONS[code];
+        }
+      }
+      error = privateError.cause;
+    }
+  } catch {
+    // Malformed/cyclic causes and throwing accessors must not replace the original failure.
+  }
+  return fallback;
+}
+function setupFailureNotice(failure?: SetupFailure, paused = true): string {
+  const notice = paused ? DIGEST_ERRORS.setup : DIGEST_ERRORS.setupUnconfirmed;
+  if (
+    !failure ||
+    !SETUP_PHASES.includes(failure.phase) ||
+    !SETUP_CLASSIFICATIONS.includes(failure.classification)
+  )
+    return notice;
+  return `${notice} Report code: DIGEST_${failure.phase}_${failure.classification}.`;
+}
 
 type Settings = typeof settingsTable.$inferSelect;
 type Delivery = typeof deliveriesTable.$inferSelect;
@@ -83,7 +222,7 @@ export type DigestRepository = {
     error?: string | null,
     success?: boolean
   ): Promise<void>;
-  recordSetupError(config: Settings): Promise<void>;
+  recordSetupError(config: Settings, failure?: SetupFailure): Promise<boolean>;
   deliveryCounts(): Promise<Record<string, number>>;
   claim(
     config: Settings,
@@ -265,19 +404,22 @@ export function createPaymentFollowupDigestService(
     }
     throw new Error(DIGEST_ERRORS.cap);
   }
+  async function readStatus(actor: DigestStaff): Promise<DigestStatus> {
+    const config = await repo.readSettings();
+    return {
+      enabled: config?.enabled ?? false,
+      setupAvailable: deps.setupAvailable(),
+      canConfigure: actor.role === "super_admin",
+      lastRunAt: config?.lastRunAt ?? null,
+      lastSuccessAt: config?.lastSuccessAt ?? null,
+      lastError: config?.lastError ?? null,
+      deliveryCounts: await repo.deliveryCounts(),
+    };
+  }
   async function status(actorId: number): Promise<DigestStatus> {
     const actor = await requireAdmin(actorId);
     try {
-      const config = await repo.readSettings();
-      return {
-        enabled: config?.enabled ?? false,
-        setupAvailable: deps.setupAvailable(),
-        canConfigure: actor.role === "super_admin",
-        lastRunAt: config?.lastRunAt ?? null,
-        lastSuccessAt: config?.lastSuccessAt ?? null,
-        lastError: config?.lastError ?? null,
-        deliveryCounts: await repo.deliveryCounts(),
-      };
+      return await readStatus(actor);
     } catch {
       throw new TRPCError({
         code: "INTERNAL_SERVER_ERROR",
@@ -295,14 +437,18 @@ export function createPaymentFollowupDigestService(
       });
     let config: Settings | undefined;
     let createdUid: string | undefined;
+    let phase: SetupPhase = "BEGIN_CONFIG";
     try {
       const begun = await repo.beginConfiguration(actorId, deps.now()); // Durably paused before any remote change.
       config = begun.current;
       const previousUid = begun.previous.scheduleCronTaskUid;
       if (!enabled) {
-        if (previousUid)
+        if (previousUid) {
+          phase = "PAUSE";
           await deps.scheduler.update(previousUid, { enable: false }, session);
-        return status(actorId);
+        }
+        phase = "FINAL_STATUS";
+        return await readStatus(await requireAdmin(actorId));
       }
       const job = {
         name: "membership-payment-followup-digest",
@@ -313,19 +459,28 @@ export function createPaymentFollowupDigestService(
           "Staff-only counts digest; London weekday morning; application-owned daily dedupe.",
       };
       let uid = previousUid;
-      if (uid)
+      if (uid) {
+        phase = "UPDATE";
         await deps.scheduler.update(uid, { ...job, enable: true }, session);
-      else {
+      } else {
+        phase = "CREATE";
         const created = await deps.scheduler.create(job, session);
         uid = created.taskUid;
         createdUid = uid;
       }
       if (!uid || uid.length > 65) throw new Error("Invalid schedule identity");
+      phase = "RECHECK";
       await requireAdmin(actorId, true);
+      phase = "ENABLE";
       if (!(await repo.enableConfiguration(config, uid)))
         throw new Error("Configuration changed");
-      return status(actorId);
-    } catch {
+      phase = "FINAL_STATUS";
+      return await readStatus(await requireAdmin(actorId));
+    } catch (error) {
+      const failure: SetupFailure = {
+        phase,
+        classification: classifySetupFailure(error, phase),
+      };
       if (createdUid) {
         try {
           await deps.scheduler.remove(createdUid, session);
@@ -333,16 +488,17 @@ export function createPaymentFollowupDigestService(
           /* Orphan callbacks have no matching enabled setting. */
         }
       }
+      let paused = false;
       if (config) {
         try {
-          await repo.recordSetupError(config);
+          paused = await repo.recordSetupError(config, failure);
         } catch {
           /* Never expose raw persistence/provider errors. */
         }
       }
       throw new TRPCError({
         code: "INTERNAL_SERVER_ERROR",
-        message: DIGEST_ERRORS.setup,
+        message: setupFailureNotice(failure, paused),
       });
     }
   }
@@ -620,11 +776,15 @@ export function createPaymentFollowupDigestRepository(): DigestRepository {
             .where(configWhere(config))
         );
       }),
-    recordSetupError: async config => {
-      await (await db())
-        .update(settingsTable)
-        .set({ enabled: false, lastError: DIGEST_ERRORS.setup })
-        .where(configWhere(config));
+    recordSetupError: async (config, failure) => {
+      return changed(
+        await (
+          await db()
+        )
+          .update(settingsTable)
+          .set({ enabled: false, lastError: setupFailureNotice(failure) })
+          .where(configWhere(config))
+      );
     },
     recordRun: async (config, now, error, success) => {
       await (

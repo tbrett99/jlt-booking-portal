@@ -34,6 +34,7 @@ export const systemRouter = router({
       flightRequestsFaremine: 1,
       membershipFailureEmailsIndependent: 1,
       membershipPaymentFollowups: 1,
+      membershipPaymentFollowupCompatibility: 1,
       financialsGoCardlessOnlyVat: 1,
       staffHandbookInternal: 1,
       staffWorkloadReporting: 1,

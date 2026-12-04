@@ -1091,3 +1091,48 @@ describe("server-backed payment follow-up queue", () => {
     expect(button("Next page").disabled).toBe(true);
   });
 });
+
+describe("payment follow-up queue support diagnostics", () => {
+  it.each(["COLLATION", "SCHEMA", "QUERY_SYNTAX", "CONNECTION", "UNKNOWN"])(
+    "shows only the allowlisted %s code, never surrounding server details",
+    async suffix => {
+      mocks.queueResult = {
+        ...mocks.queueResult,
+        isError: true,
+        error: {
+          message: `private SQL token secret@example.test PF_QUEUE_${suffix} internal query`,
+        },
+      };
+      await render(React.createElement(PaymentFollowupsQueue));
+      expect(text()).toContain(`Support code: PF_QUEUE_${suffix}`);
+      expect(text()).toContain("Any displayed results may be out of date");
+      expect(text()).not.toContain("private SQL");
+      expect(text()).not.toContain("secret@example.test");
+      expect(text()).not.toContain("internal query");
+      expect(mocks.transport).not.toHaveBeenCalled();
+    }
+  );
+  it.each([
+    "PF_QUEUE_SECRET",
+    "PF_QUEUE_COLLATION_PRIVATE",
+    "sql://private-host/token",
+  ])("does not display unrecognised error text %s", async message => {
+    mocks.queueResult = {
+      ...mocks.queueResult,
+      isError: true,
+      error: { message },
+    };
+    await render(React.createElement(PaymentFollowupsQueue));
+    expect(text()).not.toContain("Support code:");
+    expect(text()).not.toContain(message);
+  });
+  it("does not show a historical error code after a successful read", async () => {
+    mocks.queueResult = {
+      ...mocks.queueResult,
+      error: { message: "PF_QUEUE_COLLATION" },
+    };
+    await render(React.createElement(PaymentFollowupsQueue));
+    expect(text()).not.toContain("Support code:");
+    expect(text()).toContain("Agent Example");
+  });
+});

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MySqlDialect } from "drizzle-orm/mysql-core";
 import type { SQL } from "drizzle-orm";
+import { TRPCError } from "@trpc/server";
 import type { TrpcContext } from "./_core/context";
 import type { PaymentFollowupSaveInput } from "../shared/payment-followups";
 
@@ -119,9 +120,9 @@ let transactionCount: number;
 type InboxEvent = {
   status: string;
   userId: number | null;
-  paymentId?: string;
-  mandateId?: string;
-  subscriptionId?: string;
+  paymentId?: string | null;
+  mandateId?: string | null;
+  subscriptionId?: string | null;
 };
 let inboxEvents: InboxEvent[];
 let paymentLinks: { userId: number; paymentId: string }[];
@@ -134,6 +135,19 @@ let subscriptionLinks: {
 
 // Fake the scalar SQL result from local fixture identities; SQL shape is also
 // asserted below so changing its relevance predicate cannot silently pass.
+// Fixtures here use ASCII IDs; actual charset/collation behavior is separately
+// exercised by the disposable MySQL probe, not emulated as a Unicode engine.
+function fixtureIdsEqual(
+  left: string | null | undefined,
+  right: string | null | undefined
+) {
+  return (
+    left != null &&
+    right != null &&
+    left.toLowerCase().replace(/ +$/, "") ===
+      right.toLowerCase().replace(/ +$/, "")
+  );
+}
 function withEventEvidence(row: ReturnType<typeof item>) {
   const targetMandates = mandateLinks.filter(
     link => link.userId === row.userId
@@ -141,7 +155,9 @@ function withEventEvidence(row: ReturnType<typeof item>) {
   const relevantSubscriptions = subscriptionLinks.filter(
     link =>
       link.userId === row.userId ||
-      targetMandates.some(mandate => mandate.mandateId === link.mandateId)
+      targetMandates.some(mandate =>
+        fixtureIdsEqual(mandate.mandateId, link.mandateId)
+      )
   );
   const unresolved = inboxEvents.filter(
     event =>
@@ -149,13 +165,16 @@ function withEventEvidence(row: ReturnType<typeof item>) {
       (event.userId === row.userId ||
         paymentLinks.some(
           link =>
-            link.userId === row.userId && link.paymentId === event.paymentId
+            link.userId === row.userId &&
+            fixtureIdsEqual(link.paymentId, event.paymentId)
         ) ||
-        targetMandates.some(link => link.mandateId === event.mandateId) ||
+        targetMandates.some(link =>
+          fixtureIdsEqual(link.mandateId, event.mandateId)
+        ) ||
         relevantSubscriptions.some(
           link =>
-            link.subscriptionId === event.subscriptionId ||
-            link.mandateId === event.mandateId
+            fixtureIdsEqual(link.subscriptionId, event.subscriptionId) ||
+            fixtureIdsEqual(link.mandateId, event.mandateId)
         ))
   ).length;
   return {
@@ -967,19 +986,19 @@ describe("fresh financial closure gate", () => {
         "`membership_payment_inbox`.`userId` = u.id OR EXISTS"
       );
       expect(query.sql).toContain(
-        "FROM `membership_payment_obligations` event_payment WHERE event_payment.userId = u.id AND event_payment.paymentId = `membership_payment_inbox`.`paymentId`"
+        "FROM `membership_payment_obligations` event_payment WHERE event_payment.userId = u.id AND CONVERT(event_payment.paymentId USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(`membership_payment_inbox`.`paymentId` USING utf8mb4) COLLATE utf8mb4_unicode_ci"
       );
       expect(query.sql).toContain(
-        "FROM `gc_mandates` event_mandate WHERE event_mandate.userId = u.id AND event_mandate.mandateId = `membership_payment_inbox`.`mandateId`"
+        "FROM `gc_mandates` event_mandate WHERE event_mandate.userId = u.id AND CONVERT(event_mandate.mandateId USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(`membership_payment_inbox`.`mandateId` USING utf8mb4) COLLATE utf8mb4_unicode_ci"
       );
       expect(query.sql).toContain(
         "FROM `gc_subscriptions` event_subscription WHERE (event_subscription.userId = u.id OR EXISTS"
       );
       expect(query.sql).toContain(
-        "subscription_mandate.userId = u.id AND subscription_mandate.mandateId = event_subscription.mandateId"
+        "subscription_mandate.userId = u.id AND CONVERT(subscription_mandate.mandateId USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(event_subscription.mandateId USING utf8mb4) COLLATE utf8mb4_unicode_ci"
       );
       expect(query.sql).toContain(
-        "event_subscription.subscriptionId = `membership_payment_inbox`.`subscriptionId` OR event_subscription.mandateId = `membership_payment_inbox`.`mandateId`"
+        "CONVERT(event_subscription.subscriptionId USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(`membership_payment_inbox`.`subscriptionId` USING utf8mb4) COLLATE utf8mb4_unicode_ci OR CONVERT(event_subscription.mandateId USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(`membership_payment_inbox`.`mandateId` USING utf8mb4) COLLATE utf8mb4_unicode_ci"
       );
       expect(query.sql).toContain("AS unresolvedEventCount");
       expect(query.sql).not.toContain(
@@ -987,6 +1006,84 @@ describe("fresh financial closure gate", () => {
       );
     }
   });
+  it("normalizes exactly the five new cross-table ID predicates in counts, list, detail and transactional close", async () => {
+    selected = [current!];
+    await caller().followupQueue({});
+    await caller().followupDetail({ userId: 42 });
+    await caller().saveFollowup(closeInput());
+    const financialQueries = queries.filter(query =>
+      /\) followup_(counts|rows|detail|current) WHERE/.test(query.sql)
+    );
+    expect(financialQueries).toHaveLength(4);
+    for (const query of financialQueries) {
+      const evidence = query.sql.slice(
+        query.sql.indexOf("(SELECT COUNT(*) FROM `membership_payment_inbox`"),
+        query.sql.indexOf("AS unresolvedEventCount")
+      );
+      expect(evidence.match(/CONVERT\(/g)).toHaveLength(10);
+      expect(evidence.match(/COLLATE utf8mb4_unicode_ci/g)).toHaveLength(10);
+      expect(evidence).not.toMatch(/BINARY|LOWER|TRIM|COALESCE|<=>/);
+      // The legacy issueBase comparison is deliberately not part of this repair.
+      expect(query.sql).toContain(
+        "latest_s.mandateId = `gc_mandates`.`mandateId`"
+      );
+    }
+  });
+  it.each([
+    { paymentId: "pm42   " },
+    { mandateId: "md42   " },
+    { subscriptionId: "sb42   " },
+    { subscriptionId: "sb-owned-via-mandate   ", viaMandate: true },
+    { mandateId: "md-subscription-only   ", viaSubscription: true },
+  ])(
+    "keeps CI/trailing-space target links fail-closed %j",
+    async ({ viaMandate, viaSubscription, ...ids }) => {
+      if (viaMandate)
+        subscriptionLinks.push({
+          userId: null,
+          mandateId: "md42   ",
+          subscriptionId: "SB-owned-via-mandate",
+        });
+      if (viaSubscription)
+        subscriptionLinks.push({
+          userId: 42,
+          mandateId: "MD-subscription-only",
+          subscriptionId: "SB-extra",
+        });
+      inboxEvents = [{ status: "pending", userId: 99, ...ids }];
+      selected = [current!];
+      expect((await caller().followupQueue({})).items[0].canClose).toBe(false);
+      expect(
+        (await caller().followupDetail({ userId: 42 })).item.canClose
+      ).toBe(false);
+      await expect(caller().saveFollowup(closeInput())).rejects.toMatchObject({
+        code: "PRECONDITION_FAILED",
+      });
+      expect(writeQueries()).toEqual([]);
+    }
+  );
+  it.each([
+    { paymentId: null, mandateId: null, subscriptionId: null },
+    {
+      paymentId: "PM42-wrong",
+      mandateId: "MD42-wrong",
+      subscriptionId: "SB42-wrong",
+    },
+    { paymentId: " PM42", mandateId: " MD42", subscriptionId: " SB42" },
+  ])(
+    "does not invent target links for null, wrong or leading-space IDs %j",
+    async ids => {
+      inboxEvents = [{ status: "pending", userId: null, ...ids }];
+      selected = [current!];
+      expect((await caller().followupQueue({})).items[0].canClose).toBe(true);
+      expect(
+        (await caller().followupDetail({ userId: 42 })).item.canClose
+      ).toBe(true);
+      await expect(caller().saveFollowup(closeInput())).resolves.toMatchObject({
+        version: 1,
+      });
+    }
+  );
   it("rechecks target-linked events inside the transaction after a clear detail read", async () => {
     expect((await caller().followupDetail({ userId: 42 })).item.canClose).toBe(
       true
@@ -1071,5 +1168,128 @@ describe("fresh financial closure gate", () => {
       code: "PRECONDITION_FAILED",
     });
     expect(writeQueries()).toEqual([]);
+  });
+});
+
+describe("queue-only safe failure diagnostics", () => {
+  it.each([
+    [{ errno: 1267 }, "COLLATION"],
+    [{ errno: 1270 }, "COLLATION"],
+    [{ code: "ER_CANT_AGGREGATE_2COLLATIONS" }, "COLLATION"],
+    [{ code: "ER_CANT_AGGREGATE_3COLLATIONS" }, "COLLATION"],
+    [{ errno: 1146 }, "SCHEMA"],
+    [{ errno: 1054 }, "SCHEMA"],
+    [{ code: "ER_NO_SUCH_TABLE" }, "SCHEMA"],
+    [{ code: "ER_BAD_FIELD_ERROR" }, "SCHEMA"],
+    [{ errno: 1064 }, "QUERY_SYNTAX"],
+    [{ code: "ER_PARSE_ERROR" }, "QUERY_SYNTAX"],
+    [{ code: "ECONNREFUSED" }, "CONNECTION"],
+    [{ code: "ETIMEDOUT" }, "CONNECTION"],
+    [{ code: "PROTOCOL_CONNECTION_LOST" }, "CONNECTION"],
+    [{ code: "PROTOCOL_SEQUENCE_TIMEOUT" }, "CONNECTION"],
+    [{ errno: 2003 }, "CONNECTION"],
+    [{ errno: 2013 }, "CONNECTION"],
+    [{ code: "ER_ACCESS_DENIED_ERROR" }, "CONNECTION"],
+    [{ code: "provider-token-sensitive" }, "UNKNOWN"],
+    [
+      { message: "ER_NO_SUCH_TABLE 1146 ETIMEDOUT", name: "ER_PARSE_ERROR" },
+      "UNKNOWN",
+    ],
+    [null, "UNKNOWN"],
+  ] as const)(
+    "maps only allowlisted database fields %j to %s",
+    async (driver, category) => {
+      const sensitive =
+        "SELECT secret FROM provider_payload token=private PM-sensitive";
+      mocks.execute.mockRejectedValueOnce({
+        message: sensitive,
+        cause: driver,
+        body: sensitive,
+      });
+      let caught: unknown;
+      try {
+        await loadPaymentFollowupQueue({}, 7);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(TRPCError);
+      expect(caught).toMatchObject({
+        code: "INTERNAL_SERVER_ERROR",
+        message: `Payment follow-up queue unavailable (PF_QUEUE_${category}). No successful refresh has occurred.`,
+      });
+      expect((caught as TRPCError).cause).toBeUndefined();
+      expect(JSON.stringify(caught)).not.toContain(sensitive);
+      expect(writeQueries()).toEqual([]);
+    }
+  );
+  it("classifies a database cause at the last allowed depth", async () => {
+    let error: unknown = { errno: 1267 };
+    // readOnly adds one more TRPCError wrapper, for six inspected objects total.
+    for (let depth = 0; depth < 4; depth++) error = { cause: error };
+    mocks.execute.mockRejectedValueOnce(error);
+    await expect(loadPaymentFollowupQueue({}, 7)).rejects.toMatchObject({
+      message: expect.stringContaining("PF_QUEUE_COLLATION"),
+    });
+  });
+  it("does not walk beyond six causes or loop on cyclic errors", async () => {
+    let error: unknown = { errno: 1267 };
+    for (let depth = 0; depth < 5; depth++) error = { cause: error };
+    mocks.execute.mockRejectedValueOnce(error);
+    await expect(loadPaymentFollowupQueue({}, 7)).rejects.toMatchObject({
+      message: expect.stringContaining("PF_QUEUE_UNKNOWN"),
+    });
+    const cyclic: { cause?: unknown } = {};
+    cyclic.cause = cyclic;
+    mocks.execute.mockRejectedValueOnce(cyclic);
+    await expect(loadPaymentFollowupQueue({}, 7)).rejects.toMatchObject({
+      message: expect.stringContaining("PF_QUEUE_UNKNOWN"),
+    });
+  });
+  it.each(["FORBIDDEN", "UNAUTHORIZED", "BAD_REQUEST"] as const)(
+    "preserves actual %s errors",
+    async code => {
+      const error = new TRPCError({
+        code,
+        message: "Unchanged authorization or validation failure",
+      });
+      mocks.execute.mockRejectedValueOnce(error);
+      await expect(loadPaymentFollowupQueue({}, 7)).rejects.toBe(error);
+    }
+  );
+  it("preserves input validation before accessing the database", async () => {
+    await expect(
+      loadPaymentFollowupQueue({ pageSize: 101 }, 7)
+    ).rejects.toMatchObject({ name: "ZodError" });
+    expect(mocks.getDb).not.toHaveBeenCalled();
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
+  it("maps count or selected-row SQL failures, not just initial connection failures", async () => {
+    const implementation = mocks.execute.getMockImplementation()!;
+    for (const stage of [
+      "SELECT COALESCE(SUM(status",
+      ") followup_rows WHERE",
+    ]) {
+      mocks.execute.mockImplementation(async (query: SQL) => {
+        if (dialect.sqlToQuery(query).sql.replace(/\s+/g, " ").includes(stage))
+          throw { errno: 1267, sqlMessage: "sensitive SQL" };
+        return implementation(query);
+      });
+      await expect(loadPaymentFollowupQueue({}, 7)).rejects.toMatchObject({
+        message: expect.stringContaining("PF_QUEUE_COLLATION"),
+      });
+    }
+  });
+  it("leaves detail errors under the existing generic read boundary", async () => {
+    mocks.execute.mockRejectedValueOnce({
+      errno: 1267,
+      sqlMessage: "sensitive SQL",
+    });
+    await expect(caller().followupDetail({ userId: 42 })).rejects.toMatchObject(
+      {
+        code: "INTERNAL_SERVER_ERROR",
+        message:
+          "Unable to read membership payment issues. No successful refresh has occurred; check provider/schema health.",
+      }
+    );
   });
 });

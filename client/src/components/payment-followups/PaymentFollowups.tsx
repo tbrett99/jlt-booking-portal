@@ -133,6 +133,9 @@ function StaffPaymentFollowupsQueue({ actorKey }: { actorKey: string }) {
       ? query.data
       : undefined;
   const pages = Math.max(1, data?.totalPages ?? 1);
+  const supportCode = query.error?.message?.match(
+    /\bPF_QUEUE_(?:COLLATION|SCHEMA|QUERY_SYNTAX|CONNECTION|UNKNOWN)\b/
+  )?.[0];
   return (
     <section aria-label="Payment follow-up queue" className="space-y-4">
       <div>
@@ -227,6 +230,11 @@ function StaffPaymentFollowupsQueue({ actorKey }: { actorKey: string }) {
         <p role="alert" className="rounded-md border border-destructive p-3">
           The follow-up queue could not refresh. Any displayed results may be
           out of date. Try Refresh queue.
+          {supportCode && (
+            <span className="mt-1 block font-medium">
+              Support code: {supportCode}
+            </span>
+          )}
         </p>
       )}
       {!query.isLoading && !query.isError && !data && (
