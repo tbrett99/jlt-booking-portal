@@ -326,3 +326,72 @@ describe("digest controls", () => {
     expect(mocks.mutate).not.toHaveBeenCalled();
   });
 });
+
+describe("Railway reminder worker status", () => {
+  it("shows the separate-service setup requirement without provisioning", () => {
+    mocks.query.data.executionMode = "railway_worker";
+    mocks.query.data.setupAvailable = false;
+    render();
+    expect(container.textContent).toContain("Railway worker setup is required");
+    expect(container.textContent).toContain("both services");
+    expect(container.querySelector("button")?.disabled).toBe(true);
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+  it("distinguishes saved enablement from the first observed worker check", () => {
+    mocks.query.data.executionMode = "railway_worker";
+    mocks.query.data.enabled = true;
+    render();
+    expect(container.textContent).toContain(
+      "waiting for the first Railway worker check"
+    );
+    expect(container.textContent).toContain("You can close this page");
+    expect(container.textContent).not.toContain("emails delivered");
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+  it("keeps an observed check distinct from provider acceptance and delivery", () => {
+    mocks.query.data.executionMode = "railway_worker";
+    mocks.query.data.enabled = true;
+    mocks.query.data.lastRunAt = new Date("2026-12-04T09:00:00Z");
+    render();
+    expect(container.textContent).toContain(
+      "Runs through the separate Railway reminder worker"
+    );
+    expect(container.textContent).toContain(
+      "A saved setting alone does not confirm execution or email delivery"
+    );
+    expect(container.textContent).not.toContain("waiting for the first");
+    expect(container.textContent).toContain(
+      "provider acceptance is not delivery"
+    );
+  });
+  it("does not label an unknown or absent execution mode as a Railway worker", () => {
+    mocks.query.data.executionMode = "untrusted-mode";
+    render();
+    expect(container.textContent).not.toContain("Railway worker setup");
+    expect(container.textContent).not.toContain(
+      "waiting for the first Railway"
+    );
+    expect(container.textContent).not.toContain(
+      "Runs through the separate Railway"
+    );
+  });
+  it("successful enable confirms permission only, not a completed run or send", async () => {
+    render();
+    await act(async () => mocks.options.onSuccess({ enabled: true }));
+    expect(container.textContent).toContain("enabled in Portal");
+    expect(container.textContent).toContain(
+      "must run before a check or email can be confirmed"
+    );
+    expect(container.textContent).not.toContain("emails delivered");
+    expect(mocks.refetch).toHaveBeenCalledTimes(1);
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+  it("still permits explicit pause when Railway setup is disabled", () => {
+    mocks.query.data.executionMode = "railway_worker";
+    mocks.query.data.setupAvailable = false;
+    mocks.query.data.enabled = true;
+    render();
+    click("Pause staff reminders");
+    expect(mocks.mutate).toHaveBeenCalledWith({ enabled: false });
+  });
+});

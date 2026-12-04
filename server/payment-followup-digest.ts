@@ -22,7 +22,10 @@ import {
   type HeartbeatJob,
   type HeartbeatJobUpdate,
 } from "./_core/heartbeat";
-import { ENV } from "./_core/env";
+import {
+  PAYMENT_FOLLOWUP_DIGEST_WORKER_UID,
+  paymentFollowupDigestWorkerReady,
+} from "./payment-followup-digest-worker-policy";
 
 /** Global staff digest: project-owned (§4a), never a Portal password JWT.
  * Every operation selects the server project credential with no end-user session
@@ -216,6 +219,7 @@ type Claim = { id: number; token: string; email: string };
 export type DigestStatus = {
   enabled: boolean;
   setupAvailable: boolean;
+  executionMode?: "railway_worker";
   canConfigure: boolean;
   lastRunAt: Date | null;
   lastSuccessAt: Date | null;
@@ -275,6 +279,9 @@ export type PaymentFollowupDigestDependencies = {
   setupAvailable(): boolean;
   now(): Date;
   token(): string;
+  executionMode?: "railway_worker";
+  /** Cooperative stop only: never abort an in-flight provider request. */
+  canRun?: () => boolean;
 };
 const activeAdmin = (person: DigestStaff | null): person is DigestStaff =>
   !!person &&
@@ -367,6 +374,21 @@ export function createPaymentFollowupDigestService(
   deps: PaymentFollowupDigestDependencies
 ) {
   const repo = deps.repository;
+  const native = deps.executionMode === "railway_worker";
+  let stopped = false;
+  function canRun(): boolean {
+    if (stopped) return false;
+    try {
+      if (deps.canRun && !deps.canRun()) stopped = true;
+      return !stopped && (!native || deps.setupAvailable());
+    } catch {
+      stopped = true;
+      return false;
+    }
+  }
+  function requireRunning() {
+    if (!canRun()) throw new Error(DIGEST_ERRORS.paused);
+  }
   async function requireAdmin(actorId: number, superOnly = false) {
     const actor = await repo.staff(actorId);
     if (!activeAdmin(actor) || (superOnly && actor.role !== "super_admin"))
@@ -377,6 +399,8 @@ export function createPaymentFollowupDigestService(
     return actor;
   }
   async function current(config: Settings, uid: string) {
+    if (!canRun() || (native && uid !== PAYMENT_FOLLOWUP_DIGEST_WORKER_UID))
+      return false;
     const fresh = await repo.readSettings();
     if (
       !fresh?.enabled ||
@@ -387,16 +411,18 @@ export function createPaymentFollowupDigestService(
     )
       return false;
     const actor = await repo.staff(fresh.configuredById);
-    return activeAdmin(actor) && actor.role === "super_admin";
+    return canRun() && activeAdmin(actor) && actor.role === "super_admin";
   }
   async function scan(actorId: number) {
     const byId = new Map<number, PaymentFollowupItem>();
     let expectedTotal: number | undefined;
     for (let page = 1; page <= 100; page++) {
+      requireRunning();
       const result = await deps.loadQueue(
         { view: "all", search: "", page, pageSize: 100 },
         actorId
       );
+      requireRunning();
       if (result.total > 10_000 || result.totalPages > 100)
         throw new Error(DIGEST_ERRORS.cap);
       if (
@@ -416,12 +442,16 @@ export function createPaymentFollowupDigestService(
   }
   async function readStatus(actor: DigestStaff): Promise<DigestStatus> {
     const config = await repo.readSettings();
+    const bound =
+      !native ||
+      config?.scheduleCronTaskUid === PAYMENT_FOLLOWUP_DIGEST_WORKER_UID;
     return {
-      enabled: config?.enabled ?? false,
+      enabled: bound && (config?.enabled ?? false),
       setupAvailable: deps.setupAvailable(),
+      ...(native ? { executionMode: "railway_worker" as const } : {}),
       canConfigure: actor.role === "super_admin",
-      lastRunAt: config?.lastRunAt ?? null,
-      lastSuccessAt: config?.lastSuccessAt ?? null,
+      lastRunAt: bound ? (config?.lastRunAt ?? null) : null,
+      lastSuccessAt: bound ? (config?.lastSuccessAt ?? null) : null,
       lastError: config?.lastError ?? null,
       deliveryCounts: await repo.deliveryCounts(),
     };
@@ -453,7 +483,7 @@ export function createPaymentFollowupDigestService(
       config = begun.current;
       const previousUid = begun.previous.scheduleCronTaskUid;
       if (!enabled) {
-        if (previousUid) {
+        if (!native && previousUid) {
           phase = "PAUSE";
           await deps.scheduler.update(previousUid, { enable: false });
         }
@@ -468,11 +498,11 @@ export function createPaymentFollowupDigestService(
         description:
           "Staff-only counts digest; London weekday morning; application-owned daily dedupe.",
       };
-      let uid = previousUid;
-      if (uid) {
+      let uid = native ? PAYMENT_FOLLOWUP_DIGEST_WORKER_UID : previousUid;
+      if (!native && uid) {
         phase = "UPDATE";
         await deps.scheduler.update(uid, { ...job, enable: true });
-      } else {
+      } else if (!native) {
         phase = "CREATE";
         const created = await deps.scheduler.create(job);
         uid = created.taskUid;
@@ -481,6 +511,8 @@ export function createPaymentFollowupDigestService(
       if (!uid || uid.length > 65) throw new Error("Invalid schedule identity");
       phase = "RECHECK";
       await requireAdmin(actorId, true);
+      if (native && !deps.setupAvailable())
+        throw new Error("Worker readiness changed");
       phase = "ENABLE";
       if (!(await repo.enableConfiguration(config, uid)))
         throw new Error("Configuration changed");
@@ -518,6 +550,9 @@ export function createPaymentFollowupDigestService(
     let skipped = 0;
     let failure: string | null = null;
     try {
+      // A legacy callback is never native execution authority, even before explicit migration.
+      if ((native && uid !== PAYMENT_FOLLOWUP_DIGEST_WORKER_UID) || !canRun())
+        return { ok: true, skipped: "paused_or_unrecognised_schedule" };
       config = await repo.readSettings();
       if (!config || !(await current(config, uid)))
         return { ok: true, skipped: "paused_or_unrecognised_schedule" };
@@ -555,6 +590,7 @@ export function createPaymentFollowupDigestService(
           skipped++;
           continue;
         }
+        requireRunning(); // Recipient and queue reads above may have yielded to a stop signal.
         const claim = await repo.claim(
           config,
           window.date,
@@ -565,6 +601,12 @@ export function createPaymentFollowupDigestService(
         if (!claim) {
           skipped++;
           continue;
+        }
+        if (!canRun()) {
+          await repo.finish(claim, "skipped", deps.now(), DIGEST_ERRORS.paused);
+          failure = DIGEST_ERRORS.paused;
+          skipped++;
+          break;
         }
         const finalPlan = buildPaymentFollowupDigestPlans(
           await scan(config.configuredById!),
@@ -584,7 +626,8 @@ export function createPaymentFollowupDigestService(
             claim,
             recipient.id,
             checkTime
-          ))
+          )) ||
+          !canRun()
         ) {
           await repo.finish(claim, "skipped", deps.now(), DIGEST_ERRORS.paused);
           failure = DIGEST_ERRORS.paused;
@@ -597,17 +640,27 @@ export function createPaymentFollowupDigestService(
           failure = DIGEST_ERRORS.failed;
           continue;
         }
+        // Last synchronous check AFTER every asynchronous authority/claim guard.
+        if (!canRun()) {
+          await repo.finish(claim, "skipped", deps.now(), DIGEST_ERRORS.paused);
+          failure = DIGEST_ERRORS.paused;
+          skipped++;
+          break;
+        }
         // Guard committed claim immediately before external effect. No userId: staff mail must not be routed through agent correspondence.
         let result: EmailSendResult | undefined;
         try {
-          result = await deps.sendEmail({
-            toEmail: claim.email,
-            toName: "JLT administrator",
-            subject: `Payment follow-up summary — ${window.date}`,
-            html: paymentFollowupDigestHtml(finalPlan.counts),
-            triggerKey: "payment_followup_digest",
-            idempotencyKey: `payment-followup-${window.date}-${recipient.id}-summary`,
-          });
+          result = await deps.sendEmail(
+            {
+              toEmail: claim.email,
+              toName: "JLT administrator",
+              subject: `Payment follow-up summary — ${window.date}`,
+              html: paymentFollowupDigestHtml(finalPlan.counts),
+              triggerKey: "payment_followup_digest",
+              idempotencyKey: `payment-followup-${window.date}-${recipient.id}-summary`,
+            },
+            canRun
+          );
         } catch {
           /* Rejected transport may already have been accepted. Never retry. */
         }
@@ -640,7 +693,9 @@ export function createPaymentFollowupDigestService(
       const message =
         error instanceof Error && error.message === DIGEST_ERRORS.cap
           ? DIGEST_ERRORS.cap
-          : DIGEST_ERRORS.run;
+          : error instanceof Error && error.message === DIGEST_ERRORS.paused
+            ? DIGEST_ERRORS.paused
+            : DIGEST_ERRORS.run;
       if (config) {
         try {
           await repo.recordRun(config, deps.now(), message);
@@ -782,7 +837,15 @@ export function createPaymentFollowupDigestRepository(): DigestRepository {
         return changed(
           await tx
             .update(settingsTable)
-            .set({ enabled: true, scheduleCronTaskUid: uid, lastError: null })
+            .set({
+              enabled: true,
+              scheduleCronTaskUid: uid,
+              lastError: null,
+              ...(uid === PAYMENT_FOLLOWUP_DIGEST_WORKER_UID &&
+              fresh.scheduleCronTaskUid !== uid
+                ? { lastRunAt: null, lastSuccessAt: null }
+                : {}),
+            })
             .where(configWhere(config))
         );
       }),
@@ -951,19 +1014,27 @@ export function createPaymentFollowupDigestRepository(): DigestRepository {
 }
 
 // Contract exports confirmed in payment-followups.ts. Lazy wiring avoids procedure import cycles.
-export const paymentFollowupDigestService = createPaymentFollowupDigestService({
-  repository: createPaymentFollowupDigestRepository(),
-  loadQueue: async (input, actorId) =>
-    (await import("./payment-followups")).loadPaymentFollowupQueue(
-      input,
-      actorId
-    ),
-  loadOwners: async () =>
-    (await import("./payment-followups")).loadPaymentFollowupOwners(),
-  sendEmail: sendDirectEmail,
-  notificationsPaused: areNotificationsPaused,
-  scheduler: paymentFollowupDigestScheduler,
-  setupAvailable: () => !!ENV.forgeApiUrl && !!ENV.forgeApiKey,
-  now: () => new Date(),
-  token: randomUUID,
-});
+export function createPaymentFollowupDigestRuntime(
+  options: { canRun?: () => boolean } = {}
+) {
+  return createPaymentFollowupDigestService({
+    repository: createPaymentFollowupDigestRepository(),
+    loadQueue: async (input, actorId) =>
+      (await import("./payment-followups")).loadPaymentFollowupQueue(
+        input,
+        actorId
+      ),
+    loadOwners: async () =>
+      (await import("./payment-followups")).loadPaymentFollowupOwners(),
+    sendEmail: sendDirectEmail,
+    notificationsPaused: areNotificationsPaused,
+    scheduler: paymentFollowupDigestScheduler, // Legacy adapter is never invoked in native mode.
+    setupAvailable: paymentFollowupDigestWorkerReady,
+    executionMode: "railway_worker",
+    canRun: options.canRun,
+    now: () => new Date(),
+    token: randomUUID,
+  });
+}
+export const paymentFollowupDigestService =
+  createPaymentFollowupDigestRuntime();

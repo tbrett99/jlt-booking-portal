@@ -45,7 +45,7 @@ export function PaymentFollowupDigestControls() {
       if (!mounted.current) return;
       setNotice(
         result.enabled
-          ? "Daily staff reminders enabled. The next scheduled London weekday check will select current work."
+          ? "Staff reminders enabled in Portal. The Railway worker must run before a check or email can be confirmed."
           : "Staff reminders paused. Later scheduled checks cannot send while paused."
       );
       await status.refetch();
@@ -77,6 +77,8 @@ export function PaymentFollowupDigestControls() {
   });
   const raw = status.data;
   const data = isValidStatus(raw) ? raw : undefined;
+  const railwayWorker =
+    data && "executionMode" in data && data.executionMode === "railway_worker";
   const actionDisabled =
     configure.isPending ||
     status.isLoading ||
@@ -136,6 +138,15 @@ export function PaymentFollowupDigestControls() {
         financial changes. At most one summary per recipient each day; provider
         acceptance is not delivery.
       </p>
+      {railwayWorker && (
+        <p className="text-xs text-muted-foreground">
+          {!data.setupAvailable
+            ? "Railway worker setup is required. Configure the separate reminder service and enable its worker setting on both services."
+            : data.enabled && !data.lastRunAt
+              ? "Enabled in Portal; waiting for the first Railway worker check. You can close this page."
+              : "Runs through the separate Railway reminder worker. A saved setting alone does not confirm execution or email delivery."}
+        </p>
+      )}
       {data && (
         <dl className="text-xs grid sm:grid-cols-2 gap-1">
           <div>

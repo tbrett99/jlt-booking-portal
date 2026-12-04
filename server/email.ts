@@ -291,7 +291,7 @@ export async function sendDirectEmail(params: {
   auditUserId?: number;
   /** Server-only outbox payload has already been rendered and frozen. */
   preRenderedHtml?: boolean;
-}): Promise<EmailSendResult> {
+}, canLaunch?: () => boolean): Promise<EmailSendResult> {
   const archived = await archivedRecipientFailure(params.userId);
   if (archived) return archived;
   const recipient = params.userId
@@ -321,6 +321,17 @@ export async function sendDirectEmail(params: {
 
   try {
     const resend = getResend();
+    // Server-only synchronous launch permission, after every asynchronous read.
+    // A stop must not expose guard errors or cancel a request already in flight.
+    if (canLaunch) {
+      let allowed = false;
+      try {
+        allowed = canLaunch() === true;
+      } catch {
+        // Guard exceptions fail closed without logging private error details.
+      }
+      if (!allowed) return { success: false, error: "Email launch is no longer permitted" };
+    }
     const response = await resend.emails.send({
       from: FROM_AGENT,
       replyTo: REPLY_TO_AGENT,
