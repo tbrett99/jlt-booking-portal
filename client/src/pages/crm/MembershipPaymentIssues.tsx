@@ -3,6 +3,8 @@ import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { toast } from "sonner";
+import { PaymentFollowupsQueue } from "@/components/payment-followups/PaymentFollowups";
+import { PaymentFollowupDigestControls } from "@/components/payment-followups/PaymentFollowupDigestControls";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -1713,6 +1715,9 @@ export default function MembershipPaymentIssues() {
           ))}
         </div>
       )}
+
+      <PaymentFollowupsQueue />
+      <PaymentFollowupDigestControls />
 
       <Card>
         <CardHeader className="pb-3">

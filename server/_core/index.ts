@@ -11,6 +11,7 @@ import { registerAcademyDocumentDownloadRoutes } from "../academy-document-downl
 import { registerBookingDocumentDownloadRoutes } from "../booking-document-download-routes";
 import { registerStaffHandbookDownloadRoutes } from "../staff-handbook-download-routes";
 import { registerMembershipPaymentRoutes } from "../membership-payment-routes";
+import { registerPaymentFollowupDigestRoutes } from "../payment-followup-digest-routes";
 import { handleStaffCallsWebhook } from "../staff-calls-service";
 import { registerStaffCallsSyncRoute } from "../staff-calls-sync-route";
 import { registerManagementHqSyncRoute } from "../management-hq-sync-route";
@@ -263,6 +264,7 @@ async function startServer() {
   // through a role- and ownership-checked download route.
   registerAcademyDocumentDownloadRoutes(app);
   registerMembershipPaymentRoutes(app);
+  registerPaymentFollowupDigestRoutes(app);
   registerStaffCallsSyncRoute(app);
   // OAuth callback under /api/oauth/callback
   registerOAuthRoutes(app);

@@ -36,6 +36,7 @@ import { AgentMergeDialog } from "@/components/AgentMergeDialog";
 import { AgentMergeHistory } from "@/components/AgentMergeHistory";
 import { CrmSupplierAccess } from "@/components/CrmSupplierAccess";
 import StaffCallCrmHistory from "@/components/StaffCallCrmHistory";
+import { PaymentFollowupPanel } from "@/components/payment-followups/PaymentFollowups";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   CRM_MEMBERSHIP_OPTIONS, CRM_STATUS_OPTIONS, currentCrmMembership, currentCrmStatus,
@@ -888,6 +889,7 @@ export function AgentCrmSheet({ agent, open, onClose, onRefresh, onMerged, initi
               {activeSection === "membership-payments" && (
                 <RecordDetailGroup title="Membership & payments" description="Direct Debit authority, recurring instruction, payment history and reimbursement bank details." defaultValue={["direct-debit"]}>
                   <RecordDetailPanel value="direct-debit" label="Direct Debit & payment history" description="Mandate, subscription, provider event history and explicit live collection schedule."><DirectDebitTab userId={agent.id} mandate={null} paymentExempt={crmData?.paymentExempt ?? false} paymentExemptReason={crmData?.paymentExemptReason ?? null} /></RecordDetailPanel>
+                  {isAdmin && <RecordDetailPanel value="payment-followups" label="Payment chasing & follow-ups" description="Private staff contact notes, ownership and the next action. Logging contact never sends an agent a message."><PaymentFollowupPanel key={agent.id} userId={agent.id} /></RecordDetailPanel>}
                   <RecordDetailPanel value="bank" label="Commission & reimbursement bank details" description="Separate from the bank account used for Direct Debit."><BankDetailsTab userId={agent.id} profile={profile} onRefresh={refresh} /></RecordDetailPanel>
                   <RecordDetailPanel value="fnf" label="Friends & Family vouchers" description="F&F allocation and redemption administration."><FnfVoucherAdminTab userId={agent.id} agentName={agent.name ?? ""} /></RecordDetailPanel>
                 </RecordDetailGroup>

@@ -5,6 +5,8 @@ import { adminProcedure, router } from "./_core/trpc";
 import { getDb } from "./db";
 import { getArchivedAgentMergeIds } from "./agent-merge-identity";
 import { membershipPaymentControlProcedures } from "./membership-payment-control-procedures";
+import { paymentFollowupProcedures } from "./payment-followups-procedures";
+import { paymentFollowupDigestProcedures } from "./payment-followup-digest-procedures";
 import {
   MEMBERSHIP_FAILURE_NOTIFICATIONS_KEY,
   parseMembershipFailureNotificationControl,
@@ -104,7 +106,7 @@ function schemaMissing(error: unknown): boolean {
   return false;
 }
 
-async function readOnly<T>(work: (db: Db) => Promise<T>): Promise<T> {
+export async function readOnly<T>(work: (db: Db) => Promise<T>): Promise<T> {
   try {
     if (![accounts, obligations, fees, outbox, control].every(Boolean)) {
       throw new TRPCError({
@@ -146,7 +148,7 @@ async function readOnly<T>(work: (db: Db) => Promise<T>): Promise<T> {
 // One row per agent: user/profile/account are unique, and current DD records are
 // selected by latest createdAt then id; audit refreshes cannot promote an old mandate. Fee/mail scalar aggregates cannot fan out.
 // Historical failed events never determine today's arrears or resolved state.
-async function issueBase(): Promise<SQL> {
+export async function issueBase(): Promise<SQL> {
   const archivedIds = await getArchivedAgentMergeIds();
   const visibleIdentity = archivedIds.length ? sql`${users.id} NOT IN (${sql.join(archivedIds.map(id => sql`${id}`), sql`, `)})` : sql`1 = 1`;
   // CRM membership is authoritative; disabled Portal access does not remove a
@@ -275,6 +277,8 @@ export function normalizePaymentIssue(row: IssueRow) {
 
 export const membershipPaymentsRouter = router({
   ...membershipPaymentControlProcedures,
+  ...paymentFollowupProcedures,
+  ...paymentFollowupDigestProcedures,
   listIssues: adminProcedure.input(listInput).query(({ input }) =>
     readOnly(async db => {
       const where = sql`${issueFilter(input.filter)} AND ${searchFilter(input.search)}`;

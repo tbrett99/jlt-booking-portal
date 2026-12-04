@@ -3423,3 +3423,65 @@ export const staffHolidayNotifications = /* @__PURE__ */ mysqlTable("staff_holid
   updatedAt: timestamp("updatedAt", { fsp: 3 }).default(sql`CURRENT_TIMESTAMP(3)`).notNull(),
 }, t => [uniqueIndex("staff_holiday_notification_uq").on(t.requestId, t.version, t.kind), index("staff_holiday_notification_state_idx").on(t.state, t.createdAt), foreignKey({ name: "staff_holiday_notification_request_fk", columns: [t.requestId], foreignColumns: [staffHolidayRequests.id] }).onDelete("restrict")]);
 export type StaffHolidayNotification = typeof staffHolidayNotifications.$inferSelect;
+
+// Internal payment chasing is operational only: never a payment, fee or access decision.
+export const membershipPaymentFollowups = /* @__PURE__ */ mysqlTable("membership_payment_followups", {
+  userId: int("userId").primaryKey(),
+  version: int("version").default(1).notNull(),
+  ownerId: int("ownerId"),
+  status: varchar("status", { length: 30 }).notNull(),
+  nextAction: varchar("nextAction", { length: 500 }),
+  nextFollowUpDate: varchar("nextFollowUpDate", { length: 10 }),
+  promisedDate: varchar("promisedDate", { length: 10 }),
+  noResponseCount: int("noResponseCount").default(0).notNull(),
+  contactCount: int("contactCount").default(0).notNull(),
+  lastContactAt: timestamp("lastContactAt", { fsp: 3 }),
+  lastSummary: varchar("lastSummary", { length: 500 }),
+  closedAt: timestamp("closedAt", { fsp: 3 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, t => [index("payment_followup_status_due_idx").on(t.status, t.nextFollowUpDate), index("payment_followup_owner_status_idx").on(t.ownerId, t.status)]);
+export const membershipPaymentFollowupHistory = /* @__PURE__ */ mysqlTable("membership_payment_followup_history", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull(),
+  requestId: varchar("requestId", { length: 36 }).notNull().unique(),
+  version: int("version").notNull(),
+  actorId: int("actorId").notNull(),
+  actorName: varchar("actorName", { length: 255 }).notNull(),
+  kind: varchar("kind", { length: 20 }).notNull(),
+  channel: varchar("channel", { length: 20 }),
+  occurredAt: timestamp("occurredAt", { fsp: 3 }),
+  note: text("note").notNull(),
+  status: varchar("status", { length: 30 }).notNull(),
+  ownerId: int("ownerId"),
+  nextAction: varchar("nextAction", { length: 500 }),
+  nextFollowUpDate: varchar("nextFollowUpDate", { length: 10 }),
+  promisedDate: varchar("promisedDate", { length: 10 }),
+  createdAt: timestamp("createdAt", { fsp: 3 }).defaultNow().notNull(),
+}, t => [index("payment_followup_history_user_idx").on(t.userId, t.id)]);
+export const membershipPaymentFollowupDigestSettings = /* @__PURE__ */ mysqlTable("membership_payment_followup_digest_settings", {
+  id: int("id").primaryKey(),
+  enabled: boolean("enabled").default(false).notNull(),
+  scheduleCronTaskUid: varchar("schedule_cron_task_uid", { length: 65 }),
+  configuredById: int("configuredById"),
+  configuredAt: timestamp("configuredAt"),
+  lastRunAt: timestamp("lastRunAt"),
+  lastSuccessAt: timestamp("lastSuccessAt"),
+  lastError: varchar("lastError", { length: 500 }),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, t => [index("payment_followup_digest_cron_idx").on(t.scheduleCronTaskUid)]);
+export const membershipPaymentFollowupDigestDeliveries = /* @__PURE__ */ mysqlTable("membership_payment_followup_digest_deliveries", {
+  id: int("id").autoincrement().primaryKey(),
+  digestDate: varchar("digestDate", { length: 10 }).notNull(),
+  recipientId: int("recipientId").notNull(),
+  recipientEmail: varchar("recipientEmail", { length: 320 }).notNull(),
+  kind: varchar("kind", { length: 20 }).notNull(),
+  status: varchar("status", { length: 20 }).notNull(),
+  attempts: int("attempts").default(0).notNull(),
+  lockToken: varchar("lockToken", { length: 64 }),
+  lockedUntil: timestamp("lockedUntil"),
+  lastError: varchar("lastError", { length: 500 }),
+  acceptedAt: timestamp("acceptedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, t => [uniqueIndex("payment_followup_digest_daily_unique").on(t.digestDate, t.recipientId, t.kind)]);

@@ -97,6 +97,8 @@ function loadUi(accounts = [baseAccount], fetching = false) {
     useMemo: React.useMemo,
     useState: React.useState,
     useAuth: () => ({ user: { role: "admin" } }),
+    PaymentFollowupsQueue: () => null,
+    PaymentFollowupDigestControls: () => null,
     trpc: {
       useUtils: () => ({}),
       membershipPayments: {
