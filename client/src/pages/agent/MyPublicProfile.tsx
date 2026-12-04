@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +16,7 @@ import {
   getPublicProfileDraftIssue,
   getPublicProfileSubmissionIssue,
   preserveDraftDuringPhotoUpload,
+  publicProfileContentKey,
   publicProfileInitialForm,
   type PublicProfileForm,
 } from "./publicProfileForm";
@@ -54,13 +55,24 @@ export default function MyPublicProfile() {
   const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
   const [consent, setConsent] = useState(false);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
-  const [initialisedForProfileId, setInitialisedForProfileId] = useState<number | null | undefined>(undefined);
+  const [initialisedForUserId, setInitialisedForUserId] = useState<number | null>(null);
+  const [savedKey, setSavedKey] = useState<string | null>(null);
+  const [submittedKey, setSubmittedKey] = useState<string | null>(null);
+  const [savedMessageKey, setSavedMessageKey] = useState<string | null>(null);
+  const [writeError, setWriteError] = useState<string | null>(null);
+  const [readingPhoto, setReadingPhoto] = useState(false);
+  const writeRequest = useRef<{ userId: number; key: string; kind: "save" | "submit"; wasPublished: boolean } | null>(null);
+  const photoRequest = useRef<number | null>(null);
+  const currentUserId = useRef(user?.id);
+  const mounted = useRef(true);
+  currentUserId.current = user?.id;
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   const profile = profileData?.profile;
   useEffect(() => {
-    if (initialisedForProfileId === profile?.id) return;
-    setInitialisedForProfileId(profile?.id ?? null);
-    setForm({
+    if (!user || isLoading || !profileData || initialisedForUserId === user.id) return;
+    if (profile?.userId !== undefined && profile.userId !== user.id) return;
+    const initialForm = {
       displayName: profile?.displayName ?? user?.name ?? "",
       businessName: profile?.businessName ?? "",
       biography: profile?.biography ?? "",
@@ -73,35 +85,67 @@ export default function MyPublicProfile() {
       linkedinUrl: profile?.linkedinUrl ?? "",
       youtubeUrl: profile?.youtubeUrl ?? "",
       pinterestUrl: profile?.pinterestUrl ?? "",
-    });
-    setSelectedTagIds(profileData?.selectedTagIds ?? []);
-    setConsent(Boolean(profile?.consentConfirmedAt));
-    setPhotoPreviewUrl(profile?.profilePhotoUrl ?? null);
-  }, [initialisedForProfileId, profile, profileData?.selectedTagIds, user?.name]);
+    };
+    const initialTags = profileData.selectedTagIds ?? [];
+    const initialConsent = Boolean(profile?.consentConfirmedAt);
+    const initialPhoto = profile?.profilePhotoUrl ?? null;
+    const key = publicProfileContentKey(initialForm, initialTags, initialConsent, initialPhoto);
+    setForm(initialForm);
+    setSelectedTagIds([...initialTags]);
+    setConsent(initialConsent);
+    setPhotoPreviewUrl(initialPhoto);
+    setSavedKey(key);
+    setSubmittedKey(profile && !["draft", "changes_requested"].includes(profile.reviewStatus) ? key : null);
+    setSavedMessageKey(null);
+    setWriteError(null);
+    setInitialisedForUserId(user.id);
+  }, [initialisedForUserId, isLoading, profile, profileData, user?.id, user?.name]);
+
+  const completeWrite = (kind: "save" | "submit") => {
+    const request = writeRequest.current;
+    if (!mounted.current || !request || request.kind !== kind || request.userId !== currentUserId.current) return;
+    setSavedKey(request.key);
+    setSavedMessageKey(kind === "save" ? request.key : null);
+    if (kind === "submit") setSubmittedKey(request.key);
+    else if (!request.wasPublished) setSubmittedKey(null);
+    setWriteError(null);
+    toast.success(kind === "save" ? "Your public-profile draft has been saved." : "Your public profile has been submitted for JLT review.");
+    void utils.consumerSite.profile.mine.invalidate();
+  };
+  const failWrite = (error: { message: string }) => {
+    if (!mounted.current || writeRequest.current?.userId !== currentUserId.current) return;
+    setWriteError(error.message);
+    toast.error(error.message);
+  };
 
   const saveDraft = trpc.consumerSite.profile.saveDraft.useMutation({
-    onSuccess: () => {
-      toast.success("Your public-profile draft has been saved.");
-      utils.consumerSite.profile.mine.invalidate();
-    },
-    onError: error => toast.error(error.message),
+    onSuccess: () => completeWrite("save"),
+    onError: failWrite,
+    onSettled: () => { writeRequest.current = null; },
   });
   const submitForReview = trpc.consumerSite.profile.submitForReview.useMutation({
-    onSuccess: () => {
-      toast.success("Your public profile has been submitted for JLT review.");
-      utils.consumerSite.profile.mine.invalidate();
-    },
-    onError: error => toast.error(error.message),
+    onSuccess: () => completeWrite("submit"),
+    onError: failWrite,
+    onSettled: () => { writeRequest.current = null; },
   });
   const uploadPhoto = trpc.consumerSite.profile.uploadPhoto.useMutation({
     onSuccess: ({ url }) => {
-      const preserved = preserveDraftDuringPhotoUpload(form, url);
-      setForm(preserved.form);
-      setPhotoPreviewUrl(preserved.photoUrl);
+      if (!mounted.current || photoRequest.current !== currentUserId.current) return;
+      setForm(current => preserveDraftDuringPhotoUpload(current, url).form);
+      setPhotoPreviewUrl(url);
       toast.success("Profile photograph uploaded. Your other profile fields have been kept in place.");
     },
-    onError: error => toast.error(error.message),
+    onError: error => { if (mounted.current && photoRequest.current === currentUserId.current) toast.error(error.message); },
+    onSettled: () => { photoRequest.current = null; },
   });
+
+  const ready = Boolean(user && initialisedForUserId === user.id && !isLoading && profileData);
+  const contentKey = publicProfileContentKey(form, selectedTagIds, consent, photoPreviewUrl);
+  const hasChanges = ready && contentKey !== savedKey;
+  // A saved draft still needs its first submission. Saving must not falsely count as submitting.
+  const canSubmit = ready && (submittedKey === null ? Boolean(profile) || hasChanges || savedMessageKey !== null : contentKey !== submittedKey);
+  const busy = saveDraft.isPending || submitForReview.isPending || uploadPhoto.isPending || readingPhoto;
+  const feedback = submittedKey === contentKey ? "Submitted for JLT review." : savedMessageKey === contentKey ? "Changes saved." : hasChanges ? "You have unsaved changes." : null;
 
   const destinationTags = useMemo(() => tags.filter(tag => tag.category === "destination"), [tags]);
   const travelTypeTags = useMemo(() => tags.filter(tag => tag.category === "travel_type"), [tags]);
@@ -119,7 +163,7 @@ export default function MyPublicProfile() {
   const biographyRemaining = Math.max(0, 80 - biographyLength);
 
   const handlePhoto = (file?: File) => {
-    if (!file) return;
+    if (!file || !ready || busy || writeRequest.current || photoRequest.current !== null || !user) return;
     if (!["image/jpeg", "image/jpg", "image/png"].includes(file.type)) {
       toast.error("Please upload a JPG or PNG profile photograph.");
       return;
@@ -129,23 +173,43 @@ export default function MyPublicProfile() {
       return;
     }
     const reader = new FileReader();
+    const ownerId = user.id;
+    photoRequest.current = ownerId;
+    setReadingPhoto(true);
+    const failRead = () => {
+      photoRequest.current = null;
+      if (!mounted.current) return;
+      setReadingPhoto(false);
+      if (currentUserId.current === ownerId) toast.error("The image could not be read. Please try again.");
+    };
+    reader.onerror = failRead;
+    reader.onabort = failRead;
     reader.onload = () => {
+      if (!mounted.current) { photoRequest.current = null; return; }
+      if (currentUserId.current !== ownerId) { photoRequest.current = null; setReadingPhoto(false); return; }
       const result = typeof reader.result === "string" ? reader.result.split(",")[1] : null;
-      if (!result) return toast.error("The image could not be read.");
+      if (!result) return failRead();
+      setReadingPhoto(false);
       uploadPhoto.mutate({ fileBase64: result, fileName: file.name, mimeType: file.type as "image/jpeg" | "image/jpg" | "image/png" });
     };
-    reader.readAsDataURL(file);
+    try { reader.readAsDataURL(file); } catch { failRead(); }
   };
 
   const handleSave = () => {
+    if (!user || !hasChanges || busy || writeRequest.current || photoRequest.current !== null) return;
     const issue = getPublicProfileDraftIssue(form, consent);
     if (issue) return toast.error(issue);
+    writeRequest.current = { userId: user.id, key: contentKey, kind: "save", wasPublished: Boolean(profile?.isPublished) };
+    setWriteError(null);
     saveDraft.mutate(buildPublicProfileDraftPayload(form, selectedTagIds, true));
   };
 
   const handleSubmitForReview = () => {
+    if (!user || !canSubmit || busy || writeRequest.current || photoRequest.current !== null) return;
     const issue = getPublicProfileSubmissionIssue(form, selectedTagIds, consent, tags.length > 0);
     if (issue) return toast.error(issue);
+    writeRequest.current = { userId: user.id, key: contentKey, kind: "submit", wasPublished: Boolean(profile?.isPublished) };
+    setWriteError(null);
     submitForReview.mutate(buildPublicProfileDraftPayload(form, selectedTagIds, true));
   };
 
@@ -230,7 +294,7 @@ export default function MyPublicProfile() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="profile-photo" className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800"><Upload size={16} /> Upload photograph</Label>
-                <Input id="profile-photo" className="sr-only" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" onChange={event => handlePhoto(event.target.files?.[0])} />
+                <Input id="profile-photo" className="sr-only" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" disabled={!ready || busy} onChange={event => handlePhoto(event.target.files?.[0])} />
                 <p className="text-xs text-muted-foreground">Photographs are shown publicly only after staff approval.</p>
               </div>
             </CardContent>
@@ -243,9 +307,11 @@ export default function MyPublicProfile() {
                 <span className="text-sm leading-relaxed"><strong>I confirm that this is accurate public-facing information</strong> and I give JLT permission to review and publish it on the JLT consumer website. I understand that my direct email address and personal contact details will not be shown publicly.</span>
               </label>
               <div className="flex flex-col-reverse sm:flex-row gap-3 justify-end mt-6">
-                <Button variant="outline" onClick={handleSave} disabled={saveDraft.isPending || uploadPhoto.isPending}>{saveDraft.isPending ? "Saving…" : "Save draft"}</Button>
-                <Button className="bg-[#02b9a6] hover:bg-[#019b8c] text-white" onClick={handleSubmitForReview} disabled={submitForReview.isPending || uploadPhoto.isPending}>{submitForReview.isPending ? "Submitting…" : <><Send size={16} className="mr-2" /> Submit for review</>}</Button>
+                <Button variant="outline" onClick={handleSave} disabled={!hasChanges || busy}>{saveDraft.isPending ? "Saving…" : "Save draft"}</Button>
+                <Button className="bg-[#02b9a6] hover:bg-[#019b8c] text-white" onClick={handleSubmitForReview} disabled={!canSubmit || busy}>{submitForReview.isPending ? "Submitting…" : <><Send size={16} className="mr-2" /> Submit for review</>}</Button>
               </div>
+              {feedback && <p role="status" aria-live="polite" className={`mt-3 text-sm sm:text-right ${hasChanges ? "text-amber-800" : "text-emerald-800"}`}>{feedback}</p>}
+              {writeError && <p role="alert" className="mt-3 text-sm text-destructive sm:text-right">{writeError} Your changes have been kept. Please try again.</p>}
             </CardContent>
           </Card>
         </div>

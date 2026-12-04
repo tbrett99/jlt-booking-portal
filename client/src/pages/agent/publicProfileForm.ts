@@ -61,3 +61,16 @@ export function getPublicProfileSubmissionIssue(form: PublicProfileForm, selecte
 export function preserveDraftDuringPhotoUpload(form: PublicProfileForm, photoUrl: string) {
   return { form: { ...form }, photoUrl };
 }
+
+/** Compare the content, not tag order or formatting removed by the existing save route. */
+export function publicProfileContentKey(form: PublicProfileForm, selectedTagIds: number[], consent: boolean, photoUrl: string | null) {
+  const fields = Object.keys(publicProfileInitialForm).map(field => {
+    const value = form[field as keyof PublicProfileForm].trim();
+    if (field === "enquiryDeliveryEmail") return value.toLowerCase();
+    if (field.endsWith("Url") && value) {
+      try { return new URL(value).toString(); } catch { return value; }
+    }
+    return value;
+  });
+  return JSON.stringify([fields, Array.from(new Set(selectedTagIds)).sort((a, b) => a - b), consent, photoUrl]);
+}
