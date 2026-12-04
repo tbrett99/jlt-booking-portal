@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getTableName } from "drizzle-orm";
-import { readHqGoCardlessPayments } from "./management-hq-gocardless";
+import { readHqGoCardlessWindows } from "./management-hq-gocardless-windows";
 
-vi.mock("./management-hq-gocardless", () => ({
-  readHqGoCardlessPayments: vi.fn(),
+vi.mock("./management-hq-gocardless-windows", () => ({
+  readHqGoCardlessWindows: vi.fn(),
 }));
-const provider = vi.mocked(readHqGoCardlessPayments);
+const provider = vi.mocked(readHqGoCardlessWindows);
 beforeEach(() => {
   provider.mockReset();
   provider.mockResolvedValue({ payments: [], unavailableRanges: [] });
@@ -891,6 +891,11 @@ describe("HQ Portal finance independent source regressions", () => {
       unavailableRanges: [
         {
           from: new Date("2025-12-01T00:00:00Z"),
+          to: new Date("2025-12-04T16:00:00Z"),
+          reason: "history_unavailable",
+        },
+        {
+          from: new Date("2026-01-01T00:00:00Z"),
           to: new Date("2026-02-01T00:00:00Z"),
           reason: "history_unavailable",
         },
@@ -958,15 +963,15 @@ describe("HQ Portal finance independent source regressions", () => {
   });
   it("actual adapter configuration denial makes no provider/network reads and does not block local commission", async () => {
     const actual = await vi.importActual<
-      typeof import("./management-hq-gocardless")
-    >("./management-hq-gocardless");
+      typeof import("./management-hq-gocardless-windows")
+    >("./management-hq-gocardless-windows");
     const fetch = vi.fn(() => {
       throw new Error("network forbidden");
     });
     vi.stubGlobal("fetch", fetch);
     vi.stubEnv("GOCARDLESS_ACCESS_TOKEN", "");
     try {
-      provider.mockImplementation(actual.readHqGoCardlessPayments);
+      provider.mockImplementation(actual.readHqGoCardlessWindows);
       const { db } = database([commission()]);
       const result = await readHqPortalFinance(
         { year: 2026 },
@@ -1066,4 +1071,452 @@ describe("HQ Portal finance independent source regressions", () => {
       }
     }
   });
+});
+
+describe("HQ Portal finance native commission and provider-window follow-up", () => {
+  it("preserves the observed all-timeout DTO while exposing complete native November/July subtotals and valid December commission", async () => {
+    provider.mockImplementation(async ranges => ({
+      payments: [],
+      unavailableRanges: ranges.map(range => ({
+        ...range,
+        reason: "provider_timeout" as any,
+      })),
+    }));
+    const { db } = database([
+      commission(),
+      commission("10.25", "EUR", "2026-11-02T12:00:00.000Z"),
+      commission("-2.00", "USD", "2026-07-02T12:00:00.000Z"),
+    ]);
+    const result = await readHqPortalFinance(
+      { year: 2026 },
+      { db, guard: async () => {}, now: () => AS_OF }
+    );
+    expect(
+      result.months.every(month => month.gcReason === "provider_timeout")
+    ).toBe(true);
+    expect(result.months[11]).toMatchObject({
+      status: "unavailable",
+      gcStatus: "unavailable",
+      gcReason: "provider_timeout",
+      gcGrossMinor: null,
+      commissionStatus: "available",
+      commissionReason: null,
+      commissionMinor: 5025,
+    });
+    expect(result.months[10]).toMatchObject({
+      commissionStatus: "unavailable",
+      commissionReason: "non_gbp_income",
+      commissionMinor: null,
+      commissionByCurrency: [{ currency: "EUR", minor: 1025 }],
+    });
+    expect(result.months[6]).toMatchObject({
+      commissionStatus: "unavailable",
+      commissionReason: "non_gbp_income",
+      commissionMinor: null,
+      commissionByCurrency: [{ currency: "USD", minor: -200 }],
+    });
+    expect(result.months[11].comparisons?.previousMonth).toMatchObject({
+      gcReason: "provider_timeout",
+      commissionMinor: null,
+      commissionByCurrency: [{ currency: "EUR", minor: 1025 }],
+    });
+    expect(result.months[11]).not.toHaveProperty("commissionByCurrency");
+  });
+
+  it("reports exact GBP/EUR/USD native subtotals without FX, VAT or a fabricated GBP aggregate", async () => {
+    const lines = [
+      commission("10.25", "GBP"),
+      commission("0.10", "EUR"),
+      commission("0.20", "EUR"),
+      commission("7.01", "USD"),
+      commission("-0.01", "USD"),
+      commission("-1.25", "GBP"),
+    ];
+    const before = JSON.stringify(lines);
+    const result = await fixture([payment()], lines).read();
+    expect(result.months[11]).toMatchObject({
+      status: "unavailable",
+      reason: "non_gbp_income",
+      gcStatus: "available",
+      gcGrossMinor: 3999,
+      gcVatMinor: 667,
+      commissionStatus: "unavailable",
+      commissionReason: "non_gbp_income",
+      commissionMinor: null,
+      commissionByCurrency: [
+        { currency: "EUR", minor: 30 },
+        { currency: "GBP", minor: 900 },
+        { currency: "USD", minor: 700 },
+      ],
+    });
+    expect(JSON.stringify(lines)).toBe(before);
+  });
+
+  it.each(["EUR", "USD"])(
+    "keeps a single %s native subtotal separate from GBP",
+    async currency => {
+      const month = (await fixture([], [commission("12.34", currency)]).read())
+        .months[11];
+      expect(month).toMatchObject({
+        commissionStatus: "unavailable",
+        commissionReason: "non_gbp_income",
+        commissionMinor: null,
+        commissionByCurrency: [{ currency, minor: 1234 }],
+      });
+    }
+  );
+
+  it("preserves signed and zero adjustments including currencies netting to zero", async () => {
+    const month = (
+      await fixture(
+        [],
+        [
+          commission("1.01", "EUR"),
+          commission("-1.01", "EUR"),
+          commission("0.00", "USD"),
+          commission("-2.01", "GBP"),
+        ]
+      ).read()
+    ).months[11];
+    expect(month).toMatchObject({
+      commissionMinor: null,
+      commissionByCurrency: [
+        { currency: "EUR", minor: 0 },
+        { currency: "GBP", minor: -201 },
+        { currency: "USD", minor: 0 },
+      ],
+    });
+  });
+
+  it("omits native breakdown for successful empty/GBP-only windows and all not-started windows", async () => {
+    const result = await fixture([], [commission()]).read();
+    expect(result.months[0].commissionMinor).toBe(0);
+    expect(result.months[11].commissionMinor).toBe(5025);
+    for (const month of result.months)
+      expect(month).not.toHaveProperty("commissionByCurrency");
+    const future = await fixture().read(2027);
+    for (const month of future.months)
+      expect(month).not.toHaveProperty("commissionByCurrency");
+  });
+
+  it.each([
+    commission(null, "EUR"),
+    commission("1.001", "EUR"),
+    commission("1e2", "USD"),
+    commission(" 1.00", "EUR"),
+    commission("1.00", null),
+    commission("1.00", ""),
+    commission("1.00", "eur"),
+    commission("1.00", "EURO"),
+    commission("1.00", "E1R"),
+    commission("1.00", " EUR"),
+    commission("90071992547409.92", "USD"),
+    commission(Number.POSITIVE_INFINITY, "EUR"),
+  ])(
+    "does not expose any partial breakdown after invalid/null/overflow row %#",
+    async bad => {
+      for (const lines of [
+        [commission("2.00", "EUR"), bad, commission("3.00", "GBP")],
+        [bad, commission("2.00", "EUR")],
+      ]) {
+        const month = (await fixture([], lines).read()).months[11];
+        expect(month.commissionStatus).toBe("unavailable");
+        expect(month.commissionMinor).toBeNull();
+        expect(month).not.toHaveProperty("commissionByCurrency");
+        expect(month.gcStatus).toBe("available");
+      }
+    }
+  );
+
+  it("does not leak a partial breakdown for a null source row", async () => {
+    const month = (
+      await fixture([], [commission("1.00", "EUR"), null as any]).read()
+    ).months[11];
+    expect(month.commissionStatus).toBe("unavailable");
+    expect(month.commissionMinor).toBeNull();
+    expect(month).not.toHaveProperty("commissionByCurrency");
+  });
+
+  it("withholds all native subtotals on per-currency sum overflow, even when cross-currency cancellation would fit", async () => {
+    const month = (
+      await fixture(
+        [],
+        [
+          commission("90071992547409.91", "EUR"),
+          commission("0.01", "EUR"),
+          commission("-1.00", "USD"),
+        ]
+      ).read()
+    ).months[11];
+    expect(month.commissionMinor).toBeNull();
+    expect(month.commissionStatus).toBe("unavailable");
+    expect(month).not.toHaveProperty("commissionByCurrency");
+  });
+
+  it("sums native amounts with BigInt before safe final conversion, without cross-currency netting", async () => {
+    const month = (
+      await fixture(
+        [],
+        [
+          commission("90071992547409.91", "EUR"),
+          commission("0.01", "EUR"),
+          commission("-0.01", "EUR"),
+          commission("-90071992547409.91", "USD"),
+        ]
+      ).read()
+    ).months[11];
+    expect(month).toMatchObject({
+      commissionMinor: null,
+      commissionByCurrency: [
+        { currency: "EUR", minor: Number.MAX_SAFE_INTEGER },
+        { currency: "USD", minor: -Number.MAX_SAFE_INTEGER },
+      ],
+    });
+  });
+
+  it("permits eight complete currencies but fails closed without a partial array at nine", async () => {
+    const currencies = [
+      "GBP",
+      "EUR",
+      "USD",
+      "CAD",
+      "AUD",
+      "NZD",
+      "CHF",
+      "SEK",
+      "NOK",
+    ];
+    const eight = (
+      await fixture(
+        [],
+        currencies.slice(0, 8).map(currency => commission("1.00", currency))
+      ).read()
+    ).months[11];
+    expect((eight as any).commissionByCurrency).toEqual(
+      currencies
+        .slice(0, 8)
+        .sort()
+        .map(currency => ({ currency, minor: 100 }))
+    );
+    const nine = (
+      await fixture(
+        [],
+        currencies.map(currency => commission("1.00", currency))
+      ).read()
+    ).months[11];
+    expect(nine).toMatchObject({
+      commissionMinor: null,
+      commissionReason: "non_gbp_income",
+    });
+    expect(nine).not.toHaveProperty("commissionByCurrency");
+  });
+
+  it("keeps comparison cutoffs exact and does not let an invalid full month erase a valid elapsed native subtotal", async () => {
+    const result = await fixture(
+      [],
+      [
+        commission("1.10", "EUR", "2026-11-02T12:00:00.000Z"),
+        commission(null, "EUR", "2026-11-04T16:00:00.000Z"),
+        commission("3.00", "USD", "2025-12-02T12:00:00.000Z"),
+      ]
+    ).read();
+    expect(result.months[10]).not.toHaveProperty("commissionByCurrency");
+    expect(result.months[11].comparisons?.previousMonth).toMatchObject({
+      commissionMinor: null,
+      commissionByCurrency: [{ currency: "EUR", minor: 110 }],
+    });
+    expect(result.months[11].comparisons?.previousYear).toMatchObject({
+      commissionMinor: null,
+      commissionByCurrency: [{ currency: "USD", minor: 300 }],
+    });
+  });
+
+  it("keeps complete eight-currency evidence in every active window under the strict response budget", async () => {
+    const currencies = ["GBP", "EUR", "USD", "CAD", "AUD", "NZD", "CHF", "SEK"];
+    const dates = Array.from(
+      { length: 12 },
+      (_, index) =>
+        `2026-${String(index + 1).padStart(2, "0")}-02T12:00:00.000Z`
+    ).concat("2025-12-02T12:00:00.000Z");
+    const result = await fixture(
+      [],
+      dates.flatMap(date =>
+        currencies.map(currency =>
+          commission("90071992547409.91", currency, date)
+        )
+      )
+    ).read();
+    for (const month of result.months) {
+      for (const window of [month, ...Object.values(month.comparisons ?? {})]) {
+        expect(window.commissionByCurrency).toHaveLength(8);
+        expect(window.commissionMinor).toBeNull();
+      }
+    }
+    expect(
+      Buffer.byteLength(JSON.stringify(result), "utf8")
+    ).toBeLessThanOrEqual(32768);
+  });
+
+  it("retains the 20,000-row commission cap without publishing truncated native totals", async () => {
+    const rows = Array.from({ length: FINANCIALS_EVENT_LIMIT }, () =>
+      commission("0.01", "EUR")
+    );
+    const exact = (await fixture([], rows).read()).months[11];
+    expect(exact.commissionByCurrency).toEqual([
+      { currency: "EUR", minor: 20000 },
+    ]);
+    const overflow = (
+      await fixture([], rows.concat(commission("0.01", "EUR"))).read()
+    ).months[11];
+    expect(overflow.commissionReason).toBe("too_many_events");
+    expect(overflow.commissionMinor).toBeNull();
+    expect(overflow).not.toHaveProperty("commissionByCurrency");
+  });
+
+  it.each([
+    "history_unavailable",
+    "provider_timeout",
+    "provider_unavailable",
+    "provider_not_configured",
+    "invalid_payout_evidence",
+    "too_many_events",
+  ] as const)(
+    "withholds only windows overlapping a failed provider range with safe reason %s",
+    async reason => {
+      provider.mockResolvedValue({
+        payments: [
+          payment() as any,
+          payment("PM-NOV-LATE", 300, "GBP", "2026-11-20T12:00:00.000Z") as any,
+        ],
+        unavailableRanges: [
+          {
+            from: new Date("2026-11-10T00:00:00Z"),
+            to: new Date("2026-11-11T00:00:00Z"),
+            reason,
+          } as any,
+        ],
+      });
+      const { db } = database([commission()]);
+      const result = await readHqPortalFinance(
+        { year: 2026 },
+        { db, guard: async () => {}, now: () => AS_OF }
+      );
+      expect(result.months[10]).toMatchObject({
+        gcStatus: "unavailable",
+        gcReason: reason,
+        gcGrossMinor: null,
+        paymentCount: null,
+      });
+      expect(result.months[11]).toMatchObject({
+        status: "available",
+        gcGrossMinor: 3999,
+        commissionMinor: 5025,
+      });
+      expect(result.months[11].comparisons?.previousMonth).toMatchObject({
+        gcStatus: "available",
+        gcGrossMinor: 0,
+      });
+      expect(result.months[9].gcStatus).toBe("available");
+    }
+  );
+
+  it("treats failed-range overlap boundaries as exclusive and preserves the independent comparison", async () => {
+    provider.mockResolvedValue({
+      payments: [payment() as any],
+      unavailableRanges: [
+        {
+          from: new Date("2026-11-01T00:00:00Z"),
+          to: new Date("2026-12-01T00:00:00Z"),
+          reason: "provider_timeout",
+        } as any,
+      ],
+    });
+    const { db } = database([commission()]);
+    const result = await readHqPortalFinance(
+      { year: 2026 },
+      { db, guard: async () => {}, now: () => AS_OF }
+    );
+    expect(result.months[9].gcStatus).toBe("available");
+    expect(result.months[10].gcReason).toBe("provider_timeout");
+    expect(result.months[11].gcStatus).toBe("available");
+    expect(result.months[11].comparisons?.previousMonth.gcReason).toBe(
+      "provider_timeout"
+    );
+    expect(result.months[11].comparisons?.previousYear.gcStatus).toBe(
+      "available"
+    );
+  });
+
+  it.each([
+    {
+      from: "2026-11-01T00:00:00Z",
+      to: "2026-12-01T00:00:00Z",
+      reason: "private upstream secret",
+    },
+    {
+      from: "2026-11-01T00:00:00Z",
+      to: "2026-12-01T00:00:00Z",
+      reason: "non_gbp_income",
+    },
+    { from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z", reason: null },
+    {
+      from: "2026-11-01T00:00:00Z",
+      to: "2026-11-01T00:00:00Z",
+      reason: "provider_timeout",
+    },
+    {
+      from: "2026-12-01T00:00:00Z",
+      to: "2026-11-01T00:00:00Z",
+      reason: "provider_timeout",
+    },
+    {
+      from: "2026-02-30T00:00:00Z",
+      to: "2026-03-04T00:00:00Z",
+      reason: "provider_timeout",
+    },
+    {
+      from: "2026-11-01 00:00:00",
+      to: "2026-12-01T00:00:00Z",
+      reason: "provider_timeout",
+    },
+    {
+      from: "2024-11-01T00:00:00Z",
+      to: "2026-12-01T00:00:00Z",
+      reason: "provider_timeout",
+    },
+    {
+      from: "2025-12-02T00:00:00Z",
+      to: "2026-01-02T00:00:00Z",
+      reason: "provider_timeout",
+    },
+    {
+      from: "2026-12-01T00:00:00Z",
+      to: "2026-12-04T16:00:00.001Z",
+      reason: "provider_timeout",
+    },
+    null,
+  ])(
+    "rejects untrusted failed-range evidence globally without erasing valid commission %#",
+    async range => {
+      provider.mockResolvedValue({
+        payments: [payment() as any],
+        unavailableRanges: [range as any],
+      });
+      const { db } = database([commission()]);
+      const result = await readHqPortalFinance(
+        { year: 2026 },
+        { db, guard: async () => {}, now: () => AS_OF }
+      );
+      expect(
+        result.months.every(month => month.gcStatus === "unavailable")
+      ).toBe(true);
+      expect(result.months[11]).toMatchObject({
+        gcReason: "invalid_payout_evidence",
+        gcGrossMinor: null,
+        commissionStatus: "available",
+        commissionMinor: 5025,
+      });
+      expect(JSON.stringify(result)).not.toContain("private upstream secret");
+    }
+  );
 });

@@ -33,6 +33,9 @@ export interface HqPortalFinanceValues {
   gcVatMinor: number | null;
   gcExVatMinor: number | null;
   commissionMinor: number | null;
+  /** Complete native two-decimal subtotals (at most eight currencies), never FX.
+   * Only present for valid mixed/non-GBP evidence; commissionMinor stays null. */
+  commissionByCurrency?: Array<{ currency: string; minor: number }>;
   /** Unique paid-out payment IDs; null when evidence cannot establish a count. */
   paymentCount: number | null;
 }

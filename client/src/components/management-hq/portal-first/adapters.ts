@@ -22,6 +22,54 @@ function sourceAvailable(row: any, source: "gc" | "commission") {
   const status = row?.[`${source}Status`];
   return (status === undefined ? row?.status : status) === "available";
 }
+function currencyBreakdown(row: HqPortalFinanceResult["months"][number]) {
+  const values = row.commissionByCurrency;
+  if (
+    row.commissionStatus !== "unavailable" ||
+    row.commissionReason !== "non_gbp_income" ||
+    !Array.isArray(values) ||
+    !values.length ||
+    values.length > 8 ||
+    new Set(values.map(value => value?.currency)).size !== values.length ||
+    values.some(
+      value =>
+        !value ||
+        typeof value.currency !== "string" ||
+        !/^[A-Z]{3}$/.test(value.currency) ||
+        minorDecimal(value.minor) === null
+    )
+  )
+    return undefined;
+  return values.map(value => ({
+    currency: value.currency,
+    amount: minorDecimal(value.minor)!,
+  }));
+}
+function sourceNote(reason: unknown): string | undefined {
+  switch (reason) {
+    case "provider_timeout":
+      return "GoCardless read timed out · retry Finance";
+    case "provider_not_configured":
+      return "GoCardless reporting connection needs attention";
+    case "provider_unavailable":
+      return "GoCardless could not be reached · retry Finance";
+    case "history_unavailable":
+      return "Outside GoCardless’s available reporting history";
+    case "invalid_payout_evidence":
+    case "missing_payment_evidence":
+    case "conflicting_payment_evidence":
+    case "conflicting_payment_dates":
+      return "Payout records need review before a total can be shown";
+    case "non_gbp_income":
+      return "Records contain a non-GBP currency · no conversion applied";
+    case "invalid_commission":
+      return "Remittance records need review before a total can be shown";
+    case "too_many_events":
+      return "Reporting volume exceeds this read’s limit";
+    default:
+      return undefined;
+  }
+}
 export function financeView(
   raw: HqPortalFinanceResult | undefined,
   year: number,
@@ -117,7 +165,7 @@ export function financeView(
         .filter(row => row.status === "unavailable")
         .map(
           row =>
-            `Month ${row.month}: ${sourceAvailable(row, "gc") ? "GoCardless available" : "GoCardless unavailable"}; ${sourceAvailable(row, "commission") ? "remittance available" : "remittance unavailable"}.`
+            `Month ${row.month}: ${sourceAvailable(row, "gc") ? "GoCardless available" : "GoCardless unavailable"}; ${currencyBreakdown(row) ? "remittance shown by original currency, not combined" : sourceAvailable(row, "commission") ? "remittance available" : "remittance unavailable"}.`
         ),
     ],
     months: raw.months.map(row => ({
@@ -128,6 +176,9 @@ export function financeView(
       remittance: sourceAvailable(row, "commission")
         ? minorDecimal(row.commissionMinor)
         : null,
+      remittanceByCurrency: currencyBreakdown(row),
+      goCardlessNote: sourceNote(row.gcReason),
+      remittanceNote: sourceNote(row.commissionReason),
       coverage: coverage(
         row,
         sourceAvailable(row, "gc") || sourceAvailable(row, "commission")

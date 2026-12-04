@@ -249,6 +249,12 @@ function VerifiedPortal({
     ...londonMonth(),
     mode: "month-to-date",
   }));
+  // Annual finance belongs to this verified actor, not the month-keyed editor
+  // boundary. Keep its observer (including an in-flight read) on month changes.
+  const finance = rpc.portalFinance.useQuery(
+    { year: period.year },
+    readOptions
+  );
   if (!validPeriod(period))
     return (
       <p role="alert" className="p-6">
@@ -260,6 +266,7 @@ function VerifiedPortal({
       key={`${actorId}:${period.year}:${period.month}`}
       actorId={actorId}
       isCurrent={isCurrent}
+      finance={finance}
       period={period}
       onPeriodChange={setPeriod}
     />
@@ -268,11 +275,13 @@ function VerifiedPortal({
 function PeriodPortal({
   actorId,
   isCurrent,
+  finance,
   period,
   onPeriodChange,
 }: {
   actorId: number;
   isCurrent: () => boolean;
+  finance: Query<HqPortalFinanceResult>;
   period: PortalPeriod;
   onPeriodChange: (period: PortalPeriod) => void;
 }) {
@@ -281,7 +290,6 @@ function PeriodPortal({
   const [targetPage, setTargetPage] = useState<number | null>(null);
   const [manualPage, setManualPage] = useState<number | null>(null);
   const [saveDenied, setSaveDenied] = useState(false);
-  const finance = rpc.portalFinance.useQuery({ year }, readOptions);
   const people = rpc.portalPeople.useQuery({ year, month }, readOptions);
   const membership = rpc.portalSummary.useQuery(
     { year, month, section: "membership" },

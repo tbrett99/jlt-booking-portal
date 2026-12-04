@@ -24,6 +24,8 @@ type Result = {
 type Options = {
   guard: () => Promise<void>;
   now?: () => Date;
+  /** Server-owned total budget; may reduce but never extend the 12s maximum. */
+  budgetMs?: number;
   /** Server-owned offline fixture seam; never reads provider credentials. */
   get?: <T>(path: string) => Promise<T>;
 };
@@ -31,7 +33,7 @@ const TOTAL_MS = 12_000;
 const REQUEST_MS = 8_000;
 const MAX_EVENTS = 20_000;
 const CACHE_MS = 5 * 60_000;
-const CACHE_ENTRIES = 12;
+const CACHE_ENTRIES = 24;
 const bindingKeys = [
   "GOCARDLESS_ACCESS_TOKEN",
   "GOCARDLESS_ENVIRONMENT",
@@ -44,8 +46,18 @@ const bindingKeys = [
 // Only owned, sanitized monetary evidence survives a request. No identities,
 // credentials, database URIs, raw responses, or in-flight promises are cached.
 const cache = new Map<string, { expires: number; payments: Payment[] }>();
+// Historical payout equality is needed across monthly reads. Retain only a
+// fingerprint in private object-bound evidence, never a provider reference or
+// an extra DTO field. Missing/conflicting policy evidence stays null.
+const payoutFingerprints = new WeakMap<Payment, string | null>();
+export const hqGoCardlessPayoutFingerprint = (payment: Payment) =>
+  payoutFingerprints.get(payment) ?? null;
 const clonePayments = (payments: Payment[]) =>
-  payments.map(row => ({ ...row }));
+  payments.map(row => {
+    const copy = { ...row };
+    payoutFingerprints.set(copy, hqGoCardlessPayoutFingerprint(row));
+    return copy;
+  });
 function fail(reason: string): never {
   throw new Error(reason);
 }
@@ -122,7 +134,15 @@ export async function readHqGoCardlessPayments(
   ranges: readonly { from: Date; to: Date }[],
   options: Options
 ): Promise<Result> {
-  const deadline = performance.now() + TOTAL_MS;
+  const started = performance.now();
+  const validBudget =
+    options.budgetMs === undefined ||
+    (typeof options.budgetMs === "number" &&
+      Number.isFinite(options.budgetMs) &&
+      options.budgetMs > 0);
+  const deadline =
+    started +
+    (validBudget ? Math.min(TOTAL_MS, options.budgetMs ?? TOTAL_MS) : TOTAL_MS);
   const production = !options.get;
   const binding = production ? bindingKeys.map(key => process.env[key]) : [];
   const token = binding[0];
@@ -337,6 +357,7 @@ export async function readHqGoCardlessPayments(
 
   try {
     await check();
+    if (!validBudget) fail("invalid_payout_evidence");
     const now = new Date(options.now?.() ?? new Date());
     if (!Number.isFinite(now.getTime())) fail("invalid_payout_evidence");
     const floor = londonMidnight(incomeHistoryFloor(now));
@@ -416,15 +437,25 @@ export async function readHqGoCardlessPayments(
             feePaymentIds: [],
           },
         });
-        sanitized = report.rows.map(row => ({
-          paymentId: row.paymentId,
-          amount: row.amountMinor,
-          currency:
-            typeof row.currency === "string" && /^[A-Z]{3}$/.test(row.currency)
-              ? row.currency
-              : null,
-          occurredAt: row.paidOutAt,
-        }));
+        sanitized = report.rows.map(row => {
+          const payment: Payment = {
+            paymentId: row.paymentId,
+            amount: row.amountMinor,
+            currency:
+              typeof row.currency === "string" &&
+              /^[A-Z]{3}$/.test(row.currency)
+                ? row.currency
+                : null,
+            occurredAt: row.paidOutAt,
+          };
+          payoutFingerprints.set(
+            payment,
+            row.payoutId
+              ? createHash("sha256").update(row.payoutId).digest("hex")
+              : null
+          );
+          return payment;
+        });
       } catch {
         fail("invalid_payout_evidence");
       }

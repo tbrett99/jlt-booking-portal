@@ -29,6 +29,10 @@ export interface FinanceMonth {
   month: number;
   goCardless: string | null;
   remittance: string | null;
+  /** Original-currency decimals, never added to the GBP chart. */
+  remittanceByCurrency?: Array<{ currency: string; amount: string }>;
+  goCardlessNote?: string;
+  remittanceNote?: string;
   coverage: "full_month" | "partial_month" | "unavailable";
   goCardlessCoverage?: "full_month" | "partial_month" | "unavailable";
   remittanceCoverage?: "full_month" | "partial_month" | "unavailable";

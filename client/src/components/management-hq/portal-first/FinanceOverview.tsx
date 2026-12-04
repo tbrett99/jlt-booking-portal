@@ -55,6 +55,15 @@ function display(value: unknown, count = false) {
       ? "Unavailable"
       : money(value);
 }
+function nativeAmounts(values?: Array<{ currency: string; amount: string }>) {
+  return values?.length
+    ? values
+        .map(
+          value => `${value.currency} ${money(value.amount).replace("£", "")}`
+        )
+        .join(" · ")
+    : undefined;
+}
 export function FinanceOverview({ period, finance, manual, targets }: Props) {
   const [basis, setBasis] = useState<"cash" | "commercial">("cash");
   const [table, setTable] = useState(false);
@@ -107,13 +116,16 @@ export function FinanceOverview({ period, finance, manual, targets }: Props) {
       rawGoCardless: cash?.goCardless ?? null,
       rawRemittance: cash?.remittance ?? null,
       rawManual: value,
+      nativeRemittance: nativeAmounts(cash?.remittanceByCurrency),
+      goCardlessNote: cash?.goCardlessNote,
+      remittanceNote: cash?.remittanceNote,
       coverage: cash?.coverage.replaceAll("_", " ") ?? "unavailable",
       goCardlessCoverage:
         (cash?.goCardlessCoverage ?? cash?.coverage)?.replaceAll("_", " ") ??
         "unavailable",
       sourceCoverage:
         cash?.goCardlessCoverage && cash?.remittanceCoverage
-          ? `Payouts: ${cash.goCardlessCoverage.replaceAll("_", " ")} · Remittance: ${cash.remittanceCoverage.replaceAll("_", " ")}`
+          ? `Payouts: ${cash.goCardlessCoverage.replaceAll("_", " ")} · Remittance: ${cash.remittanceByCurrency?.length ? "original currencies; no combined GBP value" : cash.remittanceCoverage.replaceAll("_", " ")}`
           : (cash?.coverage.replaceAll("_", " ") ?? "unavailable"),
       manualCoverage: entered
         ? `${cell.status.replaceAll("_", " ")} · ${cell.coverage.replaceAll("_", " ")}`
@@ -154,21 +166,38 @@ export function FinanceOverview({ period, finance, manual, targets }: Props) {
       <div className="grid gap-4 lg:grid-cols-3">
         <Headline
           label="GoCardless recorded payouts"
-          value={weekly ? "Monthly view only" : display(selected.rawGoCardless)}
+          value={
+            weekly
+              ? "Monthly view only"
+              : finance.loading
+                ? "Loading…"
+                : display(selected.rawGoCardless)
+          }
           source={financeData?.goCardlessSource ?? "Portal · payout records"}
           note={
             weekly
               ? "Weekly finance is not derived from monthly totals."
-              : `${MONTHS[period.month - 1]} · ${selected.goCardlessCoverage}`
+              : `${MONTHS[period.month - 1]} · ${selected.goCardlessNote ?? selected.goCardlessCoverage}`
           }
           change={comparison?.goCardlessChange}
           comparison={comparison?.label}
         />
         <Headline
           label="Remittance retained amount"
-          value={weekly ? "Monthly view only" : display(selected.rawRemittance)}
+          value={
+            weekly
+              ? "Monthly view only"
+              : finance.loading
+                ? "Loading…"
+                : (selected.nativeRemittance ?? display(selected.rawRemittance))
+          }
           source="Portal · remittance"
-          note="Dated by batch creation · separate from payouts"
+          note={
+            selected.nativeRemittance
+              ? "Original currencies · not converted or combined"
+              : (selected.remittanceNote ??
+                "Dated by batch creation · separate from payouts")
+          }
           change={comparison?.remittanceChange}
           comparison={comparison?.label}
         />
@@ -467,7 +496,7 @@ export function FinanceOverview({ period, finance, manual, targets }: Props) {
                             {display(row.rawGoCardless)}
                           </td>
                           <td className="p-3 tabular-nums">
-                            {display(row.rawRemittance)}
+                            {row.nativeRemittance ?? display(row.rawRemittance)}
                           </td>
                         </>
                       ) : (

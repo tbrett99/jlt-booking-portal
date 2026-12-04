@@ -1,6 +1,7 @@
 import { and, eq, gte, lt, or } from "drizzle-orm";
 import { remittanceBatches, remittanceLines } from "../drizzle/schema";
 import {
+  buildFinancialsIncome,
   buildFinancialsIncomeFromEvidence,
   FINANCIALS_EVENT_LIMIT,
   type FinancialsCommissionEvidence,
@@ -14,7 +15,7 @@ import {
   type HqPortalFinanceValues,
   type HqPortalFinanceReason,
 } from "../shared/management-hq-portal-finance";
-import { readHqGoCardlessPayments } from "./management-hq-gocardless";
+import { readHqGoCardlessWindows } from "./management-hq-gocardless-windows";
 import { hqReadDeadline } from "./management-hq-read-deadline";
 
 export { hqPortalFinanceInput };
@@ -44,10 +45,19 @@ type FinanceWindow = HqPortalFinanceValues & {
   to: string | null;
 };
 type Source = "gc" | "commission";
+const SAFE_PROVIDER_REASONS = [
+  "history_unavailable",
+  "provider_timeout",
+  "provider_unavailable",
+  "provider_not_configured",
+  "invalid_payout_evidence",
+  "too_many_events",
+] as const;
+type SafeProviderReason = (typeof SAFE_PROVIDER_REASONS)[number];
 type PaymentRead = {
   payments: HqPortalFinancePayment[];
   unavailableRanges: Array<
-    HqPortalFinanceRange & { reason: "history_unavailable" }
+    HqPortalFinanceRange & { reason: SafeProviderReason }
   >;
 };
 type ReadResult<T> =
@@ -137,16 +147,9 @@ function safeReason(error: unknown, source: Source): HqPortalFinanceReason {
     "too_many_events",
     "invalid_date_evidence",
   ];
-  const provider: HqPortalFinanceReason[] = [
-    "provider_not_configured",
-    "provider_timeout",
-    "provider_unavailable",
-    "history_unavailable",
-    "invalid_payout_evidence",
-  ];
   if (
     token &&
-    [...common, ...(source === "gc" ? provider : [])].includes(
+    [...common, ...(source === "gc" ? SAFE_PROVIDER_REASONS : [])].includes(
       token as HqPortalFinanceReason
     )
   )
@@ -185,6 +188,7 @@ function withholdWindow(
       paymentCount: null,
     });
   } else {
+    delete window.commissionByCurrency;
     Object.assign(window, {
       commissionStatus: "unavailable",
       commissionReason: reason,
@@ -221,11 +225,22 @@ function aggregatePayments(
     ranges.some(r => at >= r.from.getTime() && at < r.to.getTime());
   // Validate the source completely before mutating any of its windows.
   const unavailable = unavailableRanges.map(range => {
-    const from = millis(range.from),
-      to = millis(range.to);
-    if (from >= to || range.reason !== "history_unavailable")
+    // Provider failure metadata is evidence too: reject unknown tokens, bad
+    // dates and ranges spanning unread gaps before trusting any source window.
+    try {
+      if (!range || !SAFE_PROVIDER_REASONS.includes(range.reason))
+        throw new Error("invalid_payout_evidence");
+      const from = millis(range.from),
+        to = millis(range.to);
+      if (
+        from >= to ||
+        !ranges.some(r => from >= r.from.getTime() && to <= r.to.getTime())
+      )
+        throw new Error("invalid_payout_evidence");
+      return { from, to, reason: range.reason };
+    } catch {
       throw new Error("invalid_payout_evidence");
-    return { from, to };
+    }
   });
   const grouped = new Map<unknown, PaymentGroup>();
   payments.forEach((row, index) => {
@@ -254,8 +269,11 @@ function aggregatePayments(
     if (!window.to) continue;
     const from = Date.parse(window.from),
       to = Date.parse(window.to);
-    if (unavailable.some(range => range.from < to && range.to > from)) {
-      withholdWindow(window, "gc", "history_unavailable");
+    const failedRange = unavailable.find(
+      range => range.from < to && range.to > from
+    );
+    if (failedRange) {
+      withholdWindow(window, "gc", failedRange.reason);
       continue;
     }
     const inWindow = (at: number) => at >= from && at < to;
@@ -287,6 +305,44 @@ function aggregatePayments(
     overall(window);
   }
 }
+/** No conversion or cross-currency netting: the legacy GBP helper is used only
+ * as an exact decimal-to-minor parser for each native recorded amount. All rows
+ * must validate before ANY subtotal is published, including zero/negative rows. */
+function nativeCommissionSubtotals(
+  commissions: FinancialsCommissionEvidence[]
+): HqPortalFinanceValues["commissionByCurrency"] {
+  const totals = new Map<string, bigint>();
+  for (const row of commissions) {
+    if (
+      !row ||
+      typeof row.currency !== "string" ||
+      !/^[A-Z]{3}$/.test(row.currency) ||
+      (typeof row.jlt20 !== "string" && typeof row.jlt20 !== "number")
+    )
+      return undefined;
+    const parsed = buildFinancialsIncome(row.jlt20, []);
+    if (!parsed.available || parsed.commissionMinor === null) return undefined;
+    totals.set(
+      row.currency,
+      (totals.get(row.currency) ?? BigInt(0)) + BigInt(parsed.commissionMinor)
+    );
+    if (totals.size > 8) return undefined;
+  }
+  if (
+    !totals.size ||
+    !Array.from(totals.keys()).some(currency => currency !== "GBP")
+  )
+    return undefined;
+  if (
+    !Array.from(totals.values()).every(total =>
+      Number.isSafeInteger(Number(total))
+    )
+  )
+    return undefined;
+  return Array.from(totals)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([currency, minor]) => ({ currency, minor: Number(minor) }));
+}
 function aggregateCommissions(
   result: HqPortalFinanceResult,
   ranges: HqPortalFinanceRange[],
@@ -305,14 +361,16 @@ function aggregateCommissions(
     if (!window.to) continue;
     const from = Date.parse(window.from),
       to = Date.parse(window.to);
-    const income = buildFinancialsIncomeFromEvidence(
-      dated
-        .filter(row => row.at >= from && row.at < to)
-        .map(row => row.evidence),
-      []
-    );
+    const evidence = dated
+      .filter(row => row.at >= from && row.at < to)
+      .map(row => row.evidence);
+    const income = buildFinancialsIncomeFromEvidence(evidence, []);
     if (!income.available) {
       withholdWindow(window, "commission", income.reason ?? "unavailable");
+      if (income.reason === "non_gbp_income") {
+        const breakdown = nativeCommissionSubtotals(evidence);
+        if (breakdown) window.commissionByCurrency = breakdown;
+      }
       continue;
     }
     Object.assign(window, {
@@ -385,7 +443,7 @@ export async function readHqPortalFinance(
                 payments: await options.readers.payments(ranges),
                 unavailableRanges: [],
               }
-            : readHqGoCardlessPayments(ranges, {
+            : readHqGoCardlessWindows(ranges, {
                 guard,
                 now: () => new Date(result.asOf),
               })

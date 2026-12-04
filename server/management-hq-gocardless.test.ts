@@ -816,14 +816,14 @@ describe("process-private completed evidence cache", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("has at most twelve completed entries", async () => {
+  it("has at most twenty-four completed entries", async () => {
     fetchMock.mockResolvedValue(response(page([], [])));
     const window = (offset: number) => [
       { from: FROM, to: new Date(TO.getTime() + offset) },
     ];
-    for (let i = 0; i < 13; i++) await read(window(i), productionOptions());
+    for (let i = 0; i < 25; i++) await read(window(i), productionOptions());
     await read(window(0), productionOptions());
-    expect(fetchMock).toHaveBeenCalledTimes(14);
+    expect(fetchMock).toHaveBeenCalledTimes(26);
   });
 
   it("does not cache partial pagination or failures", async () => {
@@ -1003,5 +1003,113 @@ describe("bounded deadlines", () => {
     ).rejects.toThrow(/^authority_revoked$/);
     await vi.advanceTimersByTimeAsync(8000);
     await assertion;
+  });
+});
+
+describe("server-owned reduced total budget", () => {
+  it.each([0, -1, NaN, Infinity, -Infinity, "1000", null])(
+    "rejects invalid budget %j before any provider read",
+    async budgetMs => {
+      await expect(
+        read(ranges(), {
+          ...productionOptions(),
+          budgetMs: budgetMs as number,
+        })
+      ).rejects.toThrow(/^invalid_payout_evidence$/);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(guard).toHaveBeenCalled();
+    }
+  );
+
+  it("does not let invalid budgets bypass a denied guard", async () => {
+    guard.mockRejectedValue(new Error("authority_denied"));
+    await expect(
+      read(ranges(), { ...productionOptions(), budgetMs: NaN })
+    ).rejects.toThrow(/^authority_denied$/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("caps an oversized budget at the original twelve-second maximum", async () => {
+    await read(ranges(), fixtureOptions(fixture(() => page([], []))));
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout", "performance"],
+    });
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>(resolve => {
+          const count = fetchMock.mock.calls.length;
+          setTimeout(
+            () =>
+              resolve(
+                response(
+                  page(
+                    [event(`PM_${count}`)],
+                    [payment(`PM_${count}`)],
+                    `NEXT_${count}`
+                  )
+                )
+              ),
+            7000
+          );
+        })
+    );
+    const assertion = expect(
+      read(ranges(), { ...productionOptions(), budgetMs: 60_000 })
+    ).rejects.toThrow(/^provider_timeout$/);
+    await vi.advanceTimersByTimeAsync(12_000);
+    await assertion;
+    expect(performance.now()).toBe(12_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("bounds each request and a hanging initial guard by the reduced budget", async () => {
+    await read(ranges(), fixtureOptions(fixture(() => page([], []))));
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout", "performance"],
+    });
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    const assertion = expect(
+      read(ranges(), { ...productionOptions(), budgetMs: 750 })
+    ).rejects.toThrow(/^provider_timeout$/);
+    await vi.advanceTimersByTimeAsync(750);
+    await assertion;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    guard.mockImplementation(() => new Promise(() => {}));
+    const guardAssertion = expect(
+      read(ranges(), { ...productionOptions(), budgetMs: 250 })
+    ).rejects.toThrow(/^provider_timeout$/);
+    await vi.advanceTimersByTimeAsync(250);
+    await guardAssertion;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not start another cursor page after a reduced budget expires", async () => {
+    await read(ranges(), fixtureOptions(fixture(() => page([], []))));
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout", "performance"],
+    });
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>(resolve => {
+          setTimeout(
+            () => resolve(response(page([event()], [payment()], "NEXT"))),
+            2000
+          );
+        })
+    );
+    const assertion = expect(
+      read(ranges(), { ...productionOptions(), budgetMs: 1000 })
+    ).rejects.toThrow(/^provider_timeout$/);
+    await vi.advanceTimersByTimeAsync(1000);
+    await assertion;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("reuses complete exact-range cache irrespective of the next caller's budget", async () => {
+    fetchMock.mockResolvedValue(response(page()));
+    await read(ranges(), { ...productionOptions(), budgetMs: 2000 });
+    await read(ranges(), { ...productionOptions(), budgetMs: 1000 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
