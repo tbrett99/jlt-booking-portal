@@ -1,6 +1,22 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
+
+const isValidStatus = (
+  value: unknown
+): value is {
+  enabled: boolean;
+  canConfigure: boolean;
+  setupAvailable: boolean;
+} =>
+  !!value &&
+  typeof value === "object" &&
+  "enabled" in value &&
+  typeof value.enabled === "boolean" &&
+  "canConfigure" in value &&
+  typeof value.canConfigure === "boolean" &&
+  "setupAvailable" in value &&
+  typeof value.setupAvailable === "boolean";
 
 const displayDate = (value: Date | string | null | undefined) =>
   value
@@ -17,8 +33,16 @@ export function PaymentFollowupDigestControls() {
     { retry: false, refetchOnWindowFocus: true }
   );
   const [notice, setNotice] = useState<string | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const configure = trpc.membershipPayments.setFollowupDigest.useMutation({
     onSuccess: async result => {
+      if (!mounted.current) return;
       setNotice(
         result.enabled
           ? "Daily staff reminders enabled. The next scheduled London weekday check will select current work."
@@ -27,20 +51,38 @@ export function PaymentFollowupDigestControls() {
       await status.refetch();
     },
     onError: async () => {
+      if (!mounted.current) return;
       setNotice(
         "The reminder setting could not be confirmed. Reload the status before trying again."
       );
-      await status.refetch();
+      try {
+        const fresh = await status.refetch();
+        if (
+          mounted.current &&
+          fresh?.isSuccess === true &&
+          fresh.status === "success" &&
+          !fresh.isError &&
+          !fresh.isLoading &&
+          !fresh.isFetching &&
+          isValidStatus(fresh.data)
+        ) {
+          setNotice(
+            `The update returned an error. Current reminder status is confirmed as ${fresh.data.enabled ? "Enabled" : "Paused"}.`
+          );
+        }
+      } catch {
+        // Keep the uncertainty notice when the read-only refresh also fails.
+      }
     },
   });
   const raw = status.data;
-  const data =
-    raw &&
-    typeof raw.enabled === "boolean" &&
-    typeof raw.canConfigure === "boolean" &&
-    typeof raw.setupAvailable === "boolean"
-      ? raw
-      : undefined;
+  const data = isValidStatus(raw) ? raw : undefined;
+  const actionDisabled =
+    configure.isPending ||
+    status.isLoading ||
+    status.isFetching ||
+    status.isError ||
+    (!data?.enabled && !data?.setupAvailable);
   const label = data?.enabled
     ? "Enabled"
     : data && !data.setupAvailable
@@ -73,10 +115,9 @@ export function PaymentFollowupDigestControls() {
             type="button"
             size="sm"
             variant={data.enabled ? "outline" : "default"}
-            disabled={
-              configure.isPending || (!data.enabled && !data.setupAvailable)
-            }
+            disabled={actionDisabled}
             onClick={() => {
+              if (!data.canConfigure || actionDisabled) return;
               setNotice(null);
               configure.mutate({ enabled: !data.enabled });
             }}
@@ -125,7 +166,14 @@ export function PaymentFollowupDigestControls() {
           <button
             type="button"
             className="underline"
-            onClick={() => void status.refetch()}
+            disabled={status.isLoading || status.isFetching}
+            onClick={async () => {
+              try {
+                await status.refetch();
+              } catch {
+                // Reload is read-only; a failure must never trigger a mutation.
+              }
+            }}
           >
             Reload status
           </button>

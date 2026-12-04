@@ -42,13 +42,9 @@ describe("actual digest RPC procedures", () => {
     expect(mocks.status).toHaveBeenCalledWith(47);
     expect(mocks.configure).not.toHaveBeenCalled();
   });
-  it("user mutation forwards only decoded named cookie to fresh-auth service", async () => {
+  it("user mutation passes no Portal cookie to fresh-auth project-owned digest service", async () => {
     await caller("super_admin").setFollowupDigest({ enabled: true });
-    expect(mocks.configure).toHaveBeenCalledWith(
-      47,
-      true,
-      "decoded session/value"
-    );
+    expect(mocks.configure).toHaveBeenCalledWith(47, true);
   });
   it("rejects nonboolean configuration input", async () => {
     await expect(

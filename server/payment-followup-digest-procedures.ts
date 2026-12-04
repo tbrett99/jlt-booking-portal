@@ -1,7 +1,5 @@
-import { parse } from "cookie";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { COOKIE_NAME } from "../shared/const";
 import { adminProcedure } from "./_core/trpc";
 import {
   DIGEST_ERRORS,
@@ -29,13 +27,7 @@ export const paymentFollowupDigestProcedures = {
   ),
   setFollowupDigest: procedure
     .input(z.object({ enabled: z.boolean() }))
-    .mutation(({ ctx, input }) => {
-      // cookie.parse decodes only the named cookie value, never forwarding a raw Cookie header.
-      const session = parse(ctx.req.headers.cookie ?? "")[COOKIE_NAME] ?? "";
-      return paymentFollowupDigestService.configure(
-        ctx.user.id,
-        input.enabled,
-        session
-      );
-    }),
+    .mutation(({ ctx, input }) =>
+      paymentFollowupDigestService.configure(ctx.user.id, input.enabled)
+    ),
 };

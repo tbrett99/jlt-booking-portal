@@ -586,36 +586,35 @@ describe("payment followup digest service", () => {
     async change => {
       const f = fixture();
       f.people.set(47, staff(47, change));
-      await expect(
-        f.service.configure(47, true, "decoded")
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(f.service.configure(47, true)).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
       expect(f.scheduler.create).not.toHaveBeenCalled();
     }
   );
-  it("user action configures exact durable cron and decoded session; pause persists first", async () => {
+  it("user action configures exact durable project-owned cron; pause persists first", async () => {
     const f = fixture();
     f.setSettings({ enabled: false, scheduleCronTaskUid: null });
-    await f.service.configure(47, true, "decoded cookie");
+    await f.service.configure(47, true);
     expect(f.scheduler.create).toHaveBeenCalledWith(
       expect.objectContaining({
         cron: PAYMENT_FOLLOWUP_DIGEST_CRON,
         path: PAYMENT_FOLLOWUP_DIGEST_PATH,
         method: "POST",
-      }),
-      "decoded cookie"
+      })
     );
     f.scheduler.update.mockImplementation(async () => {
       expect(f.settings.enabled).toBe(false);
       return {};
     });
-    await f.service.configure(47, false, "decoded cookie");
+    await f.service.configure(47, false);
     expect(f.settings.enabled).toBe(false);
     expect(f.send).not.toHaveBeenCalled();
   });
   it("setup unavailable does not invoke SDK", async () => {
     const f = fixture();
     f.deps.setupAvailable = () => false;
-    await expect(f.service.configure(47, true, "")).rejects.toMatchObject({
+    await expect(f.service.configure(47, true)).rejects.toMatchObject({
       code: "PRECONDITION_FAILED",
     });
     expect(f.scheduler.update).not.toHaveBeenCalled();
@@ -626,12 +625,10 @@ describe("payment followup digest service", () => {
     vi.mocked(f.repository.enableConfiguration).mockRejectedValue(
       new Error("PRIVATE SQL SECRET")
     );
-    await expect(
-      f.service.configure(47, true, "decoded")
-    ).rejects.toMatchObject({
+    await expect(f.service.configure(47, true)).rejects.toMatchObject({
       message: `${DIGEST_ERRORS.setup} Report code: DIGEST_ENABLE_UNKNOWN.`,
     });
-    expect(f.scheduler.remove).toHaveBeenCalledWith("created-task", "decoded");
+    expect(f.scheduler.remove).toHaveBeenCalledWith("created-task");
     await f.service.run("created-task");
     expect(f.send).not.toHaveBeenCalled();
     expect(f.settings.lastError).toBe(
@@ -699,7 +696,7 @@ describe("sanitized digest setup diagnostics", () => {
           f.scheduler.create.mockRejectedValueOnce(error());
         } else f.scheduler.update.mockRejectedValueOnce(error());
         await expect(
-          f.service.configure(47, phase !== "PAUSE", "original decoded/session")
+          f.service.configure(47, phase !== "PAUSE")
         ).rejects.toMatchObject({
           code: "INTERNAL_SERVER_ERROR",
           message: notice(`${phase}_${classification}`),
@@ -718,17 +715,13 @@ describe("sanitized digest setup diagnostics", () => {
         );
         if (phase === "CREATE") {
           expect(f.scheduler.create).toHaveBeenCalledTimes(1);
-          expect(f.scheduler.create).toHaveBeenCalledWith(
-            expect.any(Object),
-            "original decoded/session"
-          );
+          expect(f.scheduler.create).toHaveBeenCalledWith(expect.any(Object));
           expect(f.scheduler.update).not.toHaveBeenCalled();
         } else {
           expect(f.scheduler.update).toHaveBeenCalledTimes(1);
           expect(f.scheduler.update).toHaveBeenCalledWith(
             "task-1",
-            expect.objectContaining({ enable: phase !== "PAUSE" }),
-            "original decoded/session"
+            expect.objectContaining({ enable: phase !== "PAUSE" })
           );
           expect(f.scheduler.create).not.toHaveBeenCalled(); // In particular, NOT_FOUND is not authority to create another job.
         }
@@ -772,9 +765,9 @@ describe("sanitized digest setup diagnostics", () => {
         message: privateDetail,
         cause: error,
       });
-      await expect(
-        f.service.configure(47, true, "decoded")
-      ).rejects.toMatchObject({ message: notice(`ENABLE_${classification}`) });
+      await expect(f.service.configure(47, true)).rejects.toMatchObject({
+        message: notice(`ENABLE_${classification}`),
+      });
       expect(f.settings.lastError).toBe(notice(`ENABLE_${classification}`));
       expect(f.settings.enabled).toBe(false);
       expect(f.settings.lastError).not.toMatch(
@@ -793,9 +786,9 @@ describe("sanitized digest setup diagnostics", () => {
       message: `401 UNAUTHORIZED forbidden not found network ER_NO_SUCH_TABLE ${privateDetail}`,
       response: { status: 403, body: privateDetail },
     });
-    await expect(
-      f.service.configure(47, true, "decoded")
-    ).rejects.toMatchObject({ message: notice("UPDATE_UNKNOWN") });
+    await expect(f.service.configure(47, true)).rejects.toMatchObject({
+      message: notice("UPDATE_UNKNOWN"),
+    });
     expect(f.settings.lastError).toBe(notice("UPDATE_UNKNOWN"));
   });
   it("recognizes a typed RPC error in a bounded cause chain", async () => {
@@ -805,9 +798,9 @@ describe("sanitized digest setup diagnostics", () => {
         cause: new TRPCError({ code: "FORBIDDEN", message: privateDetail }),
       },
     });
-    await expect(
-      f.service.configure(47, true, "decoded")
-    ).rejects.toMatchObject({ message: notice("UPDATE_FORBIDDEN") });
+    await expect(f.service.configure(47, true)).rejects.toMatchObject({
+      message: notice("UPDATE_FORBIDDEN"),
+    });
   });
   it.each(["boundary", "too-deep", "cycle", "accessor"])(
     "bounds malformed and deep causes: %s",
@@ -829,9 +822,9 @@ describe("sanitized digest setup diagnostics", () => {
         });
       vi.mocked(f.repository.enableConfiguration).mockRejectedValueOnce(error);
       const classification = mode === "boundary" ? "DB_SCHEMA" : "UNKNOWN";
-      await expect(
-        f.service.configure(47, true, "decoded")
-      ).rejects.toMatchObject({ message: notice(`ENABLE_${classification}`) });
+      await expect(f.service.configure(47, true)).rejects.toMatchObject({
+        message: notice(`ENABLE_${classification}`),
+      });
       expect(f.settings.lastError).toBe(notice(`ENABLE_${classification}`));
     }
   );
@@ -840,9 +833,7 @@ describe("sanitized digest setup diagnostics", () => {
     vi.mocked(f.repository.beginConfiguration).mockRejectedValueOnce({
       cause: { errno: 1146, message: privateDetail },
     });
-    await expect(
-      f.service.configure(47, true, "decoded")
-    ).rejects.toMatchObject({
+    await expect(f.service.configure(47, true)).rejects.toMatchObject({
       message: notice("BEGIN_CONFIG_DB_SCHEMA", false),
     });
     expect(f.settings.enabled).toBe(true);
@@ -857,9 +848,9 @@ describe("sanitized digest setup diagnostics", () => {
       f.people.set(47, staff(47, { role: "admin" }));
       return {};
     });
-    await expect(
-      f.service.configure(47, true, "decoded")
-    ).rejects.toMatchObject({ message: notice("RECHECK_FORBIDDEN") });
+    await expect(f.service.configure(47, true)).rejects.toMatchObject({
+      message: notice("RECHECK_FORBIDDEN"),
+    });
     expect(f.settings.lastError).toBe(notice("RECHECK_FORBIDDEN"));
     expect(f.repository.enableConfiguration).not.toHaveBeenCalled();
     expect(f.settings.enabled).toBe(false);
@@ -871,18 +862,18 @@ describe("sanitized digest setup diagnostics", () => {
     vi.mocked(f.repository.staff)
       .mockResolvedValueOnce(staff(47))
       .mockRejectedValueOnce({ errno: 1142, message: privateDetail });
-    await expect(
-      f.service.configure(47, true, "decoded")
-    ).rejects.toMatchObject({ message: notice("RECHECK_DB_ACCESS") });
+    await expect(f.service.configure(47, true)).rejects.toMatchObject({
+      message: notice("RECHECK_DB_ACCESS"),
+    });
     expect(f.settings.lastError).toBe(notice("RECHECK_DB_ACCESS"));
     expect(f.repository.enableConfiguration).not.toHaveBeenCalled();
   });
   it("keeps an unsuccessful guarded enable paused, without retry or replacement create", async () => {
     const f = fixture();
     vi.mocked(f.repository.enableConfiguration).mockResolvedValueOnce(false);
-    await expect(
-      f.service.configure(47, true, "decoded")
-    ).rejects.toMatchObject({ message: notice("ENABLE_UNKNOWN") });
+    await expect(f.service.configure(47, true)).rejects.toMatchObject({
+      message: notice("ENABLE_UNKNOWN"),
+    });
     expect(f.settings.enabled).toBe(false);
     expect(f.repository.enableConfiguration).toHaveBeenCalledTimes(1);
     expect(f.scheduler.create).not.toHaveBeenCalled();
@@ -902,7 +893,7 @@ describe("sanitized digest setup diagnostics", () => {
           .mockResolvedValueOnce(staff(47))
           .mockResolvedValueOnce(null);
       await expect(
-        f.service.configure(47, mode !== "pause-status", "decoded")
+        f.service.configure(47, mode !== "pause-status")
       ).rejects.toMatchObject({
         message: notice(
           `FINAL_STATUS_${mode === "authority" ? "FORBIDDEN" : "DB_SCHEMA"}`
@@ -939,9 +930,7 @@ describe("sanitized digest setup diagnostics", () => {
             return false;
           }
         );
-      await expect(
-        f.service.configure(47, true, "decoded")
-      ).rejects.toMatchObject({
+      await expect(f.service.configure(47, true)).rejects.toMatchObject({
         message: notice("FINAL_STATUS_DB_SCHEMA", false),
       });
       expect(f.settings.enabled).toBe(true);
@@ -959,15 +948,12 @@ describe("sanitized digest setup diagnostics", () => {
     f.scheduler.remove.mockRejectedValueOnce(
       new TRPCError({ code: "UNAUTHORIZED", message: privateDetail })
     );
-    await expect(
-      f.service.configure(47, true, "original decoded/session")
-    ).rejects.toMatchObject({ message: notice("ENABLE_DB_SCHEMA") });
+    await expect(f.service.configure(47, true)).rejects.toMatchObject({
+      message: notice("ENABLE_DB_SCHEMA"),
+    });
     expect(f.settings.lastError).toBe(notice("ENABLE_DB_SCHEMA"));
     expect(f.scheduler.remove).toHaveBeenCalledTimes(1);
-    expect(f.scheduler.remove).toHaveBeenCalledWith(
-      "created-task",
-      "original decoded/session"
-    );
+    expect(f.scheduler.remove).toHaveBeenCalledWith("created-task");
     expect(f.scheduler.create).toHaveBeenCalledTimes(1);
     await f.service.run("created-task");
     await f.service.run("task-1");
@@ -980,10 +966,10 @@ describe("sanitized digest setup diagnostics", () => {
     vi.mocked(f.repository.deliveryCounts).mockRejectedValueOnce(
       new Error(privateDetail)
     );
-    await expect(
-      f.service.configure(47, true, "decoded")
-    ).rejects.toMatchObject({ message: notice("FINAL_STATUS_UNKNOWN") });
-    expect(f.scheduler.remove).toHaveBeenCalledWith("created-task", "decoded");
+    await expect(f.service.configure(47, true)).rejects.toMatchObject({
+      message: notice("FINAL_STATUS_UNKNOWN"),
+    });
+    expect(f.scheduler.remove).toHaveBeenCalledWith("created-task");
     expect(f.settings.enabled).toBe(false);
     expect(f.scheduler.create).toHaveBeenCalledTimes(1);
     await f.service.run("created-task");

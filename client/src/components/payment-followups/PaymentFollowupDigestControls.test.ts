@@ -38,9 +38,11 @@ function click(label: string) {
 beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks();
+  mocks.refetch.mockReset();
   mocks.pending = false;
   mocks.query = {
     isLoading: false,
+    isFetching: false,
     isError: false,
     refetch: mocks.refetch,
     data: {
@@ -142,6 +144,185 @@ describe("digest controls", () => {
     render();
     expect(container.textContent).toContain("Status unavailable");
     expect(container.querySelector("button")).toBeNull();
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
+  it("replaces initial uncertainty with freshly confirmed paused status after an error", async () => {
+    mocks.query.data.enabled = true;
+    mocks.query.data.lastError = "DIGEST_CREATE_UNAUTHORIZED";
+    let resolve!: (result: unknown) => void;
+    mocks.refetch.mockReturnValue(
+      new Promise(result => {
+        resolve = result;
+      })
+    );
+    render();
+    let completion!: Promise<void>;
+    act(() => {
+      completion = mocks.options.onError(new Error("private transport"));
+    });
+    expect(container.textContent).toContain("could not be confirmed");
+    await act(async () => {
+      const data = { ...mocks.query.data, enabled: false };
+      mocks.query.data = data;
+      resolve({ isSuccess: true, status: "success", data });
+      await completion;
+    });
+    expect(container.textContent).toContain(
+      "Current reminder status is confirmed as Paused."
+    );
+    expect(container.textContent).toContain("DIGEST_CREATE_UNAUTHORIZED");
+    expect(container.textContent).not.toContain("could not be confirmed");
+    expect(container.textContent).not.toContain("Staff reminders paused.");
+    expect(container.textContent).not.toContain("private transport");
+    expect(mocks.refetch).toHaveBeenCalledTimes(1);
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
+  it("reports freshly confirmed enabled status without claiming the requested update succeeded", async () => {
+    render();
+    mocks.refetch.mockResolvedValue({
+      isSuccess: true,
+      status: "success",
+      data: { ...mocks.query.data, enabled: true },
+    });
+    await act(async () => mocks.options.onError(new Error("denied")));
+    expect(container.textContent).toContain("The update returned an error.");
+    expect(container.textContent).toContain(
+      "Current reminder status is confirmed as Enabled."
+    );
+    expect(container.textContent).not.toContain("could not be confirmed");
+    expect(container.textContent).not.toContain(
+      "Daily staff reminders enabled."
+    );
+    expect(mocks.refetch).toHaveBeenCalledTimes(1);
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["missing result", undefined],
+    ["missing data", { isSuccess: true, status: "success" }],
+    [
+      "malformed data",
+      { isSuccess: true, status: "success", data: { enabled: false } },
+    ],
+    [
+      "nonboolean data",
+      {
+        isSuccess: true,
+        status: "success",
+        data: { enabled: "false", canConfigure: true, setupAvailable: true },
+      },
+    ],
+    [
+      "unconfirmed result",
+      { data: { enabled: false, canConfigure: true, setupAvailable: true } },
+    ],
+    [
+      "failed result with stale data",
+      {
+        isSuccess: false,
+        status: "error",
+        isError: true,
+        data: { enabled: false, canConfigure: true, setupAvailable: true },
+      },
+    ],
+    [
+      "inconsistent success result",
+      {
+        isSuccess: true,
+        status: "error",
+        data: { enabled: false, canConfigure: true, setupAvailable: true },
+      },
+    ],
+    [
+      "still fetching result",
+      {
+        isSuccess: true,
+        status: "success",
+        isFetching: true,
+        data: { enabled: false, canConfigure: true, setupAvailable: true },
+      },
+    ],
+  ])(
+    "preserves uncertainty after a %s without trusting the cached status",
+    async (_label, result) => {
+      mocks.refetch.mockResolvedValue(result);
+      render();
+      await act(async () => mocks.options.onError(new Error("denied")));
+      expect(container.textContent).toContain("could not be confirmed");
+      expect(container.textContent).not.toContain(
+        "Current reminder status is confirmed"
+      );
+      expect(mocks.refetch).toHaveBeenCalledTimes(1);
+      expect(mocks.mutate).not.toHaveBeenCalled();
+    }
+  );
+
+  it("preserves uncertainty when the read-only error refresh rejects", async () => {
+    mocks.refetch.mockRejectedValue(new Error("private refresh failure"));
+    render();
+    await act(async () => mocks.options.onError(new Error("denied")));
+    expect(container.textContent).toContain("could not be confirmed");
+    expect(container.textContent).not.toContain("private refresh failure");
+    expect(mocks.refetch).toHaveBeenCalledTimes(1);
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["loading", "isLoading", false],
+    ["loading", "isLoading", true],
+    ["refetching", "isFetching", false],
+    ["refetching", "isFetching", true],
+    ["error", "isError", false],
+    ["error", "isError", true],
+  ])(
+    "disables and guards configuration with %s (%s) status and cached enabled=%s",
+    (_label, flag, enabled) => {
+      mocks.query[flag as string] = true;
+      mocks.query.data.enabled = enabled;
+      render();
+      const button = container.querySelector("button")!;
+      expect(button.disabled).toBe(true);
+      // Exercise the handler guard independently of the native disabled control.
+      button.disabled = false;
+      act(() => button.click());
+      expect(mocks.mutate).not.toHaveBeenCalled();
+      expect(mocks.refetch).not.toHaveBeenCalled();
+    }
+  );
+
+  it("cached-status error reload is read-only even when it rejects", async () => {
+    mocks.query.isError = true;
+    mocks.refetch.mockRejectedValue(new Error("reload failed"));
+    render();
+    expect(container.textContent).toContain("Status unavailable");
+    await act(async () => click("Reload status"));
+    expect(mocks.refetch).toHaveBeenCalledTimes(1);
+    expect(mocks.mutate).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("reload failed");
+  });
+
+  it("ignores an error refresh that completes after unmount", async () => {
+    let resolve!: (result: unknown) => void;
+    mocks.refetch.mockReturnValue(
+      new Promise(result => {
+        resolve = result;
+      })
+    );
+    render();
+    let completion!: Promise<void>;
+    act(() => {
+      completion = mocks.options.onError(new Error("denied"));
+    });
+    act(() => root.unmount());
+    root = createRoot(container);
+    await act(async () => {
+      resolve({ isSuccess: true, status: "success", data: mocks.query.data });
+      await completion;
+    });
+    expect(container.textContent).toBe("");
+    expect(mocks.refetch).toHaveBeenCalledTimes(1);
     expect(mocks.mutate).not.toHaveBeenCalled();
   });
 });

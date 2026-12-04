@@ -19,8 +19,22 @@ import {
   createHeartbeatJob,
   updateHeartbeatJob,
   deleteHeartbeatJob,
+  type HeartbeatJob,
+  type HeartbeatJobUpdate,
 } from "./_core/heartbeat";
 import { ENV } from "./_core/env";
+
+/** Global staff digest: project-owned (§4a), never a Portal password JWT.
+ * Every operation selects the server project credential with no end-user session
+ * before its sole attempt. This is not an authentication-error fallback, and
+ * does not change the generic Heartbeat SDK's end-user identity contract.
+ */
+export const paymentFollowupDigestScheduler = {
+  create: (job: HeartbeatJob) => createHeartbeatJob(job, ""),
+  update: (uid: string, patch: HeartbeatJobUpdate) =>
+    updateHeartbeatJob(uid, patch, ""),
+  remove: (uid: string) => deleteHeartbeatJob(uid, ""),
+};
 
 export const PAYMENT_FOLLOWUP_DIGEST_PATH = "/api/scheduled/payment-followups";
 export const PAYMENT_FOLLOWUP_DIGEST_CRON = "0 0 8-17 * * 1-5";
@@ -257,11 +271,7 @@ export type PaymentFollowupDigestDependencies = {
   }>;
   sendEmail: typeof sendDirectEmail;
   notificationsPaused(): Promise<boolean>;
-  scheduler: {
-    create: typeof createHeartbeatJob;
-    update: typeof updateHeartbeatJob;
-    remove: typeof deleteHeartbeatJob;
-  };
+  scheduler: typeof paymentFollowupDigestScheduler;
   setupAvailable(): boolean;
   now(): Date;
   token(): string;
@@ -427,7 +437,7 @@ export function createPaymentFollowupDigestService(
       });
     }
   }
-  async function configure(actorId: number, enabled: boolean, session: string) {
+  async function configure(actorId: number, enabled: boolean) {
     await requireAdmin(actorId, true);
     if (enabled && !deps.setupAvailable())
       throw new TRPCError({
@@ -445,7 +455,7 @@ export function createPaymentFollowupDigestService(
       if (!enabled) {
         if (previousUid) {
           phase = "PAUSE";
-          await deps.scheduler.update(previousUid, { enable: false }, session);
+          await deps.scheduler.update(previousUid, { enable: false });
         }
         phase = "FINAL_STATUS";
         return await readStatus(await requireAdmin(actorId));
@@ -461,10 +471,10 @@ export function createPaymentFollowupDigestService(
       let uid = previousUid;
       if (uid) {
         phase = "UPDATE";
-        await deps.scheduler.update(uid, { ...job, enable: true }, session);
+        await deps.scheduler.update(uid, { ...job, enable: true });
       } else {
         phase = "CREATE";
-        const created = await deps.scheduler.create(job, session);
+        const created = await deps.scheduler.create(job);
         uid = created.taskUid;
         createdUid = uid;
       }
@@ -483,7 +493,7 @@ export function createPaymentFollowupDigestService(
       };
       if (createdUid) {
         try {
-          await deps.scheduler.remove(createdUid, session);
+          await deps.scheduler.remove(createdUid);
         } catch {
           /* Orphan callbacks have no matching enabled setting. */
         }
@@ -952,11 +962,7 @@ export const paymentFollowupDigestService = createPaymentFollowupDigestService({
     (await import("./payment-followups")).loadPaymentFollowupOwners(),
   sendEmail: sendDirectEmail,
   notificationsPaused: areNotificationsPaused,
-  scheduler: {
-    create: createHeartbeatJob,
-    update: updateHeartbeatJob,
-    remove: deleteHeartbeatJob,
-  },
+  scheduler: paymentFollowupDigestScheduler,
   setupAvailable: () => !!ENV.forgeApiUrl && !!ENV.forgeApiKey,
   now: () => new Date(),
   token: randomUUID,
