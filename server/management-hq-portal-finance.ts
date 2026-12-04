@@ -5,6 +5,7 @@ import {
   type HqPortalFinanceResult,
   type HqPortalFinanceValues,
 } from "../shared/management-hq-portal-finance";
+import { buildHqIncomeComparison } from "../shared/management-hq-income-performance";
 import {
   aggregateRecordedFinance,
   readRecordedFinanceEvidence,
@@ -134,10 +135,21 @@ export async function readHqPortalFinance(
       });
     }
   }
+  // Display projection only: reuse these aggregates, including independent
+  // source availability. No evidence reads, new windows, or YTD summation.
+  for (const month of result.months) {
+    const comparison = buildHqIncomeComparison(result, month);
+    if (comparison) month.incomeComparison = comparison;
+  }
   // The fixed, aggregate-only DTO has a strict response budget; never leak rows
   // or arbitrary error messages if this contract is changed in the future.
-  if (Buffer.byteLength(JSON.stringify(result), "utf8") > 32_768)
-    throw new Error("FINANCE_UNAVAILABLE");
+  if (Buffer.byteLength(JSON.stringify(result), "utf8") > 32_768) {
+    // Optional analysis must not make otherwise valid original figures fail.
+    // Preserve the original strict failure if even those figures are too large.
+    for (const month of result.months) delete month.incomeComparison;
+    if (Buffer.byteLength(JSON.stringify(result), "utf8") > 32_768)
+      throw new Error("FINANCE_UNAVAILABLE");
+  }
   await guard();
   return result;
 }

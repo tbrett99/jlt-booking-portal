@@ -3,6 +3,10 @@ import type {
   HqPortalFinanceValues,
 } from "@shared/management-hq-portal-finance";
 import type { HqPortalPeopleResult } from "@shared/management-hq-portal-people";
+import {
+  hqIncomeComparisonSchema,
+  type HqIncomeComparison,
+} from "@shared/management-hq-income-performance";
 import { staffWorkLondonMidnight } from "@shared/staff-workload-periods";
 import {
   safeHref,
@@ -89,6 +93,59 @@ function cumulativeIncome(
     ...incomeValues(value),
     goCardlessNote: sourceNote(value.gcReason),
   };
+}
+/** Optional analysis must be bound to the same validated source periods and
+ * values as the visible figures. No client-side income/delta reconstruction. */
+function incomeComparison(
+  row: HqPortalFinanceResult["months"][number],
+  raw: HqPortalFinanceResult
+): HqIncomeComparison | undefined {
+  const parsed = hqIncomeComparisonSchema.safeParse(row.incomeComparison);
+  if (!parsed.success || !incomePeriod(row, raw.year, raw.asOf)) return;
+  const comparison = parsed.data;
+  const matches = (
+    values: HqIncomeComparison["current"]["values"],
+    source: HqPortalFinanceValues
+  ) => {
+    const expected = incomeValues(source);
+    return (
+      values.goCardlessExVat === expected.goCardlessExVat &&
+      values.retainedCommission === expected.remittance &&
+      values.incomeAfterVat === expected.incomeAfterVat
+    );
+  };
+  if (
+    comparison.current.from !== row.from ||
+    comparison.current.toExclusive !== row.to ||
+    !matches(comparison.current.values, row)
+  )
+    return;
+  if (comparison.basis === "matched_elapsed_time") {
+    const prior = row.comparisons?.previousMonth;
+    if (
+      row.period !== "month_to_date" ||
+      prior?.basis !== "matched_elapsed_time" ||
+      prior.from !== comparison.previous.from ||
+      prior.to !== comparison.previous.toExclusive ||
+      prior.elapsedMilliseconds !==
+        Date.parse(row.to!) - Date.parse(row.from) ||
+      !matches(comparison.previous.values, prior)
+    )
+      return;
+  } else {
+    const prior = raw.months.find(value => value.month === row.month - 1);
+    if (
+      row.period !== "complete" ||
+      prior?.period !== "complete" ||
+      !incomePeriod(prior, raw.year, raw.asOf) ||
+      prior.from !== comparison.previous.from ||
+      prior.to !== comparison.previous.toExclusive ||
+      prior.to !== row.from ||
+      !matches(comparison.previous.values, prior)
+    )
+      return;
+  }
+  return comparison;
 }
 function currencyBreakdown(row: HqPortalFinanceResult["months"][number]) {
   const values = row.commissionByCurrency;
@@ -275,6 +332,7 @@ export function financeView(
         ? incomeValues(row).incomeAfterVat
         : null,
       yearToDate: cumulativeIncome(row, year, raw.asOf),
+      incomeComparison: incomeComparison(row, raw),
       remittanceByCurrency: breakdown(row),
       goCardlessNote: recordedNote(row),
       remittanceNote:

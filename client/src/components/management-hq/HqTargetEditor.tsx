@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  HQ_TARGET_ADDITIVE_METRICS,
   HQ_TARGET_METRICS,
   hqTargetSaveSchema,
   hqTargetMonthlyStatus,
@@ -25,6 +26,7 @@ export const HQ_TARGET_LABELS: Record<HqTargetMetric, string> = {
   averageBookingValue: "Average booking value (£)",
   bookingAgents: "Booking participants — provisional current-owner mapping",
   activeAgents: "Quoting or booking agents — actual not yet available",
+  jltIncome: "JLT income after GoCardless VAT (£)",
 };
 export const HQ_TARGET_MONTH_NAMES = [
   "January",
@@ -80,6 +82,8 @@ export function parseHqTargetFields(input: Fields): HqTargetValues | null {
 export interface HqTargetEditorProps {
   plan: HqTargetPlan;
   actorId: number;
+  /** Initial selection only; callers key the editor when changing scope. */
+  initialMonth?: number;
   saving?: boolean;
   onSave: (input: HqTargetEditorSave) => Promise<HqTargetPlan>;
   onReload: () => Promise<HqTargetPlan>;
@@ -92,6 +96,7 @@ export interface HqTargetEditorProps {
 export function HqTargetEditor({
   plan,
   actorId,
+  initialMonth,
   saving = false,
   onSave,
   onReload,
@@ -103,7 +108,11 @@ export function HqTargetEditor({
   const [baseline, setBaseline] = useState(plan);
   const [annual, setAnnual] = useState(() => fields(plan.annual));
   const [months, setMonths] = useState(() => plan.months.map(fields));
-  const [period, setPeriod] = useState("annual");
+  const [period, setPeriod] = useState(() =>
+    Number.isInteger(initialMonth) && initialMonth! >= 1 && initialMonth! <= 12
+      ? String(initialMonth! - 1)
+      : "annual"
+  );
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -132,9 +141,12 @@ export function HqTargetEditor({
       : null;
   const changed =
     !!values &&
-    monthly.every(Boolean) &&
-    JSON.stringify({ annual: values, months: monthly }) !==
-      JSON.stringify({ annual: baseline.annual, months: baseline.months });
+    monthly.every((item): item is HqTargetValues => item !== null) &&
+    JSON.stringify({ annual: fields(values), months: monthly.map(fields) }) !==
+      JSON.stringify({
+        annual: fields(baseline.annual),
+        months: baseline.months.map(fields),
+      });
   const validReason =
     reason.trim().length > 0 &&
     reason.trim().length <= 280 &&
@@ -288,27 +300,31 @@ export function HqTargetEditor({
                 0–100%, up to two decimal places.
               </span>
             )}
+            {metric === "jltIncome" && (
+              <span className="block text-xs text-muted-foreground">
+                GoCardless net of VAT + JLT retained 20% share. Income, not
+                profit.
+              </span>
+            )}
           </label>
         ))}
       </fieldset>
       <div className="rounded border p-3 text-xs text-muted-foreground">
         <p>
-          Monthly sales, bookings and gross profit must not exceed annual
-          targets; all 12 specified months must reconcile exactly. Rates,
+          Monthly sales, bookings, gross profit and JLT income must not exceed
+          annual targets; all 12 specified months must reconcile exactly. Rates,
           average values and agent counts are not additive.
         </p>
         {reconciliation && (
           <ul className="mt-2 space-y-1">
-            {(["grossSales", "bookingCount", "grossProfit"] as const).map(
-              metric => (
-                <li key={metric}>
-                  {HQ_TARGET_LABELS[metric]}:{" "}
-                  {reconciliation[metric].specifiedMonths}/12 months specified ·{" "}
-                  {reconciliation[metric].total ?? "no monthly total"} ·{" "}
-                  {reconciliation[metric].reconciliation}
-                </li>
-              )
-            )}
+            {HQ_TARGET_ADDITIVE_METRICS.map(metric => (
+              <li key={metric}>
+                {HQ_TARGET_LABELS[metric]}:{" "}
+                {reconciliation[metric].specifiedMonths}/12 months specified ·{" "}
+                {reconciliation[metric].total ?? "no monthly total"} ·{" "}
+                {reconciliation[metric].reconciliation}
+              </li>
+            ))}
           </ul>
         )}
       </div>
@@ -319,10 +335,18 @@ export function HqTargetEditor({
           disabled={disabled}
           onClick={() => {
             const suggestion = suggestedHqTargets2027().plan;
-            setAnnual(fields(suggestion.annual));
-            setMonths(suggestion.months.map(fields));
+            setAnnual(previous => ({
+              ...fields(suggestion.annual),
+              jltIncome: previous.jltIncome,
+            }));
+            setMonths(previous =>
+              suggestion.months.map((month, index) => ({
+                ...fields(month),
+                jltIncome: previous[index].jltIncome,
+              }))
+            );
             setMessage(
-              "Approximate 2027 planning suggestions loaded into this unsaved draft. Monthly targets remain unset. Owner review and explicit save required."
+              "Approximate 2027 planning suggestions loaded into this unsaved draft. Suggested monthly targets remain unset; JLT income targets are retained. Owner review and explicit save required."
             );
           }}
         >

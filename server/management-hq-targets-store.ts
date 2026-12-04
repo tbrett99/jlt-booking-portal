@@ -20,6 +20,7 @@ import {
   type HqTargetHistoryPage,
   type HqTargetPlan,
   type HqTargetSaveInput,
+  type HqTargetValues,
 } from "../shared/management-hq-targets";
 
 export const HQ_TARGETS_NAMESPACE = "hq-targets-v1";
@@ -330,6 +331,25 @@ export function createHqTargetsStore(
           fail("REVISION_CONFLICT");
         if (original && original.revision >= HQ_TARGET_MAX_REVISION)
           fail("VERSION_EXHAUSTED");
+        // Old callers omit income. Only that omission is a patch, resolved from
+        // the verified, locked current revision; explicit null remains a clear.
+        const preserveIncome = (
+          values: HqTargetValues,
+          current?: HqTargetValues
+        ): HqTargetValues => ({
+          ...values,
+          jltIncome:
+            values.jltIncome === undefined
+              ? (current?.jltIncome ?? null)
+              : values.jltIncome,
+        });
+        const merged = validateHqTargetSave({
+          ...captured,
+          annual: preserveIncome(captured.annual, original?.annual),
+          months: captured.months.map((month, index) =>
+            preserveIncome(month, original?.months[index])
+          ),
+        });
         const rows = await sql<RowDataPacket[]>(c, NOW_SQL);
         if (
           !Array.isArray(rows) ||
@@ -346,8 +366,8 @@ export function createHqTargetsStore(
           kind: "current",
           year: captured.year,
           revision,
-          annual: captured.annual,
-          months: captured.months,
+          annual: merged.annual,
+          months: merged.months,
           reason: captured.reason,
           updatedAt: at,
           updatedBy: captured.actorId,

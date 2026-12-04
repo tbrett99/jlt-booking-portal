@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { FinancialsIncomeReason } from "./financials-income";
+import type { HqIncomeComparison } from "./management-hq-income-performance";
 import {
   staffWorkLondonMidnight,
   staffWorkLondonDate,
@@ -65,6 +66,8 @@ export interface HqPortalFinanceMonth extends HqPortalFinanceValues {
   to: string | null;
   /** Direct recorded-evidence aggregate, not a sum of monthly values. */
   yearToDate?: HqPortalFinanceCumulative;
+  /** Optional display-only projection over already aggregated monthly windows. */
+  incomeComparison?: HqIncomeComparison;
   /** Only the current month has comparisons. Never compare its MTD to a full month. */
   comparisons: {
     previousMonth: HqPortalFinanceComparison;

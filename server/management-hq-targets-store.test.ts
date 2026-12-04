@@ -785,3 +785,290 @@ describe("version and audit ordering boundaries", () => {
     });
   });
 });
+
+describe("persistent optional JLT income targets", () => {
+  it("roundtrips exact annual/monthly income across recreation and retains immutable revision values", async () => {
+    const f = fixture(),
+      store = createHqTargetsStore(f.pool);
+    const first = input();
+    first.annual.jltIncome = "999999999999999.99";
+    first.months[0].jltIncome = "123456789012345.67";
+    first.months[1].jltIncome = "0.00";
+    const saved = await store.save(first);
+    expect(await createHqTargetsStore(f.pool).read(2027)).toEqual(saved);
+    expect(saved.annual.jltIncome).toBe("999999999999999.99");
+    expect(saved.months[0].jltIncome).toBe("123456789012345.67");
+    expect(saved.months[1].jltIncome).toBe("0.00");
+    const immutable = f.rows.get(auditId(1))!.state;
+    const second = input(1);
+    second.annual.jltIncome = "123456789012345.68";
+    second.months[0].jltIncome = "123456789012345.68";
+    await store.save(second);
+    const history = await store.history(2027);
+    expect(
+      history.entries.map(e => [
+        e.revision,
+        e.annual.jltIncome,
+        e.months[0].jltIncome,
+        e.months[1].jltIncome,
+      ])
+    ).toEqual([
+      [2, "123456789012345.68", "123456789012345.68", "0.00"],
+      [1, "999999999999999.99", "123456789012345.67", "0.00"],
+    ]);
+    expect(f.rows.get(auditId(1))!.state).toBe(immutable);
+  });
+
+  it("reads old snapshots with no income key without migration, writes, or weakened legacy validation", async () => {
+    const { f, store } = await seeded();
+    for (const row of f.rows.values()) {
+      const state = JSON.parse(row.state);
+      delete state.annual.jltIncome;
+      state.months.forEach((month: Record<string, unknown>) => {
+        delete month.jltIncome;
+      });
+      row.state = JSON.stringify(state);
+    }
+    const before = structuredClone(f.rows);
+    const legacy = await store.read(2027);
+    expect(legacy.annual).not.toHaveProperty("jltIncome");
+    expect(legacy.months.every(month => !("jltIncome" in month))).toBe(true);
+    expect((await store.history(2027)).entries[0].annual).not.toHaveProperty(
+      "jltIncome"
+    );
+    expect(legacy.monthlyStatus.jltIncome).toEqual({
+      specifiedMonths: 0,
+      total: null,
+      reconciliation: "unset",
+    });
+    expect(f.rows).toEqual(before);
+    expect(
+      f.log.some(l => /INSERT|UPDATE|DELETE|CREATE|ALTER/.test(l.sql))
+    ).toBe(false);
+    const upgraded = input(1);
+    upgraded.months[2].jltIncome = "12.34";
+    const saved = await store.save(upgraded);
+    expect(saved.annual.jltIncome).toBeNull();
+    expect(saved.months[2].jltIncome).toBe("12.34");
+    expect(f.rows.get(auditId(1))).toEqual(before.get(auditId(1)));
+  });
+
+  it("preserves omitted income independently for annual and every month from the locked current revision", async () => {
+    const f = fixture(),
+      store = createHqTargetsStore(f.pool);
+    const first = input();
+    first.annual.jltIncome = "100.00";
+    first.months[0].jltIncome = "10.01";
+    first.months[1].jltIncome = "20.02";
+    first.months[11].jltIncome = "0.00";
+    await store.save(first);
+    const older = input(1);
+    older.annual.grossSales = "40000000.00";
+    const saved = await createHqTargetsStore(f.pool).save(older);
+    expect(saved.annual).toMatchObject({
+      grossSales: "40000000.00",
+      jltIncome: "100.00",
+    });
+    expect(saved.months.map(month => month.jltIncome)).toEqual([
+      "10.01",
+      "20.02",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      "0.00",
+    ]);
+    const patch = input(2);
+    patch.months[0].jltIncome = null;
+    patch.months[2].jltIncome = "1.23";
+    const third = await store.save(patch);
+    expect(third.annual.jltIncome).toBe("100.00");
+    expect(third.months.map(month => month.jltIncome)).toEqual([
+      null,
+      "20.02",
+      "1.23",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      "0.00",
+    ]);
+    expect((await store.history(2027)).entries[1].months[0].jltIncome).toBe(
+      "10.01"
+    );
+  });
+
+  it("explicit null clears only requested income periods and leaves zero and unrelated targets intact", async () => {
+    const f = fixture(),
+      store = createHqTargetsStore(f.pool);
+    const first = input();
+    first.annual.jltIncome = "100.00";
+    first.months[0].jltIncome = "1.00";
+    first.months[1].jltIncome = "0.00";
+    await store.save(first);
+    const clear = input(1);
+    clear.annual.jltIncome = null;
+    clear.months[0].jltIncome = null;
+    const saved = await store.save(clear);
+    expect(saved.annual).toMatchObject({
+      jltIncome: null,
+      grossSales: "37500000.00",
+      grossMarginPct: "9.00",
+    });
+    expect(saved.months[0].jltIncome).toBeNull();
+    expect(saved.months[1].jltIncome).toBe("0.00");
+    expect(saved.monthlyStatus.jltIncome).toEqual({
+      specifiedMonths: 1,
+      total: "0.00",
+      reconciliation: "no-annual",
+    });
+    expect((await store.history(2027)).entries[1].annual.jltIncome).toBe(
+      "100.00"
+    );
+  });
+
+  it("validates reconciliation after merging omitted annual or monthly income and rolls back without writes", async () => {
+    const f = fixture(),
+      store = createHqTargetsStore(f.pool);
+    const first = input();
+    first.annual.jltIncome = "10.00";
+    first.months[0].jltIncome = "5.00";
+    await store.save(first);
+    const before = structuredClone(f.rows);
+    f.log.length = 0;
+    const lowerAnnual = input(1);
+    lowerAnnual.annual.jltIncome = "4.99";
+    const higherMonth = input(1);
+    higherMonth.months[1].jltIncome = "5.01";
+    const fullMismatch = input(1);
+    fullMismatch.months.forEach(month => {
+      month.jltIncome = "0.00";
+    });
+    for (const patch of [lowerAnnual, higherMonth, fullMismatch]) {
+      await expect(store.save(patch)).rejects.toMatchObject({
+        code: "INPUT_INVALID",
+      });
+    }
+    expect(f.rows).toEqual(before);
+    expect(f.log.some(l => /^(INSERT|UPDATE)\b/.test(l.sql))).toBe(false);
+  });
+
+  it.each([
+    undefined,
+    "1.0",
+    "-0.01",
+    "01.00",
+    "NaN",
+    1,
+    "1000000000000000.00",
+  ])(
+    "rejects malformed explicit income %s before SQL rather than treating it as omission",
+    async jltIncome => {
+      const f = fixture(),
+        store = createHqTargetsStore(f.pool);
+      for (const period of ["annual", "month"] as const) {
+        const patch = input();
+        if (period === "annual") patch.annual.jltIncome = jltIncome as never;
+        else patch.months[3].jltIncome = jltIncome as never;
+        await expect(store.save(patch)).rejects.toMatchObject({
+          code: "INPUT_INVALID",
+        });
+      }
+      expect(f.log).toHaveLength(0);
+    }
+  );
+
+  it("rejects malformed or imbalanced persisted income and a missing legacy metric in matching current/audit snapshots", async () => {
+    for (const corrupt of ["income", "imbalance", "legacy"] as const) {
+      const { f, store } = await seeded();
+      for (const row of f.rows.values()) {
+        const state = JSON.parse(row.state);
+        if (corrupt === "income") state.months[0].jltIncome = "1.0";
+        else if (corrupt === "imbalance") {
+          state.annual.jltIncome = "1.00";
+          state.months[0].jltIncome = "1.01";
+        } else delete state.months[0].grossProfit;
+        row.state = JSON.stringify(state);
+      }
+      const before = structuredClone(f.rows);
+      await expect(store.read(2027)).rejects.toMatchObject({
+        code: "INVALID_PERSISTED_STATE",
+      });
+      await expect(store.history(2027)).rejects.toMatchObject({
+        code: "INVALID_PERSISTED_STATE",
+      });
+      await expect(store.save(input(1))).rejects.toMatchObject({
+        code: "INVALID_PERSISTED_STATE",
+      });
+      expect(f.rows).toEqual(before);
+    }
+  });
+
+  it("concurrent income edit and legacy omission save have one CAS winner and retain exact winner history", async () => {
+    const f = fixture(),
+      store = createHqTargetsStore(f.pool);
+    const first = input();
+    first.months[0].jltIncome = "10.00";
+    await store.save(first);
+    const edit = input(1),
+      older = input(1);
+    edit.months[0].jltIncome = "20.01";
+    const results = await Promise.allSettled([
+      store.save(edit),
+      createHqTargetsStore(f.pool).save(older),
+    ]);
+    expect(
+      results.filter(result => result.status === "rejected")
+    ).toMatchObject([{ reason: { code: "REVISION_CONFLICT" } }]);
+    const winners = results.filter(result => result.status === "fulfilled");
+    expect(winners).toHaveLength(1);
+    const winner = winners[0] as PromiseFulfilledResult<
+      Awaited<ReturnType<typeof store.save>>
+    >;
+    const current = await store.read(2027);
+    expect(current).toEqual(winner.value);
+    expect(["10.00", "20.01"]).toContain(current.months[0].jltIncome);
+    const history = await store.history(2027);
+    expect(history.entries.map(e => e.revision)).toEqual([2, 1]);
+    expect(history.entries[0].months[0].jltIncome).toBe(
+      current.months[0].jltIncome
+    );
+    expect(history.entries[1].months[0].jltIncome).toBe("10.00");
+  });
+
+  it("captures explicit income before waiting for authority and does not alias caller values", async () => {
+    const f = fixture();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    let firstCheck = true;
+    const store = createHqTargetsStore(f.pool, {
+      guard: async () => {
+        if (firstCheck) {
+          firstCheck = false;
+          await gate;
+        }
+      },
+    });
+    const mutable = input();
+    mutable.months[0].jltIncome = "12.34";
+    const pending = store.save(mutable);
+    mutable.months[0].jltIncome = null;
+    mutable.annual.jltIncome = "0.00";
+    release();
+    expect((await pending).months[0].jltIncome).toBe("12.34");
+    expect((await store.history(2027)).entries[0].months[0].jltIncome).toBe(
+      "12.34"
+    );
+  });
+});

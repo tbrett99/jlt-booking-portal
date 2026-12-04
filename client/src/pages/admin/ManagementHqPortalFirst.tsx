@@ -4,6 +4,7 @@ import { trpc } from "@/lib/trpc";
 import { HqHistoricalBaseline } from "@/components/management-hq/HqHistoricalBaseline";
 import {
   HqTargetEditor,
+  HqTargetEditorDialog,
   type HqTargetEditorSave,
 } from "@/components/management-hq/HqTargetEditor";
 import {
@@ -287,6 +288,7 @@ function PeriodPortal({
 }) {
   const { year, month } = period;
   const [editor, setEditor] = useState<"targets" | "manual" | null>(null);
+  const [incomeTargetEditor, setIncomeTargetEditor] = useState(false);
   const [targetPage, setTargetPage] = useState<number | null>(null);
   const [manualPage, setManualPage] = useState<number | null>(null);
   const [saveDenied, setSaveDenied] = useState(false);
@@ -472,6 +474,26 @@ function PeriodPortal({
     );
     await actions.refetch();
   }
+  async function saveTargetDraft(input: HqTargetEditorSave) {
+    const result = await guarded(
+      () => saveTargets.mutateAsync(input),
+      result =>
+        !!validPlan(result, year) &&
+        result.revision === (input.expectedRevision ?? 0) + 1 &&
+        JSON.stringify(result.annual) === JSON.stringify(input.annual) &&
+        JSON.stringify(result.months) === JSON.stringify(input.months)
+    );
+    setIncomeTargetEditor(false);
+    void targets.refetch();
+    return result;
+  }
+  async function reloadTargetPlan() {
+    const result = await guarded(
+      () => targets.refetch(),
+      result => !result.error && !!validPlan(result.data, year)
+    );
+    return result.data!;
+  }
   if (denied || !isCurrent())
     return (
       <section className="p-6" role="alert">
@@ -480,177 +502,188 @@ function PeriodPortal({
       </section>
     );
   return (
-    <PortalFirstView
-      period={period}
-      onPeriodChange={next => {
-        if (validPeriod(next)) onPeriodChange(next);
-      }}
-      finance={state(finance, adaptedFinance)}
-      people={state(people, adaptedPeople)}
-      sections={{
-        membership: section(membership, "membership"),
-        recruitment: section(recruitment, "recruitment"),
-        academy: section(academy, "academy"),
-        calls: section(calls, "calls"),
-        workload: section(workload, "workload"),
-      }}
-      manual={year === 2026 ? state(manual, baseline) : {}}
-      targets={state(targets, plan)}
-      onRefresh={() => {
-        [
-          finance,
-          people,
-          membership,
-          recruitment,
-          academy,
-          calls,
-          workload,
-          targets,
-          actions,
-          owners,
-        ].forEach(query => {
-          void query.refetch();
-        });
-        if (year === 2026) void manual.refetch();
-      }}
-      actions={{
-        state: state(actions, board?.actions),
-        staff: staff ?? [],
-        agents:
-          fresh(people)?.newMembers.status === "available"
-            ? fresh(people)!.newMembers.data!.rows.map(agent => ({
-                id: agent.userId,
-                name: agent.name,
-              }))
-            : undefined,
-        saving: saveAction.isPending,
-        onCreate:
-          board && staff?.length ? draft => saveActionDraft(draft) : undefined,
-        onStatusChange:
-          board && staff?.length
-            ? async (id, status, outcome) => {
-                const action = board.actions.find(row => row.id === id);
-                if (!action) throw { code: "SAVE_UNAVAILABLE" };
-                await saveActionDraft(
-                  {
-                    title: action.title,
-                    description: action.description,
-                    ownerUserId: action.ownerUserId,
-                    dueDate: action.dueDate,
-                    agentUserId: action.agentUserId,
-                    status,
-                    outcome,
-                  },
-                  id
-                );
-              }
-            : undefined,
-      }}
-      dataTools={
-        <div className="space-y-5">
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className={control}
-              aria-expanded={editor === "targets"}
-              onClick={() => setEditor(editor === "targets" ? null : "targets")}
-            >
-              Review & edit {year} targets
-            </button>
-            {year === 2026 && (
+    <>
+      <PortalFirstView
+        period={period}
+        onPeriodChange={next => {
+          if (validPeriod(next)) onPeriodChange(next);
+        }}
+        finance={state(finance, adaptedFinance)}
+        people={state(people, adaptedPeople)}
+        sections={{
+          membership: section(membership, "membership"),
+          recruitment: section(recruitment, "recruitment"),
+          academy: section(academy, "academy"),
+          calls: section(calls, "calls"),
+          workload: section(workload, "workload"),
+        }}
+        manual={year === 2026 ? state(manual, baseline) : {}}
+        targets={state(targets, plan)}
+        onEditIncomeTarget={() => {
+          if (plan && !lock.current && !saveTargets.isPending && isCurrent())
+            setIncomeTargetEditor(true);
+        }}
+        onRefresh={() => {
+          [
+            finance,
+            people,
+            membership,
+            recruitment,
+            academy,
+            calls,
+            workload,
+            targets,
+            actions,
+            owners,
+          ].forEach(query => {
+            void query.refetch();
+          });
+          if (year === 2026) void manual.refetch();
+        }}
+        actions={{
+          state: state(actions, board?.actions),
+          staff: staff ?? [],
+          agents:
+            fresh(people)?.newMembers.status === "available"
+              ? fresh(people)!.newMembers.data!.rows.map(agent => ({
+                  id: agent.userId,
+                  name: agent.name,
+                }))
+              : undefined,
+          saving: saveAction.isPending,
+          onCreate:
+            board && staff?.length
+              ? draft => saveActionDraft(draft)
+              : undefined,
+          onStatusChange:
+            board && staff?.length
+              ? async (id, status, outcome) => {
+                  const action = board.actions.find(row => row.id === id);
+                  if (!action) throw { code: "SAVE_UNAVAILABLE" };
+                  await saveActionDraft(
+                    {
+                      title: action.title,
+                      description: action.description,
+                      ownerUserId: action.ownerUserId,
+                      dueDate: action.dueDate,
+                      agentUserId: action.agentUserId,
+                      status,
+                      outcome,
+                    },
+                    id
+                  );
+                }
+              : undefined,
+        }}
+        dataTools={
+          <div className="space-y-5">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 className={control}
-                aria-expanded={editor === "manual"}
-                onClick={() => setEditor(editor === "manual" ? null : "manual")}
+                aria-expanded={editor === "targets"}
+                onClick={() =>
+                  setEditor(editor === "targets" ? null : "targets")
+                }
               >
-                Enter or review 2026 figures
+                Review & edit {year} targets
               </button>
+              {year === 2026 && (
+                <button
+                  type="button"
+                  className={control}
+                  aria-expanded={editor === "manual"}
+                  onClick={() =>
+                    setEditor(editor === "manual" ? null : "manual")
+                  }
+                >
+                  Enter or review 2026 figures
+                </button>
+              )}
+            </div>
+            {editor === "targets" && (
+              <ReadNotice state={state(targets, plan)} label="Targets">
+                {plan && (
+                  <HqTargetEditor
+                    key={`targets:${actorId}:${year}`}
+                    actorId={actorId}
+                    plan={plan}
+                    saving={saveTargets.isPending}
+                    onSave={saveTargetDraft}
+                    onReload={reloadTargetPlan}
+                    history={fresh(targetHistory)}
+                    historyLoading={!!targetPage && targetHistory.isFetching}
+                    historyError={!!targetHistory.error}
+                    onHistory={setTargetPage}
+                  />
+                )}
+              </ReadNotice>
             )}
+            {editor === "manual" && (
+              <ReadNotice
+                state={state(manual, baseline)}
+                label="Manual 2026 figures"
+              >
+                {baseline && (
+                  <HqHistoricalBaseline
+                    actorId={actorId}
+                    authorityKey={`${year}:${month}`}
+                    baseline={baseline}
+                    saving={saveManual.isPending}
+                    onSave={async input => {
+                      const result = await guarded(
+                        () => saveManual.mutateAsync(input),
+                        result =>
+                          hqHistoricalBaselineSchema.safeParse(result)
+                            .success &&
+                          result.revision === (input.expectedRevision ?? 0) + 1
+                      );
+                      void manual.refetch();
+                      return result;
+                    }}
+                    onReload={async () => {
+                      const result = await guarded(
+                        () => manual.refetch(),
+                        result =>
+                          !result.error &&
+                          hqHistoricalBaselineSchema.safeParse(result.data)
+                            .success
+                      );
+                      return result.data!;
+                    }}
+                    history={fresh(manualHistory)}
+                    historyLoading={!!manualPage && manualHistory.isFetching}
+                    historyError={!!manualHistory.error}
+                    onHistory={setManualPage}
+                  />
+                )}
+              </ReadNotice>
+            )}
+            <p className="text-xs leading-relaxed text-slate-500">
+              Manual 2026 is saved commercial history, not a weekly estimate or
+              cash receipt. Blank target cells are unset, never zero. Current
+              membership and learning stocks are not historical snapshots.
+            </p>
           </div>
-          {editor === "targets" && (
-            <ReadNotice state={state(targets, plan)} label="Targets">
-              {plan && (
-                <HqTargetEditor
-                  key={`targets:${actorId}:${year}`}
-                  actorId={actorId}
-                  plan={plan}
-                  saving={saveTargets.isPending}
-                  onSave={async input => {
-                    const result = await guarded(
-                      () => saveTargets.mutateAsync(input),
-                      result =>
-                        !!validPlan(result, year) &&
-                        result.revision === (input.expectedRevision ?? 0) + 1 &&
-                        JSON.stringify(result.annual) ===
-                          JSON.stringify(input.annual) &&
-                        JSON.stringify(result.months) ===
-                          JSON.stringify(input.months)
-                    );
-                    void targets.refetch();
-                    return result;
-                  }}
-                  onReload={async () => {
-                    const result = await guarded(
-                      () => targets.refetch(),
-                      result => !result.error && !!validPlan(result.data, year)
-                    );
-                    return result.data!;
-                  }}
-                  history={fresh(targetHistory)}
-                  historyLoading={!!targetPage && targetHistory.isFetching}
-                  historyError={!!targetHistory.error}
-                  onHistory={setTargetPage}
-                />
-              )}
-            </ReadNotice>
-          )}
-          {editor === "manual" && (
-            <ReadNotice
-              state={state(manual, baseline)}
-              label="Manual 2026 figures"
-            >
-              {baseline && (
-                <HqHistoricalBaseline
-                  actorId={actorId}
-                  authorityKey={`${year}:${month}`}
-                  baseline={baseline}
-                  saving={saveManual.isPending}
-                  onSave={async input => {
-                    const result = await guarded(
-                      () => saveManual.mutateAsync(input),
-                      result =>
-                        hqHistoricalBaselineSchema.safeParse(result).success &&
-                        result.revision === (input.expectedRevision ?? 0) + 1
-                    );
-                    void manual.refetch();
-                    return result;
-                  }}
-                  onReload={async () => {
-                    const result = await guarded(
-                      () => manual.refetch(),
-                      result =>
-                        !result.error &&
-                        hqHistoricalBaselineSchema.safeParse(result.data)
-                          .success
-                    );
-                    return result.data!;
-                  }}
-                  history={fresh(manualHistory)}
-                  historyLoading={!!manualPage && manualHistory.isFetching}
-                  historyError={!!manualHistory.error}
-                  onHistory={setManualPage}
-                />
-              )}
-            </ReadNotice>
-          )}
-          <p className="text-xs leading-relaxed text-slate-500">
-            Manual 2026 is saved commercial history, not a weekly estimate or
-            cash receipt. Blank target cells are unset, never zero. Current
-            membership and learning stocks are not historical snapshots.
-          </p>
-        </div>
-      }
-    />
+        }
+      />
+      {plan && incomeTargetEditor && (
+        <HqTargetEditorDialog
+          key={`income-target:${actorId}:${year}:${month}`}
+          open={incomeTargetEditor}
+          onOpenChange={setIncomeTargetEditor}
+          actorId={actorId}
+          plan={plan}
+          initialMonth={month}
+          saving={saveTargets.isPending}
+          onSave={saveTargetDraft}
+          onReload={reloadTargetPlan}
+          history={fresh(targetHistory)}
+          historyLoading={!!targetPage && targetHistory.isFetching}
+          historyError={!!targetHistory.error}
+          onHistory={setTargetPage}
+        />
+      )}
+    </>
   );
 }

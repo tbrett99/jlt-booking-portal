@@ -34,7 +34,7 @@ import {
 
 type Props = Pick<
   PortalFirstViewProps,
-  "period" | "finance" | "manual" | "targets"
+  "period" | "finance" | "manual" | "targets" | "onEditIncomeTarget"
 >;
 const metrics: Record<HqHistoryMetric, string> = {
   grossSales: "Gross sales",
@@ -65,7 +65,13 @@ function nativeAmounts(values?: Array<{ currency: string; amount: string }>) {
         .join(" · ")
     : undefined;
 }
-export function FinanceOverview({ period, finance, manual, targets }: Props) {
+export function FinanceOverview({
+  period,
+  finance,
+  manual,
+  targets,
+  onEditIncomeTarget,
+}: Props) {
   const [basis, setBasis] = useState<"cash" | "commercial">("cash");
   const [table, setTable] = useState(false);
   const [metric, setMetric] = useState<HqHistoryMetric>("grossSales");
@@ -164,7 +170,12 @@ export function FinanceOverview({ period, finance, manual, targets }: Props) {
       : numeric(targetValue);
   return (
     <section aria-label="Financial understanding" className="space-y-5">
-      <IncomeSummary period={period} finance={finance} />
+      <IncomeSummary
+        period={period}
+        finance={finance}
+        targets={targets}
+        onEditIncomeTarget={onEditIncomeTarget}
+      />
       <div className="grid gap-4 lg:grid-cols-3">
         <Headline
           label="GoCardless recorded payouts"

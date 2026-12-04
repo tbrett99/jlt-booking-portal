@@ -11,6 +11,7 @@ import {
 import { Table2 } from "lucide-react";
 import type { FinanceMonth, PortalFirstViewProps } from "./contracts";
 import { londonMonth, money, MONTHS, numeric, validPeriod } from "./contracts";
+import { IncomePerformance } from "./IncomePerformance";
 import {
   control,
   panel,
@@ -19,7 +20,8 @@ import {
   SourceBadge,
 } from "./Primitives";
 
-type Props = Pick<PortalFirstViewProps, "period" | "finance">;
+type Props = Pick<PortalFirstViewProps, "period" | "finance"> &
+  Partial<Pick<PortalFirstViewProps, "targets" | "onEditIncomeTarget">>;
 type IncomeRow = {
   month: number;
   name: string;
@@ -96,7 +98,12 @@ function runningTotals(
   return totals;
 }
 
-export function IncomeSummary({ period, finance }: Props) {
+export function IncomeSummary({
+  period,
+  finance,
+  targets,
+  onEditIncomeTarget,
+}: Props) {
   const [measure, setMeasure] = useState<"monthly" | "running">("monthly");
   const [showTable, setShowTable] = useState(false);
   const dataId = useId();
@@ -230,6 +237,12 @@ export function IncomeSummary({ period, finance }: Props) {
               Year-to-date GoCardless: {totals.goCardlessNote}
             </p>
           )}
+        <IncomePerformance
+          period={period}
+          selected={selected}
+          targets={targets}
+          onEditIncomeTarget={onEditIncomeTarget}
+        />
         <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
           Recorded GoCardless payments less VAT + recorded JLT commission share.
           Year-to-date GoCardless VAT removed: {amount(totals?.goCardlessVat)}.{" "}

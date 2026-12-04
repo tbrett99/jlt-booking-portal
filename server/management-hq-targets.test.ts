@@ -4,6 +4,7 @@ import {
   emptyHqTargetValues,
   formatHqTargetRational,
   hqTargetMonthlyStatus,
+  hqTargetPersistedValuesSchema,
   hqTargetRate,
   hqTargetSaveSchema,
   hqTargetUtcTimestampSchema,
@@ -312,5 +313,127 @@ describe("exact HQ variances", () => {
     expect(() => hqTargetVariance("bookingCount", 1.5, 2)).toThrow(
       "INPUT_INVALID"
     );
+  });
+});
+
+describe("optional exact JLT income targets", () => {
+  it("distinguishes omitted income from explicit null and exact zero", () => {
+    expect(validateHqTargetSave(input()).annual).not.toHaveProperty(
+      "jltIncome"
+    );
+    for (const jltIncome of [null, "0.00", "0.01", "999999999999999.99"]) {
+      const saved = validateHqTargetSave({ ...input(), annual: { jltIncome } });
+      expect(saved.annual.jltIncome).toBe(jltIncome);
+      expect(saved.months.every(month => !("jltIncome" in month))).toBe(true);
+    }
+  });
+
+  it("reads legacy persisted values without making the seven legacy keys optional", () => {
+    const legacy = emptyHqTargetValues();
+    expect(hqTargetPersistedValuesSchema.safeParse(legacy).success).toBe(true);
+    for (const key of Object.keys(legacy)) {
+      const incomplete = { ...legacy } as Record<string, unknown>;
+      delete incomplete[key];
+      expect(hqTargetPersistedValuesSchema.safeParse(incomplete).success).toBe(
+        false
+      );
+    }
+    expect(
+      hqTargetPersistedValuesSchema.safeParse({ ...legacy, unknown: null })
+        .success
+    ).toBe(false);
+    expect(
+      hqTargetPersistedValuesSchema.safeParse({ ...legacy, grossSales: "1.0" })
+        .success
+    ).toBe(false);
+  });
+
+  it.each([
+    undefined,
+    "",
+    "1",
+    "1.0",
+    "1.000",
+    "01.00",
+    "-0.01",
+    "1e2",
+    "NaN",
+    1,
+    {},
+    "1000000000000000.00",
+  ])(
+    "rejects malformed explicit income %s in inputs and persisted values",
+    jltIncome => {
+      expect(
+        hqTargetSaveSchema.safeParse({ ...input(), annual: { jltIncome } })
+          .success
+      ).toBe(false);
+      expect(
+        hqTargetPersistedValuesSchema.safeParse({
+          ...emptyHqTargetValues(),
+          jltIncome,
+        }).success
+      ).toBe(false);
+    }
+  );
+
+  it("permits monthly-only exact income without inferring annual or other months", () => {
+    const p = emptyHqTargetPlan(2027);
+    p.months[0].jltIncome = "0.10";
+    p.months[1].jltIncome = "0.20";
+    expect(hqTargetMonthlyStatus(p.annual, p.months).jltIncome).toEqual({
+      specifiedMonths: 2,
+      total: "0.30",
+      reconciliation: "no-annual",
+    });
+    expect(p.annual.jltIncome).toBeUndefined();
+    expect(p.months[2].jltIncome).toBeUndefined();
+    expect(
+      hqTargetSaveSchema.safeParse({
+        ...input(),
+        annual: p.annual,
+        months: p.months,
+      }).success
+    ).toBe(true);
+  });
+
+  it("reconciles income independently with exact pennies and permits partial plans", () => {
+    const p = emptyHqTargetPlan(2027);
+    p.annual.jltIncome = "0.30";
+    p.months[0].jltIncome = "0.10";
+    p.months[1].jltIncome = "0.20";
+    expect(hqTargetMonthlyStatus(p.annual, p.months).jltIncome).toEqual({
+      specifiedMonths: 2,
+      total: "0.30",
+      reconciliation: "partial",
+    });
+    p.months[1].jltIncome = "0.21";
+    expect(() => hqTargetMonthlyStatus(p.annual, p.months)).toThrow(
+      "INPUT_INVALID"
+    );
+    p.months.forEach(month => {
+      month.jltIncome = "0.00";
+    });
+    expect(() => hqTargetMonthlyStatus(p.annual, p.months)).toThrow(
+      "INPUT_INVALID"
+    );
+    p.months[0].jltIncome = "0.30";
+    expect(
+      hqTargetMonthlyStatus(p.annual, p.months).jltIncome.reconciliation
+    ).toBe("balanced");
+  });
+
+  it("supports exact income variances without treating zero or absent targets as percentages", () => {
+    expect(hqTargetVariance("jltIncome", "0.30", "0.20")).toEqual({
+      delta: "0.10",
+      percent: { numerator: "50", denominator: "1" },
+      percentagePoints: null,
+    });
+    expect(hqTargetVariance("jltIncome", "0.00", "0.00")).toEqual({
+      delta: "0.00",
+      percent: null,
+      percentagePoints: null,
+    });
+    expect(hqTargetVariance("jltIncome", "1.00", undefined).delta).toBeNull();
   });
 });

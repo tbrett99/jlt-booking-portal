@@ -12,6 +12,7 @@ export const HQ_TARGET_METRICS = [
   "averageBookingValue",
   "bookingAgents",
   "activeAgents",
+  "jltIncome",
 ] as const;
 export type HqTargetMetric = (typeof HQ_TARGET_METRICS)[number];
 /** Agent counts are distinct period counts, not additive; neither rates nor ABV sum. */
@@ -19,6 +20,7 @@ export const HQ_TARGET_ADDITIVE_METRICS = [
   "grossSales",
   "bookingCount",
   "grossProfit",
+  "jltIncome",
 ] as const;
 export type HqTargetAdditiveMetric =
   (typeof HQ_TARGET_ADDITIVE_METRICS)[number];
@@ -32,6 +34,9 @@ export interface HqTargetValues {
   averageBookingValue: HqTargetMoney | null;
   bookingAgents: number | null;
   activeAgents: number | null;
+  /** GBP: GoCardless excluding VAT + JLT retained 20% share. Income, not profit.
+   * Omitted on save preserves the locked current period's value; null explicitly clears it. */
+  jltIncome?: HqTargetMoney | null;
 }
 export interface HqTargetPlan {
   year: number;
@@ -92,7 +97,7 @@ export const hqTargetYearSchema = z
   .int()
   .min(HQ_TARGET_YEAR_MIN)
   .max(HQ_TARGET_YEAR_MAX);
-/** Persisted values must contain every known key and no unknown keys. */
+/** All seven legacy persisted keys remain required; only the additive income key is optional. */
 export const hqTargetPersistedValuesSchema = z
   .object({
     grossSales: money.nullable(),
@@ -102,9 +107,15 @@ export const hqTargetPersistedValuesSchema = z
     averageBookingValue: money.nullable(),
     bookingAgents: count.nullable(),
     activeAgents: count.nullable(),
+    jltIncome: money.nullable().optional(),
   })
-  .strict();
-/** Missing input metrics mean unset, never zero. */
+  .strict()
+  .refine(
+    v =>
+      !Object.prototype.hasOwnProperty.call(v, "jltIncome") ||
+      v.jltIncome !== undefined
+  );
+/** Missing legacy input metrics mean unset, never zero. Income omission is preserved for locked merging. */
 export const hqTargetValuesSchema = z
   .object({
     grossSales: money.nullable().default(null),
@@ -114,8 +125,14 @@ export const hqTargetValuesSchema = z
     averageBookingValue: money.nullable().default(null),
     bookingAgents: count.nullable().default(null),
     activeAgents: count.nullable().default(null),
+    jltIncome: money.nullable().optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    v =>
+      !Object.prototype.hasOwnProperty.call(v, "jltIncome") ||
+      v.jltIncome !== undefined
+  );
 const reason = z
   .string()
   .trim()
@@ -204,14 +221,14 @@ function reconcile(
     HQ_TARGET_ADDITIVE_METRICS.map(metric => {
       const specified = months
         .map(month => month[metric])
-        .filter(v => v !== null);
+        .filter(v => v != null);
       const sum = specified.reduce<bigint>(
         (total, v) => total + (typeof v === "number" ? BigInt(v) : pennies(v)),
         BigInt(0)
       );
       const annualValue = annual[metric];
       const annualUnits =
-        annualValue === null
+        annualValue == null
           ? null
           : typeof annualValue === "number"
             ? BigInt(annualValue)

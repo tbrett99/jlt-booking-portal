@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { HqHistoricalBaseline } from "@shared/management-hq-history";
 import type { HqTargetPlan } from "@shared/management-hq-targets";
+import type { HqIncomeComparison } from "@shared/management-hq-income-performance";
 import type {
   HqPortalOverviewResult,
   HqPortalSection,
@@ -44,6 +45,7 @@ export interface FinanceMonth {
   goCardlessExVat?: string | null;
   incomeAfterVat?: string | null;
   yearToDate?: FinanceIncomeTotals;
+  incomeComparison?: HqIncomeComparison;
   /** Original-currency decimals, never added to the GBP chart. */
   remittanceByCurrency?: Array<{ currency: string; amount: string }>;
   goCardlessNote?: string;
@@ -130,6 +132,7 @@ export interface PortalFirstViewProps {
   onRefresh: () => void;
   dataTools?: ReactNode;
   actions?: PortalActionsProps;
+  onEditIncomeTarget?: () => void;
   now?: Date;
 }
 export const MONTHS = [
