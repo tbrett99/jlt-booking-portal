@@ -48,7 +48,7 @@ type RawItem = PaymentFollowupItem & {
   lastError: string | null;
   historyReviewRequired: number;
   pendingFeeCount: number;
-  unresolvedEventCount: number;
+  unresolvedEventCount: number | null | undefined;
 };
 type Health = { lastEventSyncAt: Date | string | null };
 const MAX_HEALTH_AGE_MS = 15 * 60 * 1000;
@@ -208,7 +208,8 @@ function providerIdsEqual(left: SQL, right: SQL): SQL {
 }
 async function queueBase(
   today: string,
-  defaultOwnerId: number | null
+  defaultOwnerId: number | null,
+  userId?: number
 ): Promise<SQL> {
   const financial = await issueBase();
   const actionable = sql`(COALESCE(i.outstandingCount, 0) > 0 OR COALESCE(i.ddIssue, 0) = 1 OR COALESCE(i.onboardingDd, 0) = 1)`;
@@ -222,29 +223,12 @@ async function queueBase(
   const localAnchor = sql`DATE(CONVERT_TZ(${anchor}, '+00:00', CASE WHEN ${anchor} >= ${dstBoundary("-03-01")} AND ${anchor} < ${dstBoundary("-10-01")} THEN '+01:00' ELSE '+00:00' END))`;
   const firstDue = sql`DATE_FORMAT(DATE_ADD(${localAnchor}, INTERVAL (CASE WEEKDAY(${localAnchor}) WHEN 4 THEN 3 WHEN 5 THEN 2 ELSE 1 END) DAY), '%Y-%m-%d')`;
   const nextDue = sql`CASE WHEN f.userId IS NULL OR (f.status = 'closed' AND ${actionable}) THEN ${firstDue} ELSE f.nextFollowUpDate END`;
-  // Any target link is sufficient, even if inbox.userId is absent or conflicts.
-  // All local identities (not just today's mandate/subscription) are considered.
-  // A globally unmapped event with no target link cannot establish relevance.
-  const unresolvedEvents = sql`(SELECT COUNT(*) FROM ${inbox}
-    WHERE ${inbox.status} IN ('pending', 'failed') AND (
-      ${inbox.userId} = u.id
-      OR EXISTS (SELECT 1 FROM ${obligations} event_payment
-        WHERE event_payment.userId = u.id AND ${providerIdsEqual(sql`event_payment.paymentId`, sql`${inbox.paymentId}`)})
-      OR EXISTS (SELECT 1 FROM ${gcMandates} event_mandate
-        WHERE event_mandate.userId = u.id AND ${providerIdsEqual(sql`event_mandate.mandateId`, sql`${inbox.mandateId}`)})
-      OR EXISTS (SELECT 1 FROM ${gcSubscriptions} event_subscription
-        WHERE (event_subscription.userId = u.id OR EXISTS (
-          SELECT 1 FROM ${gcMandates} subscription_mandate
-          WHERE subscription_mandate.userId = u.id AND ${providerIdsEqual(sql`subscription_mandate.mandateId`, sql`event_subscription.mandateId`)}))
-        AND (${providerIdsEqual(sql`event_subscription.subscriptionId`, sql`${inbox.subscriptionId}`)} OR ${providerIdsEqual(sql`event_subscription.mandateId`, sql`${inbox.mandateId}`)}))
-    ))`;
   const joined = sql`SELECT u.id AS userId, u.name, u.email, i.uniqueAgentId,
     COALESCE(i.outstandingCount, 0) AS outstandingCount, i.outstandingPence,
     COALESCE(i.ddIssue, 0) AS ddIssue, COALESCE(i.onboardingDd, 0) AS onboardingDd,
     COALESCE(i.reviewIssue, 1) AS reviewIssue, i.lastSyncedAt,
     COALESCE(i.accountPresent, 0) AS accountPresent, i.lastError,
     COALESCE(i.historyReviewRequired, 1) AS historyReviewRequired, COALESCE(i.pendingFeeCount, 0) AS pendingFeeCount,
-    ${unresolvedEvents} AS unresolvedEventCount,
     COALESCE(f.version, 0) AS version, ${effectiveOwner} AS ownerId, owner.name AS ownerName,
     CASE WHEN f.status = 'closed' AND ${actionable} THEN 'needs_contact'
       WHEN f.status = 'payment_promised' AND f.promisedDate < ${today} AND ${actionable} THEN 'escalated'
@@ -258,10 +242,64 @@ async function queueBase(
       WHERE status = 'outstanding' GROUP BY userId) first_failed ON first_failed.userId = u.id
     LEFT JOIN ${followups} f ON f.userId = u.id
     LEFT JOIN ${users} owner ON owner.id = ${effectiveOwner}
-    WHERE f.userId IS NOT NULL OR ${actionable}`;
+    WHERE (f.userId IS NOT NULL OR ${actionable})
+      AND ${userId == null ? sql`1 = 1` : sql`u.id = ${userId}`}`;
   return sql`SELECT q.*, (q.status <> 'closed' AND q.nextFollowUpDate < ${today}) AS isOverdue,
     (q.status <> 'closed' AND q.nextFollowUpDate = ${today}) AS isDueToday,
     (q.status = 'escalated') AS isEscalated FROM (${joined}) q`;
+}
+/** Expensive closure evidence must never participate in queue counts or ordering.
+ * Read it only after LIMIT, or for the exact detail/save target. Missing results
+ * deliberately overwrite any old value with unknown, never a fabricated zero.
+ */
+async function withClosureEvidence(
+  db: Executor,
+  selected: RawItem[]
+): Promise<RawItem[]> {
+  if (!selected.length) return [];
+  // Any target link is sufficient, even if inbox.userId is absent or conflicts.
+  // All local identities (not just today's mandate/subscription) are considered.
+  // A globally unmapped event with no target link cannot establish relevance.
+  const unresolvedEvents = sql`(SELECT COUNT(*) FROM ${inbox}
+    WHERE ${inbox.status} IN ('pending', 'failed') AND (
+      ${inbox.userId} = u.id
+      OR EXISTS (SELECT 1 FROM ${obligations} event_payment
+        WHERE event_payment.userId = u.id AND ${providerIdsEqual(sql`event_payment.paymentId`, sql`${inbox.paymentId}`)})
+      OR EXISTS (SELECT 1 FROM ${gcMandates} event_mandate
+        WHERE event_mandate.userId = u.id AND ${providerIdsEqual(sql`event_mandate.mandateId`, sql`${inbox.mandateId}`)})
+      OR EXISTS (SELECT 1 FROM target_subscriptions event_subscription
+        WHERE event_subscription.userId = u.id
+        AND (${providerIdsEqual(sql`event_subscription.subscriptionId`, sql`${inbox.subscriptionId}`)} OR ${providerIdsEqual(sql`event_subscription.mandateId`, sql`${inbox.mandateId}`)}))
+    ))`;
+  const targetIds = sql.join(
+    selected.map(row => sql`${row.userId}`),
+    sql`, `
+  );
+  // UNION ALL materializes the page-scoped ownership relation once without
+  // deduplicating provider IDs under a potentially different native collation. Keeping the
+  // owned-mandate lookup nested inside each event/subscription match multiplies
+  // full legacy DD scans by every pending event, even for a small page.
+  const evidence = await rows<{
+    userId: number;
+    unresolvedEventCount: number | null;
+  }>(
+    db,
+    sql`WITH target_subscriptions AS (
+      SELECT event_subscription.userId, event_subscription.subscriptionId, event_subscription.mandateId
+      FROM ${gcSubscriptions} event_subscription WHERE event_subscription.userId IN (${targetIds})
+      UNION ALL
+      SELECT subscription_mandate.userId, event_subscription.subscriptionId, event_subscription.mandateId
+      FROM ${gcMandates} subscription_mandate JOIN ${gcSubscriptions} event_subscription
+        ON ${providerIdsEqual(sql`subscription_mandate.mandateId`, sql`event_subscription.mandateId`)}
+      WHERE subscription_mandate.userId IN (${targetIds})
+    ) SELECT u.id AS userId, ${unresolvedEvents} AS unresolvedEventCount
+      FROM ${users} u WHERE u.id IN (${targetIds})`
+  );
+  const byUser = new Map(evidence.map(row => [Number(row.userId), row]));
+  return selected.map(row => ({
+    ...row,
+    unresolvedEventCount: byUser.get(Number(row.userId))?.unresolvedEventCount,
+  }));
 }
 function scopeFilter(input: PaymentFollowupQueueInput): SQL {
   const clauses: SQL[] = [];
@@ -392,7 +430,9 @@ export async function loadPaymentFollowupQueue(
       LIMIT ${parsed.pageSize} OFFSET ${(page - 1) * parsed.pageSize}`
       );
       return {
-        items: selected.map(row => normalizeItem(row, health, now)),
+        items: (await withClosureEvidence(db, selected)).map(row =>
+          normalizeItem(row, health, now)
+        ),
         total,
         totalPages,
         page,
@@ -425,7 +465,7 @@ export async function loadPaymentFollowupDetail(
       health = await healthFrom(db);
     const [row] = await rows<RawItem>(
       db,
-      sql`SELECT * FROM (${await queueBase(today, ownership.defaultOwnerId)}) followup_detail WHERE userId = ${userId} LIMIT 1`
+      sql`SELECT * FROM (${await queueBase(today, ownership.defaultOwnerId, userId)}) followup_detail WHERE userId = ${userId} LIMIT 1`
     );
     if (!row)
       throw new TRPCError({
@@ -440,7 +480,11 @@ export async function loadPaymentFollowupDetail(
       FROM ${history} WHERE userId = ${userId} ORDER BY id DESC LIMIT 101`
     );
     return {
-      item: normalizeItem(row, health, now),
+      item: normalizeItem(
+        (await withClosureEvidence(db, [row]))[0],
+        health,
+        now
+      ),
       history: entries.slice(0, 100),
       historyTruncated: entries.length > 100,
       ...ownership,
@@ -572,7 +616,7 @@ export async function savePaymentFollowup(
         }
         const [current] = await rows<RawItem>(
           tx,
-          sql`SELECT * FROM (${await queueBase(londonDate(now), null)}) followup_current WHERE userId = ${input.userId} LIMIT 1`
+          sql`SELECT * FROM (${await queueBase(londonDate(now), null, input.userId)}) followup_current WHERE userId = ${input.userId} LIMIT 1`
         );
         if (!current)
           throw new TRPCError({
@@ -594,7 +638,11 @@ export async function savePaymentFollowup(
         }
         if (
           input.kind === "close" &&
-          !normalizeItem(current, await healthFrom(tx), now).canClose
+          !normalizeItem(
+            (await withClosureEvidence(tx, [current]))[0],
+            await healthFrom(tx),
+            now
+          ).canClose
         ) {
           throw new TRPCError({
             code: "PRECONDITION_FAILED",

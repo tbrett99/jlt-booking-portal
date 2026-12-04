@@ -133,7 +133,7 @@ let subscriptionLinks: {
   subscriptionId: string;
 }[];
 
-// Fake the scalar SQL result from local fixture identities; SQL shape is also
+// Fake the page-only SQL evidence from local fixture identities; SQL shape is also
 // asserted below so changing its relevance predicate cannot silently pass.
 // Fixtures here use ASCII IDs; actual charset/collation behavior is separately
 // exercised by the disposable MySQL probe, not emulated as a Unicode engine.
@@ -198,6 +198,7 @@ function writeQueries() {
 }
 function setupDb() {
   let pending = Promise.resolve();
+  let evidenceSelected: ReturnType<typeof item>[] = [];
   const db = {
     execute: mocks.execute,
     transaction: vi.fn((work: (tx: unknown) => Promise<unknown>) => {
@@ -258,13 +259,31 @@ function setupDb() {
     )
       return [health ? [health] : [], []];
     if (text.startsWith("SELECT COALESCE(SUM(status")) return [[counts], []];
-    if (text.includes(") followup_rows WHERE"))
-      return [selected.map(withEventEvidence), []];
+    if (text.includes(") followup_rows WHERE")) {
+      evidenceSelected = selected;
+      return [selected, []];
+    }
     if (
       text.includes(") followup_detail WHERE") ||
       text.includes(") followup_current WHERE")
-    )
-      return [current ? [withEventEvidence(current)] : [], []];
+    ) {
+      evidenceSelected = current ? [current] : [];
+      return [evidenceSelected, []];
+    }
+    if (text.startsWith("WITH target_subscriptions AS ("))
+      return [
+        evidenceSelected
+          .filter(
+            (row, index, all) =>
+              params.includes(row.userId) &&
+              all.findIndex(other => other.userId === row.userId) === index
+          )
+          .map(row => ({
+            userId: row.userId,
+            unresolvedEventCount: withEventEvidence(row).unresolvedEventCount,
+          })),
+        [],
+      ];
     if (text.startsWith("SELECT id, userId, requestId, version"))
       return [auditDetail, []];
     if (text.startsWith("INSERT INTO `membership_payment_followups`")) {
@@ -400,7 +419,7 @@ describe("follow-up actual router authorization and read-only queries", () => {
       query.sql.includes(") followup_rows WHERE")
     )!;
     expect(query.sql).toContain("status <> 'closed' AND contactCount = 0");
-    expect(query.sql).toContain("WHERE f.userId IS NOT NULL OR");
+    expect(query.sql).toContain("WHERE (f.userId IS NOT NULL OR");
     expect(query.sql).toContain(
       "COALESCE(i.outstandingCount, 0) > 0 OR COALESCE(i.ddIssue, 0) = 1 OR COALESCE(i.onboardingDd, 0) = 1"
     );
@@ -975,7 +994,7 @@ describe("fresh financial closure gate", () => {
     await caller().followupDetail({ userId: 42 });
     await caller().saveFollowup(closeInput());
     const financialQueries = queries.filter(query =>
-      /\) followup_(rows|detail|current) WHERE/.test(query.sql)
+      query.sql.startsWith("WITH target_subscriptions AS (")
     );
     expect(financialQueries).toHaveLength(3);
     for (const query of financialQueries) {
@@ -992,10 +1011,10 @@ describe("fresh financial closure gate", () => {
         "FROM `gc_mandates` event_mandate WHERE event_mandate.userId = u.id AND CONVERT(event_mandate.mandateId USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(`membership_payment_inbox`.`mandateId` USING utf8mb4) COLLATE utf8mb4_unicode_ci"
       );
       expect(query.sql).toContain(
-        "FROM `gc_subscriptions` event_subscription WHERE (event_subscription.userId = u.id OR EXISTS"
+        "FROM `gc_subscriptions` event_subscription WHERE event_subscription.userId IN (?) UNION ALL"
       );
       expect(query.sql).toContain(
-        "subscription_mandate.userId = u.id AND CONVERT(subscription_mandate.mandateId USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(event_subscription.mandateId USING utf8mb4) COLLATE utf8mb4_unicode_ci"
+        "ON CONVERT(subscription_mandate.mandateId USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(event_subscription.mandateId USING utf8mb4) COLLATE utf8mb4_unicode_ci WHERE subscription_mandate.userId IN (?)"
       );
       expect(query.sql).toContain(
         "CONVERT(event_subscription.subscriptionId USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(`membership_payment_inbox`.`subscriptionId` USING utf8mb4) COLLATE utf8mb4_unicode_ci OR CONVERT(event_subscription.mandateId USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(`membership_payment_inbox`.`mandateId` USING utf8mb4) COLLATE utf8mb4_unicode_ci"
@@ -1012,18 +1031,24 @@ describe("fresh financial closure gate", () => {
     await caller().followupDetail({ userId: 42 });
     await caller().saveFollowup(closeInput());
     const financialQueries = queries.filter(query =>
-      /\) followup_(counts|rows|detail|current) WHERE/.test(query.sql)
+      query.sql.startsWith("WITH target_subscriptions AS (")
     );
-    expect(financialQueries).toHaveLength(4);
+    expect(financialQueries).toHaveLength(3);
     for (const query of financialQueries) {
       const evidence = query.sql.slice(
-        query.sql.indexOf("(SELECT COUNT(*) FROM `membership_payment_inbox`"),
+        0,
         query.sql.indexOf("AS unresolvedEventCount")
       );
       expect(evidence.match(/CONVERT\(/g)).toHaveLength(10);
       expect(evidence.match(/COLLATE utf8mb4_unicode_ci/g)).toHaveLength(10);
       expect(evidence).not.toMatch(/BINARY|LOWER|TRIM|COALESCE|<=>/);
-      // The legacy issueBase comparison is deliberately not part of this repair.
+      expect(query.sql).toContain("FROM `users` u WHERE u.id IN (");
+    }
+    // The legacy financial comparison remains untouched and out of evidence.
+    for (const query of queries.filter(query =>
+      /\) followup_(counts|rows|detail|current) WHERE/.test(query.sql)
+    )) {
+      expect(query.sql).not.toContain("AS unresolvedEventCount");
       expect(query.sql).toContain(
         "latest_s.mandateId = `gc_mandates`.`mandateId`"
       );
@@ -1292,4 +1317,198 @@ describe("queue-only safe failure diagnostics", () => {
       }
     );
   });
+});
+
+describe("page-scoped closure evidence planning", () => {
+  const isEvidence = (text: string) =>
+    text.startsWith("WITH target_subscriptions AS (");
+  function overrideEvidence(result: unknown[] | Error) {
+    const implementation = mocks.execute.getMockImplementation()!;
+    mocks.execute.mockImplementation(async (query: SQL) => {
+      if (
+        isEvidence(dialect.sqlToQuery(query).sql.replace(/\s+/g, " ").trim())
+      ) {
+        if (result instanceof Error) throw result;
+        return [result, []];
+      }
+      return implementation(query);
+    });
+  }
+  function clearItem(userId = 42) {
+    return item({ userId, outstandingCount: 0, outstandingPence: 0 });
+  }
+  const closeRequest = () =>
+    input({
+      kind: "close",
+      status: "closed",
+      nextAction: "",
+      nextFollowUpDate: null,
+      channel: undefined,
+      occurredAt: undefined,
+    });
+  it("counts and ordered LIMIT never contain the closure scan or normalized ID comparisons", async () => {
+    await caller().followupQueue({ pageSize: 25 });
+    const planned = queries.filter(query =>
+      /\) followup_(counts|rows) WHERE/.test(query.sql)
+    );
+    expect(planned).toHaveLength(2);
+    for (const query of planned) {
+      expect(query.sql).not.toContain("unresolvedEventCount");
+      expect(query.sql).not.toContain("COLLATE utf8mb4_unicode_ci");
+      expect(query.sql).not.toContain("event_subscription");
+    }
+    const pageIndex = queries.findIndex(query =>
+      query.sql.includes(") followup_rows WHERE")
+    );
+    const evidenceIndex = queries.findIndex(query => isEvidence(query.sql));
+    expect(evidenceIndex).toBeGreaterThan(pageIndex);
+    expect(queries[pageIndex].sql).toContain(
+      "ORDER BY isEscalated DESC, isOverdue DESC, isDueToday DESC, contactCount ASC, nextFollowUpDate ASC, userId ASC LIMIT ? OFFSET ?"
+    );
+  });
+  it("queries only returned page IDs, not matching total or requested offset, and preserves order", async () => {
+    counts.all = 201;
+    selected = [clearItem(84), clearItem(42)];
+    overrideEvidence([
+      { userId: 42, unresolvedEventCount: 1 },
+      { userId: 84, unresolvedEventCount: 0 },
+    ]);
+    const result = await caller().followupQueue({ page: 3, pageSize: 2 });
+    expect(result.items.map(row => [row.userId, row.canClose])).toEqual([
+      [84, true],
+      [42, false],
+    ]);
+    // Override above intentionally intercepts the evidence query; inspect its actual compiled parameters.
+    const calls = mocks.execute.mock.calls.map(([query]) =>
+      dialect.sqlToQuery(query)
+    );
+    const evidence = calls.find(query =>
+      isEvidence(query.sql.replace(/\s+/g, " ").trim())
+    )!;
+    expect(evidence.params).toEqual([84, 42, 84, 42, 84, 42]);
+    expect(evidence.sql).toContain("WHERE u.id IN (?, ?)");
+    expect(evidence.sql).toContain("UNION ALL");
+    expect(evidence.sql).not.toContain("SELECT DISTINCT");
+    expect(result).toMatchObject({ total: 201, page: 3, totalPages: 101 });
+  });
+  it("does not query closure evidence on an empty page", async () => {
+    selected = [];
+    counts.all = 0;
+    const result = await caller().followupQueue({});
+    expect(result.items).toEqual([]);
+    expect(queries.some(query => isEvidence(query.sql))).toBe(false);
+  });
+  it("restricts detail and transactional financial predicates and evidence to the exact target", async () => {
+    current = clearItem();
+    await caller().followupDetail({ userId: 42 });
+    await caller().saveFollowup(closeRequest());
+    const exact = queries.filter(query =>
+      /\) followup_(detail|current) WHERE/.test(query.sql)
+    );
+    expect(exact).toHaveLength(2);
+    for (const query of exact) {
+      expect(query.sql).toContain("AND u.id = ?");
+      expect(query.params.slice(-2)).toEqual([42, 42]);
+    }
+    const evidence = queries.filter(query => isEvidence(query.sql));
+    expect(evidence).toHaveLength(2);
+    expect(evidence.map(query => query.params)).toEqual([
+      [42, 42, 42],
+      [42, 42, 42],
+    ]);
+    const lockIndex = queries.findIndex(query =>
+      query.sql.endsWith("FOR UPDATE")
+    );
+    expect(
+      queries.findIndex(
+        (query, index) => index > lockIndex && isEvidence(query.sql)
+      )
+    ).toBeGreaterThan(lockIndex);
+  });
+  it("does not pay for closure evidence on an ordinary contact update", async () => {
+    await caller().saveFollowup(input());
+    expect(queries.some(query => isEvidence(query.sql))).toBe(false);
+    expect(writeQueries()).toHaveLength(2);
+  });
+  it.each([
+    { evidence: [] },
+    { evidence: [{ userId: 99, unresolvedEventCount: 0 }] },
+    { evidence: [{ userId: 42, unresolvedEventCount: null }] },
+    { evidence: [{ userId: 42 }] },
+  ])(
+    "never converts missing, wrong-target or null evidence into zero: %j",
+    async ({ evidence }) => {
+      current = clearItem();
+      selected = [current];
+      overrideEvidence(evidence);
+      expect((await caller().followupQueue({})).items[0].canClose).toBe(false);
+      expect(
+        (await caller().followupDetail({ userId: 42 })).item.canClose
+      ).toBe(false);
+      await expect(caller().saveFollowup(closeRequest())).rejects.toMatchObject(
+        { code: "PRECONDITION_FAILED" }
+      );
+      expect(writeQueries()).toEqual([]);
+    }
+  );
+  it("keeps one missing page result unknown while accepting a separately proven zero", async () => {
+    selected = [clearItem(42), clearItem(84)];
+    overrideEvidence([{ userId: 84, unresolvedEventCount: 0 }]);
+    const result = await caller().followupQueue({});
+    expect(result.items.map(row => row.canClose)).toEqual([false, true]);
+  });
+  it("propagates closure-evidence query failure without a successful queue refresh or mutation", async () => {
+    current = clearItem();
+    selected = [current];
+    overrideEvidence(new Error("sensitive provider SQL"));
+    await expect(caller().followupQueue({})).rejects.toMatchObject({
+      code: "INTERNAL_SERVER_ERROR",
+      message: expect.stringContaining("PF_QUEUE_UNKNOWN"),
+    });
+    await expect(caller().followupDetail({ userId: 42 })).rejects.toMatchObject(
+      { code: "INTERNAL_SERVER_ERROR" }
+    );
+    await expect(caller().saveFollowup(closeRequest())).rejects.toMatchObject({
+      code: "INTERNAL_SERVER_ERROR",
+    });
+    expect(writeQueries()).toEqual([]);
+    expect(stored).toBeNull();
+    expect(audits).toEqual([]);
+  });
+});
+
+describe("page-scoped historical identity retention", () => {
+  it.each([
+    { mandateId: "md42-old   " },
+    { subscriptionId: "sb-conflicting-owner   " },
+    { mandateId: "MD42-OLD" },
+  ])(
+    "holds exact target links across all historical mandates despite conflicting subscription mapping %j",
+    async ids => {
+      current = item({ outstandingCount: 0, outstandingPence: 0 });
+      selected = [current];
+      mandateLinks.push({ userId: 42, mandateId: "MD42-old" });
+      subscriptionLinks.push({
+        userId: 99,
+        mandateId: "md42-old   ",
+        subscriptionId: "SB-conflicting-owner",
+      });
+      inboxEvents = [{ status: "failed", userId: 99, ...ids }];
+      expect((await caller().followupQueue({})).items[0].canClose).toBe(false);
+      expect(
+        (await caller().followupDetail({ userId: 42 })).item.canClose
+      ).toBe(false);
+      await expect(
+        caller().saveFollowup(
+          input({
+            kind: "close",
+            status: "closed",
+            nextAction: "",
+            nextFollowUpDate: null,
+          })
+        )
+      ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+      expect(writeQueries()).toEqual([]);
+    }
+  );
 });
