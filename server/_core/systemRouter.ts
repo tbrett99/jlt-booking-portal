@@ -40,6 +40,7 @@ export const systemRouter = router({
       membershipPaymentDigestProjectScheduler: 1,
       membershipPaymentDigestRailwayWorker: 1,
       managementHqPortalFirst: 1,
+      managementHqGoCardlessSource: 1,
       financialsGoCardlessOnlyVat: 1,
       staffHandbookInternal: 1,
       staffWorkloadReporting: 1,

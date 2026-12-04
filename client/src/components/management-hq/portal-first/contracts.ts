@@ -30,6 +30,8 @@ export interface FinanceMonth {
   goCardless: string | null;
   remittance: string | null;
   coverage: "full_month" | "partial_month" | "unavailable";
+  goCardlessCoverage?: "full_month" | "partial_month" | "unavailable";
+  remittanceCoverage?: "full_month" | "partial_month" | "unavailable";
   from?: string;
   toExclusive?: string;
 }
@@ -38,6 +40,7 @@ export interface PortalFinanceView {
   asOf: string;
   months: FinanceMonth[];
   sourceLabel: string;
+  goCardlessSource?: string;
   warnings: string[];
   /** Only server-certified matching partial/full windows may populate this field. */
   comparison?: {

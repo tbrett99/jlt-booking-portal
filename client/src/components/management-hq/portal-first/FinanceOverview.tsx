@@ -96,20 +96,25 @@ export function FinanceOverview({ period, finance, manual, targets }: Props) {
     return {
       month,
       name: MONTHS[index].slice(0, 3),
-      goCardless:
-        cash?.coverage !== "unavailable" ? numeric(cash?.goCardless) : null,
-      remittance:
-        cash?.coverage !== "unavailable" ? numeric(cash?.remittance) : null,
+      goCardless: numeric(cash?.goCardless),
+      remittance: numeric(cash?.remittance),
       manual:
         metric === "bookingCount"
           ? typeof value === "number"
             ? value
             : null
           : numeric(value),
-      rawGoCardless: cash?.coverage !== "unavailable" ? cash?.goCardless : null,
-      rawRemittance: cash?.coverage !== "unavailable" ? cash?.remittance : null,
+      rawGoCardless: cash?.goCardless ?? null,
+      rawRemittance: cash?.remittance ?? null,
       rawManual: value,
       coverage: cash?.coverage.replaceAll("_", " ") ?? "unavailable",
+      goCardlessCoverage:
+        (cash?.goCardlessCoverage ?? cash?.coverage)?.replaceAll("_", " ") ??
+        "unavailable",
+      sourceCoverage:
+        cash?.goCardlessCoverage && cash?.remittanceCoverage
+          ? `Payouts: ${cash.goCardlessCoverage.replaceAll("_", " ")} · Remittance: ${cash.remittanceCoverage.replaceAll("_", " ")}`
+          : (cash?.coverage.replaceAll("_", " ") ?? "unavailable"),
       manualCoverage: entered
         ? `${cell.status.replaceAll("_", " ")} · ${cell.coverage.replaceAll("_", " ")}`
         : "Not entered",
@@ -150,11 +155,11 @@ export function FinanceOverview({ period, finance, manual, targets }: Props) {
         <Headline
           label="GoCardless recorded payouts"
           value={weekly ? "Monthly view only" : display(selected.rawGoCardless)}
-          source="Portal · payout records"
+          source={financeData?.goCardlessSource ?? "Portal · payout records"}
           note={
             weekly
               ? "Weekly finance is not derived from monthly totals."
-              : `${MONTHS[period.month - 1]} · ${selected.coverage}`
+              : `${MONTHS[period.month - 1]} · ${selected.goCardlessCoverage}`
           }
           change={comparison?.goCardlessChange}
           comparison={comparison?.label}
@@ -471,7 +476,9 @@ export function FinanceOverview({ period, finance, manual, targets }: Props) {
                         </td>
                       )}
                       <td className="p-3 text-slate-500">
-                        {basis === "cash" ? row.coverage : row.manualCoverage}
+                        {basis === "cash"
+                          ? row.sourceCoverage
+                          : row.manualCoverage}
                       </td>
                     </tr>
                   ))}
@@ -601,7 +608,8 @@ export function FinanceOverview({ period, finance, manual, targets }: Props) {
                 </span>
                 <SourceBadge>
                   {basis === "cash"
-                    ? "Portal · payout & remittance records"
+                    ? (financeData?.sourceLabel ??
+                      "Portal · payout & remittance records")
                     : "Manual 2026 · separate commercial series"}
                 </SourceBadge>
               </figcaption>

@@ -16,6 +16,12 @@ export function minorDecimal(value: unknown): string | null {
 }
 const date = (value: unknown) =>
   typeof value === "string" && Number.isFinite(Date.parse(value));
+// Optional source fields permit old saved fixtures; an explicit unknown status
+// never falls back to the combined status or exposes a withheld amount.
+function sourceAvailable(row: any, source: "gc" | "commission") {
+  const status = row?.[`${source}Status`];
+  return (status === undefined ? row?.status : status) === "available";
+}
 export function financeView(
   raw: HqPortalFinanceResult | undefined,
   year: number,
@@ -49,8 +55,8 @@ export function financeView(
   const prior = current?.comparisons?.previousMonth;
   let comparison: PortalFinanceView["comparison"];
   if (
-    current?.status === "available" &&
-    prior?.status === "available" &&
+    current &&
+    prior &&
     prior.basis === "matched_elapsed_time" &&
     date(prior.from) &&
     date(prior.to) &&
@@ -73,35 +79,61 @@ export function financeView(
     comparison = {
       month,
       label: "vs previous month · matched elapsed time",
-      goCardlessChange: delta(current.gcGrossMinor, prior.gcGrossMinor),
-      remittanceChange: delta(current.commissionMinor, prior.commissionMinor),
+      goCardlessChange:
+        sourceAvailable(current, "gc") && sourceAvailable(prior, "gc")
+          ? delta(current.gcGrossMinor, prior.gcGrossMinor)
+          : null,
+      remittanceChange:
+        sourceAvailable(current, "commission") &&
+        sourceAvailable(prior, "commission")
+          ? delta(current.commissionMinor, prior.commissionMinor)
+          : null,
     };
   }
+  const provider = raw.gcSource === "gocardless_paid_out_events";
+  const coverage = (
+    row: HqPortalFinanceResult["months"][number],
+    available: boolean
+  ) =>
+    !available
+      ? ("unavailable" as const)
+      : row.period === "complete"
+        ? ("full_month" as const)
+        : ("partial_month" as const);
   return {
     year,
     asOf: raw.asOf,
-    sourceLabel: "Portal · recorded evidence",
+    sourceLabel: provider
+      ? "GoCardless payouts · Portal remittances"
+      : "Portal · recorded evidence",
+    goCardlessSource: provider
+      ? "GoCardless · paid-out events"
+      : "Portal · payout records",
     warnings: [
-      "Recorded local payment and remittance evidence only; not bank reconciliation.",
+      provider
+        ? "GoCardless paid-out events and separate Portal remittance records; not bank reconciliation."
+        : "Recorded local payment and remittance evidence only; not bank reconciliation.",
       ...raw.months
         .filter(row => row.status === "unavailable")
         .map(
           row =>
-            `Month ${row.month}: ${typeof row.reason === "string" ? row.reason.replaceAll("_", " ") : "unavailable"}.`
+            `Month ${row.month}: ${sourceAvailable(row, "gc") ? "GoCardless available" : "GoCardless unavailable"}; ${sourceAvailable(row, "commission") ? "remittance available" : "remittance unavailable"}.`
         ),
     ],
     months: raw.months.map(row => ({
       month: row.month,
-      goCardless:
-        row.status === "available" ? minorDecimal(row.gcGrossMinor) : null,
-      remittance:
-        row.status === "available" ? minorDecimal(row.commissionMinor) : null,
-      coverage:
-        row.status !== "available"
-          ? "unavailable"
-          : row.period === "complete"
-            ? "full_month"
-            : "partial_month",
+      goCardless: sourceAvailable(row, "gc")
+        ? minorDecimal(row.gcGrossMinor)
+        : null,
+      remittance: sourceAvailable(row, "commission")
+        ? minorDecimal(row.commissionMinor)
+        : null,
+      coverage: coverage(
+        row,
+        sourceAvailable(row, "gc") || sourceAvailable(row, "commission")
+      ),
+      goCardlessCoverage: coverage(row, sourceAvailable(row, "gc")),
+      remittanceCoverage: coverage(row, sourceAvailable(row, "commission")),
       from: row.from,
       toExclusive: row.to ?? undefined,
     })),

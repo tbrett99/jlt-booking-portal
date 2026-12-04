@@ -1,9 +1,5 @@
 import { and, eq, gte, lt, or } from "drizzle-orm";
-import {
-  gcPaymentEvents,
-  remittanceBatches,
-  remittanceLines,
-} from "../drizzle/schema";
+import { remittanceBatches, remittanceLines } from "../drizzle/schema";
 import {
   buildFinancialsIncomeFromEvidence,
   FINANCIALS_EVENT_LIMIT,
@@ -12,13 +8,14 @@ import {
 } from "../shared/financials-income";
 import {
   createHqPortalFinanceResult,
-  emptyHqPortalFinanceValues,
   hqPortalFinanceInput,
   type HqPortalFinanceInput,
   type HqPortalFinanceResult,
   type HqPortalFinanceValues,
   type HqPortalFinanceReason,
 } from "../shared/management-hq-portal-finance";
+import { readHqGoCardlessPayments } from "./management-hq-gocardless";
+import { hqReadDeadline } from "./management-hq-read-deadline";
 
 export { hqPortalFinanceInput };
 export type HqPortalFinanceRange = { from: Date; to: Date };
@@ -42,8 +39,23 @@ export interface HqPortalFinanceOptions {
     ) => Promise<HqPortalFinanceCommission[]>;
   };
 }
-function rangesFor(result: HqPortalFinanceResult): HqPortalFinanceRange[] {
-  const windows: { from: string; to: string | null }[] = [];
+type FinanceWindow = HqPortalFinanceValues & {
+  from: string;
+  to: string | null;
+};
+type Source = "gc" | "commission";
+type PaymentRead = {
+  payments: HqPortalFinancePayment[];
+  unavailableRanges: Array<
+    HqPortalFinanceRange & { reason: "history_unavailable" }
+  >;
+};
+type ReadResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; reason: HqPortalFinanceReason };
+
+function windowsFor(result: HqPortalFinanceResult): FinanceWindow[] {
+  const windows: FinanceWindow[] = [];
   for (const month of result.months) {
     windows.push(month);
     if (month.comparisons)
@@ -52,7 +64,10 @@ function rangesFor(result: HqPortalFinanceResult): HqPortalFinanceRange[] {
         month.comparisons.previousYear
       );
   }
-  const sorted = windows
+  return windows;
+}
+function rangesFor(result: HqPortalFinanceResult): HqPortalFinanceRange[] {
+  const sorted = windowsFor(result)
     .filter(w => w.to !== null)
     .map(w => ({ from: new Date(w.from), to: new Date(w.to!) }))
     .sort((a, b) => a.from.getTime() - b.from.getTime());
@@ -65,76 +80,35 @@ function rangesFor(result: HqPortalFinanceResult): HqPortalFinanceRange[] {
   }
   return merged;
 }
-async function readEvidence(
-  db: any,
-  ranges: HqPortalFinanceRange[],
-  readers: HqPortalFinanceOptions["readers"]
-) {
-  const read = async (tx: any) => {
-    const [payments, commissions] = await Promise.all([
-      readers?.payments
-        ? readers.payments(ranges)
-        : tx
-            .select({
-              paymentId: gcPaymentEvents.paymentId,
-              amount: gcPaymentEvents.amount,
-              currency: gcPaymentEvents.currency,
-              occurredAt: gcPaymentEvents.occurredAt,
-            })
-            .from(gcPaymentEvents)
-            .where(
-              and(
-                eq(gcPaymentEvents.eventType, "payments_paid_out"),
-                or(
-                  ...ranges.map(r =>
-                    and(
-                      gte(gcPaymentEvents.occurredAt, r.from),
-                      lt(gcPaymentEvents.occurredAt, r.to)
-                    )
-                  )
-                )
-              )
-            )
-            .limit(FINANCIALS_EVENT_LIMIT + 1),
-      readers?.commissions
-        ? readers.commissions(ranges)
-        : tx
-            .select({
-              jlt20: remittanceLines.jlt20,
-              currency: remittanceLines.currency,
-              createdAt: remittanceBatches.createdAt,
-            })
-            .from(remittanceLines)
-            .innerJoin(
-              remittanceBatches,
-              eq(remittanceLines.batchId, remittanceBatches.id)
-            )
-            .where(
-              or(
-                ...ranges.map(r =>
-                  and(
-                    gte(remittanceBatches.createdAt, r.from),
-                    lt(remittanceBatches.createdAt, r.to)
-                  )
-                )
-              )
-            )
-            .limit(FINANCIALS_EVENT_LIMIT + 1),
-    ]);
-    return {
-      payments: payments as HqPortalFinancePayment[],
-      commissions: commissions as HqPortalFinanceCommission[],
-    };
-  };
-  // A transaction failure never falls back to a non-snapshot retry. Mocks and
-  // local adapters without transaction support may provide just the two reads.
-  if (typeof db?.transaction === "function") {
-    return db.transaction(read, {
-      isolationLevel: "repeatable read",
-      accessMode: "read only",
-    });
-  }
-  return read(db);
+/** One SELECT is a coherent, bounded local source read. There is deliberately no
+ * shared transaction, fallback retry, or local GC payment-event query. */
+async function readCommissions(
+  options: HqPortalFinanceOptions,
+  ranges: HqPortalFinanceRange[]
+): Promise<HqPortalFinanceCommission[]> {
+  if (options.readers?.commissions) return options.readers.commissions(ranges);
+  return options.db
+    .select({
+      jlt20: remittanceLines.jlt20,
+      currency: remittanceLines.currency,
+      createdAt: remittanceBatches.createdAt,
+    })
+    .from(remittanceLines)
+    .innerJoin(
+      remittanceBatches,
+      eq(remittanceLines.batchId, remittanceBatches.id)
+    )
+    .where(
+      or(
+        ...ranges.map(r =>
+          and(
+            gte(remittanceBatches.createdAt, r.from),
+            lt(remittanceBatches.createdAt, r.to)
+          )
+        )
+      )
+    )
+    .limit(FINANCIALS_EVENT_LIMIT + 1);
 }
 function millis(value: unknown): number {
   if (
@@ -143,10 +117,9 @@ function millis(value: unknown): number {
       typeof value === "string" &&
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value)
     )
-  ) {
+  )
     throw new Error("invalid_date_evidence");
-  }
-  const date = new Date(value);
+  const date = new Date(value as string | Date);
   if (!Number.isFinite(date.getTime()))
     throw new Error("invalid_date_evidence");
   // Reject calendar normalization (e.g. 30 February), and naive/local strings.
@@ -154,31 +127,106 @@ function millis(value: unknown): number {
     typeof value === "string" &&
     date.toISOString() !==
       (value.includes(".") ? value : value.replace(/Z$/, ".000Z"))
-  ) {
+  )
     throw new Error("invalid_date_evidence");
-  }
   return date.getTime();
+}
+function safeReason(error: unknown, source: Source): HqPortalFinanceReason {
+  const token = error instanceof Error ? error.message : null;
+  const common: HqPortalFinanceReason[] = [
+    "too_many_events",
+    "invalid_date_evidence",
+  ];
+  const provider: HqPortalFinanceReason[] = [
+    "provider_not_configured",
+    "provider_timeout",
+    "provider_unavailable",
+    "history_unavailable",
+    "invalid_payout_evidence",
+  ];
+  if (
+    token &&
+    [...common, ...(source === "gc" ? provider : [])].includes(
+      token as HqPortalFinanceReason
+    )
+  )
+    return token as HqPortalFinanceReason;
+  return source === "gc" ? "provider_unavailable" : "unavailable";
+}
+async function capture<T>(
+  read: () => Promise<T>,
+  source: Source
+): Promise<ReadResult<T>> {
+  try {
+    return { ok: true, value: await read() };
+  } catch (error) {
+    return { ok: false, reason: safeReason(error, source) };
+  }
+}
+function overall(window: FinanceWindow) {
+  window.status =
+    window.gcStatus === "available" && window.commissionStatus === "available"
+      ? "available"
+      : "unavailable";
+  window.reason = window.gcReason ?? window.commissionReason ?? null;
+}
+function withholdWindow(
+  window: FinanceWindow,
+  source: Source,
+  reason: HqPortalFinanceReason
+) {
+  if (source === "gc") {
+    Object.assign(window, {
+      gcStatus: "unavailable",
+      gcReason: reason,
+      gcGrossMinor: null,
+      gcVatMinor: null,
+      gcExVatMinor: null,
+      paymentCount: null,
+    });
+  } else {
+    Object.assign(window, {
+      commissionStatus: "unavailable",
+      commissionReason: reason,
+      commissionMinor: null,
+    });
+  }
+  overall(window);
+}
+function withhold(
+  result: HqPortalFinanceResult,
+  source: Source,
+  reason: HqPortalFinanceReason
+) {
+  for (const window of windowsFor(result)) {
+    if (window.to) withholdWindow(window, source, reason);
+  }
 }
 interface PaymentGroup {
   times: Set<number>;
   copies: FinancialsPaymentEvidence[];
   reason: HqPortalFinanceReason | null;
 }
-function aggregate(
+function aggregatePayments(
   result: HqPortalFinanceResult,
   ranges: HqPortalFinanceRange[],
-  payments: HqPortalFinancePayment[],
-  commissions: HqPortalFinanceCommission[]
-): void {
-  if (!Array.isArray(payments) || !Array.isArray(commissions))
-    throw new Error("unavailable");
-  if (
-    payments.length > FINANCIALS_EVENT_LIMIT ||
-    commissions.length > FINANCIALS_EVENT_LIMIT
-  )
+  read: PaymentRead
+) {
+  const { payments, unavailableRanges } = read;
+  if (!Array.isArray(payments) || !Array.isArray(unavailableRanges))
+    throw new Error("invalid_payout_evidence");
+  if (payments.length > FINANCIALS_EVENT_LIMIT)
     throw new Error("too_many_events");
   const withinRead = (at: number) =>
     ranges.some(r => at >= r.from.getTime() && at < r.to.getTime());
+  // Validate the source completely before mutating any of its windows.
+  const unavailable = unavailableRanges.map(range => {
+    const from = millis(range.from),
+      to = millis(range.to);
+    if (from >= to || range.reason !== "history_unavailable")
+      throw new Error("invalid_payout_evidence");
+    return { from, to };
+  });
   const grouped = new Map<unknown, PaymentGroup>();
   payments.forEach((row, index) => {
     const at = millis(row.occurredAt);
@@ -202,127 +250,172 @@ function aggregate(
     group.reason =
       group.times.size > 1 ? "conflicting_payment_dates" : checked.reason;
   }
-  const datedCommissions = commissions.map(row => {
-    const at = millis(row.createdAt);
-    if (!withinRead(at)) throw new Error("invalid_date_evidence");
-    return { at, evidence: { jlt20: row.jlt20, currency: row.currency } };
-  });
-  const fill = (
-    window: HqPortalFinanceValues & { from: string; to: string | null }
-  ) => {
-    if (!window.to) return;
+  for (const window of windowsFor(result)) {
+    if (!window.to) continue;
     const from = Date.parse(window.from),
       to = Date.parse(window.to);
+    if (unavailable.some(range => range.from < to && range.to > from)) {
+      withholdWindow(window, "gc", "history_unavailable");
+      continue;
+    }
     const inWindow = (at: number) => at >= from && at < to;
     const events: FinancialsPaymentEvidence[] = [];
+    let conflict: HqPortalFinanceReason | null = null;
     for (const group of Array.from(grouped.values())) {
       if (!Array.from(group.times).some(inWindow)) continue;
       if (group.reason) {
-        Object.assign(
-          window,
-          emptyHqPortalFinanceValues("unavailable", group.reason)
-        );
-        return;
+        conflict = group.reason;
+        break;
       }
       events.push(...group.copies);
     }
-    const income = buildFinancialsIncomeFromEvidence(
-      datedCommissions.filter(row => inWindow(row.at)).map(row => row.evidence),
-      events
-    );
-    if (!income.available) {
-      Object.assign(
-        window,
-        emptyHqPortalFinanceValues("unavailable", income.reason!)
-      );
-      return;
+    const income = conflict
+      ? null
+      : buildFinancialsIncomeFromEvidence([], events);
+    if (!income?.available) {
+      withholdWindow(window, "gc", conflict ?? income?.reason ?? "unavailable");
+      continue;
     }
     Object.assign(window, {
-      status: "available",
-      reason: null,
+      gcStatus: "available",
+      gcReason: null,
       gcGrossMinor: income.gcGrossMinor,
       gcVatMinor: income.gcVatMinor,
       gcExVatMinor: income.gcExVatMinor,
-      commissionMinor: income.commissionMinor,
       paymentCount: income.paymentCount,
     });
-  };
-  for (const month of result.months) {
-    fill(month);
-    if (month.comparisons) {
-      fill(month.comparisons.previousMonth);
-      fill(month.comparisons.previousYear);
-    }
+    overall(window);
   }
 }
-function withhold(
+function aggregateCommissions(
   result: HqPortalFinanceResult,
-  reason: HqPortalFinanceReason
+  ranges: HqPortalFinanceRange[],
+  commissions: HqPortalFinanceCommission[]
 ) {
-  for (const month of result.months) {
-    if (month.to)
-      Object.assign(month, emptyHqPortalFinanceValues("unavailable", reason));
-    if (month.comparisons) {
-      for (const comparison of Object.values(month.comparisons)) {
-        if (comparison.to)
-          Object.assign(
-            comparison,
-            emptyHqPortalFinanceValues("unavailable", reason)
-          );
-      }
+  if (!Array.isArray(commissions)) throw new Error("unavailable");
+  if (commissions.length > FINANCIALS_EVENT_LIMIT)
+    throw new Error("too_many_events");
+  const dated = commissions.map(row => {
+    const at = millis(row.createdAt);
+    if (!ranges.some(r => at >= r.from.getTime() && at < r.to.getTime()))
+      throw new Error("invalid_date_evidence");
+    return { at, evidence: { jlt20: row.jlt20, currency: row.currency } };
+  });
+  for (const window of windowsFor(result)) {
+    if (!window.to) continue;
+    const from = Date.parse(window.from),
+      to = Date.parse(window.to);
+    const income = buildFinancialsIncomeFromEvidence(
+      dated
+        .filter(row => row.at >= from && row.at < to)
+        .map(row => row.evidence),
+      []
+    );
+    if (!income.available) {
+      withholdWindow(window, "commission", income.reason ?? "unavailable");
+      continue;
     }
+    Object.assign(window, {
+      commissionStatus: "available",
+      commissionReason: null,
+      commissionMinor: income.commissionMinor,
+    });
+    overall(window);
   }
 }
-/** Bounded local recorded evidence ONLY. GC paid-out dates are not verified
- * collected membership, bank cash, complete MRR or profit. Commission uses the
- * recorded jlt20 share at batch creation, NOT Orbit expected commission or
- * settlement. No provider calls, historical coverage claims, or summed headline.
- * Successful empty reads mean zero recorded evidence, not complete source history.
- */
+/** Independent paid-out provider evidence and recorded local jlt20 commission.
+ * Neither series establishes bank cash, complete MRR, settlement or profit, and
+ * failure/limits in one source must never erase valid evidence in the other. */
 export async function readHqPortalFinance(
   raw: HqPortalFinanceInput,
   options: HqPortalFinanceOptions
 ): Promise<HqPortalFinanceResult> {
   const input = hqPortalFinanceInput.parse(raw);
-  let failure: { error: unknown } | null = null;
+  const authority: { failure?: { error: unknown } } = {};
+  const assertAuthority = () => {
+    if (authority.failure) throw authority.failure.error;
+  };
   const guard = async () => {
-    if (failure) throw failure.error;
+    assertAuthority();
     try {
       await options.guard();
     } catch (error) {
-      failure = { error };
+      authority.failure ??= { error };
       throw error;
+    }
+    // Another concurrent provider guard may already have latched a denial.
+    assertAuthority();
+  };
+  const guardedRead = async <T>(read: () => Promise<T>): Promise<T> => {
+    await guard();
+    try {
+      return await read();
+    } finally {
+      // A failed source still requires a post-await authority/config check.
+      await guard();
     }
   };
   await guard();
-  const result = createHqPortalFinanceResult(
-    input,
-    options.now?.() ?? new Date()
-  );
-  try {
-    const ranges = rangesFor(result);
-    if (ranges.length) {
-      const { payments, commissions } = await readEvidence(
-        options.db,
-        ranges,
-        options.readers
-      );
-      await guard();
-      aggregate(result, ranges, payments, commissions);
-    }
-    if (Buffer.byteLength(JSON.stringify(result), "utf8") > 32_768)
-      throw new Error("unavailable");
+  // Production cutoffs are truthful five-minute cache boundaries. Explicit test
+  // clocks retain their exact instant, including milliseconds and DST edges.
+  const asOf =
+    options.now?.() ?? new Date(Math.floor(Date.now() / 300_000) * 300_000);
+  const result = createHqPortalFinanceResult(input, asOf);
+  if (!options.readers?.payments)
+    result.gcSource = "gocardless_paid_out_events";
+  const ranges = rangesFor(result);
+  if (ranges.length) {
+    // Reads are independent; every await is guarded, including source failures.
+    // A denied concurrent guard prevents any not-yet-started read or retry.
+    const commissionRead = capture(
+      () =>
+        guardedRead(() =>
+          hqReadDeadline(() => {
+            assertAuthority();
+            return readCommissions(options, ranges);
+          }, 8_000)
+        ),
+      "commission"
+    );
+    const paymentRead = capture<PaymentRead>(
+      () =>
+        guardedRead(async () =>
+          options.readers?.payments
+            ? {
+                payments: await options.readers.payments(ranges),
+                unavailableRanges: [],
+              }
+            : readHqGoCardlessPayments(ranges, {
+                guard,
+                now: () => new Date(result.asOf),
+              })
+        ),
+      "gc"
+    );
+    const [payments, commissions] = await Promise.all([
+      paymentRead,
+      commissionRead,
+    ]);
     await guard();
-    return result;
-  } catch (error) {
-    await guard();
-    // Only internal fixed reason tokens leave the service; never SQL details.
-    const reason =
-      error instanceof Error &&
-      ["too_many_events", "invalid_date_evidence"].includes(error.message)
-        ? (error.message as HqPortalFinanceReason)
-        : "unavailable";
-    withhold(result, reason);
-    return result;
+    if (payments.ok) {
+      try {
+        aggregatePayments(result, ranges, payments.value);
+      } catch (error) {
+        withhold(result, "gc", safeReason(error, "gc"));
+      }
+    } else withhold(result, "gc", payments.reason);
+    if (commissions.ok) {
+      try {
+        aggregateCommissions(result, ranges, commissions.value);
+      } catch (error) {
+        withhold(result, "commission", safeReason(error, "commission"));
+      }
+    } else withhold(result, "commission", commissions.reason);
   }
+  // The fixed, aggregate-only DTO has a strict response budget; never leak rows
+  // or arbitrary error messages if this contract is changed in the future.
+  if (Buffer.byteLength(JSON.stringify(result), "utf8") > 32_768)
+    throw new Error("FINANCE_UNAVAILABLE");
+  await guard();
+  return result;
 }

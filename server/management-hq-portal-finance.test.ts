@@ -1,5 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getTableName } from "drizzle-orm";
+import { readHqGoCardlessPayments } from "./management-hq-gocardless";
+
+vi.mock("./management-hq-gocardless", () => ({
+  readHqGoCardlessPayments: vi.fn(),
+}));
+const provider = vi.mocked(readHqGoCardlessPayments);
+beforeEach(() => {
+  provider.mockReset();
+  provider.mockResolvedValue({ payments: [], unavailableRanges: [] });
+});
 import { MySqlDialect } from "drizzle-orm/mysql-core";
 import { FINANCIALS_EVENT_LIMIT } from "../shared/financials-income";
 import { createHqPortalFinanceResult } from "../shared/management-hq-portal-finance";
@@ -40,7 +50,6 @@ function fixture(
   };
 }
 function database(
-  payments: HqPortalFinancePayment[] = [],
   commissions: HqPortalFinanceCommission[] = [],
   transactional = true
 ) {
@@ -65,7 +74,7 @@ function database(
         }),
         limit: vi.fn(async (limit: number) => {
           record.limit = limit;
-          return record.table === "gc_payment_events" ? payments : commissions;
+          return commissions;
         }),
       };
       return query;
@@ -266,7 +275,10 @@ describe("HQ Portal finance exact recorded evidence", () => {
         status: "unavailable",
         reason,
         gcGrossMinor: null,
-        commissionMinor: null,
+        commissionMinor: 0,
+        commissionStatus: "available",
+        gcStatus: "unavailable",
+        gcReason: reason,
         paymentCount: null,
       });
       expect(result.months[10].status).toBe("available");
@@ -328,9 +340,12 @@ describe("HQ Portal finance exact recorded evidence", () => {
     const result = await fixture([], [bad]).read();
     expect(result.months[11]).toMatchObject({
       status: "unavailable",
-      gcGrossMinor: null,
+      gcStatus: "available",
+      gcReason: null,
+      gcGrossMinor: 0,
+      commissionStatus: "unavailable",
       commissionMinor: null,
-      paymentCount: null,
+      paymentCount: 0,
     });
   });
   it("allocates timestamp evidence at London month boundaries and DST changes", async () => {
@@ -445,15 +460,29 @@ describe("HQ Portal finance exact recorded evidence", () => {
     const commissions = Array.from({ length: FINANCIALS_EVENT_LIMIT + 1 }, () =>
       commission()
     );
-    for (const f of [fixture(payments), fixture([], commissions)]) {
-      const result = await f.read();
-      expect(result.months[11]).toMatchObject({
-        status: "unavailable",
-        reason: "too_many_events",
-        paymentCount: null,
-      });
-      expect(result.months[0].status).toBe("unavailable");
-    }
+    const gcLimited = await fixture(payments, [commission()]).read();
+    expect(gcLimited.months[11]).toMatchObject({
+      status: "unavailable",
+      gcStatus: "unavailable",
+      gcReason: "too_many_events",
+      paymentCount: null,
+      commissionStatus: "available",
+      commissionMinor: 5025,
+    });
+    const commissionLimited = await fixture([payment()], commissions).read();
+    expect(commissionLimited.months[11]).toMatchObject({
+      status: "unavailable",
+      commissionStatus: "unavailable",
+      commissionReason: "too_many_events",
+      commissionMinor: null,
+      gcStatus: "available",
+      gcGrossMinor: 3999,
+      paymentCount: 1,
+    });
+    expect(gcLimited.months[0].gcReason).toBe("too_many_events");
+    expect(commissionLimited.months[0].commissionReason).toBe(
+      "too_many_events"
+    );
   });
   it("withholds arithmetic overflow without mutating source evidence", async () => {
     const payments = [
@@ -471,45 +500,60 @@ describe("HQ Portal finance exact recorded evidence", () => {
 });
 
 describe("HQ Portal finance bounded read-only service and guards", () => {
-  it("uses just two projected bounded reads in a repeatable read read-only transaction", async () => {
-    const { db, seen } = database([payment()], [commission()]);
+  it("uses the default provider plus one projected bounded commission SELECT, never a shared transaction", async () => {
+    provider.mockResolvedValue({
+      payments: [payment() as any],
+      unavailableRanges: [],
+    });
+    const { db, seen } = database([commission()]);
     const result = await readHqPortalFinance(
       { year: 2026 },
       { db, guard: async () => {}, now: () => AS_OF }
     );
-    expect(result.months[11].status).toBe("available");
-    expect(db.select).toHaveBeenCalledTimes(2);
-    expect(db.transaction).toHaveBeenCalledTimes(1);
-    expect(db.transaction.mock.calls[0][1]).toEqual({
-      isolationLevel: "repeatable read",
-      accessMode: "read only",
+    expect(result.gcSource).toBe("gocardless_paid_out_events");
+    expect(result.months[11]).toMatchObject({
+      status: "available",
+      gcStatus: "available",
+      commissionStatus: "available",
+      gcGrossMinor: 3999,
+      commissionMinor: 5025,
     });
+    expect(provider).toHaveBeenCalledTimes(1);
+    expect(provider.mock.calls[0][0]).toEqual([
+      {
+        from: new Date("2025-12-01T00:00:00Z"),
+        to: new Date("2025-12-04T16:00:00Z"),
+      },
+      { from: new Date("2026-01-01T00:00:00Z"), to: AS_OF },
+    ]);
+    expect(provider.mock.calls[0][1].guard).toEqual(expect.any(Function));
+    expect(provider.mock.calls[0][1].now?.()).toEqual(AS_OF);
+    expect(db.select).toHaveBeenCalledTimes(1);
+    expect(db.transaction).not.toHaveBeenCalled();
     expect(seen.map(q => q.projection)).toEqual([
-      ["paymentId", "amount", "currency", "occurredAt"],
       ["jlt20", "currency", "createdAt"],
     ]);
-    expect(seen.map(q => q.limit)).toEqual([20001, 20001]);
-    expect(seen[1].join).toBe("remittance_batches");
+    expect(seen[0].limit).toBe(20001);
+    expect(seen[0].table).toBe("remittance_lines");
+    expect(seen[0].join).toBe("remittance_batches");
     const sql = new MySqlDialect().sqlToQuery(seen[0].condition);
-    expect(sql.sql).toContain("`eventType` = ?");
-    expect(sql.sql).toContain("`occurredAt` >= ?");
-    expect(sql.sql).toContain("`occurredAt` < ?");
     expect(sql.params).toEqual([
-      "payments_paid_out",
       "2025-12-01 00:00:00.000",
       "2025-12-04 16:00:00.000",
       "2026-01-01 00:00:00.000",
       "2026-12-04 16:00:00.000",
     ]);
-    const commissionSql = new MySqlDialect().sqlToQuery(seen[1].condition);
-    expect(commissionSql.params).toEqual(sql.params.slice(1));
-    expect(commissionSql.sql).toContain("`remittance_batches`.`createdAt`");
+    expect(sql.sql).toContain("`remittance_batches`.`createdAt` >= ?");
+    expect(sql.sql).toContain("`remittance_batches`.`createdAt` < ?");
+    expect(sql.sql).not.toContain("gc_payment_events");
     for (const method of ["insert", "update", "delete", "execute"])
       expect(db[method]).not.toHaveBeenCalled();
-    expect(JSON.stringify(result).length).toBeLessThan(32768);
+    expect(
+      Buffer.byteLength(JSON.stringify(result), "utf8")
+    ).toBeLessThanOrEqual(32768);
   });
-  it("works with an adapter lacking transactions, without adding extra data queries", async () => {
-    const { db } = database([], [], false);
+  it("does not need transactions or add extra local data queries", async () => {
+    const { db } = database([], false);
     const result = await readHqPortalFinance(
       { year: 2026 },
       { db, guard: async () => {}, now: () => AS_OF }
@@ -520,7 +564,7 @@ describe("HQ Portal finance bounded read-only service and guards", () => {
       commissionMinor: 0,
       paymentCount: 0,
     });
-    expect(db.select).toHaveBeenCalledTimes(2);
+    expect(db.select).toHaveBeenCalledTimes(1);
   });
   it("makes January prior-month and prior-year ranges exact and bounded, without fetching intervening history", async () => {
     const f = fixture([], [], new Date("2026-01-05T12:00:00.000Z"));
@@ -542,41 +586,64 @@ describe("HQ Portal finance bounded read-only service and guards", () => {
     expect(f.readers.payments).toHaveBeenCalledTimes(1);
     expect(f.readers.commissions).toHaveBeenCalledTimes(1);
   });
-  it("never retries a failed snapshot or returns raw SQL/private data", async () => {
+  it("never retries a failed commission SELECT or leaks raw SQL, while preserving provider payments", async () => {
+    provider.mockResolvedValue({
+      payments: [payment() as any],
+      unavailableRanges: [],
+    });
     const { db } = database();
-    db.transaction.mockRejectedValue(
-      new Error("SQL raw_payload private@example.invalid")
-    );
-    const guard = vi.fn(async () => {});
+    db.select.mockImplementation(() => {
+      throw new Error("SQL raw_payload private@example.invalid");
+    });
     const result = await readHqPortalFinance(
       { year: 2026 },
-      { db, guard, now: () => AS_OF }
+      { db, guard: async () => {}, now: () => AS_OF }
     );
     expect(result.months[11]).toMatchObject({
       status: "unavailable",
       reason: "unavailable",
-      gcGrossMinor: null,
-      paymentCount: null,
+      commissionStatus: "unavailable",
+      commissionReason: "unavailable",
+      commissionMinor: null,
+      gcStatus: "available",
+      gcReason: null,
+      gcGrossMinor: 3999,
+      paymentCount: 1,
     });
     expect(JSON.stringify(result)).not.toMatch(
       /SQL|raw_payload|private@example/
     );
-    expect(db.select).not.toHaveBeenCalled();
-    expect(db.transaction).toHaveBeenCalledTimes(1);
-    expect(guard).toHaveBeenCalledTimes(2);
+    expect(db.select).toHaveBeenCalledTimes(1);
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(provider).toHaveBeenCalledTimes(1);
   });
-  it("withholds all active periods when one source read fails but leaves future months not_started", async () => {
+  it("withholds only the failed source and leaves future months not_started", async () => {
     const f = fixture([], [], new Date("2026-06-15T12:00:00Z"));
     f.readers.commissions.mockRejectedValue(new Error("private SQL"));
     const result = await f.read();
     expect(
       result.months
         .slice(0, 6)
-        .every(m => m.status === "unavailable" && m.paymentCount === null)
+        .every(
+          m =>
+            m.status === "unavailable" &&
+            m.commissionStatus === "unavailable" &&
+            m.gcStatus === "available" &&
+            m.paymentCount === 0
+        )
     ).toBe(true);
-    expect(result.months.slice(6).every(m => m.status === "not_started")).toBe(
-      true
-    );
+    expect(
+      result.months
+        .slice(6)
+        .every(
+          m =>
+            m.status === "not_started" &&
+            m.gcStatus === "not_started" &&
+            m.commissionStatus === "not_started" &&
+            m.commissionMinor === null &&
+            m.gcGrossMinor === null
+        )
+    ).toBe(true);
   });
   it("does no read when initial authorization fails", async () => {
     const f = fixture();
@@ -591,27 +658,412 @@ describe("HQ Portal finance bounded read-only service and guards", () => {
     const revoked = new Error("ACCESS_REVOKED");
     f.guard
       .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(revoked)
       .mockResolvedValue(undefined);
     await expect(f.read()).rejects.toBe(revoked);
-    expect(f.guard).toHaveBeenCalledTimes(2);
+    expect(f.guard).toHaveBeenCalledTimes(4);
+    expect(f.readers.payments).toHaveBeenCalledTimes(1);
+    expect(f.readers.commissions).toHaveBeenCalledTimes(1);
   });
   it("also protects the final assembled DTO and latches failure there", async () => {
     const f = fixture([payment()]);
     const revoked = new Error("ACCESS_REVOKED");
+    for (let i = 0; i < 6; i++) f.guard.mockResolvedValueOnce(undefined);
+    f.guard.mockRejectedValueOnce(revoked).mockResolvedValue(undefined);
+    await expect(f.read()).rejects.toBe(revoked);
+    expect(f.guard).toHaveBeenCalledTimes(7);
+  });
+  it("blocks both not-yet-started source reads when a pre-read guard denies", async () => {
+    const f = fixture();
+    const revoked = new Error("ACCESS_REVOKED");
     f.guard
-      .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(revoked)
       .mockResolvedValue(undefined);
     await expect(f.read()).rejects.toBe(revoked);
-    expect(f.guard).toHaveBeenCalledTimes(3);
+    expect(f.readers.payments).not.toHaveBeenCalled();
+    expect(f.readers.commissions).not.toHaveBeenCalled();
   });
+  it.each(["payments", "commissions"] as const)(
+    "checks authorization even after a failed %s await",
+    async source => {
+      const f = fixture();
+      const revoked = new Error("ACCESS_REVOKED");
+      let deny = false;
+      f.guard.mockImplementation(async () => {
+        if (deny) throw revoked;
+      });
+      f.readers[source].mockImplementation(async () => {
+        deny = true;
+        throw new Error(
+          "private source error must not override authority denial"
+        );
+      });
+      await expect(f.read()).rejects.toBe(revoked);
+      expect(f.readers[source]).toHaveBeenCalledTimes(1);
+    }
+  );
   it("does not reuse evidence across reads or selected years", async () => {
     const f = fixture([payment()]);
     expect((await f.read()).months[11].paymentCount).toBe(1);
     f.readers.payments.mockResolvedValue([]);
     expect((await f.read(2025)).months[11].paymentCount).toBe(0);
     expect(f.readers.payments).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("HQ Portal finance independent source regressions", () => {
+  it("bounds a stalled commission SELECT at eight seconds, preserving good provider money and discarding late rows", async () => {
+    vi.useFakeTimers();
+    try {
+      provider.mockResolvedValue({
+        payments: [payment() as any],
+        unavailableRanges: [],
+      });
+      let resolve: (rows: HqPortalFinanceCommission[]) => void = () => {};
+      const pending = new Promise<HqPortalFinanceCommission[]>(done => {
+        resolve = done;
+      });
+      const { db, seen } = database();
+      db.select.mockImplementation((projection: any) => {
+        const record = { projection };
+        seen.push(record);
+        const query: any = {
+          from: () => query,
+          innerJoin: () => query,
+          where: () => query,
+          limit: vi.fn(() => pending),
+        };
+        return query;
+      });
+      const guard = vi.fn(async () => {});
+      let settled = false;
+      const reading = readHqPortalFinance(
+        { year: 2026 },
+        { db, guard, now: () => AS_OF }
+      );
+      void reading.then(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(7_999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      const result = await reading;
+      expect(result.months[11]).toMatchObject({
+        status: "unavailable",
+        gcStatus: "available",
+        gcReason: null,
+        gcGrossMinor: 3999,
+        paymentCount: 1,
+        commissionStatus: "unavailable",
+        commissionReason: "unavailable",
+        commissionMinor: null,
+      });
+      const before = JSON.stringify(result);
+      resolve([commission()]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(JSON.stringify(result)).toBe(before);
+      expect(db.select).toHaveBeenCalledTimes(1);
+      expect(db.transaction).not.toHaveBeenCalled();
+      expect(guard.mock.calls.length).toBeGreaterThanOrEqual(7);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("keeps valid GC money when commission evidence is invalid, and vice versa", async () => {
+    const invalidCommission = await fixture(
+      [payment()],
+      [commission(null)]
+    ).read();
+    expect(invalidCommission.months[11]).toMatchObject({
+      status: "unavailable",
+      gcStatus: "available",
+      gcReason: null,
+      gcGrossMinor: 3999,
+      gcVatMinor: 667,
+      gcExVatMinor: 3332,
+      paymentCount: 1,
+      commissionStatus: "unavailable",
+      commissionReason: "invalid_commission",
+      commissionMinor: null,
+    });
+    const invalidGc = await fixture(
+      [payment("PM-A", null)],
+      [commission()]
+    ).read();
+    expect(invalidGc.months[11]).toMatchObject({
+      status: "unavailable",
+      gcStatus: "unavailable",
+      gcReason: "missing_payment_evidence",
+      gcGrossMinor: null,
+      gcVatMinor: null,
+      gcExVatMinor: null,
+      paymentCount: null,
+      commissionStatus: "available",
+      commissionReason: null,
+      commissionMinor: 5025,
+    });
+    expect(invalidGc.gcSource).toBeUndefined();
+    expect(provider).not.toHaveBeenCalled();
+  });
+  it("keeps commission when the payment reader fails and captures simultaneous failures separately", async () => {
+    const f = fixture([], [commission()]);
+    f.readers.payments.mockRejectedValue(new Error("private upstream payload"));
+    const result = await f.read();
+    expect(result.months[11]).toMatchObject({
+      status: "unavailable",
+      gcStatus: "unavailable",
+      gcReason: "provider_unavailable",
+      commissionStatus: "available",
+      commissionMinor: 5025,
+    });
+    f.readers.commissions.mockRejectedValue(new Error("private SQL"));
+    const both = await f.read();
+    expect(both.months[11]).toMatchObject({
+      gcReason: "provider_unavailable",
+      commissionReason: "unavailable",
+      gcGrossMinor: null,
+      commissionMinor: null,
+    });
+    expect(JSON.stringify(both)).not.toMatch(/private|payload|SQL/);
+  });
+  it("invalid timestamps withhold only their own source, not valid counterpart money or comparisons", async () => {
+    const badGc = await fixture(
+      [payment("PM-BAD", 100, "GBP", "invalid")],
+      [commission(), commission("2.00", "GBP", "2025-12-02T12:00:00.000Z")]
+    ).read();
+    expect(badGc.months[11]).toMatchObject({
+      gcStatus: "unavailable",
+      gcReason: "invalid_date_evidence",
+      commissionStatus: "available",
+      commissionMinor: 5025,
+    });
+    expect(badGc.months[11].comparisons?.previousYear).toMatchObject({
+      gcStatus: "unavailable",
+      gcReason: "invalid_date_evidence",
+      commissionStatus: "available",
+      commissionMinor: 200,
+    });
+    const badCommission = await fixture(
+      [payment(), payment("PM-PRIOR", 300, "GBP", "2025-12-02T12:00:00.000Z")],
+      [commission("1.00", "GBP", "2027-01-01T00:00:00.000Z")]
+    ).read();
+    expect(badCommission.months[11]).toMatchObject({
+      gcStatus: "available",
+      gcGrossMinor: 3999,
+      commissionStatus: "unavailable",
+      commissionReason: "invalid_date_evidence",
+    });
+    expect(badCommission.months[11].comparisons?.previousYear).toMatchObject({
+      gcStatus: "available",
+      gcGrossMinor: 300,
+      commissionStatus: "unavailable",
+      commissionReason: "invalid_date_evidence",
+    });
+  });
+  it("isolates monetary failures to the affected comparison window and source", async () => {
+    const result = await fixture(
+      [payment(), payment("PM-PRIOR", 300, "GBP", "2025-12-02T12:00:00.000Z")],
+      [commission(), commission(null, "GBP", "2025-12-02T12:00:00.000Z")]
+    ).read();
+    expect(result.months[11]).toMatchObject({
+      status: "available",
+      gcGrossMinor: 3999,
+      commissionMinor: 5025,
+    });
+    expect(result.months[11].comparisons?.previousYear).toMatchObject({
+      status: "unavailable",
+      gcStatus: "available",
+      gcGrossMinor: 300,
+      commissionStatus: "unavailable",
+      commissionReason: "invalid_commission",
+    });
+    expect(result.months[11].comparisons?.previousMonth.status).toBe(
+      "available"
+    );
+  });
+  it("withholds only GC windows overlapping the provider archive range, preserving other months and commission", async () => {
+    provider.mockResolvedValue({
+      payments: [payment() as any],
+      unavailableRanges: [
+        {
+          from: new Date("2025-12-01T00:00:00Z"),
+          to: new Date("2026-02-01T00:00:00Z"),
+          reason: "history_unavailable",
+        },
+      ],
+    });
+    const { db } = database([
+      commission(),
+      commission("1.00", "GBP", "2025-12-02T12:00:00.000Z"),
+    ]);
+    const result = await readHqPortalFinance(
+      { year: 2026 },
+      { db, guard: async () => {}, now: () => AS_OF }
+    );
+    expect(result.months[0]).toMatchObject({
+      status: "unavailable",
+      gcReason: "history_unavailable",
+      gcGrossMinor: null,
+      commissionStatus: "available",
+      commissionMinor: 0,
+    });
+    expect(result.months[1]).toMatchObject({
+      status: "available",
+      gcStatus: "available",
+      gcGrossMinor: 0,
+    });
+    expect(result.months[11]).toMatchObject({
+      status: "available",
+      gcGrossMinor: 3999,
+      commissionMinor: 5025,
+    });
+    expect(result.months[11].comparisons?.previousYear).toMatchObject({
+      status: "unavailable",
+      gcReason: "history_unavailable",
+      gcGrossMinor: null,
+      commissionStatus: "available",
+      commissionMinor: 100,
+    });
+    expect(result.months[11].comparisons?.previousMonth.status).toBe(
+      "available"
+    );
+  });
+  it.each([
+    "provider_not_configured",
+    "provider_timeout",
+    "provider_unavailable",
+    "invalid_payout_evidence",
+    "too_many_events",
+  ])("sanitizes provider %s without withholding commission", async reason => {
+    provider.mockRejectedValue(new Error(reason));
+    const { db } = database([commission()]);
+    const result = await readHqPortalFinance(
+      { year: 2026 },
+      { db, guard: async () => {}, now: () => AS_OF }
+    );
+    expect(result.months[11]).toMatchObject({
+      status: "unavailable",
+      gcStatus: "unavailable",
+      gcReason: reason,
+      gcGrossMinor: null,
+      commissionStatus: "available",
+      commissionReason: null,
+      commissionMinor: 5025,
+    });
+    expect(db.select).toHaveBeenCalledTimes(1);
+  });
+  it("actual adapter configuration denial makes no provider/network reads and does not block local commission", async () => {
+    const actual = await vi.importActual<
+      typeof import("./management-hq-gocardless")
+    >("./management-hq-gocardless");
+    const fetch = vi.fn(() => {
+      throw new Error("network forbidden");
+    });
+    vi.stubGlobal("fetch", fetch);
+    vi.stubEnv("GOCARDLESS_ACCESS_TOKEN", "");
+    try {
+      provider.mockImplementation(actual.readHqGoCardlessPayments);
+      const { db } = database([commission()]);
+      const result = await readHqPortalFinance(
+        { year: 2026 },
+        { db, guard: async () => {}, now: () => AS_OF }
+      );
+      expect(result.months[11]).toMatchObject({
+        gcStatus: "unavailable",
+        gcReason: "provider_not_configured",
+        commissionStatus: "available",
+        commissionMinor: 5025,
+      });
+      expect(fetch).not.toHaveBeenCalled();
+      expect(db.select).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+  it("passes a latched guard into the default adapter and never reads again after denial", async () => {
+    const revoked = new Error("ACCESS_REVOKED");
+    let deny = false;
+    const guard = vi.fn(async () => {
+      if (deny) throw revoked;
+    });
+    let latched: unknown;
+    provider.mockImplementation(async (_ranges, options) => {
+      deny = true;
+      try {
+        await options.guard();
+      } catch (error) {
+        latched = error;
+      }
+      await options.guard(); // Even if the underlying guard would now pass.
+      return { payments: [], unavailableRanges: [] };
+    });
+    const { db } = database();
+    await expect(
+      readHqPortalFinance({ year: 2026 }, { db, guard, now: () => AS_OF })
+    ).rejects.toBe(revoked);
+    expect(latched).toBe(revoked);
+    expect(guard.mock.calls.length).toBeGreaterThanOrEqual(4);
+    expect(db.select).toHaveBeenCalledTimes(1);
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(provider).toHaveBeenCalledTimes(1);
+  });
+  it("does not invoke the default provider or commission SELECT after initial denial", async () => {
+    const { db } = database();
+    const revoked = new Error("ACCESS_REVOKED");
+    await expect(
+      readHqPortalFinance(
+        { year: 2026 },
+        {
+          db,
+          guard: async () => {
+            throw revoked;
+          },
+          now: () => AS_OF,
+        }
+      )
+    ).rejects.toBe(revoked);
+    expect(provider).not.toHaveBeenCalled();
+    expect(db.select).not.toHaveBeenCalled();
+  });
+  it("rounds the production cutoff down to five minutes but preserves injected clocks exactly", async () => {
+    const now = new Date("2026-12-04T16:04:59.987Z");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now.getTime());
+    try {
+      const { db } = database();
+      const result = await readHqPortalFinance(
+        { year: 2026 },
+        { db, guard: async () => {} }
+      );
+      expect(result.asOf).toBe("2026-12-04T16:00:00.000Z");
+      expect(result.months[11].to).toBe(result.asOf);
+      expect(provider.mock.calls[0][1].now?.().toISOString()).toBe(result.asOf);
+      const exact = await fixture([], [], now).read();
+      expect(exact.asOf).toBe(now.toISOString());
+      expect(exact.months[11].comparisons?.previousMonth.to).toBe(
+        "2026-11-04T16:04:59.987Z"
+      );
+    } finally {
+      clock.mockRestore();
+    }
+  });
+  it("populates both source fields on every month and comparison, including unavailable and future scaffolds", async () => {
+    const result = await fixture(
+      [],
+      [],
+      new Date("2026-06-15T12:00:00Z")
+    ).read();
+    for (const month of result.months) {
+      for (const window of [month, ...Object.values(month.comparisons ?? {})]) {
+        expect(window).toHaveProperty("gcStatus");
+        expect(window).toHaveProperty("gcReason");
+        expect(window).toHaveProperty("commissionStatus");
+        expect(window).toHaveProperty("commissionReason");
+      }
+    }
   });
 });

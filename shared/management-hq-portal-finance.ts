@@ -13,12 +13,22 @@ export type HqPortalFinanceReason =
   | FinancialsIncomeReason
   | "conflicting_payment_dates"
   | "invalid_date_evidence"
+  | "provider_not_configured"
+  | "provider_timeout"
+  | "provider_unavailable"
+  | "history_unavailable"
+  | "invalid_payout_evidence"
   | "period_not_started"
   | "unmatched_elapsed_window";
 export type HqPortalFinanceStatus = "available" | "unavailable" | "not_started";
 export interface HqPortalFinanceValues {
   status: HqPortalFinanceStatus;
   reason: HqPortalFinanceReason | null;
+  /** Optional only for compatibility with previously saved fixtures. */
+  gcStatus?: HqPortalFinanceStatus;
+  gcReason?: HqPortalFinanceReason | null;
+  commissionStatus?: HqPortalFinanceStatus;
+  commissionReason?: HqPortalFinanceReason | null;
   gcGrossMinor: number | null;
   gcVatMinor: number | null;
   gcExVatMinor: number | null;
@@ -50,6 +60,7 @@ export interface HqPortalFinanceResult {
   asOf: string;
   timezone: "Europe/London";
   coverage: "recorded_evidence_only";
+  gcSource?: "gocardless_paid_out_events";
   months: HqPortalFinanceMonth[];
 }
 
@@ -60,6 +71,10 @@ export function emptyHqPortalFinanceValues(
   return {
     status,
     reason,
+    gcStatus: status,
+    gcReason: reason,
+    commissionStatus: status,
+    commissionReason: reason,
     gcGrossMinor: null,
     gcVatMinor: null,
     gcExVatMinor: null,
@@ -94,8 +109,8 @@ function comparison(
     elapsedMilliseconds,
   };
 }
-/** Period scaffolding only: initial unavailable values are filled ONLY after two
- * successful bounded local reads. London boundaries account for BST; comparison
+/** Period scaffolding only: each source is filled after its own successful
+ * bounded read. London boundaries account for BST; comparison
  * durations are exact elapsed milliseconds, not assumed 24-hour calendar days.
  * A shorter comparison month is unavailable rather than a misleading full month.
  */
