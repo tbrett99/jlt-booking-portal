@@ -287,8 +287,10 @@ export type RecordedFinanceAggregate = {
 
 /** Recorded GBP income; history is NOT verified complete or bank-reconciled.
  * Duplicate evidence is grouped by payment identity across the entire read so
- * conflicting amounts/currencies/dates withhold every owner period, but not
- * unrelated months. Foreign payments are validated then explicitly excluded.
+ * conflicting amounts/currencies withhold every owner period. Different saved
+ * dates withhold a period only when they straddle its boundary: membership is
+ * unambiguous if every observed date is inside it. No canonical date is guessed and a
+ * payment is still counted once. Foreign payments are explicitly excluded.
  * jlt20 is the already-calculated GBP share, regardless of the CSV currency
  * label. Never convert it, re-VAT it, or recompute any agent/portal share. */
 export function aggregateRecordedFinance(
@@ -340,7 +342,7 @@ export function aggregateRecordedFinance(
       for (const group of Array.from(groups.values())) {
         if (!Array.from(group.times).some(within)) continue;
         owners++;
-        if (group.times.size !== 1) {
+        if (!Array.from(group.times).every(within)) {
           failure = "conflicting_payment_dates";
           break;
         }

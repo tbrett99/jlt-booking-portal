@@ -315,15 +315,19 @@ describe("HQ Portal finance exact recorded evidence", () => {
     );
     expect(result.months[0].gcReason).toBe("no_recorded_payments");
   });
-  it("detects conflicting dates even inside one month and across the current/prior-year query ranges", async () => {
+  it("counts unambiguous same-month dates once and withholds cross-year date membership", async () => {
     expect(
       (
         await fixture([
           payment(),
           payment("PM-A", 3999, "GBP", "2026-12-03T12:00:00.000Z"),
         ]).read()
-      ).months[11].reason
-    ).toBe("conflicting_payment_dates");
+      ).months[11]
+    ).toMatchObject({
+      gcStatus: "available",
+      gcGrossMinor: 3999,
+      paymentCount: 1,
+    });
     const result = await fixture([
       payment(),
       payment("PM-A", 3999, "GBP", "2025-12-02T12:00:00.000Z"),

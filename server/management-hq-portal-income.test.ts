@@ -232,7 +232,7 @@ describe("HQ Portal recorded running income", () => {
       "conflicting dates",
       [
         payment("BAD", 3, "2026-02-02T12:00:00.000Z"),
-        payment("BAD", 3, "2026-02-03T12:00:00.000Z"),
+        payment("BAD", 3, "2025-12-02T12:00:00.000Z"),
       ],
       "conflicting_payment_dates",
     ],

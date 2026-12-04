@@ -33,6 +33,7 @@ export interface FinanceIncomeTotals {
   goCardlessExVat: string | null;
   remittance: string | null;
   incomeAfterVat: string | null;
+  goCardlessNote?: string;
 }
 export interface FinanceMonth {
   month: number;

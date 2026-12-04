@@ -87,6 +87,7 @@ function cumulativeIncome(
     from: value.from,
     toExclusive: value.to,
     ...incomeValues(value),
+    goCardlessNote: sourceNote(value.gcReason),
   };
 }
 function currencyBreakdown(row: HqPortalFinanceResult["months"][number]) {
@@ -125,8 +126,9 @@ function sourceNote(reason: unknown): string | undefined {
     case "invalid_payout_evidence":
     case "missing_payment_evidence":
     case "conflicting_payment_evidence":
-    case "conflicting_payment_dates":
       return "Payout records need review before a total can be shown";
+    case "conflicting_payment_dates":
+      return "Duplicate saved payment dates cross this period’s boundary · total withheld";
     case "non_gbp_income":
       return "Records contain a non-GBP currency · no conversion applied";
     case "invalid_commission":

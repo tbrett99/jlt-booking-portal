@@ -185,8 +185,30 @@ export function IncomeSummary({ period, finance }: Props) {
           </div>
         </dl>
         <dl
-          aria-label="Year-to-date income breakdown"
+          aria-label="Selected-month income breakdown"
           className="mt-4 grid gap-3 sm:grid-cols-2"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+            <dt className="text-slate-500">{monthName} · GoCardless ex VAT</dt>
+            <dd className="font-semibold tabular-nums text-slate-800">
+              {amount(selected?.goCardlessExVat)}
+            </dd>
+          </div>
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+            <dt className="text-slate-500">
+              {monthName} · retained commission
+            </dt>
+            <dd className="font-semibold tabular-nums text-slate-800">
+              {amount(selected?.remittance)}
+            </dd>
+          </div>
+        </dl>
+        <p className="mt-4 text-[11px] font-medium text-slate-600">
+          Year-to-date breakdown
+        </p>
+        <dl
+          aria-label="Year-to-date income breakdown"
+          className="mt-2 grid gap-3 sm:grid-cols-2"
         >
           <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
             <dt className="text-slate-500">GoCardless income · ex VAT</dt>
@@ -201,6 +223,13 @@ export function IncomeSummary({ period, finance }: Props) {
             </dd>
           </div>
         </dl>
+        {!weekly &&
+          numeric(totals?.goCardlessExVat) === null &&
+          totals?.goCardlessNote && (
+            <p role="status" className="mt-3 text-[11px] text-slate-600">
+              Year-to-date GoCardless: {totals.goCardlessNote}
+            </p>
+          )}
         <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
           Recorded GoCardless payments less VAT + recorded JLT commission share.
           Year-to-date GoCardless VAT removed: {amount(totals?.goCardlessVat)}.{" "}
@@ -348,7 +377,9 @@ export function IncomeSummary({ period, finance }: Props) {
                   ? "Monthly view only"
                   : pending
                     ? "Loading income trend…"
-                    : "No recorded income values available to plot."}
+                    : measure === "running"
+                      ? "No year-to-date total available. Monthly amounts may still be shown."
+                      : "No recorded income values available to plot."}
               </p>
             ))}
           <div id={dataId} hidden={!showTable}>
@@ -415,6 +446,10 @@ export function IncomeSummary({ period, finance }: Props) {
         <p>
           Joining fees and memberships are collected through GoCardless. Saved
           payment history may be incomplete.
+        </p>
+        <p>
+          Older payment dates may be import or delivery dates, not verified
+          payout dates.
         </p>
         <p>Income, not profit. Missing values are unavailable, not zero.</p>
       </footer>
