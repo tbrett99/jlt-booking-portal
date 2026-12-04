@@ -158,6 +158,24 @@ export type PaymentFollowupOwner = {
   name: string;
   email: string | null;
 };
+/** Saved chase metadata for an existing payment-issues row, never a financial list. */
+export type PaymentFollowupSummary = {
+  userId: number;
+  hasFollowup: boolean;
+  version: number;
+  ownerId: number | null;
+  ownerName: string | null;
+  status: PaymentFollowupStatus | null;
+  nextAction: string | null;
+  nextFollowUpDate: string | null;
+  promisedDate: string | null;
+  contactCount: number;
+  lastContactAt: Date | string | null;
+  lastSummary: string | null;
+  isOverdue: boolean;
+  isDueToday: boolean;
+  isEscalated: boolean;
+};
 export type PaymentFollowupItem = {
   userId: number;
   name: string | null;

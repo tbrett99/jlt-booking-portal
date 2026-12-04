@@ -106,13 +106,12 @@ describe("payment follow-up schema and integration boundaries", () => {
     );
   });
 
-  it("payment screen keeps its existing financial table after the chase queue", () => {
+  it("payment screen enhances the original financial table without a second chase queue", () => {
     const page = source("../client/src/pages/crm/MembershipPaymentIssues.tsx");
-    const queue = page.indexOf("<PaymentFollowupsQueue />");
-    const summaries = page.indexOf("<PaymentFollowupDigestControls />");
-    expect(queue).toBeGreaterThan(0);
-    expect(summaries).toBeGreaterThan(queue);
-    expect(page.indexOf("<form", summaries)).toBeGreaterThan(summaries);
+    expect(page).not.toContain("PaymentFollowupsQueue");
+    expect(page).toContain("followupSummaries.useQuery");
+    expect(page).toContain("issues.data.items.map(account");
+    expect(page).toContain("<PaymentFollowupDigestControls");
     expect(page).toContain("<PaymentControls");
     expect(page).toContain("<FailureNotificationControls");
   });

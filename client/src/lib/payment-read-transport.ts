@@ -21,6 +21,7 @@ const PAYMENT_READ_PATHS = new Set([
   "membershipPayments.accountDetail",
   "membershipPayments.followupQueue",
   "membershipPayments.followupDetail",
+  "membershipPayments.followupSummaries",
   "membershipPayments.followupOwners",
   "membershipPayments.followupDigestStatus",
 ]);

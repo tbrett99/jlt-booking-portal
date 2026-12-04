@@ -24,6 +24,7 @@ const READ_PATHS = [
   "membershipPayments.accountDetail",
   "membershipPayments.followupQueue",
   "membershipPayments.followupDetail",
+  "membershipPayments.followupSummaries",
   "membershipPayments.followupOwners",
   "membershipPayments.followupDigestStatus",
 ];
@@ -97,6 +98,8 @@ describe("exact stored-payment read allowlist", () => {
     "membershipPayments.overviewExtra",
     "membershipPayments.followupQueue.refresh",
     "membershipPayments.followupQueue,auth.me",
+    "membershipPayments.followupSummariesExtra",
+    "membershipPayments.followupSummaries.refresh",
     "membershipPayments.refreshFromProvider",
     "membershipPayments.saveFollowup",
     "membershipPayments.setFollowupDigest",
@@ -146,7 +149,7 @@ describe("exact stored-payment read allowlist", () => {
     });
     sub.unsubscribe();
     expect(fetcher).not.toHaveBeenCalled();
-    expect(seen).toHaveLength(14);
+    expect(seen).toHaveLength(READ_PATHS.length + 7);
     for (const op of seen) {
       expect(op).toMatchObject({ input, context, signal });
       expect((op as { input: unknown }).input).toBe(input);
@@ -157,6 +160,56 @@ describe("exact stored-payment read allowlist", () => {
 });
 
 describe("real tRPC 11 payment transport", () => {
+  it.each(["fetch", "body"])(
+    "keeps financial reads independent of stalled inline summaries at %s, with one bounded GET",
+    async stage => {
+      vi.useFakeTimers();
+      const held = deferred<Response>();
+      let body: ReadableStreamDefaultController<Uint8Array> | undefined;
+      const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+        if (pathOf(input) === "membershipPayments.followupSummaries")
+          return stage === "fetch"
+            ? held.promise
+            : new Response(
+                new ReadableStream<Uint8Array>({
+                  start(controller) {
+                    body = controller;
+                  },
+                }),
+                { headers: { "content-type": "application/json" } }
+              );
+        return json(value({ path: pathOf(input) }));
+      });
+      const { client } = clientWith(fetcher, { timeoutMs: 30_000 });
+      const summaries = client.membershipPayments.followupSummaries
+        .query({ userIds: [101, 202] })
+        .catch(error => error);
+      await expect(
+        client.membershipPayments.listIssues.query({ filter: "dd" })
+      ).resolves.toEqual({ path: "membershipPayments.listIssues" });
+      await expect(
+        client.membershipPayments.overview.query({})
+      ).resolves.toEqual({ path: "membershipPayments.overview" });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect((await summaries).message).toContain("took too long");
+      const calls = fetcher.mock.calls.filter(
+        ([input]) => pathOf(input) === "membershipPayments.followupSummaries"
+      );
+      expect(calls).toHaveLength(1);
+      const url = new URL(String(calls[0][0]));
+      expect(url.searchParams.has("batch")).toBe(false);
+      expect(
+        superjson.deserialize(JSON.parse(url.searchParams.get("input")!))
+      ).toEqual({ userIds: [101, 202] });
+      expect(fetcher).toHaveBeenCalledTimes(3);
+      if (stage === "fetch") held.resolve(json(value({ items: [] })));
+      else body?.close();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(fetcher).toHaveBeenCalledTimes(3);
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  );
+
   it("resolves all six other stored reads, auth and unrelated reads while the queue hangs", async () => {
     const held = deferred<Response>();
     const fetcher = vi.fn(
@@ -177,6 +230,7 @@ describe("real tRPC 11 payment transport", () => {
       client.membershipPayments.listIssues.query({}),
       client.membershipPayments.accountDetail.query({ userId: 7 }),
       client.membershipPayments.followupDetail.query({ userId: 7 }),
+      client.membershipPayments.followupSummaries.query({ userIds: [7] }),
       client.membershipPayments.followupOwners.query(),
       client.membershipPayments.followupDigestStatus.query(),
       client.auth.me.query(),
@@ -196,7 +250,7 @@ describe("real tRPC 11 payment transport", () => {
       expect(calls).toHaveLength(1);
       expect(String(calls[0][0])).not.toContain("batch=1");
     }
-    expect(fetcher).toHaveBeenCalledTimes(9);
+    expect(fetcher).toHaveBeenCalledTimes(10);
   });
 
   it("preserves GET input, configured headers, credentials, superjson and response metadata", async () => {

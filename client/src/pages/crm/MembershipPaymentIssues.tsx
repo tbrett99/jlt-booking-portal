@@ -3,7 +3,14 @@ import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { toast } from "sonner";
-import { PaymentFollowupsQueue } from "@/components/payment-followups/PaymentFollowups";
+import {
+  PaymentFollowupRowAction,
+  PaymentFollowupSummaryCell,
+} from "@/components/payment-followups/PaymentFollowups";
+import {
+  PAYMENT_FOLLOWUP_STATUSES,
+  type PaymentFollowupSummary,
+} from "@shared/payment-followups";
 import { PaymentFollowupDigestControls } from "@/components/payment-followups/PaymentFollowupDigestControls";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -1489,6 +1496,64 @@ export default function MembershipPaymentIssues() {
     error?.data?.code === "PRECONDITION_FAILED" ||
     /schema update required/i.test(error?.message ?? "");
   const refreshing = overview.isFetching || issues.isFetching;
+  // Financial records remain the sole cohort/order/amount source. Only request
+  // metadata for rows which can actually be shown, never hidden cached rows.
+  const visibleData =
+    isStaff &&
+    !error &&
+    !refreshing &&
+    !issues.isLoading &&
+    !overview.isLoading;
+  const summaryInput = useMemo(
+    () => ({
+      userIds:
+        visibleData && issues.data
+          ? Array.from(
+              new Set(issues.data.items.map(account => account.userId))
+            ).filter(id => Number.isSafeInteger(id) && id > 0)
+          : [],
+    }),
+    [visibleData, issues.data]
+  );
+  const summaries = trpc.membershipPayments.followupSummaries.useQuery(
+    summaryInput,
+    {
+      ...QUERY_OPTIONS,
+      staleTime: 0,
+      enabled: isStaff && summaryInput.userIds.length > 0,
+    }
+  );
+  const summariesByUserId = useMemo(() => {
+    const result = new Map<number, PaymentFollowupSummary>();
+    if (summaries.isError || !Array.isArray(summaries.data?.items))
+      return result;
+    const requested = new Set(summaryInput.userIds);
+    const seen = new Set<number>();
+    for (const summary of summaries.data.items) {
+      if (!summary || !requested.has(summary.userId)) continue;
+      // Do not attach string/foreign/duplicate identities or malformed states to
+      // an account just because they occupy the same array position.
+      if (seen.has(summary.userId)) {
+        result.delete(summary.userId);
+        continue;
+      }
+      seen.add(summary.userId);
+      if (
+        typeof summary.hasFollowup !== "boolean" ||
+        (summary.hasFollowup &&
+          !PAYMENT_FOLLOWUP_STATUSES.some(status => status === summary.status))
+      )
+        continue;
+      result.set(summary.userId, summary);
+    }
+    return result;
+  }, [summaryInput, summaries.data, summaries.isError]);
+  const metadataUnavailable =
+    visibleData &&
+    summaryInput.userIds.length > 0 &&
+    !summaries.isLoading &&
+    (summaries.isError ||
+      summaryInput.userIds.some(id => !summariesByUserId.has(id)));
 
   if (!isStaff)
     return (
@@ -1716,9 +1781,6 @@ export default function MembershipPaymentIssues() {
         </div>
       )}
 
-      <PaymentFollowupsQueue />
-      <PaymentFollowupDigestControls />
-
       <Card>
         <CardHeader className="pb-3">
           <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
@@ -1782,6 +1844,26 @@ export default function MembershipPaymentIssues() {
           </p>
         </CardHeader>
         <CardContent className="p-0">
+          {metadataUnavailable && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 border-b p-3 text-xs"
+            >
+              <p>
+                Some follow-up details are unavailable. Payment records below
+                are unchanged; unavailable details do not mean no chase history.
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={summaries.isFetching}
+                onClick={() => void summaries.refetch()}
+              >
+                Retry follow-up details
+              </Button>
+            </div>
+          )}
           {(issues.isLoading || overview.isLoading || refreshing) && !error ? (
             <div
               role="status"
@@ -1817,6 +1899,7 @@ export default function MembershipPaymentIssues() {
                     <TableHead>Direct Debit</TableHead>
                     <TableHead>Fees / mail</TableHead>
                     <TableHead>Review &amp; freshness</TableHead>
+                    <TableHead>Follow-up</TableHead>
                     <TableHead className="text-right">Record</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -1915,8 +1998,21 @@ export default function MembershipPaymentIssues() {
                           </p>
                         )}
                       </TableCell>
+                      <TableCell
+                        className="align-top text-xs"
+                        data-followup-user-id={account.userId}
+                      >
+                        <PaymentFollowupSummaryCell
+                          summary={summariesByUserId.get(account.userId)}
+                          loading={summaries.isLoading}
+                        />
+                      </TableCell>
                       <TableCell className="align-top text-right">
                         <div className="flex flex-col gap-1 items-end">
+                          <PaymentFollowupRowAction
+                            userId={account.userId}
+                            name={account.name}
+                          />
                           <Button
                             size="sm"
                             variant="outline"
@@ -1971,6 +2067,7 @@ export default function MembershipPaymentIssues() {
           )}
         </CardContent>
       </Card>
+      <PaymentFollowupDigestControls />
       {reviewUserId !== null && (
         <AccountReview
           userId={reviewUserId}

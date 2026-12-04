@@ -25,6 +25,7 @@ import {
   type PaymentFollowupKind,
   type PaymentFollowupSaveInput,
   type PaymentFollowupStatus,
+  type PaymentFollowupSummary,
   type PaymentFollowupView,
 } from "@shared/payment-followups";
 
@@ -82,9 +83,14 @@ function Priority({ item }: { item: PaymentFollowupItem }) {
       <Badge variant={item.status === "closed" ? "secondary" : "outline"}>
         {PAYMENT_FOLLOWUP_STATUS_LABELS[item.status]}
       </Badge>
-      {item.isOverdue && <Badge variant="destructive">Overdue</Badge>}
-      {item.isDueToday && !item.isOverdue && <Badge>Due today</Badge>}
-      {item.isEscalated && item.status !== "escalated" && (
+      {!item.isVirtual && item.nextFollowUpDate && item.isOverdue && (
+        <Badge variant="destructive">Overdue</Badge>
+      )}
+      {!item.isVirtual &&
+        item.nextFollowUpDate &&
+        item.isDueToday &&
+        !item.isOverdue && <Badge>Due today</Badge>}
+      {!item.isVirtual && item.isEscalated && item.status !== "escalated" && (
         <Badge variant="destructive">Escalation needed</Badge>
       )}
       {item.needsReopen && <Badge variant="destructive">Reopen required</Badge>}
@@ -101,6 +107,153 @@ function FinancialSummary({ item }: { item: PaymentFollowupItem }) {
       {item.onboardingDd && <p>Onboarding Direct Debit needs attention</p>}
       {item.reviewIssue && <p>Payment records need review</p>}
     </div>
+  );
+}
+
+/** Metadata only: never substitute this for the original financial issue row. */
+export function PaymentFollowupSummaryCell({
+  summary,
+  loading,
+}: {
+  summary?: PaymentFollowupSummary;
+  loading: boolean;
+}) {
+  if (loading)
+    return <p className="text-muted-foreground">Loading follow-up…</p>;
+  if (!summary)
+    return <p className="text-muted-foreground">Follow-up unavailable</p>;
+  // Only a saved case and an explicit saved date can carry a due warning.
+  const saved = summary.hasFollowup;
+  const dated =
+    saved &&
+    !!summary.nextFollowUpDate &&
+    isFollowupDate(summary.nextFollowUpDate);
+  return (
+    <div className="max-w-xs space-y-1">
+      <p>
+        <span className="text-muted-foreground">Owner: </span>
+        {summary.ownerName || "Unassigned"}
+      </p>
+      <div className="flex flex-wrap gap-1">
+        <Badge variant="outline">
+          {saved && summary.status
+            ? PAYMENT_FOLLOWUP_STATUS_LABELS[summary.status]
+            : "Not started"}
+        </Badge>
+        {dated && summary.isOverdue && (
+          <Badge variant="destructive">Overdue</Badge>
+        )}
+        {dated && summary.isDueToday && !summary.isOverdue && (
+          <Badge>Due today</Badge>
+        )}
+        {saved && summary.isEscalated && summary.status !== "escalated" && (
+          <Badge variant="destructive">Escalation needed</Badge>
+        )}
+      </div>
+      <p>
+        <span className="text-muted-foreground">Last chased: </span>
+        {saved ? stamp(summary.lastContactAt) : "Never contacted"}
+      </p>
+      <p className="line-clamp-2 whitespace-pre-wrap break-words">
+        <span className="text-muted-foreground">Last internal note: </span>
+        {saved ? summary.lastSummary || "Not recorded" : "Not recorded"}
+      </p>
+      <p className="whitespace-pre-wrap break-words">
+        <span className="text-muted-foreground">Next action: </span>
+        {saved ? summary.nextAction || "Not recorded" : "Not recorded"}
+      </p>
+      <p>
+        <span className="text-muted-foreground">Follow-up date: </span>
+        {dateLabel(saved ? summary.nextFollowUpDate : null)}
+      </p>
+    </div>
+  );
+}
+
+/** Reuses the actor/role/account-bound editor used by CRM, without queue reads. */
+export function PaymentFollowupRowAction({
+  userId,
+  name,
+}: {
+  userId: number;
+  name: string | null;
+}) {
+  const { user } = useAuth();
+  if (user?.role !== "admin" && user?.role !== "super_admin") return null;
+  const retentionKey = `${user.id}:${user.role}:${userId}`;
+  return (
+    <StaffPaymentFollowupRowAction
+      key={retentionKey}
+      userId={userId}
+      name={name}
+      retentionKey={retentionKey}
+    />
+  );
+}
+function StaffPaymentFollowupRowAction({
+  userId,
+  name,
+  retentionKey,
+}: {
+  userId: number;
+  name: string | null;
+  retentionKey: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [locked, setLocked] = useState(false);
+  return (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        aria-label={`Log chase for ${name || `Agent ${userId}`}`}
+        onClick={() => setOpen(true)}
+      >
+        Log chase
+      </Button>
+      <Dialog
+        open={open}
+        onOpenChange={value => {
+          if (!locked) setOpen(value);
+        }}
+      >
+        <DialogContent
+          className="max-h-[90vh] overflow-y-auto sm:max-w-3xl"
+          showCloseButton={false}
+          onEscapeKeyDown={event => {
+            if (locked) event.preventDefault();
+          }}
+          onInteractOutside={event => event.preventDefault()}
+        >
+          <DialogHeader>
+            <DialogTitle>
+              Payment follow-up · {name || `Agent ${userId}`}
+            </DialogTitle>
+            <DialogDescription>
+              Internal case history and next steps. No message will be sent.
+            </DialogDescription>
+          </DialogHeader>
+          {open && (
+            <FollowupEditor
+              key={retentionKey}
+              userId={userId}
+              retentionKey={retentionKey}
+              onLockChange={setLocked}
+              hideFinancialSummary
+            />
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={locked}
+            onClick={() => setOpen(false)}
+          >
+            Close panel
+          </Button>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -489,7 +642,7 @@ function defaultDraft(data: PaymentFollowupDetailResult): Draft {
     status,
     nextAction: data.item.nextAction ?? "",
     nextFollowUpDate:
-      data.item.nextFollowUpDate ??
+      (!data.item.isVirtual ? data.item.nextFollowUpDate : null) ??
       suggestedFollowupDate(status, data.today, data.item.promisedDate),
     promisedDate: data.item.promisedDate ?? "",
     note: "",
@@ -517,10 +670,12 @@ function isDefinitiveRejection(error: unknown) {
   ].includes(code ?? "");
 }
 function validDetail(
-  data: PaymentFollowupDetailResult | undefined
+  data: PaymentFollowupDetailResult | undefined,
+  userId: number
 ): data is PaymentFollowupDetailResult {
   return (
     !!data?.item &&
+    data.item.userId === userId &&
     Array.isArray(data.owners) &&
     Array.isArray(data.history) &&
     isFollowupDate(data.today ?? "")
@@ -544,10 +699,12 @@ function FollowupEditor({
   userId,
   retentionKey,
   onLockChange,
+  hideFinancialSummary = false,
 }: {
   userId: number;
   retentionKey: string;
   onLockChange?: (locked: boolean) => void;
+  hideFinancialSummary?: boolean;
 }) {
   const fieldId = useId();
   const utils = trpc.useUtils();
@@ -593,10 +750,21 @@ function FollowupEditor({
   const setReopening = (reopening: boolean) =>
     updateEditor(editor, { reopening });
   const setError = (error: string) => updateEditor(editor, { error });
+  const invalidateFollowups = () =>
+    Promise.all([
+      utils.membershipPayments.followupSummaries.invalidate(
+        undefined,
+        undefined,
+        { throwOnError: true }
+      ),
+      utils.membershipPayments.followupQueue.invalidate(undefined, undefined, {
+        throwOnError: true,
+      }),
+    ]);
   useEffect(() => {
     const view = {
       refresh: query.refetch,
-      invalidate: () => utils.membershipPayments.followupQueue.invalidate(),
+      invalidate: invalidateFollowups,
     };
     editor.view = view;
     return () => {
@@ -604,7 +772,7 @@ function FollowupEditor({
     };
   }, [editor, query.refetch, utils]);
   useEffect(() => {
-    if (validDetail(query.data) && !editor.state.draft) {
+    if (validDetail(query.data, userId) && !editor.state.draft) {
       updateEditor(editor, {
         draft: defaultDraft(query.data),
         version: query.data.item.version,
@@ -623,7 +791,7 @@ function FollowupEditor({
     updateEditor(editor, { busy: true });
     try {
       const result = await query.refetch();
-      if (!validDetail(result.data) || result.isError)
+      if (!validDetail(result.data, userId) || result.isError)
         throw new Error("refresh failed");
       updateEditor(editor, {
         version: result.data.item.version,
@@ -649,7 +817,7 @@ function FollowupEditor({
       editor.pending ||
       mutation.isPending ||
       !draft ||
-      !validDetail(query.data)
+      !validDetail(query.data, userId)
     )
       return;
     if (
@@ -733,7 +901,7 @@ function FollowupEditor({
         if (view) {
           try {
             const refreshed = await view.refresh();
-            if (!validDetail(refreshed.data) || refreshed.isError)
+            if (!validDetail(refreshed.data, userId) || refreshed.isError)
               throw new Error("refresh failed");
             setError(
               "This case changed while you were editing. Latest case refreshed; your draft is kept. Review it, then use the latest version to save."
@@ -781,7 +949,7 @@ function FollowupEditor({
     if (view) {
       try {
         const result = await view.refresh();
-        if (!validDetail(result.data) || result.isError)
+        if (!validDetail(result.data, userId) || result.isError)
           throw new Error("refresh failed");
         updateEditor(editor, {
           draft: defaultDraft(result.data),
@@ -795,14 +963,14 @@ function FollowupEditor({
           "Saved, but the case could not refresh. Load the latest case before making another change. Do not repeat the saved entry."
         );
       }
-      try {
-        await view.invalidate();
-      } catch {
-        if (!editor.state.error)
-          setError(
-            "Saved, but the queue could not refresh. Refresh the queue before relying on its counts."
-          );
-      }
+    }
+    try {
+      await (view ? view.invalidate() : invalidateFollowups());
+    } catch {
+      if (!editor.state.error)
+        setError(
+          "Saved, but follow-up summaries or queue could not refresh. Retry the metadata refresh; do not repeat the saved entry."
+        );
     }
     editor.pending = false;
     updateEditor(editor, { busy: false });
@@ -810,14 +978,19 @@ function FollowupEditor({
 
   if (query.isLoading && !query.data)
     return <p role="status">Loading payment follow-up…</p>;
-  if (!query.data && query.isError && query.error?.data?.code === "NOT_FOUND")
+  if (
+    !hideFinancialSummary &&
+    !query.data &&
+    query.isError &&
+    query.error?.data?.code === "NOT_FOUND"
+  )
     return (
       <p className="text-muted-foreground">
         No current payment follow-up or previous chase history is recorded for
         this agent.
       </p>
     );
-  if (!validDetail(query.data) || !draft)
+  if (!validDetail(query.data, userId) || !draft)
     return (
       <div role="alert">
         <p>Payment follow-up could not be loaded.</p>
@@ -851,7 +1024,7 @@ function FollowupEditor({
           <Priority item={item} />
         </div>
         <p className="text-muted-foreground">{item.email}</p>
-        <FinancialSummary item={item} />
+        {!hideFinancialSummary && <FinancialSummary item={item} />}
         <dl className="grid gap-2 sm:grid-cols-2">
           <div>
             <dt className="text-muted-foreground">Current owner</dt>
@@ -870,7 +1043,7 @@ function FollowupEditor({
                   : "font-medium"
               }
             >
-              {dateLabel(item.nextFollowUpDate)}
+              {dateLabel(item.isVirtual ? null : item.nextFollowUpDate)}
             </dd>
           </div>
           <div>

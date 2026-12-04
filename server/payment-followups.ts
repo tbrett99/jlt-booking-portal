@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { sql, type SQL } from "drizzle-orm";
+import { z } from "zod";
 import {
   membershipPaymentFollowups as followups,
   membershipPaymentFollowupHistory as history,
@@ -10,11 +11,20 @@ import {
   gcMandates,
   gcSubscriptions,
   users,
+  agentCrmProfiles,
+  membershipPaymentAccounts as accounts,
+  membershipPaymentFees as fees,
+  membershipPaymentOutbox as outbox,
+  membershipPaymentSettlements as settlements,
+  businessStaffMemberships,
 } from "../drizzle/schema";
 import {
+  isFollowupDate,
   londonDate,
+  PAYMENT_FOLLOWUP_STATUSES,
   paymentFollowupQueueSchema,
   paymentFollowupSaveSchema,
+  type PaymentFollowupSummary,
   type PaymentFollowupItem,
   type PaymentFollowupOwner,
   type PaymentFollowupQueueInput,
@@ -24,7 +34,8 @@ import {
   type PaymentFollowupHistoryEntry,
   type PaymentFollowupView,
 } from "../shared/payment-followups";
-import type { getDb } from "./db";
+import { getDb } from "./db";
+import { getArchivedAgentMergeIds } from "./agent-merge-identity";
 
 type Db = NonNullable<Awaited<ReturnType<typeof getDb>>>;
 type Executor = Pick<Db, "execute">;
@@ -123,6 +134,182 @@ export async function loadAuthorizedPaymentFollowupOwners(actorId: number) {
   });
 }
 
+export const paymentFollowupSummariesSchema = z.object({
+  userIds: z
+    .array(z.number().int().positive().max(Number.MAX_SAFE_INTEGER))
+    .max(50),
+});
+type StoredSummary = Pick<
+  PaymentFollowupSummary,
+  | "userId"
+  | "version"
+  | "ownerId"
+  | "ownerName"
+  | "status"
+  | "nextAction"
+  | "nextFollowUpDate"
+  | "promisedDate"
+  | "contactCount"
+  | "lastContactAt"
+  | "lastSummary"
+> & { followupUserId: number | null };
+
+/** Identity-only counterpart of issueBase's visibility policy. No amounts,
+ * financial cohort, provider state, closure evidence or history are loaded.
+ * EXISTS below establishes identity only (including independent business staff
+ * who genuinely have financial identity); it never interprets event status.
+ */
+async function summaryIdentityVisibility(): Promise<SQL> {
+  const archived = await getArchivedAgentMergeIds();
+  const visible = archived.length
+    ? sql`u.id NOT IN (${sql.join(
+        archived.map(id => sql`${id}`),
+        sql`, `
+      )})`
+    : sql`1 = 1`;
+  return sql`(u.role = 'agent'
+      OR EXISTS (SELECT 1 FROM ${agentCrmProfiles} p WHERE p.userId = u.id)
+      OR EXISTS (SELECT 1 FROM ${accounts} a WHERE a.userId = u.id))
+    AND ${visible}
+    AND (NOT EXISTS (SELECT 1 FROM ${businessStaffMemberships} bsm WHERE bsm.staffUserId = u.id)
+      OR EXISTS (SELECT 1 FROM ${agentCrmProfiles} p WHERE p.userId = u.id)
+      OR EXISTS (SELECT 1 FROM ${accounts} a WHERE a.userId = u.id)
+      OR EXISTS (SELECT 1 FROM ${gcMandates} bm WHERE bm.userId = u.id)
+      OR EXISTS (SELECT 1 FROM ${gcSubscriptions} bs WHERE bs.userId = u.id)
+      OR EXISTS (SELECT 1 FROM ${obligations} bo WHERE bo.userId = u.id)
+      OR EXISTS (SELECT 1 FROM ${fees} bf WHERE bf.userId = u.id)
+      OR EXISTS (SELECT 1 FROM ${inbox} bi WHERE bi.userId = u.id)
+      OR EXISTS (SELECT 1 FROM ${outbox} bx WHERE bx.userId = u.id)
+      OR EXISTS (SELECT 1 FROM ${settlements} bst WHERE bst.userId = u.id))`;
+}
+function normalizeSummary(
+  row: StoredSummary,
+  ownership: Awaited<ReturnType<typeof ownersFrom>>,
+  today: string
+): PaymentFollowupSummary {
+  const userId = Number(row.userId);
+  const hasFollowup = row.followupUserId !== null;
+  const nullableText = (value: unknown) =>
+    value === null || typeof value === "string";
+  const nullableDate = (value: unknown) =>
+    value === null || (typeof value === "string" && isFollowupDate(value));
+  const nullableStamp = (value: unknown) =>
+    value === null ||
+    ((typeof value === "string" || value instanceof Date) &&
+      Number.isFinite(+new Date(value)));
+  if (
+    !Number.isSafeInteger(userId) ||
+    userId <= 0 ||
+    (hasFollowup &&
+      (Number(row.followupUserId) !== userId ||
+        !Number.isSafeInteger(Number(row.version)) ||
+        Number(row.version) < 1 ||
+        row.contactCount == null ||
+        !Number.isSafeInteger(Number(row.contactCount)) ||
+        Number(row.contactCount) < 0 ||
+        !PAYMENT_FOLLOWUP_STATUSES.includes(
+          row.status as NonNullable<typeof row.status>
+        ) ||
+        (row.ownerId !== null &&
+          (!Number.isSafeInteger(Number(row.ownerId)) ||
+            Number(row.ownerId) <= 0)) ||
+        !nullableText(row.ownerName) ||
+        !nullableText(row.nextAction) ||
+        !nullableText(row.lastSummary) ||
+        !nullableDate(row.nextFollowUpDate) ||
+        !nullableDate(row.promisedDate) ||
+        !nullableStamp(row.lastContactAt)))
+  )
+    throw new Error("Invalid follow-up metadata result");
+  const ownerId = hasFollowup
+    ? row.ownerId == null
+      ? null
+      : Number(row.ownerId)
+    : ownership.defaultOwnerId;
+  const status = hasFollowup ? row.status : null;
+  const nextDate = hasFollowup ? row.nextFollowUpDate : null;
+  return {
+    userId,
+    hasFollowup,
+    version: hasFollowup ? Number(row.version) : 0,
+    ownerId,
+    ownerName: hasFollowup
+      ? row.ownerName
+      : (ownership.owners.find(owner => owner.id === ownerId)?.name ?? null),
+    status,
+    nextAction: hasFollowup ? row.nextAction : null,
+    nextFollowUpDate: nextDate,
+    promisedDate: hasFollowup ? row.promisedDate : null,
+    contactCount: hasFollowup ? Number(row.contactCount) : 0,
+    lastContactAt: hasFollowup ? row.lastContactAt : null,
+    lastSummary: hasFollowup ? row.lastSummary : null,
+    isOverdue:
+      status !== null &&
+      status !== "closed" &&
+      nextDate !== null &&
+      nextDate < today,
+    isDueToday: status !== null && status !== "closed" && nextDate === today,
+    isEscalated: status === "escalated",
+  };
+}
+/** Compact page metadata, independent of the financial read/schema probe. An
+ * absent user is omitted, not represented as an invented unsaved/zero case.
+ */
+export async function loadPaymentFollowupSummaries(
+  raw: { userIds: number[] },
+  actorId: number
+): Promise<{ items: PaymentFollowupSummary[]; readAt: Date }> {
+  const { userIds } = paymentFollowupSummariesSchema.parse(raw);
+  try {
+    const db = await getDb();
+    if (!db) throw new Error("Metadata database unavailable");
+    await assertActiveAdmin(db, actorId);
+    const readAt = new Date();
+    const requested = Array.from(new Set(userIds));
+    // Even empty input checks current authority, but reads no page/owner data.
+    if (!requested.length) return { items: [], readAt };
+    const ownership = await ownersFrom(db);
+    const selected = await rows<StoredSummary>(
+      db,
+      sql`SELECT u.id AS userId, f.userId AS followupUserId,
+      f.version, f.ownerId, owner.name AS ownerName, f.status, f.nextAction,
+      f.nextFollowUpDate, f.promisedDate, f.contactCount, f.lastContactAt, f.lastSummary
+      FROM ${users} u LEFT JOIN ${followups} f ON f.userId = u.id
+      LEFT JOIN ${users} owner ON owner.id = f.ownerId
+      WHERE u.id IN (${sql.join(
+        requested.map(id => sql`${id}`),
+        sql`, `
+      )})
+        AND ${await summaryIdentityVisibility()}`
+    );
+    const byUser = new Map<number, PaymentFollowupSummary>();
+    for (const row of selected) {
+      if (!requested.includes(Number(row.userId))) continue;
+      if (byUser.has(Number(row.userId)))
+        throw new Error("Duplicate follow-up metadata result");
+      byUser.set(
+        Number(row.userId),
+        normalizeSummary(row, ownership, londonDate(readAt))
+      );
+    }
+    return {
+      items: requested.flatMap(id => (byUser.has(id) ? [byUser.get(id)!] : [])),
+      readAt,
+    };
+  } catch (error) {
+    if (
+      error instanceof TRPCError &&
+      ["FORBIDDEN", "UNAUTHORIZED", "BAD_REQUEST"].includes(error.code)
+    )
+      throw error;
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message:
+        "Payment follow-up metadata unavailable. No successful refresh has occurred.",
+    });
+  }
+}
+
 async function healthFrom(db: Executor): Promise<Health | undefined> {
   const [health] = await rows<Health>(
     db,
@@ -209,7 +396,8 @@ function providerIdsEqual(left: SQL, right: SQL): SQL {
 async function queueBase(
   today: string,
   defaultOwnerId: number | null,
-  userId?: number
+  userId?: number,
+  editor = false
 ): Promise<SQL> {
   const financial = await issueBase();
   const actionable = sql`(COALESCE(i.outstandingCount, 0) > 0 OR COALESCE(i.ddIssue, 0) = 1 OR COALESCE(i.onboardingDd, 0) = 1)`;
@@ -222,7 +410,11 @@ async function queueBase(
     sql`TIMESTAMP(DATE_SUB(LAST_DAY(CONCAT(YEAR(${anchor}), ${month})), INTERVAL (DAYOFWEEK(LAST_DAY(CONCAT(YEAR(${anchor}), ${month}))) - 1) DAY), '01:00:00')`;
   const localAnchor = sql`DATE(CONVERT_TZ(${anchor}, '+00:00', CASE WHEN ${anchor} >= ${dstBoundary("-03-01")} AND ${anchor} < ${dstBoundary("-10-01")} THEN '+01:00' ELSE '+00:00' END))`;
   const firstDue = sql`DATE_FORMAT(DATE_ADD(${localAnchor}, INTERVAL (CASE WEEKDAY(${localAnchor}) WHEN 4 THEN 3 WHEN 5 THEN 2 ELSE 1 END) DAY), '%Y-%m-%d')`;
-  const nextDue = sql`CASE WHEN f.userId IS NULL OR (f.status = 'closed' AND ${actionable}) THEN ${firstDue} ELSE f.nextFollowUpDate END`;
+  // The inline editor is explicit staff work: only saved dates are authoritative.
+  // Keep legacy queue scheduling behavior separate for compatibility/digests.
+  const nextDue = editor
+    ? sql`f.nextFollowUpDate`
+    : sql`CASE WHEN f.userId IS NULL OR (f.status = 'closed' AND ${actionable}) THEN ${firstDue} ELSE f.nextFollowUpDate END`;
   const joined = sql`SELECT u.id AS userId, u.name, u.email, i.uniqueAgentId,
     COALESCE(i.outstandingCount, 0) AS outstandingCount, i.outstandingPence,
     COALESCE(i.ddIssue, 0) AS ddIssue, COALESCE(i.onboardingDd, 0) AS onboardingDd,
@@ -238,11 +430,15 @@ async function queueBase(
     f.lastContactAt, f.lastSummary, f.closedAt, (f.userId IS NULL) AS isVirtual,
     (COALESCE(f.status = 'closed', 0) AND ${actionable}) AS needsReopen
     FROM ${users} u LEFT JOIN (${financial}) i ON i.userId = u.id
-    LEFT JOIN (SELECT userId, MIN(lastFailureAt) AS firstFailureAt FROM ${obligations}
-      WHERE status = 'outstanding' GROUP BY userId) first_failed ON first_failed.userId = u.id
+    ${
+      editor
+        ? sql``
+        : sql`LEFT JOIN (SELECT userId, MIN(lastFailureAt) AS firstFailureAt FROM ${obligations}
+      WHERE status = 'outstanding' GROUP BY userId) first_failed ON first_failed.userId = u.id`
+    }
     LEFT JOIN ${followups} f ON f.userId = u.id
     LEFT JOIN ${users} owner ON owner.id = ${effectiveOwner}
-    WHERE (f.userId IS NOT NULL OR ${actionable})
+    WHERE ${editor ? sql`(i.userId IS NOT NULL OR f.userId IS NOT NULL)` : sql`(f.userId IS NOT NULL OR ${actionable})`}
       AND ${userId == null ? sql`1 = 1` : sql`u.id = ${userId}`}`;
   return sql`SELECT q.*, (q.status <> 'closed' AND q.nextFollowUpDate < ${today}) AS isOverdue,
     (q.status <> 'closed' AND q.nextFollowUpDate = ${today}) AS isDueToday,
@@ -465,7 +661,7 @@ export async function loadPaymentFollowupDetail(
       health = await healthFrom(db);
     const [row] = await rows<RawItem>(
       db,
-      sql`SELECT * FROM (${await queueBase(today, ownership.defaultOwnerId, userId)}) followup_detail WHERE userId = ${userId} LIMIT 1`
+      sql`SELECT * FROM (${await queueBase(today, ownership.defaultOwnerId, userId, true)}) followup_detail WHERE userId = ${userId} LIMIT 1`
     );
     if (!row)
       throw new TRPCError({
@@ -616,12 +812,13 @@ export async function savePaymentFollowup(
         }
         const [current] = await rows<RawItem>(
           tx,
-          sql`SELECT * FROM (${await queueBase(londonDate(now), null, input.userId)}) followup_current WHERE userId = ${input.userId} LIMIT 1`
+          sql`SELECT * FROM (${await queueBase(londonDate(now), null, input.userId, true)}) followup_current WHERE userId = ${input.userId} LIMIT 1`
         );
         if (!current)
           throw new TRPCError({
             code: "NOT_FOUND",
-            message: "No actionable payment follow-up exists for this account.",
+            message:
+              "No visible payment issue account exists for this follow-up.",
           });
         if (stored?.status === "closed" && input.kind !== "reopen") {
           throw new TRPCError({

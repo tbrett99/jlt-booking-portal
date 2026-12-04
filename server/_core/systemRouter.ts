@@ -36,6 +36,7 @@ export const systemRouter = router({
       membershipPaymentFollowups: 1,
       membershipPaymentFollowupCompatibility: 1,
       membershipPaymentReadIsolation: 1,
+      membershipPaymentInlineFollowups: 1,
       financialsGoCardlessOnlyVat: 1,
       staffHandbookInternal: 1,
       staffWorkloadReporting: 1,

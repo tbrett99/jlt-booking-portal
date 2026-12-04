@@ -97,7 +97,9 @@ function loadUi(accounts = [baseAccount], fetching = false) {
     useMemo: React.useMemo,
     useState: React.useState,
     useAuth: () => ({ user: { role: "admin" } }),
-    PaymentFollowupsQueue: () => null,
+    PaymentFollowupRowAction: () => null,
+    PaymentFollowupSummaryCell: () => null,
+    PAYMENT_FOLLOWUP_STATUSES: ["needs_contact", "awaiting_response", "payment_promised", "escalated", "closed"],
     PaymentFollowupDigestControls: () => null,
     trpc: {
       useUtils: () => ({}),
@@ -114,6 +116,7 @@ function loadUi(accounts = [baseAccount], fetching = false) {
             });
           },
         },
+        followupSummaries: { useQuery: () => query({ items: [] }) },
         refreshFromProvider: { useMutation },
         setAutomation: { useMutation },
         setFailureNotifications: { useMutation },

@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   detailRefetch: vi.fn(),
   queueRefetch: vi.fn(),
   invalidate: vi.fn(),
+  invalidateSummaries: vi.fn(),
   lifecycle: [] as string[],
 }));
 vi.mock("@/_core/hooks/useAuth", () => ({
@@ -56,7 +57,10 @@ vi.mock("@/lib/trpc", async () => {
   return {
     trpc: {
       useUtils: () => ({
-        membershipPayments: { followupQueue: { invalidate: mocks.invalidate } },
+        membershipPayments: {
+          followupQueue: { invalidate: mocks.invalidate },
+          followupSummaries: { invalidate: mocks.invalidateSummaries },
+        },
       }),
       membershipPayments: {
         followupDetail: {
@@ -130,6 +134,7 @@ vi.mock("@/lib/trpc", async () => {
 
 import {
   PaymentFollowupPanel,
+  PaymentFollowupRowAction,
   PaymentFollowupsQueue,
 } from "./PaymentFollowups";
 
@@ -314,6 +319,7 @@ beforeEach(() => {
     return mocks.detailResult;
   });
   mocks.invalidate.mockResolvedValue(undefined);
+  mocks.invalidateSummaries.mockResolvedValue(undefined);
   mocks.queueRefetch.mockResolvedValue(mocks.queueResult);
   container = document.createElement("div");
   document.body.append(container);
@@ -410,6 +416,28 @@ describe("payment follow-up case access and drafts", () => {
       if (scenario !== "matching") expect(text()).toContain("unassigned");
     }
   );
+  it("suggests a fresh working date only inside an unsaved editor and never labels it historically overdue", async () => {
+    mocks.detailResult = result(
+      detail({
+        isVirtual: true,
+        version: 0,
+        nextFollowUpDate: "2001-01-01",
+        isOverdue: true,
+        isEscalated: true,
+      })
+    );
+    await render();
+    expect(text()).not.toContain("Overdue");
+    expect(text()).not.toContain("Escalation needed");
+    expect(field("Next follow-up date (London, required)").value).toBe(
+      "2026-12-07"
+    );
+    const currentDate = [...document.querySelectorAll("dt")].find(
+      node => node.textContent === "Next follow-up"
+    )?.nextElementSibling;
+    expect(currentDate?.textContent).toBe("Not set");
+    expect(mocks.transport).not.toHaveBeenCalled();
+  });
   it("suggests working dates on status/promise changes but not when notes change", async () => {
     await render();
     await change("Outcome / status", "awaiting_response");
@@ -519,6 +547,7 @@ describe("payment follow-up guarded mutation lifecycle", () => {
     expect(mocks.mutation).toHaveBeenCalledWith({ retry: false });
     expect(mocks.lifecycle).toEqual(["mutate", "success", "settled"]);
     expect(mocks.invalidate).toHaveBeenCalledOnce();
+    expect(mocks.invalidateSummaries).toHaveBeenCalledOnce();
     expect(text()).toContain("Follow-up saved");
     expect(field("Note (internal, required)").value).toBe("");
     expect(text()).not.toContain(payload.requestId);
@@ -636,6 +665,29 @@ describe("payment follow-up guarded mutation lifecycle", () => {
     await click("Save contact");
     expect(mocks.transport).toHaveBeenCalledOnce();
   });
+  it("does not turn confirmed saves into retryable entries when summary invalidation fails", async () => {
+    mocks.invalidateSummaries.mockRejectedValue(
+      new Error("private metadata failure")
+    );
+    await ready();
+    await click("Save contact");
+    expect(mocks.transport).toHaveBeenCalledOnce();
+    expect(mocks.invalidate).toHaveBeenCalledOnce();
+    expect(mocks.invalidateSummaries).toHaveBeenCalledOnce();
+    expect(text()).toContain("Follow-up saved");
+    expect(text()).toContain("do not repeat the saved entry");
+    expect(text()).not.toContain("Retry same save");
+    expect(text()).not.toContain("private metadata failure");
+    expect(field("Note (internal, required)").value).toBe("");
+  });
+  it("rejects detail for a different account rather than showing or saving its history", async () => {
+    mocks.detailResult = result(detail({ userId: 999, name: "Wrong account" }));
+    await render();
+    expect(text()).toContain("could not be loaded");
+    expect(text()).not.toContain("Wrong account");
+    expect(document.querySelector("form")).toBeNull();
+    expect(mocks.transport).not.toHaveBeenCalled();
+  });
   it("uses separate required closure reason and never includes contact metadata on closure", async () => {
     mocks.detailResult = result(
       detail({
@@ -709,7 +761,8 @@ describe("payment follow-up guarded mutation lifecycle", () => {
     });
     expect(text()).not.toContain("Follow-up saved");
     expect(mocks.detailRefetch).not.toHaveBeenCalled();
-    expect(mocks.invalidate).not.toHaveBeenCalled();
+    expect(mocks.invalidate).toHaveBeenCalledOnce();
+    expect(mocks.invalidateSummaries).toHaveBeenCalledOnce();
   });
 });
 
@@ -1026,6 +1079,74 @@ describe("payment follow-up saves across CRM section navigation", () => {
       localWrite.mockRestore();
       sessionWrite.mockRestore();
     }
+  });
+});
+
+describe("original issue row action reuses the retained CRM editor", () => {
+  const row = () =>
+    React.createElement(PaymentFollowupRowAction, {
+      userId: 100,
+      name: "Agent Example",
+    });
+  it("loads no case until Log chase and omits only the duplicate inline financial summary", async () => {
+    await render(row());
+    expect(mocks.detail).not.toHaveBeenCalled();
+    expect(mocks.queue).not.toHaveBeenCalled();
+    await click("Log chase");
+    expect(mocks.detail.mock.lastCall?.[0]).toEqual({ userId: 100 });
+    expect(text()).toContain("Previous staff note");
+    expect(text()).not.toContain("£120.00");
+    await click("Close panel");
+    await render();
+    expect(text()).toContain("£120.00");
+  });
+  it("keeps inline NOT_FOUND neutral without claiming no history while retaining the CRM empty state", async () => {
+    mocks.detailResult = {
+      ...result(undefined),
+      isError: true,
+      error: { data: { code: "NOT_FOUND" } },
+    };
+    await render(row());
+    await click("Log chase");
+    expect(text()).toContain("Payment follow-up could not be loaded");
+    expect(text()).not.toContain(
+      "No current payment follow-up or previous chase history"
+    );
+    expect(button("Retry loading case")).toBeDefined();
+  });
+  it("keeps pending/uncertain dialog dismissal locked and replays the exact UUID after row unmount via CRM", async () => {
+    const pending = deferred();
+    mocks.transport.mockReturnValueOnce(pending.promise);
+    await render(row());
+    await click("Log chase");
+    await change("Note (internal, required)", "Inline draft retained in CRM");
+    await change("Contact time (your local time)", "2020-01-02T10:30");
+    await click("Save contact");
+    expect(button("Close panel").disabled).toBe(true);
+    const original = structuredClone(mocks.transport.mock.calls[0][0]);
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await flush();
+    });
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    await render(React.createElement("p", null, "Page changed"));
+    await act(async () => {
+      pending.reject(new Error("offline"));
+      await flush();
+    });
+    await render(row());
+    await click("Log chase");
+    expect(button("Close panel").disabled).toBe(true);
+    expect(text()).toContain("could not be confirmed");
+    await render();
+    expect(field("Note (internal, required)").value).toBe(
+      "Inline draft retained in CRM"
+    );
+    await click("Retry same save");
+    expect(mocks.transport.mock.calls[1][0]).toEqual(original);
+    expect(mocks.queue).not.toHaveBeenCalled();
   });
 });
 
