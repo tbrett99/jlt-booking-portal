@@ -79,6 +79,7 @@ import {
 } from "./management-hq-portal-overview";
 import { HqLiveError, createHqLiveStore } from "./management-hq-live-store";
 import type { createHqRegularUpdatesController } from "./management-hq-regular-updates";
+import { managementHqPortalProcedures } from "./management-hq-portal-router";
 
 type ReportMode = "live" | "sample" | "disabled";
 function reportMode(configuration: HqLiveConfigurationStatus): ReportMode {
@@ -510,6 +511,7 @@ const regularRevision = z
   .strict();
 
 export const managementHqRouter = router({
+  ...managementHqPortalProcedures,
   comparisons: procedure
     .input(hqComparisonsInput)
     .query(async ({ ctx, input }) => {

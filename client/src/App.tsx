@@ -58,7 +58,7 @@ const AdminAmendmentKanban = lazy(() => import("./pages/admin/AdminAmendmentKanb
 const AdminRefundKanban = lazy(() => import("./pages/admin/AdminRefundKanban"));
 const CommissionDue = lazy(() => import("./pages/admin/CommissionDue"));
 const AdminReports = lazy(() => import("./pages/admin/AdminReports"));
-const ManagementHq = lazy(() => import("./pages/admin/ManagementHq"));
+const ManagementHq = lazy(() => import("./pages/admin/ManagementHqPortalFirst"));
 const ManagementHqBackground = lazy(() => import("./pages/admin/ManagementHqBackground"));
 const CommissionMarginReport = lazy(() => import("./pages/admin/CommissionMarginReport"));
 const NotificationTemplates = lazy(() => import("./pages/admin/NotificationTemplates"));
