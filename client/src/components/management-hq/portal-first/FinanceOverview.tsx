@@ -477,7 +477,7 @@ export function FinanceOverview({ period, finance, manual, targets }: Props) {
                       </th>
                     )}
                     <th scope="col" className="p-3">
-                      Coverage
+                      Period coverage
                     </th>
                   </tr>
                 </thead>
@@ -646,11 +646,24 @@ export function FinanceOverview({ period, finance, manual, targets }: Props) {
           )}
         </div>
         <div className="flex flex-wrap gap-x-6 gap-y-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3 text-[11px] text-slate-500">
+          {basis === "cash" && financeData?.recordedHistoryUnverified && (
+            <span>
+              Saved GBP history may be incomplete · shared with Super Admin.
+            </span>
+          )}
           <span>
             Payout records are not bank reconciliation. Remittance batch dates
             are not receipt dates.
           </span>
           <span>Overheads unavailable — this is not a P&L.</span>
+          {basis === "cash" && financeData?.recordedHistoryUnverified && (
+            <a
+              href="/super-admin"
+              className="font-medium text-teal-700 underline underline-offset-2"
+            >
+              Open Super Admin reports
+            </a>
+          )}
           {basis === "commercial" && targetNumber !== null && (
             <span>
               Selected month target:{" "}

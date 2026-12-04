@@ -78,20 +78,20 @@ describe("minimal read-only Financials income service", () => {
       const record: any = { projection: Object.keys(projection) }; seen.push(record);
       const query: any = { from: vi.fn((table: any) => { record.table = getTableName(table); return query; }),
         innerJoin: vi.fn(() => query), where: vi.fn((condition: any) => { record.condition = condition; return query; }),
-        limit: vi.fn(async (limit: number) => { record.limit = limit; return record.table === "gc_payment_events" ? events : [{ jlt20: "50.00", currency: "GBP" }]; }) };
+        limit: vi.fn(async (limit: number) => { record.limit = limit; return record.table === "gc_payment_events" ? events.map(row => ({ ...row, occurredAt: "2026-11-17T12:00:00Z" })) : [{ jlt20: "50.00", createdAt: "2026-11-17T12:00:00Z" }]; }) };
       queries.push(query); return query;
     }),
       insert: vi.fn(), update: vi.fn(), delete: vi.fn(), execute: vi.fn(), transaction: vi.fn() };
     return { db, seen, queries };
   }
   const from = new Date("2026-11-16T00:00:00Z"), to = new Date("2026-11-23T00:00:00Z");
-  it("projects only payment ID, amount and currency; uses exact existing interval and paid-out event type", async () => {
+  it("projects only payment ID, amount, currency and date; uses exact existing interval and paid-out event type", async () => {
     const { db, seen } = database([event()]);
     expect(await readFinancialsIncome(db, from, to)).toMatchObject({ available: true, incomeAfterVatMinor: 15000 });
-    expect(seen[0].projection).toEqual(["paymentId", "amount", "currency"]);
+    expect(seen[0].projection).toEqual(["paymentId", "amount", "currency", "occurredAt"]);
     expect(seen[0].table).toBe("gc_payment_events");
     expect(seen[0].limit).toBe(FINANCIALS_EVENT_LIMIT + 1);
-    expect(seen[1].projection).toEqual(["jlt20", "currency"]);
+    expect(seen[1].projection).toEqual(["jlt20", "createdAt"]);
     expect(seen[1].table).toBe("remittance_lines");
     expect(seen[1].limit).toBe(FINANCIALS_EVENT_LIMIT + 1);
     const sql = new MySqlDialect().sqlToQuery(seen[0].condition);
@@ -118,7 +118,8 @@ describe("minimal read-only Financials income service", () => {
     await readFinancialsIncome(db, from, to);
     events.length = 0;
     const next = await readFinancialsIncome(db, to, new Date("2026-11-30T00:00:00Z"));
-    expect(next.incomeAfterVatMinor).toBe(5000);
+    expect(next.incomeAfterVatMinor).toBeNull();
+    expect(next.recordedReason).toBe("no_recorded_payments");
     expect(db.select).toHaveBeenCalledTimes(4);
   });
 });

@@ -72,6 +72,21 @@ function fmtGbp(n: number | undefined | null): string {
   if (n == null) return "—";
   return `£${n.toLocaleString("en-GB", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 }
+/** Recorded finance keeps pennies and never presents an unknown as £0. */
+function fmtRecordedGbp(n: number | undefined | null): string {
+  if (n == null || !Number.isFinite(n)) return "Unavailable";
+  return `£${n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+function recordedComparison(current: number | null, prev: number | null) {
+  return current == null || prev == null ? undefined : { current, prev };
+}
+function RecordedFinanceNote({ metadata }: { metadata: { excludedNonGbpPaymentCount: number | null; partial?: boolean; to?: string | null } }) {
+  return <p className="text-xs text-muted-foreground">
+    Recorded GBP only · local history not verified complete or bank-reconciled.
+    {metadata.excludedNonGbpPaymentCount == null ? " Foreign-payment exclusions unavailable." : ` ${metadata.excludedNonGbpPaymentCount} non-GBP payment${metadata.excludedNonGbpPaymentCount === 1 ? "" : "s"} excluded (no FX).`}
+    {metadata.partial && ` Period to date${metadata.to ? ` through ${new Date(metadata.to).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} UK` : ""}; recorded-finance changes use matched elapsed time.`}
+  </p>;
+}
 function fmtPct(n: number | undefined | null): string {
   if (n == null) return "—";
   return `${n.toFixed(1)}%`;
@@ -796,13 +811,14 @@ function BusinessPerformanceComparison({ year }: { year: number }) {
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <p className="text-sm font-medium text-foreground">{scopeLabel}</p>
         <p className="text-xs text-muted-foreground">
-          {data.selectedYearIsCurrent ? `Actuals through ${dataThrough}` : "Complete calendar-year actuals"}
+          {data.selectedYearIsCurrent ? `Actuals through ${dataThrough}` : "Recorded calendar-year values"}
         </p>
       </div>
 
+      <p className="text-xs text-muted-foreground">JLT retained uses recorded GBP shares and Europe/London periods; local history is unverified. Future or unavailable financial periods are not zero.</p>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
         <StatCard title="Bookings registered" value={fmt(totals.bookingsRegistered)} icon={BookOpen} accent="blue" sub="Portal registration date" />
-        <StatCard title="JLT commission retained" value={fmtGbp(totals.jltRevenue)} icon={PoundSterling} accent="green" sub="PTS remittance runs" />
+        <StatCard title="JLT commission retained" value={fmtRecordedGbp(totals.jltRevenue)} icon={PoundSterling} accent="green" sub="Recorded actual GBP retained share" />
         <StatCard title="Agent payouts" value={fmtGbp(totals.agentPayouts)} icon={PoundSterling} accent="blue" sub="PTS remittance runs" />
         <StatCard title="Commissions paid" value={fmt(totals.commissionsPaid)} icon={CheckCircle2} accent="purple" sub={`${fmtGbp(totals.commissionsPaidValue)} paid to agents`} />
         <StatCard title="New prospects" value={fmt(totals.newProspects)} icon={Target} accent="amber" sub="Recruitment prospects created" />
@@ -839,7 +855,7 @@ function BusinessPerformanceComparison({ year }: { year: number }) {
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                 <XAxis dataKey="periodStart" tickFormatter={tickLabel} tick={{ fontSize: 11 }} interval={cadence === "weekly" ? 3 : 0} />
                 <YAxis tick={{ fontSize: 11 }} tickFormatter={(value) => `£${Number(value).toLocaleString("en-GB")}`} />
-                <Tooltip labelFormatter={(_, payload) => payload[0]?.payload?.period ?? ""} formatter={(value: number) => fmtGbp(value)} />
+                <Tooltip labelFormatter={(_, payload) => payload[0]?.payload?.period ?? ""} formatter={(value: number, name: string) => name === "JLT retained" ? fmtRecordedGbp(value) : fmtGbp(value)} />
                 <Legend />
                 <Line type="monotone" dataKey="jltRevenue" name="JLT retained" stroke="#10b981" strokeWidth={2} dot={false} />
                 <Line type="monotone" dataKey="agentPayouts" name="Agent payouts" stroke="#6366f1" strokeWidth={2} dot={false} />
@@ -879,7 +895,7 @@ function BusinessPerformanceComparison({ year }: { year: number }) {
                 <TableRow key={row.periodStart}>
                   <TableCell className="min-w-44 font-medium">{row.period}</TableCell>
                   <TableCell className="text-right">{fmt(row.bookingsRegistered)}</TableCell>
-                  <TableCell className="text-right">{fmtGbp(row.jltRevenue)}</TableCell>
+                  <TableCell className="text-right">{fmtRecordedGbp(row.jltRevenue)}</TableCell>
                   <TableCell className="text-right">{fmtGbp(row.agentPayouts)}</TableCell>
                   <TableCell className="text-right"><span className="font-medium">{fmt(row.commissionClaims)}</span><span className="block text-xs text-muted-foreground">{fmtGbp(row.commissionClaimedValue)}</span></TableCell>
                   <TableCell className="text-right"><span className="font-medium">{fmt(row.commissionsPaid)}</span><span className="block text-xs text-muted-foreground">{fmtGbp(row.commissionsPaidValue)}</span></TableCell>
@@ -926,9 +942,9 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
           { label: "Joining-Fee Sign-Ups", value: fmt(membership.newSignupsThisMonth), color: "text-blue-600" },
           { label: "Cancellations", value: fmt(membership.cancellationsThisMonth), color: "text-rose-600" },
           { label: "MRR", value: fmtGbp(ddRevenue.mrrGbp), color: "text-purple-600" },
-          { label: "DD Paid Out", value: fmtGbp(ddRevenue.paidOutThisMonthGbp), color: "text-emerald-600" },
+          { label: "DD Paid Out", value: fmtRecordedGbp(ddRevenue.paidOutThisMonthGbp), color: "text-emerald-600" },
           { label: "New Bookings", value: fmt(bookings.newBookingsThisMonth), color: "text-blue-600" },
-          { label: "JLT Revenue", value: fmtGbp(financials.jltRevenueThisMonth), color: "text-emerald-600" },
+          { label: "JLT Revenue", value: fmtRecordedGbp(financials.jltRevenueThisMonth), color: "text-emerald-600" },
           { label: "New Prospects", value: fmt(recruitment.newProspectsThisMonth), color: "text-amber-600" },
         ].map((item) => (
           <div key={item.label} className="bg-card border rounded-lg p-3 text-center">
@@ -995,11 +1011,12 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
         {/* DD Revenue */}
         <TabsContent value="dd" className="space-y-6">
           <SectionHeader title="Direct Debit Revenue" icon={CreditCard} />
+          <RecordedFinanceNote metadata={ddRevenue.recordedFinance} />
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <StatCard title="Monthly Recurring Revenue" value={fmtGbp(ddRevenue.mrrGbp)} icon={PoundSterling} accent="blue" sub="Active subscriptions" />
-            <StatCard title="DD Paid Out" value={fmtGbp(ddRevenue.paidOutThisMonthGbp)} icon={CheckCircle2} accent="green"
-              wow={{ current: ddRevenue.paidOutThisMonthGbp, prev: ddRevenue.paidOutPrevMonthGbp }} wowLabel="MoM"
-              sub={`${fmt(ddRevenue.paidOutThisMonthCount)} payments landed`} />
+            <StatCard title="DD Paid Out" value={fmtRecordedGbp(ddRevenue.paidOutThisMonthGbp)} icon={CheckCircle2} accent="green"
+              wow={recordedComparison(ddRevenue.paidOutThisMonthGbp, ddRevenue.paidOutPrevMonthGbp)} wowLabel="MoM"
+              sub={`${fmt(ddRevenue.paidOutThisMonthCount)} recorded GBP payments`} />
             <StatCard title="DD Confirmed (Total)" value={fmtGbp(ddRevenue.confirmedThisMonthGbp)} icon={CreditCard} accent="green"
               wow={{ current: ddRevenue.confirmedThisMonthGbp, prev: ddRevenue.confirmedPrevMonthGbp }} wowLabel="MoM"
               sub={`${fmt(ddRevenue.confirmedThisMonthCount)} payments total`} />
@@ -1061,13 +1078,14 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
         {/* Financials */}
         <TabsContent value="financials" className="space-y-6">
           <SectionHeader title="Financials" icon={PoundSterling} />
+          <RecordedFinanceNote metadata={financials.recordedFinance} />
           {/* Income after VAT — prominent top card spanning full width */}
           <div className="grid grid-cols-1 gap-4">
             <FinancialsIncomeCard income={financials.incomeAfterVat} periodLabel="This Month" />
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <StatCard title="JLT Revenue (Remittance)" value={fmtGbp(financials.jltRevenueThisMonth)} icon={PoundSterling} accent="green"
-              wow={{ current: financials.jltRevenueThisMonth, prev: financials.jltRevenuePrevMonth }} wowLabel="MoM" sub="20% JLT share from PTS" />
+            <StatCard title="JLT Revenue (Remittance)" value={fmtRecordedGbp(financials.jltRevenueThisMonth)} icon={PoundSterling} accent="green"
+              wow={recordedComparison(financials.jltRevenueThisMonth, financials.jltRevenuePrevMonth)} wowLabel="MoM" sub="Actual retained GBP share from PTS" />
             <StatCard title="Agent Payouts" value={fmtGbp(financials.agentPayoutsThisMonth)} icon={PoundSterling} accent="blue" sub="80% agent share from PTS remittance" />
             <StatCard title="Commission Claims (New)" value={fmt(financials.commissionClaimsThisMonth)} sub={`${fmtGbp(financials.commissionClaimsGrossThisMonth)} gross`} />
             <StatCard title="Commissions Paid" value={fmt(financials.commissionClaimsPaidThisMonth)} icon={CheckCircle2} accent="green"
@@ -1186,6 +1204,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
         {/* 12-Month Trends */}
         <TabsContent value="trends" className="space-y-6">
           <SectionHeader title="12-Month Trend Analysis" icon={BarChart2} />
+          <p className="text-xs text-muted-foreground">Recorded GBP financial history; completeness is unverified. Missing evidence is unavailable, not zero. The current month stops at the report cutoff; non-GBP payments are excluded without FX.</p>
           {monthlyTrend.length > 0 ? (
             <>
               {/* Revenue & DD */}
@@ -1197,7 +1216,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
                       <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                       <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                       <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `£${(v / 1000).toFixed(0)}k`} />
-                      <Tooltip formatter={(v: number) => fmtGbp(v)} />
+                      <Tooltip formatter={(v: number) => fmtRecordedGbp(v)} />
                       <Legend />
                       <Line type="monotone" dataKey="jltRevenue" name="JLT Revenue" stroke="#70FFE8" strokeWidth={2} dot={false} />
                       <Line type="monotone" dataKey="ddPaidOut" name="DD Paid Out" stroke="#6366f1" strokeWidth={2} dot={false} />
@@ -1263,12 +1282,12 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
                     <TableBody>
                       {[...monthlyTrend].reverse().map((m) => (
                         <TableRow key={m.month}>
-                          <TableCell className="font-medium">{m.month}</TableCell>
+                          <TableCell className="font-medium">{m.month}{m.partial ? " · to date" : ""}</TableCell>
                           <TableCell className="text-right">{fmt(m.newSignups)}</TableCell>
                           <TableCell className="text-right">{fmt(m.cancellations)}</TableCell>
                           <TableCell className="text-right">{fmt(m.newBookings)}</TableCell>
-                          <TableCell className="text-right">{fmtGbp(m.ddPaidOut)}</TableCell>
-                          <TableCell className="text-right">{fmtGbp(m.jltRevenue)}</TableCell>
+                          <TableCell className="text-right">{fmtRecordedGbp(m.ddPaidOut)}{m.recordedFinance.excludedNonGbpPaymentCount != null && m.recordedFinance.excludedNonGbpPaymentCount > 0 && <span className="block text-xs text-muted-foreground">{m.recordedFinance.excludedNonGbpPaymentCount} non-GBP excluded</span>}</TableCell>
+                          <TableCell className="text-right">{fmtRecordedGbp(m.jltRevenue)}</TableCell>
                           <TableCell className="text-right">{fmt(m.commissionClaims)}</TableCell>
                           <TableCell className="text-right">{fmt(m.newProspects)}</TableCell>
                         </TableRow>
@@ -1651,7 +1670,7 @@ export default function SuperAdminDashboard() {
                   { label: "MRR", value: fmtGbp(data.ddRevenue.mrrGbp), color: "text-purple-600" },
                   { label: "DD Confirmed", value: fmtGbp(data.ddRevenue.confirmedThisWeekGbp), color: "text-emerald-600" },
                   { label: "New Bookings", value: fmt(data.bookings.newBookingsThisWeek), color: "text-blue-600" },
-                  { label: "JLT Revenue", value: fmtGbp(data.financials.jltRevenueThisWeek), color: "text-emerald-600" },
+                  { label: "JLT Revenue", value: fmtRecordedGbp(data.financials.jltRevenueThisWeek), color: "text-emerald-600" },
                   { label: "New Prospects", value: fmt(data.recruitment.newProspectsThisWeek), color: "text-amber-600" },
                 ].map((item) => (
                   <div key={item.label} className="bg-card border rounded-lg p-3 text-center">
@@ -1726,6 +1745,7 @@ export default function SuperAdminDashboard() {
                 {/* ── DD REVENUE TAB ── */}
                 <TabsContent value="dd" className="space-y-6">
                   <SectionHeader title="Direct Debit Revenue (GoCardless)" icon={CreditCard} />
+                  <RecordedFinanceNote metadata={data.ddRevenue.recordedFinance} />
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     <StatCard title="Active Subscriptions" value={fmt(data.ddRevenue.activeSubscriptions)} icon={CheckCircle2} accent="green"
                       sub={`${fmt(data.ddRevenue.totalGcSubscriptions)} incl. paused`} onClick={() => setDrillDown("subscriptions")} />
@@ -1734,8 +1754,8 @@ export default function SuperAdminDashboard() {
                       wow={{ current: data.ddRevenue.confirmedThisWeekGbp, prev: data.ddRevenue.confirmedPrevWeekGbp }}
                       sub={`${fmt(data.ddRevenue.paymentsConfirmedThisWeek)} payments submitted to bank`}
                       onClick={() => setDrillDown("ddPayments")} />
-                    <StatCard title="Paid Out This Week" value={fmtGbp(data.ddRevenue.paidOutThisWeekGbp)} icon={CheckCircle2} accent="green"
-                      sub={`${fmt(data.ddRevenue.paymentsPaidOutThisWeek)} payments landed in bank`} />
+                    <StatCard title="Paid Out This Week" value={fmtRecordedGbp(data.ddRevenue.paidOutThisWeekGbp)} icon={CheckCircle2} accent="green"
+                      sub={`${fmt(data.ddRevenue.paymentsPaidOutThisWeek)} recorded GBP payments`} />
                   </div>
                   {/* DD split: subscription vs joining fees */}
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -1775,7 +1795,7 @@ export default function SuperAdminDashboard() {
                     </Button>
                   </div>
                   <div className="bg-muted/50 rounded-lg p-3 text-xs text-muted-foreground">
-                    <strong>Confirmed vs Paid Out:</strong> "Confirmed" = GoCardless has submitted the payment to the bank (usually 3–5 business days before settlement). "Paid Out" = funds have actually landed in your JLT bank account. These will differ week-to-week due to settlement timing.
+                    <strong>Confirmed vs recorded Paid Out:</strong> "Confirmed" records submission for collection. "Paid Out" here uses saved GBP paid-out events, not a live provider balance or bank reconciliation. Timing and incomplete local history can make these differ.
                   </div>
                 </TabsContent>
 
@@ -1894,13 +1914,14 @@ export default function SuperAdminDashboard() {
                 {/* ── FINANCIALS TAB ── */}
                 <TabsContent value="financials" className="space-y-6">
                   <SectionHeader title="Financials" icon={PoundSterling} />
+                  <RecordedFinanceNote metadata={data.financials.recordedFinance} />
                   {/* Income after VAT — prominent top card spanning full width */}
                   <div className="grid grid-cols-1 gap-4">
                     <FinancialsIncomeCard income={data.financials.incomeAfterVat} periodLabel="This Week" />
                   </div>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                    <StatCard title="JLT Revenue (Remittance)" value={fmtGbp(data.financials.jltRevenueThisWeek)} icon={PoundSterling} accent="green"
-                      wow={{ current: data.financials.jltRevenueThisWeek, prev: data.financials.jltRevenuePrevWeek }} sub="20% JLT share from PTS" />
+                    <StatCard title="JLT Revenue (Remittance)" value={fmtRecordedGbp(data.financials.jltRevenueThisWeek)} icon={PoundSterling} accent="green"
+                      wow={recordedComparison(data.financials.jltRevenueThisWeek, data.financials.jltRevenuePrevWeek)} sub="Actual retained GBP share from PTS" />
                     <StatCard title="Agent Payouts" value={fmtGbp(data.financials.agentPayoutsThisWeek)} icon={PoundSterling} accent="blue" sub="80% agent share from PTS remittance" />
                     <StatCard title="Commission Claims (New)" value={fmt(data.financials.commissionClaimsThisWeek)}
                       sub={`${fmtGbp(data.financials.commissionClaimsGrossThisWeek)} gross`} link="/commissions" />

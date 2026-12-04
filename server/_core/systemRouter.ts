@@ -42,6 +42,7 @@ export const systemRouter = router({
       managementHqPortalFirst: 1,
       managementHqGoCardlessSource: 1,
       managementHqFinanceWindowReliability: 1,
+      managementHqSharedRecordedFinance: 1,
       financialsGoCardlessOnlyVat: 1,
       staffHandbookInternal: 1,
       staffWorkloadReporting: 1,

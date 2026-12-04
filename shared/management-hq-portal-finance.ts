@@ -13,6 +13,7 @@ export type HqPortalFinanceReason =
   | FinancialsIncomeReason
   | "conflicting_payment_dates"
   | "invalid_date_evidence"
+  | "no_recorded_payments"
   | "provider_not_configured"
   | "provider_timeout"
   | "provider_unavailable"
@@ -33,11 +34,13 @@ export interface HqPortalFinanceValues {
   gcVatMinor: number | null;
   gcExVatMinor: number | null;
   commissionMinor: number | null;
-  /** Complete native two-decimal subtotals (at most eight currencies), never FX.
-   * Only present for valid mixed/non-GBP evidence; commissionMinor stays null. */
+  /** Legacy saved fixtures only. The recorded path never emits currency splits:
+   * saved jlt20 is GBP irrespective of the raw CSV transaction currency. */
   commissionByCurrency?: Array<{ currency: string; minor: number }>;
-  /** Unique paid-out payment IDs; null when evidence cannot establish a count. */
+  /** Unique recorded GBP paid-out payment IDs; null when unavailable. */
   paymentCount: number | null;
+  /** Unique actual foreign-currency payments excluded without FX or relabelling. */
+  excludedNonGbpPaymentCount?: number | null;
 }
 export interface HqPortalFinanceComparison extends HqPortalFinanceValues {
   basis: "matched_elapsed_time";
@@ -63,7 +66,9 @@ export interface HqPortalFinanceResult {
   asOf: string;
   timezone: "Europe/London";
   coverage: "recorded_evidence_only";
-  gcSource?: "gocardless_paid_out_events";
+  gcSource?: "gocardless_paid_out_events" | "portal_recorded_payments";
+  /** Saved local history does not establish complete GoCardless coverage. */
+  gcCoverage?: "recorded_history_unverified";
   months: HqPortalFinanceMonth[];
 }
 
@@ -83,6 +88,7 @@ export function emptyHqPortalFinanceValues(
     gcExVatMinor: null,
     commissionMinor: null,
     paymentCount: null,
+    excludedNonGbpPaymentCount: null,
   };
 }
 function monthStart(year: number, month: number): Date {

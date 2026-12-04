@@ -11,6 +11,10 @@ export type FinancialsIncome = {
   grossIncomeMinor: number | null;
   incomeAfterVatMinor: number | null;
   paymentCount: number;
+  /** Local recorded history is not verified complete or bank-reconciled. */
+  coverage?: "portal_recorded_history_unverified";
+  excludedNonGbpPaymentCount?: number;
+  recordedReason?: FinancialsIncomeReason | "conflicting_payment_dates" | "invalid_date_evidence" | "no_recorded_payments";
 };
 export type FinancialsPaymentEvidence = { paymentId: string | null; amount: number | null; currency: string | null };
 export const FINANCIALS_EVENT_LIMIT = 20000;

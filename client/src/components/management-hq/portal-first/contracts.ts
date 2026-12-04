@@ -45,6 +45,8 @@ export interface PortalFinanceView {
   months: FinanceMonth[];
   sourceLabel: string;
   goCardlessSource?: string;
+  /** Calendar windows do not certify complete provider history. */
+  recordedHistoryUnverified?: true;
   warnings: string[];
   /** Only server-certified matching partial/full windows may populate this field. */
   comparison?: {

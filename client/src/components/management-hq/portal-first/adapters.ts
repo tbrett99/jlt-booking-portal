@@ -66,6 +66,10 @@ function sourceNote(reason: unknown): string | undefined {
       return "Remittance records need review before a total can be shown";
     case "too_many_events":
       return "Reporting volume exceeds this read’s limit";
+    case "no_recorded_payments":
+      return "No saved paid-out payments for this period";
+    case "invalid_date_evidence":
+      return "Recorded dates need review before a total can be shown";
     default:
       return undefined;
   }
@@ -139,6 +143,15 @@ export function financeView(
     };
   }
   const provider = raw.gcSource === "gocardless_paid_out_events";
+  const recorded = raw.gcSource === "portal_recorded_payments";
+  const breakdown = (row: HqPortalFinanceResult["months"][number]) =>
+    recorded ? undefined : currencyBreakdown(row);
+  const recordedNote = (row: HqPortalFinanceResult["months"][number]) => {
+    const excluded = row.excludedNonGbpPaymentCount;
+    return recorded && sourceAvailable(row, "gc")
+      ? `Recorded GBP payments${validCount(excluded) && excluded > 0 ? ` · ${excluded} non-GBP payment${excluded === 1 ? "" : "s"} excluded` : ""}`
+      : sourceNote(row.gcReason);
+  };
   const coverage = (
     row: HqPortalFinanceResult["months"][number],
     available: boolean
@@ -153,19 +166,26 @@ export function financeView(
     asOf: raw.asOf,
     sourceLabel: provider
       ? "GoCardless payouts · Portal remittances"
-      : "Portal · recorded evidence",
+      : recorded
+        ? "Portal · shared recorded GBP financials"
+        : "Portal · recorded evidence",
     goCardlessSource: provider
       ? "GoCardless · paid-out events"
-      : "Portal · payout records",
+      : recorded
+        ? "Portal · saved payment records"
+        : "Portal · payout records",
+    recordedHistoryUnverified: recorded ? true : undefined,
     warnings: [
       provider
         ? "GoCardless paid-out events and separate Portal remittance records; not bank reconciliation."
-        : "Recorded local payment and remittance evidence only; not bank reconciliation.",
+        : recorded
+          ? "Saved Portal GBP payment history may be incomplete; excluded non-GBP payments are not converted. Remittance shares are recorded GBP values, not the raw CSV currency label."
+          : "Recorded local payment and remittance evidence only; not bank reconciliation.",
       ...raw.months
         .filter(row => row.status === "unavailable")
         .map(
           row =>
-            `Month ${row.month}: ${sourceAvailable(row, "gc") ? "GoCardless available" : "GoCardless unavailable"}; ${currencyBreakdown(row) ? "remittance shown by original currency, not combined" : sourceAvailable(row, "commission") ? "remittance available" : "remittance unavailable"}.`
+            `Month ${row.month}: ${sourceAvailable(row, "gc") ? "GoCardless available" : "GoCardless unavailable"}; ${breakdown(row) ? "remittance shown by original currency, not combined" : sourceAvailable(row, "commission") ? "remittance available" : "remittance unavailable"}.`
         ),
     ],
     months: raw.months.map(row => ({
@@ -176,9 +196,12 @@ export function financeView(
       remittance: sourceAvailable(row, "commission")
         ? minorDecimal(row.commissionMinor)
         : null,
-      remittanceByCurrency: currencyBreakdown(row),
-      goCardlessNote: sourceNote(row.gcReason),
-      remittanceNote: sourceNote(row.commissionReason),
+      remittanceByCurrency: breakdown(row),
+      goCardlessNote: recordedNote(row),
+      remittanceNote:
+        recorded && sourceAvailable(row, "commission")
+          ? "Recorded GBP JLT share · remittance batch date"
+          : sourceNote(row.commissionReason),
       coverage: coverage(
         row,
         sourceAvailable(row, "gc") || sourceAvailable(row, "commission")

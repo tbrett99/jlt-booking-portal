@@ -15,8 +15,11 @@ import {
 } from "../shared/business-intelligence-periods";
 import { buildDepartureReasonBreakdown, normaliseDepartureReasons } from "../shared/departure-reporting";
 import { DEPARTURE_REASON_LABELS } from "../shared/departure-reasons";
-import { readFinancialsIncome } from "./financials-income";
-import type { FinancialsIncome } from "../shared/financials-income";
+import {
+  readSuperAdminWeeklyFinance, readSuperAdminMonthlyFinance, readSuperAdminRecordedFinance, recordedFinanceAsOf,
+  superAdminComparisonFinanceRanges, superAdminWeeklyTrendPeriods,
+} from "./super-admin-recorded-finance";
+import type { SuperAdminRecordedValue } from "./super-admin-recorded-finance";
 import { staffWorkloadProcedures } from "./staff-workload-router";
 const superAdminProcedure = protectedProcedure.use(({ ctx, next }) => {
   if (ctx.user.role !== "super_admin") {
@@ -217,22 +220,8 @@ export const superAdminRouter = router({
           AND amount IS NOT NULL
       `) as unknown as [Array<{ count: number; totalPence: number; joiningFeePence: number; subscriptionPence: number }>, unknown]))[0];
 
-      // Payments paid out this week (funds actually landed in your bank account)
-      // IMPORTANT: gc_payment_events stores multiple rows per GoCardless payment (one per webhook event).
-      // We must deduplicate by paymentId using a subquery — SUM(DISTINCT amount) is WRONG because
-      // it deduplicates by value, not by paymentId (two agents paying the same amount = one counted).
-      const paymentsPaidOutThisWeek = ((await db.execute(sql`
-        SELECT COUNT(*) AS count, SUM(amount) AS totalPence
-        FROM (
-          SELECT DISTINCT paymentId, amount
-          FROM gc_payment_events
-          WHERE eventType = 'payments_paid_out'
-            AND occurredAt >= ${weekStartDate}
-            AND occurredAt < ${weekEndDate}
-            AND amount IS NOT NULL
-            AND paymentId IS NOT NULL
-        ) AS deduped
-      `) as unknown as [Array<{ count: number; totalPence: number }>, unknown]))[0];
+      // Cards and Financials use the same recorded GBP evidence/UK periods.
+      const recordedFinance = await readSuperAdminWeeklyFinance({ db }, input.weekStart);
 
       // Failed payments this week
       const failedPaymentsThisWeek = await db
@@ -391,29 +380,6 @@ export const superAdminRouter = router({
 
       // ─── SECTION 4: Financials ─────────────────────────────────────────────
 
-      // JLT revenue from remittance lines this week (jlt20 sum)
-      const jltRevenueThisWeek = await db
-        .select({ total: sql<number>`SUM(jlt20)` })
-        .from(remittanceLines)
-        .innerJoin(remittanceBatches, eq(remittanceLines.batchId, remittanceBatches.id))
-        .where(and(
-          gte(remittanceBatches.createdAt, weekStartDate),
-          lt(remittanceBatches.createdAt, weekEndDate),
-          isNotNull(remittanceLines.jlt20),
-        ));
-
-      const jltRevenuePrevWeek = await db
-        .select({ total: sql<number>`SUM(jlt20)` })
-        .from(remittanceLines)
-        .innerJoin(remittanceBatches, eq(remittanceLines.batchId, remittanceBatches.id))
-        .where(and(
-          gte(remittanceBatches.createdAt, prevWeekStart),
-          lt(remittanceBatches.createdAt, prevWeekEnd),
-          isNotNull(remittanceLines.jlt20),
-        ));
-
-      const incomeAfterVat = await readFinancialsIncome(db, weekStartDate, weekEndDate);
-
       // Agent payouts (remit80) this week
       const agentPayoutsThisWeek = await db
         .select({ total: sql<number>`SUM(remit80)` })
@@ -559,13 +525,12 @@ export const superAdminRouter = router({
           newSignupsThisWeek, newSignupsPrevWeek, cancellationsThisWeek, cancellationsPrevWeek,
           totalActiveAgents, totalPayingAgents, tierBreakdown, inNoticeCount, pausedCount,
           activeSubscriptions, totalGcSubscriptions,
-          paymentsConfirmedThisWeek, paymentsConfirmedPrevWeek, paymentsPaidOutThisWeek,
+          paymentsConfirmedThisWeek, paymentsConfirmedPrevWeek,
           failedPaymentsThisWeek, agentsWithFailures, newMandatesThisWeek, cancelledMandatesThisWeek,
           newBookingsThisWeek, newBookingsPrevWeek, pipelineStageDistribution, pipelineMovesThisWeek,
           amendmentsThisWeek, amendmentsActionedThisWeek, refundsThisWeek, refundsByStage,
           flightRequestsThisWeek, flightRequestsPendingCount, pipelineDwellRaw,
-          jltRevenueThisWeek, jltRevenuePrevWeek, agentPayoutsThisWeek,
-          incomeAfterVat,
+          agentPayoutsThisWeek, recordedFinance,
           commissionClaimsThisWeek, commissionClaimsPaidThisWeek,
           reimbursementsPaidThisWeek, reimbursementsScheduled, reimbursementsPending,
           newProspectsThisWeek, newProspectsPrevWeek, wonProspectsThisWeek, directJoinersThisWeekRaw,
@@ -993,13 +958,12 @@ export const superAdminRouter = router({
         newSignupsThisWeek, newSignupsPrevWeek, cancellationsThisWeek, cancellationsPrevWeek,
         totalActiveAgents, totalPayingAgents, tierBreakdown, inNoticeCount, pausedCount,
         activeSubscriptions, totalGcSubscriptions,
-        paymentsConfirmedThisWeek, paymentsConfirmedPrevWeek, paymentsPaidOutThisWeek,
+        paymentsConfirmedThisWeek, paymentsConfirmedPrevWeek,
         failedPaymentsThisWeek, agentsWithFailures, newMandatesThisWeek, cancelledMandatesThisWeek,
         newBookingsThisWeek, newBookingsPrevWeek, pipelineStageDistribution, pipelineMovesThisWeek,
         amendmentsThisWeek, amendmentsActionedThisWeek, refundsThisWeek, refundsByStage,
         flightRequestsThisWeek, flightRequestsPendingCount, pipelineDwellRaw,
-        jltRevenueThisWeek, jltRevenuePrevWeek, agentPayoutsThisWeek,
-        incomeAfterVat,
+        agentPayoutsThisWeek, recordedFinance,
         commissionClaimsThisWeek, commissionClaimsPaidThisWeek,
         reimbursementsPaidThisWeek, reimbursementsScheduled, reimbursementsPending,
         newProspectsThisWeek, newProspectsPrevWeek, wonProspectsThisWeek, directJoinersThisWeekRaw,
@@ -1106,6 +1070,16 @@ export const superAdminRouter = router({
       const { gte, lt, and, eq, sql, isNotNull, inArray, notLike } = await import("drizzle-orm");
       const { gcMandates: gcMandatesTrend } = await import("../drizzle/schema");
 
+      if (input.metric === "ddPaidOut" || input.metric === "jltRevenue") {
+        const asOf = recordedFinanceAsOf();
+        const weeks = superAdminWeeklyTrendPeriods(asOf);
+        const finance = await readSuperAdminRecordedFinance({ db }, weeks.map(week => week.range));
+        return weeks.map((week, i) => ({ week: week.label,
+          value: input.metric === "ddPaidOut" ? finance[i].paidOutGbp : finance[i].commissionGbp,
+          recordedFinance: finance[i].metadata, partial: i === weeks.length - 1,
+        }));
+      }
+
       const weeks: Array<{ label: string; start: Date; end: Date }> = [];
       const now = new Date();
       const dayOfWeek = now.getDay();
@@ -1147,22 +1121,11 @@ export const superAdminRouter = router({
             .from(gcPaymentEvents)
             .where(and(eq(gcPaymentEvents.eventType, "payments_confirmed"), gte(gcPaymentEvents.occurredAt, week.start), lt(gcPaymentEvents.occurredAt, week.end), isNotNull(gcPaymentEvents.amount), notLike(gcPaymentEvents.rawPayload, '%"subscription"%')));
           value = Math.round(Number(r[0]?.total ?? 0) / 100);
-        } else if (input.metric === "ddPaidOut") {
-          const r = await db.select({ total: sql<number>`SUM(amount)` })
-            .from(gcPaymentEvents)
-            .where(and(eq(gcPaymentEvents.eventType, "payments_paid_out"), gte(gcPaymentEvents.occurredAt, week.start), lt(gcPaymentEvents.occurredAt, week.end), isNotNull(gcPaymentEvents.amount)));
-          value = Math.round(Number(r[0]?.total ?? 0) / 100);
         } else if (input.metric === "newProspects") {
           const r = await db.select({ count: sql<number>`COUNT(*)` })
             .from(recruitmentProspects)
             .where(and(gte(recruitmentProspects.createdAt, week.start), lt(recruitmentProspects.createdAt, week.end)));
           value = Number(r[0]?.count ?? 0);
-        } else if (input.metric === "jltRevenue") {
-          const r = await db.select({ total: sql<number>`SUM(jlt20)` })
-            .from(remittanceLines)
-            .innerJoin(remittanceBatches, eq(remittanceLines.batchId, remittanceBatches.id))
-            .where(and(gte(remittanceBatches.createdAt, week.start), lt(remittanceBatches.createdAt, week.end), isNotNull(remittanceLines.jlt20)));
-          value = Number(r[0]?.total ?? 0);
         }
         results.push({ week: week.label, value });
       }
@@ -1396,6 +1359,7 @@ export const superAdminRouter = router({
       const prevMonthStart = new Date(msYear, msMon - 2, 1, 0, 0, 0, 0);
       const prevMonthEnd = monthStartDate;
       const n = (v: unknown) => Number(v ?? 0);
+      const recordedFinance = await readSuperAdminMonthlyFinance({ db }, input.monthStart);
 
       // ── Section 1: Membership ──
       const [
@@ -1419,24 +1383,6 @@ export const superAdminRouter = router({
       const [activeSubscriptions] = await Promise.all([
         db.select({ count: sql<number>`COUNT(*)`, totalAmountPence: sql<number>`SUM(amount)` }).from(gcSubscriptions).where(eq(gcSubscriptions.status, "active")),
       ]);
-      // Deduplicated paid-out payments for the month
-      // Use subquery deduplication — SUM(DISTINCT amount) is wrong when two payments share the same amount.
-      const paidOutThisMonthRaw = ((await db.execute(sql`
-        SELECT COUNT(*) AS count, SUM(amount) AS totalPence
-        FROM (
-          SELECT DISTINCT paymentId, amount
-          FROM gc_payment_events
-          WHERE eventType = 'payments_paid_out' AND occurredAt >= ${monthStartDate} AND occurredAt < ${monthEndDate} AND amount IS NOT NULL AND paymentId IS NOT NULL
-        ) AS deduped
-      `) as unknown as [Array<{ count: number; totalPence: number }>, unknown]))[0];
-      const paidOutPrevMonthRaw = ((await db.execute(sql`
-        SELECT COUNT(*) AS count, SUM(amount) AS totalPence
-        FROM (
-          SELECT DISTINCT paymentId, amount
-          FROM gc_payment_events
-          WHERE eventType = 'payments_paid_out' AND occurredAt >= ${prevMonthStart} AND occurredAt < ${prevMonthEnd} AND amount IS NOT NULL AND paymentId IS NOT NULL
-        ) AS deduped
-      `) as unknown as [Array<{ count: number; totalPence: number }>, unknown]))[0];
       // Split confirmed payments into subscription DD vs one-off joining fees (same logic as weekly)
       const confirmedThisMonthRaw = ((await db.execute(sql`
         SELECT
@@ -1491,12 +1437,10 @@ export const superAdminRouter = router({
 
       // ── Section 4: Financials ──
       const [
-        jltRevenueThisMonth, jltRevenuePrevMonth, agentPayoutsThisMonth,
+        agentPayoutsThisMonth,
         commissionClaimsThisMonth, commissionClaimsPaidThisMonth,
         reimbursementsPaidThisMonth, reimbursementsScheduled, reimbursementsPending,
       ] = await Promise.all([
-        db.select({ total: sql<number>`SUM(jlt20)` }).from(remittanceLines).innerJoin(remittanceBatches, eq(remittanceLines.batchId, remittanceBatches.id)).where(and(gte(remittanceBatches.createdAt, monthStartDate), lt(remittanceBatches.createdAt, monthEndDate), isNotNull(remittanceLines.jlt20))),
-        db.select({ total: sql<number>`SUM(jlt20)` }).from(remittanceLines).innerJoin(remittanceBatches, eq(remittanceLines.batchId, remittanceBatches.id)).where(and(gte(remittanceBatches.createdAt, prevMonthStart), lt(remittanceBatches.createdAt, prevMonthEnd), isNotNull(remittanceLines.jlt20))),
         db.select({ total: sql<number>`SUM(remit80)` }).from(remittanceLines).innerJoin(remittanceBatches, eq(remittanceLines.batchId, remittanceBatches.id)).where(and(gte(remittanceBatches.createdAt, monthStartDate), lt(remittanceBatches.createdAt, monthEndDate), isNotNull(remittanceLines.remit80))),
         db.select({ count: sql<number>`COUNT(*)`, totalGross: sql<number>`SUM(grossAmount)` }).from(commissionClaims).where(and(gte(commissionClaims.createdAt, monthStartDate), lt(commissionClaims.createdAt, monthEndDate))),
         db.select({ count: sql<number>`COUNT(*)`, totalGross: sql<number>`SUM(grossAmount)` }).from(commissionClaims).where(and(eq(commissionClaims.status, "paid"), isNotNull(commissionClaims.paidAt), gte(commissionClaims.paidAt, monthStartDate), lt(commissionClaims.paidAt, monthEndDate))),
@@ -1505,7 +1449,6 @@ export const superAdminRouter = router({
         db.select({ count: sql<number>`COUNT(*)`, total: sql<number>`SUM(amount)` }).from(reimbursementItems).where(eq(reimbursementItems.status, "pending")),
       ]);
 
-      const incomeAfterVat = await readFinancialsIncome(db, monthStartDate, monthEndDate);
 
       // ── Section 5: Recruitment ──
       const [
@@ -1635,46 +1578,34 @@ export const superAdminRouter = router({
       ]);
 
       // ── 12-month trend (for charts) ──
-      const months: Array<{ label: string; start: Date; end: Date }> = [];
-      for (let i = 11; i >= 0; i--) {
-        const start = new Date(msYear, msMon - 1 - i, 1, 0, 0, 0, 0);
-        const end = new Date(start.getFullYear(), start.getMonth() + 1, 1, 0, 0, 0, 0);
-        const label = start.toLocaleDateString("en-GB", { month: "short", year: "2-digit" });
-        months.push({ label, start, end });
-      }
+      const months = recordedFinance.months.map((month, i) => ({ ...month,
+        start: new Date(msYear, msMon - 12 + i, 1, 0, 0, 0, 0),
+        end: new Date(msYear, msMon - 11 + i, 1, 0, 0, 0, 0),
+      }));
       const monthlyTrend: Array<{
         month: string;
         newSignups: number; cancellations: number; newBookings: number;
-        ddPaidOut: number; commissionClaims: number; newProspects: number; jltRevenue: number;
+        ddPaidOut: number | null; commissionClaims: number; newProspects: number; jltRevenue: number | null;
+        recordedFinance: SuperAdminRecordedValue["metadata"]; partial: boolean;
       }> = [];
       for (const m of months) {
-        const [sigs, cans, bks, prospects, rev, claims] = await Promise.all([
+        const [sigs, cans, bks, prospects, claims] = await Promise.all([
           db.select({ count: sql<number>`COUNT(*)` }).from(gcMandates).where(and(isNotNull(gcMandates.joiningFeePaidAt), gte(gcMandates.joiningFeePaidAt, m.start), lt(gcMandates.joiningFeePaidAt, m.end))),
           db.select({ count: sql<number>`COUNT(*)` }).from(agentStatusEvents).where(and(inArray(agentStatusEvents.toStatus, ["cancelled", "in_notice"]), gte(agentStatusEvents.createdAt, m.start), lt(agentStatusEvents.createdAt, m.end))),
           db.select({ count: sql<number>`COUNT(*)` }).from(bookings).where(and(isNotNull(bookings.bookedDate), gte(bookings.bookedDate, m.start), lt(bookings.bookedDate, m.end))),
           db.select({ count: sql<number>`COUNT(*)` }).from(recruitmentProspects).where(and(notSupersededRecruitmentProspect(), gte(recruitmentProspects.createdAt, m.start), lt(recruitmentProspects.createdAt, m.end))),
-          db.select({ total: sql<number>`SUM(jlt20)` }).from(remittanceLines).innerJoin(remittanceBatches, eq(remittanceLines.batchId, remittanceBatches.id)).where(and(gte(remittanceBatches.createdAt, m.start), lt(remittanceBatches.createdAt, m.end), isNotNull(remittanceLines.jlt20))),
           db.select({ count: sql<number>`COUNT(*)` }).from(commissionClaims).where(and(gte(commissionClaims.createdAt, m.start), lt(commissionClaims.createdAt, m.end))),
         ]);
-        // Subquery deduplication: SUM(DISTINCT amount) is wrong when two payments share the same amount.
-        // Also: db.execute returns [rowsArray, fieldsArray] tuple — must use [0] to get rows.
-        const ddRaw = ((await db.execute(sql`
-          SELECT SUM(amount) AS totalPence
-          FROM (
-            SELECT DISTINCT paymentId, amount
-            FROM gc_payment_events
-            WHERE eventType = 'payments_paid_out' AND occurredAt >= ${m.start} AND occurredAt < ${m.end} AND amount IS NOT NULL AND paymentId IS NOT NULL
-          ) AS deduped
-        `)) as unknown as [Array<{ totalPence: number }>, unknown])[0];
         monthlyTrend.push({
           month: m.label,
           newSignups: n(sigs[0]?.count),
           cancellations: n(cans[0]?.count),
           newBookings: n(bks[0]?.count),
-          ddPaidOut: Math.round(n(ddRaw[0]?.totalPence) / 100),
+          ddPaidOut: m.finance.paidOutGbp,
           commissionClaims: n(claims[0]?.count),
           newProspects: n(prospects[0]?.count),
-          jltRevenue: n(rev[0]?.total),
+          jltRevenue: m.finance.commissionGbp,
+          recordedFinance: m.finance.metadata, partial: m.partial,
         });
       }
 
@@ -1694,9 +1625,10 @@ export const superAdminRouter = router({
         },
         ddRevenue: {
           mrrGbp: Math.round(n(activeSubscriptions[0]?.totalAmountPence) / 100),
-          paidOutThisMonthCount: n(paidOutThisMonthRaw[0]?.count),
-          paidOutThisMonthGbp: Math.round(n(paidOutThisMonthRaw[0]?.totalPence) / 100),
-          paidOutPrevMonthGbp: Math.round(n(paidOutPrevMonthRaw[0]?.totalPence) / 100),
+          paidOutThisMonthCount: recordedFinance.current.paymentCount,
+          paidOutThisMonthGbp: recordedFinance.current.paidOutGbp,
+          paidOutPrevMonthGbp: recordedFinance.previous.paidOutGbp,
+          recordedFinance: { ...recordedFinance.current.metadata, partial: recordedFinance.partial, asOf: recordedFinance.asOf },
           confirmedThisMonthCount: n(confirmedThisMonth[0]?.count),
           confirmedThisMonthGbp: Math.round(n(confirmedThisMonth[0]?.totalPence) / 100),
           confirmedPrevMonthGbp: Math.round(n(confirmedPrevMonth[0]?.totalPence) / 100),
@@ -1721,11 +1653,11 @@ export const superAdminRouter = router({
           refundsByStage: refundsByStage.map((r) => ({ stage: r.stage ?? "Unknown", count: n(r.count) })),
         },
         financials: {
-          incomeAfterVat,
-          // Total Income = JLT 20% PTS remittance share + GoCardless paid-out funds (money in the bank)
-          totalIncomeThisMonth: n(jltRevenueThisMonth[0]?.total) + Math.round(n(paidOutThisMonthRaw[0]?.totalPence) / 100),
-          jltRevenueThisMonth: n(jltRevenueThisMonth[0]?.total),
-          jltRevenuePrevMonth: n(jltRevenuePrevMonth[0]?.total),
+          incomeAfterVat: recordedFinance.current.incomeAfterVat,
+          recordedFinance: { ...recordedFinance.current.metadata, partial: recordedFinance.partial, asOf: recordedFinance.asOf },
+          totalIncomeThisMonth: recordedFinance.current.totalGrossGbp,
+          jltRevenueThisMonth: recordedFinance.current.commissionGbp,
+          jltRevenuePrevMonth: recordedFinance.previous.commissionGbp,
           agentPayoutsThisMonth: n(agentPayoutsThisMonth[0]?.total),
           commissionClaimsThisMonth: n(commissionClaimsThisMonth[0]?.count),
           commissionClaimsGrossThisMonth: n(commissionClaimsThisMonth[0]?.totalGross),
@@ -1798,7 +1730,6 @@ export const superAdminRouter = router({
           .where(and(gte(bookings.createdAt, yearStart), lt(bookings.createdAt, yearEnd))),
         db.select({
           processedAt: remittanceBatches.createdAt,
-          jltRevenue: sql<number>`COALESCE(SUM(${remittanceLines.jlt20}), 0)`,
           agentPayouts: sql<number>`COALESCE(SUM(${remittanceLines.remit80}), 0)`,
         })
           .from(remittanceBatches)
@@ -1833,7 +1764,6 @@ export const superAdminRouter = router({
       }
       for (const run of remittanceRuns) {
         addToComparisonRow(rows, findComparisonPeriodIndex(periods, run.processedAt), {
-          jltRevenue: Number(run.jltRevenue ?? 0),
           agentPayouts: Number(run.agentPayouts ?? 0),
         });
       }
@@ -1858,18 +1788,25 @@ export const superAdminRouter = router({
       }
 
       const now = new Date();
-      const selectedYearIsCurrent = now.getUTCFullYear() === input.year;
+      const selectedYearIsCurrent = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", year: "numeric" }).format(now)) === input.year;
       const currentPeriodIndex = selectedYearIsCurrent ? findComparisonPeriodIndex(periods, now) : periods.length - 1;
       const yearToDateRows = selectedYearIsCurrent && currentPeriodIndex >= 0
         ? rows.slice(0, currentPeriodIndex + 1)
         : rows;
+      const financeAsOf = recordedFinanceAsOf();
+      const financialRanges = superAdminComparisonFinanceRanges(periods, financeAsOf);
+      const annualRange = superAdminComparisonFinanceRanges([{ start: yearStart, end: yearEnd }], financeAsOf)[0];
+      const finance = await readSuperAdminRecordedFinance({ db }, [...financialRanges, annualRange]);
+      const annualFinance = finance[finance.length - 1];
+      const financialRows = rows.map((row, i) => ({ ...row, jltRevenue: finance[i].commissionGbp, recordedFinance: finance[i].metadata }));
 
       return {
         year: input.year,
         cadence: input.cadence,
-        rows,
-        fullYear: totalComparisonRows(rows),
-        yearToDate: totalComparisonRows(yearToDateRows),
+        rows: financialRows,
+        fullYear: { ...totalComparisonRows(rows), jltRevenue: annualFinance.commissionGbp },
+        yearToDate: { ...totalComparisonRows(yearToDateRows), jltRevenue: annualFinance.commissionGbp },
+        recordedFinance: { ...annualFinance.metadata, asOf: financeAsOf.toISOString(), partial: selectedYearIsCurrent },
         selectedYearIsCurrent,
         dataThrough: selectedYearIsCurrent ? now : yearEnd,
       };
@@ -2319,7 +2256,6 @@ function buildResponse(data: {
   totalGcSubscriptions: Array<{ count: number }>;
   paymentsConfirmedThisWeek: Array<{ count: number; totalPence: number; joiningFeePence?: number; subscriptionPence?: number; joiningFeeCount?: number; subscriptionCount?: number }>;
   paymentsConfirmedPrevWeek: Array<{ count: number; totalPence: number; joiningFeePence?: number; subscriptionPence?: number }>;
-  paymentsPaidOutThisWeek: Array<{ count: number; totalPence: number }>;
   failedPaymentsThisWeek: Array<{ count: number; totalPence: number }>;
   agentsWithFailures: Array<{ count: number; totalFailures: number }>;
   newMandatesThisWeek: Array<{ count: number }>;
@@ -2335,9 +2271,7 @@ function buildResponse(data: {
   flightRequestsThisWeek: Array<{ count: number }>;
   flightRequestsPendingCount: Array<{ count: number }>;
   pipelineDwellRaw: unknown;
-  incomeAfterVat: FinancialsIncome;
-  jltRevenueThisWeek: Array<{ total: number | null }>;
-  jltRevenuePrevWeek: Array<{ total: number | null }>;
+  recordedFinance: { current: SuperAdminRecordedValue; previous: SuperAdminRecordedValue; partial: boolean; asOf: string };
   agentPayoutsThisWeek: Array<{ total: number | null }>;
   commissionClaimsThisWeek: Array<{ count: number; totalGross: number }>;
   commissionClaimsPaidThisWeek: Array<{ count: number; totalGross: number }>;
@@ -2441,9 +2375,10 @@ function buildResponse(data: {
       subscriptionConfirmedThisWeekCount: n(data.paymentsConfirmedThisWeek[0]?.subscriptionCount),
       joiningFeeConfirmedThisWeekGbp: Math.round(n(data.paymentsConfirmedThisWeek[0]?.joiningFeePence) / 100),
       joiningFeeConfirmedThisWeekCount: n(data.paymentsConfirmedThisWeek[0]?.joiningFeeCount),
-      // Paid out = funds landed in your bank account
-      paymentsPaidOutThisWeek: n(data.paymentsPaidOutThisWeek[0]?.count),
-      paidOutThisWeekGbp: Math.round(n(data.paymentsPaidOutThisWeek[0]?.totalPence) / 100),
+      // Recorded GBP paid-out events are not bank-reconciled completeness.
+      paymentsPaidOutThisWeek: data.recordedFinance.current.paymentCount,
+      paidOutThisWeekGbp: data.recordedFinance.current.paidOutGbp,
+      recordedFinance: { ...data.recordedFinance.current.metadata, partial: data.recordedFinance.partial, asOf: data.recordedFinance.asOf },
       failedPaymentsThisWeek: n(data.failedPaymentsThisWeek[0]?.count),
       failedAmountGbp: Math.round(n(data.failedPaymentsThisWeek[0]?.totalPence) / 100),
       agentsWithConsecutiveFailures: n(data.agentsWithFailures[0]?.count),
@@ -2478,11 +2413,11 @@ function buildResponse(data: {
 
     // Section 4: Financials
     financials: {
-      incomeAfterVat: data.incomeAfterVat,
-      // Total Income = JLT 20% PTS remittance share + GoCardless paid-out funds (money in the bank)
-      totalIncomeThisWeek: Number(data.jltRevenueThisWeek[0]?.total ?? 0) + Math.round(n(data.paymentsPaidOutThisWeek[0]?.totalPence) / 100),
-      jltRevenueThisWeek: Number(data.jltRevenueThisWeek[0]?.total ?? 0),
-      jltRevenuePrevWeek: Number(data.jltRevenuePrevWeek[0]?.total ?? 0),
+      incomeAfterVat: data.recordedFinance.current.incomeAfterVat,
+      recordedFinance: { ...data.recordedFinance.current.metadata, partial: data.recordedFinance.partial, asOf: data.recordedFinance.asOf },
+      totalIncomeThisWeek: data.recordedFinance.current.totalGrossGbp,
+      jltRevenueThisWeek: data.recordedFinance.current.commissionGbp,
+      jltRevenuePrevWeek: data.recordedFinance.previous.commissionGbp,
       agentPayoutsThisWeek: Number(data.agentPayoutsThisWeek[0]?.total ?? 0),
       commissionClaimsThisWeek: n(data.commissionClaimsThisWeek[0]?.count),
       commissionClaimsGrossThisWeek: Number(data.commissionClaimsThisWeek[0]?.totalGross ?? 0),
