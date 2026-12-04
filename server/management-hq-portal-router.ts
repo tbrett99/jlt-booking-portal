@@ -17,6 +17,12 @@ import {
   hqActionClientSaveSchema,
   HqActionsError,
 } from "../shared/management-hq-actions";
+import { createHqCostsStore } from "./management-hq-costs-store";
+import {
+  hqCostClientSaveSchema,
+  HqCostsError,
+} from "../shared/management-hq-costs";
+import { readHqWeeklyScorecard } from "./management-hq-weekly";
 
 const yearInput = z
   .object({ year: z.number().int().min(2000).max(2100) })
@@ -44,6 +50,11 @@ function safeFailure(error: unknown): never {
       message: "Active Super Admin access required.",
     });
   if (error instanceof HqActionsError && error.code === "AUTH_DENIED")
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Active Super Admin access required.",
+    });
+  if (error instanceof HqCostsError && error.code === "AUTH_DENIED")
     throw new TRPCError({
       code: "FORBIDDEN",
       message: "Active Super Admin access required.",
@@ -102,6 +113,91 @@ async function portalAction<T>(
 }
 
 export const managementHqPortalProcedures = {
+  costs: procedure.input(yearInput).query(async ({ ctx, input }) => {
+    try {
+      return await portalAction(
+        ctx.portalHqBinding,
+        ctx.user,
+        async guard => {
+          const pool = await getRawDbPool();
+          await guard();
+          return createHqCostsStore(pool, { guard }).read(input.year);
+        },
+        true
+      );
+    } catch (error) {
+      safeFailure(error);
+    }
+  }),
+  costHistory: procedure
+    .input(
+      yearInput
+        .extend({ page: z.number().int().min(1).max(100000).default(1) })
+        .strict()
+    )
+    .query(async ({ ctx, input }) => {
+      try {
+        return await portalAction(
+          ctx.portalHqBinding,
+          ctx.user,
+          async guard => {
+            const pool = await getRawDbPool();
+            await guard();
+            return createHqCostsStore(pool, { guard }).history(
+              input.year,
+              input.page
+            );
+          },
+          true
+        );
+      } catch (error) {
+        safeFailure(error);
+      }
+    }),
+  saveCosts: procedure
+    .input(hqCostClientSaveSchema)
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await portalAction(
+          ctx.portalHqBinding,
+          ctx.user,
+          async guard => {
+            const pool = await getRawDbPool();
+            await guard();
+            return createHqCostsStore(pool, { guard }).save({
+              ...input,
+              actorId: ctx.user.id,
+            });
+          },
+          false
+        );
+      } catch (error) {
+        if (error instanceof HqCostsError && error.code === "REVISION_CONFLICT")
+          throw new TRPCError({
+            code: "CONFLICT",
+            message:
+              "Costs changed. Reload before saving; your draft has not overwritten another change.",
+          });
+        if (error instanceof HqCostsError && error.code === "INPUT_INVALID")
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Check the cost amounts and completeness before saving.",
+          });
+        safeFailure(error);
+      }
+    }),
+  weeklyScorecard: procedure.input(z.void()).query(async ({ ctx }) => {
+    try {
+      return await portalAction(
+        ctx.portalHqBinding,
+        ctx.user,
+        guard => readHqWeeklyScorecard({ db: ctx.portalHqDb, guard }),
+        true
+      );
+    } catch (error) {
+      safeFailure(error);
+    }
+  }),
   portalAccess: procedure.input(z.void()).query(async ({ ctx }) => {
     try {
       return await portalAction(

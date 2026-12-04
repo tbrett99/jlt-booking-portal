@@ -3,6 +3,7 @@ import type {
   HqPortalFinanceValues,
 } from "@shared/management-hq-portal-finance";
 import type { HqPortalPeopleResult } from "@shared/management-hq-portal-people";
+import { hqMembershipGrowthSchema } from "@shared/management-hq-membership-growth";
 import {
   hqIncomeComparisonSchema,
   type HqIncomeComparison,
@@ -445,6 +446,21 @@ export function peopleView(
       : undefined;
   if (movements || groups) available = true;
   if (!available) return;
+  const parsedGrowth =
+    raw.growth?.status === "available"
+      ? hqMembershipGrowthSchema.safeParse(raw.growth.data)
+      : undefined;
+  const growth =
+    parsedGrowth?.success &&
+    parsedGrowth.data.period.year === year &&
+    parsedGrowth.data.period.month === month &&
+    parsedGrowth.data.period.mode === "month" &&
+    parsedGrowth.data.period.rangeStart === raw.period.rangeStart &&
+    parsedGrowth.data.period.rangeEnd === raw.period.rangeEnd &&
+    parsedGrowth.data.period.cutoffAt === raw.period.cutoffAt &&
+    (!movements || parsedGrowth.data.joined.current === movements.joined)
+      ? parsedGrowth.data
+      : undefined;
   return {
     year,
     month,
@@ -453,5 +469,6 @@ export function peopleView(
     warnings,
     movements,
     groups,
+    growth,
   };
 }

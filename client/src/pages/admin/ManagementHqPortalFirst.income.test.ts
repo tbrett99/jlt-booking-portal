@@ -25,6 +25,7 @@ import {
   type HqTargetPlan,
 } from "@shared/management-hq-targets";
 import { emptyHqActionBoard } from "@shared/management-hq-actions";
+import { emptyHqCostPlan } from "@shared/management-hq-costs";
 import ManagementHqPortalFirst from "./ManagementHqPortalFirst";
 
 (globalThis as any).React = React;
@@ -191,6 +192,7 @@ function transport() {
     if (path === "managementHq.historicalBaseline")
       return emptyHqHistoricalBaseline();
     if (path === "managementHq.actions") return emptyHqActionBoard();
+    if (path === "managementHq.costs") return emptyHqCostPlan(input.year);
     if (path === "managementHq.actionOwners")
       return [{ id: actor.id, name: "Synthetic manager" }];
     if (path === "managementHq.targetHistory")

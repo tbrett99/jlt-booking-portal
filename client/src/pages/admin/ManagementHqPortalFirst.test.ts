@@ -274,7 +274,9 @@ describe("Portal-first Management HQ real DOM", () => {
     expect(v.host.textContent).toContain("125");
     expect(v.host.textContent).toContain("£91,365.42 below target");
     expect(v.host.textContent).toContain("£408,634.58 higher vs November");
-    expect(v.host.textContent).toContain("Overheads unavailable");
+    expect(v.host.textContent).toContain(
+      "Manual costs are separate — this is not a P&L."
+    );
     expect(v.host.querySelector("aside")).toBeNull();
   });
   it("keeps named people and manual commercial values when finance independently fails", async () => {

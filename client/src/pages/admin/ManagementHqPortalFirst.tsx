@@ -26,6 +26,24 @@ import {
 } from "@shared/management-hq-actions";
 import type { HqPortalFinanceResult } from "@shared/management-hq-portal-finance";
 import type { HqPortalPeopleResult } from "@shared/management-hq-portal-people";
+import {
+  hqCostPlanSchema,
+  hqCostClientSaveSchema,
+  type HqCostPlan,
+  type HqCostClientSave,
+} from "@shared/management-hq-costs";
+import {
+  hqWeeklyScorecardSchema,
+  type HqWeeklyScorecard,
+} from "@shared/management-hq-weekly";
+import { CostEditor } from "@/components/management-hq/portal-first/Costs";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import type {
   HqPortalOverviewResult,
   HqPortalSection,
@@ -99,6 +117,9 @@ interface PortalRpc {
   actions: Reader<undefined, HqActionBoard>;
   actionOwners: Reader<undefined, Array<{ id: number; name: string }>>;
   saveAction: Writer<HqActionSaveInput, HqActionBoard>;
+  costs: Reader<{ year: number }, HqCostPlan>;
+  saveCosts: Writer<HqCostClientSave, HqCostPlan>;
+  weeklyScorecard: Reader<undefined, HqWeeklyScorecard>;
 }
 const rpc = trpc.managementHq as unknown as PortalRpc;
 interface Actor {
@@ -292,6 +313,14 @@ function PeriodPortal({
   const [targetPage, setTargetPage] = useState<number | null>(null);
   const [manualPage, setManualPage] = useState<number | null>(null);
   const [saveDenied, setSaveDenied] = useState(false);
+  const [costEditor, setCostEditor] = useState(false);
+  const [costEditorPlan, setCostEditorPlan] = useState<HqCostPlan | null>(null);
+  const [weeklyOpen, setWeeklyOpen] = useState(false);
+  const costs = rpc.costs.useQuery({ year }, readOptions);
+  const weekly = rpc.weeklyScorecard.useQuery(undefined, {
+    ...readOptions,
+    enabled: weeklyOpen,
+  });
   const people = rpc.portalPeople.useQuery({ year, month }, readOptions);
   const membership = rpc.portalSummary.useQuery(
     { year, month, section: "membership" },
@@ -331,9 +360,12 @@ function PeriodPortal({
   const saveTargets = rpc.saveTargets.useMutation();
   const saveManual = rpc.saveHistoricalBaseline.useMutation();
   const saveAction = rpc.saveAction.useMutation();
+  const saveCosts = rpc.saveCosts.useMutation();
   const queries = [
     finance,
     people,
+    costs,
+    weekly,
     membership,
     recruitment,
     academy,
@@ -366,6 +398,13 @@ function PeriodPortal({
   const plan = validPlan(fresh(targets), year);
   const checkedActions = hqActionBoardSchema.safeParse(fresh(actions));
   const board = checkedActions.success ? checkedActions.data : undefined;
+  const parsedCosts = hqCostPlanSchema.safeParse(fresh(costs));
+  const costPlan =
+    parsedCosts.success && parsedCosts.data.year === year
+      ? parsedCosts.data
+      : undefined;
+  const parsedWeekly = hqWeeklyScorecardSchema.safeParse(fresh(weekly));
+  const weeklyData = parsedWeekly.success ? parsedWeekly.data : undefined;
   const staff = fresh(owners)?.filter(
     owner =>
       owner &&
@@ -494,6 +533,47 @@ function PeriodPortal({
     );
     return result.data!;
   }
+  async function saveCostDraft(input: HqCostClientSave) {
+    const clean = hqCostClientSaveSchema.parse(input);
+    if (
+      clean.year !== year ||
+      clean.month !== month ||
+      !costPlan ||
+      clean.expectedRevision !== costPlan.revision
+    )
+      throw { code: "SAVE_UNAVAILABLE" };
+    const result = await guarded(
+      () => saveCosts.mutateAsync(clean),
+      value => {
+        const parsed = hqCostPlanSchema.safeParse(value);
+        return (
+          parsed.success &&
+          parsed.data.year === year &&
+          parsed.data.revision === (clean.expectedRevision ?? 0) + 1 &&
+          JSON.stringify(parsed.data.months[month - 1]) ===
+            JSON.stringify(clean.values) &&
+          parsed.data.months.every(
+            (row, index) =>
+              index === month - 1 ||
+              JSON.stringify(row) === JSON.stringify(costPlan.months[index])
+          )
+        );
+      }
+    );
+    void costs.refetch();
+    setCostEditor(false);
+    return result;
+  }
+  async function reloadCosts() {
+    const result = await guarded(
+      () => costs.refetch(),
+      value => {
+        const parsed = hqCostPlanSchema.safeParse(value.data);
+        return !value.error && parsed.success && parsed.data.year === year;
+      }
+    );
+    return result.data!;
+  }
   if (denied || !isCurrent())
     return (
       <section className="p-6" role="alert">
@@ -519,6 +599,20 @@ function PeriodPortal({
         }}
         manual={year === 2026 ? state(manual, baseline) : {}}
         targets={state(targets, plan)}
+        costs={state(costs, costPlan)}
+        onEditCosts={() => {
+          if (
+            costPlan &&
+            !lock.current &&
+            !saveCosts.isPending &&
+            isCurrent()
+          ) {
+            setCostEditorPlan(costPlan);
+            setCostEditor(true);
+          }
+        }}
+        weekly={state(weekly, weeklyData)}
+        onLoadWeekly={() => setWeeklyOpen(true)}
         onEditIncomeTarget={() => {
           if (plan && !lock.current && !saveTargets.isPending && isCurrent())
             setIncomeTargetEditor(true);
@@ -533,11 +627,13 @@ function PeriodPortal({
             calls,
             workload,
             targets,
+            costs,
             actions,
             owners,
           ].forEach(query => {
             void query.refetch();
           });
+          if (weeklyOpen) void weekly.refetch();
           if (year === 2026) void manual.refetch();
         }}
         actions={{
@@ -667,6 +763,34 @@ function PeriodPortal({
           </div>
         }
       />
+      {costEditor && costEditorPlan && (
+        <Dialog
+          open={costEditor}
+          onOpenChange={open => {
+            if (!saveCosts.isPending) setCostEditor(open);
+          }}
+        >
+          <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Monthly costs & budget</DialogTitle>
+              <DialogDescription>
+                Enter actual costs and a separate full-month budget. Blank
+                amounts stay unknown.
+              </DialogDescription>
+            </DialogHeader>
+            <CostEditor
+              key={`costs:${actorId}:${year}:${month}`}
+              actorId={actorId}
+              month={month}
+              plan={costPlan ?? costEditorPlan}
+              saving={saveCosts.isPending}
+              onSave={saveCostDraft}
+              onReload={reloadCosts}
+              onClose={() => setCostEditor(false)}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
       {plan && incomeTargetEditor && (
         <HqTargetEditorDialog
           key={`income-target:${actorId}:${year}:${month}`}

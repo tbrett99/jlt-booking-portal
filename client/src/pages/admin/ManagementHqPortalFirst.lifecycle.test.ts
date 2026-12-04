@@ -13,6 +13,7 @@ import { createHqPortalFinanceResult } from "@shared/management-hq-portal-financ
 import { emptyHqHistoricalBaseline } from "@shared/management-hq-history";
 import { emptyHqTargetPlan } from "@shared/management-hq-targets";
 import { emptyHqActionBoard } from "@shared/management-hq-actions";
+import { emptyHqCostPlan } from "@shared/management-hq-costs";
 import ManagementHqPortalFirst from "./ManagementHqPortalFirst";
 
 (globalThis as any).React = React;
@@ -96,6 +97,7 @@ function transport() {
     if (path === "managementHq.actions") return emptyHqActionBoard();
     if (path === "managementHq.actionOwners")
       return [{ id: 47, name: "Manager" }];
+    if (path === "managementHq.costs") return emptyHqCostPlan(input.year);
     throw new Error(`Unexpected procedure: ${path}`);
   }
   const link: TRPCLink<AppRouter> =

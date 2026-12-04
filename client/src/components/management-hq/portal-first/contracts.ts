@@ -2,6 +2,9 @@ import type { ReactNode } from "react";
 import type { HqHistoricalBaseline } from "@shared/management-hq-history";
 import type { HqTargetPlan } from "@shared/management-hq-targets";
 import type { HqIncomeComparison } from "@shared/management-hq-income-performance";
+import type { HqCostPlan } from "@shared/management-hq-costs";
+import type { HqMembershipGrowth } from "@shared/management-hq-membership-growth";
+import type { HqWeeklyScorecard } from "@shared/management-hq-weekly";
 import type {
   HqPortalOverviewResult,
   HqPortalSection,
@@ -88,6 +91,7 @@ export interface PortalPeopleView {
   warnings: string[];
   movements?: { joined: number; notices: number; cancellations: number };
   groups?: { persons: number; linkedGroups: number; ungrouped: number };
+  growth?: HqMembershipGrowth;
 }
 export interface PortalAction {
   id: string;
@@ -133,6 +137,10 @@ export interface PortalFirstViewProps {
   dataTools?: ReactNode;
   actions?: PortalActionsProps;
   onEditIncomeTarget?: () => void;
+  costs?: ReadState<HqCostPlan>;
+  onEditCosts?: () => void;
+  weekly?: ReadState<HqWeeklyScorecard>;
+  onLoadWeekly?: () => void;
   now?: Date;
 }
 export const MONTHS = [

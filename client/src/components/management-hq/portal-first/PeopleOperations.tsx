@@ -9,6 +9,7 @@ import type {
   ReadState,
 } from "./contracts";
 import { count, safeHref, validCount } from "./contracts";
+import { MembershipGrowth } from "./MembershipGrowth";
 import {
   control,
   DrillLink,
@@ -106,6 +107,18 @@ export function PeopleOverview({
             Develop people. Remove friction. Follow through.
           </p>
         </div>
+      )}
+      {!compact && (
+        <MembershipGrowth
+          period={period}
+          growth={{ ...people, data: people.data?.growth }}
+          paymentIssues={{
+            ...sections.membership,
+            data: validCount(membership?.accountsWithPaymentFailures)
+              ? membership.accountsWithPaymentFailures
+              : undefined,
+          }}
+        />
       )}
       {!compact &&
         people.data &&

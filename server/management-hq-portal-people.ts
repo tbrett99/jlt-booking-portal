@@ -37,6 +37,7 @@ import type {
   HqPeopleLearningPriority,
 } from "../shared/management-hq-portal-people";
 import { hqReadDeadline } from "./management-hq-read-deadline";
+import { buildHqMembershipGrowth } from "../shared/management-hq-membership-growth";
 
 export const hqPortalPeopleInput = z
   .object({
@@ -847,6 +848,16 @@ export async function readHqPortalPeople(
           asOf
         );
       });
+  // Directory-only analysis: no additional event ranges, providers or queries.
+  // A failure here must not invalidate membership, movements or learning.
+  const { partial: _partial, ...growthPeriod } = period;
+  const growth = persons
+    ? await section(async () => buildHqMembershipGrowth(persons!, growthPeriod))
+    : unavailable(
+        membership.status === "unavailable"
+          ? membership.reason
+          : "SOURCE_UNAVAILABLE"
+      );
   const result: HqPortalPeopleResult = {
     asOf: asOf.toISOString(),
     period,
@@ -854,8 +865,13 @@ export async function readHqPortalPeople(
     movements,
     newMembers,
     learning,
+    growth,
   };
   await guard();
+  // Optional analysis may not push an otherwise valid base response over its
+  // existing byte ceiling. Omission is explicit unknown to older/new adapters.
+  if (Buffer.byteLength(JSON.stringify(result), "utf8") > 65536)
+    delete result.growth;
   if (Buffer.byteLength(JSON.stringify(result), "utf8") > 65536) fail();
   await guard();
   return result;

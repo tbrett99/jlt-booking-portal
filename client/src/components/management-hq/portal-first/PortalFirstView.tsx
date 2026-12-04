@@ -20,6 +20,7 @@ import { control, panel } from "./Primitives";
 import { FinanceOverview } from "./FinanceOverview";
 import { OperationsOverview, PeopleOverview } from "./PeopleOperations";
 import { PortalActions } from "./Actions";
+import { WeeklyScorecard } from "./WeeklyScorecard";
 const tabs = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "people", label: "People & growth", icon: Users },
@@ -29,6 +30,7 @@ const tabs = [
 export function PortalFirstView(props: PortalFirstViewProps) {
   const [tab, setTab] = useState<PortalTab>("overview");
   const [tools, setTools] = useState(false);
+  const [weeklyVisible, setWeeklyVisible] = useState(false);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const current = londonMonth(props.now);
   const selected = validPeriod(props.period)
@@ -270,6 +272,34 @@ export function PortalFirstView(props: PortalFirstViewProps) {
           {tab === "overview" && (
             <>
               <FinanceOverview {...props} />
+              {props.weekly && (
+                <details
+                  className={`${panel} p-5 sm:p-6`}
+                  open={weeklyVisible}
+                  onToggle={event => {
+                    const open = event.currentTarget.open;
+                    setWeeklyVisible(open);
+                    if (open) props.onLoadWeekly?.();
+                  }}
+                >
+                  <summary className="cursor-pointer text-sm font-semibold text-slate-800 focus-visible:ring-2 focus-visible:ring-teal-600">
+                    Weekly management scorecard
+                    <span className="ml-2 text-xs font-normal text-slate-500">
+                      Last completed week · operations & actions
+                    </span>
+                  </summary>
+                  {weeklyVisible && (
+                    <div className="mt-5">
+                      <WeeklyScorecard
+                        state={props.weekly}
+                        actions={props.actions}
+                        onOpenActions={() => selectTab(3)}
+                        now={props.now}
+                      />
+                    </div>
+                  )}
+                </details>
+              )}
               <div className="flex items-center justify-between">
                 <h2 className="text-lg font-semibold tracking-tight">
                   People & growth

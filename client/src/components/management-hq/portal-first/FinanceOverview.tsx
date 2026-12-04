@@ -24,6 +24,7 @@ import {
 import type { PortalFirstViewProps } from "./contracts";
 import { MONTHS, money, numeric } from "./contracts";
 import { IncomeSummary } from "./IncomeSummary";
+import { CostsSummary } from "./Costs";
 import {
   control,
   panel,
@@ -34,7 +35,13 @@ import {
 
 type Props = Pick<
   PortalFirstViewProps,
-  "period" | "finance" | "manual" | "targets" | "onEditIncomeTarget"
+  | "period"
+  | "finance"
+  | "manual"
+  | "targets"
+  | "onEditIncomeTarget"
+  | "costs"
+  | "onEditCosts"
 >;
 const metrics: Record<HqHistoryMetric, string> = {
   grossSales: "Gross sales",
@@ -71,6 +78,8 @@ export function FinanceOverview({
   manual,
   targets,
   onEditIncomeTarget,
+  costs,
+  onEditCosts,
 }: Props) {
   const [basis, setBasis] = useState<"cash" | "commercial">("cash");
   const [table, setTable] = useState(false);
@@ -176,6 +185,14 @@ export function FinanceOverview({
         targets={targets}
         onEditIncomeTarget={onEditIncomeTarget}
       />
+      {costs && (
+        <CostsSummary
+          period={period}
+          finance={finance}
+          costs={costs}
+          onEdit={onEditCosts}
+        />
+      )}
       <div className="grid gap-4 lg:grid-cols-3">
         <Headline
           label="GoCardless recorded payouts"
@@ -668,7 +685,7 @@ export function FinanceOverview({
             Payout records are not bank reconciliation. Remittance batch dates
             are not receipt dates.
           </span>
-          <span>Overheads unavailable — this is not a P&L.</span>
+          <span>Manual costs are separate — this is not a P&L.</span>
           {basis === "cash" && financeData?.recordedHistoryUnverified && (
             <a
               href="/super-admin"

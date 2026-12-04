@@ -1,3 +1,5 @@
+import type { HqMembershipGrowth } from "./management-hq-membership-growth";
+
 /** Portal evidence only: current persons are not paying accounts or historical member stocks. */
 export interface HqPortalPeopleInput {
   year: number;
@@ -111,4 +113,6 @@ export interface HqPortalPeopleResult {
   /** Selected-range date-recorded joins, current identity/tier/status. Latest join first. */
   newMembers: HqPeopleSection<HqPeopleList<HqPeopleNewMember>>;
   learning: HqPeopleSection<HqPeopleLearning>;
+  /** Optional pure directory analysis, never a certified historical stock or retention measure. */
+  growth?: HqPeopleSection<HqMembershipGrowth>;
 }
