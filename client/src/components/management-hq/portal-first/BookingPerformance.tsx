@@ -86,6 +86,8 @@ function fullyCovered(
   );
 }
 function coverageNote(value: HqMoneyCoverage, allowEstimate = false) {
+  if (value.knownSum === null && value.eligibleCount === 0)
+    return "No booking amounts in the saved report";
   const full = fullyCovered(value, allowEstimate);
   return `${full ? "Full financial coverage" : "Known subtotal only · incomplete coverage"} · ${count(value.coveredCount)} covered / ${count(value.eligibleCount)} eligible · ${count(value.missingCount)} missing${value.estimatedCount ? ` · ${count(value.estimatedCount)} estimated` : ""}${value.eligibleCount === 0 ? " · no eligible bookings" : ""}`;
 }
@@ -168,6 +170,72 @@ function timeLabel(value: string) {
     hour12: false,
   }).format(new Date(value));
 }
+function observationTimeLabel(value: string) {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/London",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    fractionalSecondDigits: 3,
+    hour12: false,
+  }).format(new Date(value));
+}
+function sourcePredatesMonth(
+  source: HqCommercialSource,
+  year: number,
+  month: number
+) {
+  const observed = londonMonth(new Date(source.observedTo));
+  return (
+    observed.year < year || (observed.year === year && observed.month < month)
+  );
+}
+function emptyMonthUnavailable(
+  row: HqCommercialPeriod,
+  source: HqCommercialSource,
+  year: number
+) {
+  return (
+    row.totals.bookingCount === 0 &&
+    [
+      row.totals.grossSales,
+      row.totals.grossProfit,
+      row.totals.baselineJltRetainedCommission,
+      row.totals.completeJltRetainedCommission,
+      row.totals.settledJltIncome,
+    ].every(value => value?.knownSum === null) &&
+    (source.stale ||
+      source.updateState !== "idle" ||
+      sourcePredatesMonth(source, year, row.month))
+  );
+}
+function futureMonth(
+  row: HqCommercialPeriod,
+  period: PortalPeriod,
+  now?: Date
+) {
+  const current = londonMonth(now);
+  return (
+    row.calendar === "future" ||
+    period.year > current.year ||
+    (period.year === current.year && period.month > current.month)
+  );
+}
+function averageReason(reason: string | null, bookingCount: number) {
+  if (reason === "NO_ACTIVE_BOOKINGS")
+    return "No active bookings · ABV is undefined, not zero";
+  if (reason === "GROSS_SALES_COVERAGE_INCOMPLETE")
+    return "Some booking sales amounts are missing · average booking value is unavailable";
+  return (
+    reason ||
+    (bookingCount === 0
+      ? "No active bookings · ABV is undefined, not zero"
+      : "Incomplete sales population · ABV unavailable")
+  );
+}
 function SourceWarnings({ source }: { source: HqCommercialSource }) {
   if (!source.stale && source.updateState === "idle") return null;
   return (
@@ -210,6 +278,10 @@ export function BookingPerformance(props: Props) {
     supported && valid
       ? validView(usable(props.commercial), period)
       : undefined;
+  const emptyUnavailable =
+    data &&
+    !futureMonth(data.selected, period, props.now) &&
+    emptyMonthUnavailable(data.selected, data.source, data.year);
   return (
     <section
       aria-label="Orbit booking performance"
@@ -222,8 +294,8 @@ export function BookingPerformance(props: Props) {
         <SourceBadge>Commercial records · not cash or income</SourceBadge>
       </PanelHeader>
       <p className="mt-2 text-xs font-medium text-slate-600">
-        Manual 2026 figures remain separate and unchanged. Targets are plans,
-        not actuals.
+        Manual 2026 figures remain separate and unchanged.
+        {!emptyUnavailable && " Targets are plans, not actuals."}
       </p>
       {!valid ? (
         <p role="alert" className="mt-4 text-sm text-amber-900">
@@ -286,19 +358,20 @@ function BookingContent({
 }: Props & { data: Available }) {
   const [sourceDetails, setSourceDetails] = useState(false);
   const [table, setTable] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const requested = useRef(false);
   const sourceId = useId();
   const tableId = useId();
+  const historyId = useId();
   const breakdownId = useId();
   const selected = data.selected;
   const current = londonMonth(now);
   const isCurrent =
     current.year === period.year && current.month === period.month;
-  const isFuture =
-    selected.calendar === "future" ||
-    period.year > current.year ||
-    (period.year === current.year && period.month > current.month);
+  const isFuture = futureMonth(selected, period, now);
+  const emptyUnavailable =
+    !isFuture && emptyMonthUnavailable(selected, data.source, data.year);
   const open = isCurrent || selected.calendar === "open";
   const ready =
     !data.source.stale && data.source.updateState === "idle" && !isFuture;
@@ -345,190 +418,240 @@ function BookingContent({
       value: isFuture ? "Unavailable" : money(abv),
       note:
         abv === null
-          ? selected.averageReason ||
-            (totals.bookingCount === 0
-              ? "No active bookings · ABV is undefined, not zero"
-              : "Incomplete sales population · ABV unavailable")
+          ? averageReason(selected.averageReason, totals.bookingCount)
           : "Recorded gross sales ÷ active bookings · complete sales coverage",
       actual: abv,
     },
   ];
   return (
     <div className="mt-5 space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-        <p>
-          <strong className="text-slate-800">
-            {MONTHS[period.month - 1]} {period.year}
-          </strong>{" "}
-          · Saved reporting-date cohort
-        </p>
-        <SourceBadge>
-          {isFuture
-            ? "Future calendar month"
-            : open
-              ? "Open month · partial calendar period"
-              : "Closed calendar month"}
-        </SourceBadge>
-      </div>
-      <p className="text-[11px] leading-relaxed text-slate-500">
-        Whole-month saved reporting-date selection, not certified month-to-date.
-        Calendar closure does not certify complete imported history.
-      </p>
-      <SourceWarnings source={data.source} />
-      {isFuture && (
-        <p role="status" className="text-xs text-amber-900">
-          Future month · performance and target outcomes are not assessed.
-        </p>
-      )}
-      <div className="grid gap-3 md:grid-cols-3">
-        {rows.map(row => (
-          <article
-            key={row.metric}
-            aria-label={row.label}
-            className="min-w-0 rounded-xl border border-slate-200 bg-white p-4"
-          >
-            <dl>
-              <dt className="text-xs font-medium text-slate-500">
-                {row.label}
-              </dt>
-              <dd className="mt-3 break-words text-[clamp(1.5rem,2.4vw,2rem)] font-semibold tracking-tight tabular-nums text-slate-900">
-                {row.value}
-              </dd>
-            </dl>
-            <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
-              {row.note}
+      {emptyUnavailable ? (
+        <div
+          role="status"
+          aria-label="Saved month figures unavailable"
+          className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"
+        >
+          <h3 className="font-semibold">
+            {MONTHS[period.month - 1]} figures are not available yet
+          </h3>
+          <p>
+            This section shows booking sales and booking numbers, not JLT
+            income.
+          </p>
+          <p>
+            The saved Orbit report has no active bookings for this month and is
+            not current. This is not evidence of zero sales or zero bookings.
+            Current {MONTHS[period.month - 1]} performance is unknown.
+          </p>
+          <p>
+            Last source observation:{" "}
+            <time dateTime={data.source.observedTo}>
+              {observationTimeLabel(data.source.observedTo)} (London)
+            </time>
+            .
+          </p>
+          {sourcePredatesMonth(data.source, data.year, period.month) && (
+            <p>
+              This observation predates {MONTHS[period.month - 1]} {period.year}
+              .
             </p>
-            <TargetLine
-              metric={row.metric}
-              plan={plan}
-              month={period.month}
-              actual={ready ? row.actual : null}
-              open={open}
-              unavailable={!ready}
-            />
-          </article>
-        ))}
-      </div>
-      <div className="grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
-        <article
-          aria-label="Source confirmed gross booking profit"
-          className="min-w-0 rounded-xl bg-slate-50 p-3"
-        >
-          <dl>
-            <dt className="text-xs font-medium text-slate-600">
-              Source confirmed gross booking profit
-            </dt>
-            <dd className="mt-1 text-lg font-semibold tabular-nums text-slate-900">
-              {isFuture ? "Unavailable" : money(totals.grossProfit.knownSum)}
-            </dd>
-          </dl>
-          <p className="mt-2 text-[11px] text-slate-500">
-            {coverageNote(totals.grossProfit)}
+          )}
+          <p className="text-xs">
+            {data.source.stale && "The report is marked out of date. "}
+            Update status:{" "}
+            {data.source.updateState === "updating"
+              ? "update in progress"
+              : data.source.updateState === "attention"
+                ? "needs attention"
+                : "no update in progress"}
+            .
           </p>
-          <p className="mt-1 text-[11px] text-slate-500">
-            Booking gross profit · not business profit, income or cash.
-          </p>
-          <TargetLine
-            metric="grossProfit"
-            plan={plan}
-            month={period.month}
-            actual={
-              ready && fullyCovered(totals.grossProfit)
-                ? totals.grossProfit.knownSum
-                : null
-            }
-            open={open}
-            unavailable={!ready}
-          />
-        </article>
-        <article
-          aria-label="Baseline JLT estimate"
-          className="min-w-0 rounded-xl border border-dashed border-slate-300 bg-slate-50/50 p-3"
-        >
-          <dl>
-            <dt className="text-xs font-semibold text-slate-600">
-              Baseline JLT retained commission · ESTIMATE
-            </dt>
-            <dd className="mt-1 text-lg font-semibold tabular-nums text-slate-800">
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <p>
+              <strong className="text-slate-800">
+                {MONTHS[period.month - 1]} {period.year}
+              </strong>{" "}
+              · Saved reporting-date cohort
+            </p>
+            <SourceBadge>
               {isFuture
-                ? "Unavailable"
-                : money(totals.baselineJltRetainedCommission.knownSum)}
-            </dd>
-          </dl>
-          <p className="mt-2 text-[11px] text-slate-500">
-            {coverageNote(totals.baselineJltRetainedCommission, true)}
+                ? "Future calendar month"
+                : open
+                  ? "Open month · partial calendar period"
+                  : "Closed calendar month"}
+            </SourceBadge>
+          </div>
+          <p className="text-[11px] leading-relaxed text-slate-500">
+            Whole-month saved reporting-date selection, not certified
+            month-to-date. Calendar closure does not certify complete imported
+            history.
           </p>
-          <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
-            Source baseline estimate only · not actual JLT income, settled cash
-            or complete-policy commission. No income target is applied to this
-            estimate.
-          </p>
-        </article>
-      </div>
-      <div aria-label="Orbit commercial target read state">
-        <ReadNotice
-          label="Orbit commercial targets"
-          state={{ ...targets, loading: pending(targets), data: plan }}
-        />
-        {open && (
-          <p className="text-xs font-medium text-slate-600">
-            Open-month saved cohort vs full-month target · pace not assessed. No
-            elapsed-time forecast or on-track status.
-          </p>
-        )}
-      </div>
-      <div
-        aria-label="Orbit cohort comparison"
-        className="rounded-xl border border-slate-200 p-4 text-xs text-slate-600"
-      >
-        <h3 className="font-semibold text-slate-800">Saved cohort changes</h3>
-        {open ? (
-          <p className="mt-2">
-            Like-for-like month-to-date comparison is not supplied yet. No prior
-            full-month delta is substituted.
-          </p>
-        ) : comparison ? (
-          <>
-            <p className="mt-2">
-              Vs {MONTHS[comparison.previousMonth! - 1]} · closed saved cohorts,
-              not certified like-for-like imported history.
+          <SourceWarnings source={data.source} />
+          {isFuture && (
+            <p role="status" className="text-xs text-amber-900">
+              Future month · performance and target outcomes are not assessed.
             </p>
-            <dl className="mt-3 grid gap-3 sm:grid-cols-3">
-              {exactAmount(comparison.grossSalesDelta) && (
-                <Change
-                  label="Gross sales change"
-                  value={money(comparison.grossSalesDelta)}
+          )}
+          <div className="grid gap-3 md:grid-cols-3">
+            {rows.map(row => (
+              <article
+                key={row.metric}
+                aria-label={row.label}
+                className="min-w-0 rounded-xl border border-slate-200 bg-white p-4"
+              >
+                <dl>
+                  <dt className="text-xs font-medium text-slate-500">
+                    {row.label}
+                  </dt>
+                  <dd className="mt-3 break-words text-[clamp(1.5rem,2.4vw,2rem)] font-semibold tracking-tight tabular-nums text-slate-900">
+                    {row.value}
+                  </dd>
+                </dl>
+                <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+                  {row.note}
+                </p>
+                <TargetLine
+                  metric={row.metric}
+                  plan={plan}
+                  month={period.month}
+                  actual={ready ? row.actual : null}
+                  open={open}
+                  unavailable={!ready}
                 />
-              )}
-              {typeof comparison.bookingCountDelta === "number" &&
-                Number.isSafeInteger(comparison.bookingCountDelta) && (
-                  <Change
-                    label="Active bookings change"
-                    value={comparison.bookingCountDelta.toLocaleString("en-GB")}
-                  />
-                )}
-              {exactAmount(comparison.averageBookingValueDelta) && (
-                <Change
-                  label="ABV change"
-                  value={money(comparison.averageBookingValueDelta)}
-                />
-              )}
-            </dl>
-            {comparison.grossSalesDelta === null &&
-              comparison.bookingCountDelta === null &&
-              comparison.averageBookingValueDelta === null && (
-                <p className="mt-2">No supplied changes are available.</p>
-              )}
-          </>
-        ) : (
-          <p className="mt-2">
-            {!ready
-              ? "Source not ready · cohort changes not assessed."
-              : data.comparison?.reason ||
-                "Closed-cohort comparison is unavailable."}
-          </p>
-        )}
-      </div>
+              </article>
+            ))}
+          </div>
+          <div className="grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+            <article
+              aria-label="Source confirmed gross booking profit"
+              className="min-w-0 rounded-xl bg-slate-50 p-3"
+            >
+              <dl>
+                <dt className="text-xs font-medium text-slate-600">
+                  Source confirmed gross booking profit
+                </dt>
+                <dd className="mt-1 text-lg font-semibold tabular-nums text-slate-900">
+                  {isFuture
+                    ? "Unavailable"
+                    : money(totals.grossProfit.knownSum)}
+                </dd>
+              </dl>
+              <p className="mt-2 text-[11px] text-slate-500">
+                {coverageNote(totals.grossProfit)}
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Booking gross profit · not business profit, income or cash.
+              </p>
+              <TargetLine
+                metric="grossProfit"
+                plan={plan}
+                month={period.month}
+                actual={
+                  ready && fullyCovered(totals.grossProfit)
+                    ? totals.grossProfit.knownSum
+                    : null
+                }
+                open={open}
+                unavailable={!ready}
+              />
+            </article>
+            <article
+              aria-label="Baseline JLT estimate"
+              className="min-w-0 rounded-xl border border-dashed border-slate-300 bg-slate-50/50 p-3"
+            >
+              <dl>
+                <dt className="text-xs font-semibold text-slate-600">
+                  Baseline JLT retained commission · ESTIMATE
+                </dt>
+                <dd className="mt-1 text-lg font-semibold tabular-nums text-slate-800">
+                  {isFuture
+                    ? "Unavailable"
+                    : money(totals.baselineJltRetainedCommission.knownSum)}
+                </dd>
+              </dl>
+              <p className="mt-2 text-[11px] text-slate-500">
+                {coverageNote(totals.baselineJltRetainedCommission, true)}
+              </p>
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
+                Source baseline estimate only · not actual JLT income, settled
+                cash or complete-policy commission. No income target is applied
+                to this estimate.
+              </p>
+            </article>
+          </div>
+          <div aria-label="Orbit commercial target read state">
+            <ReadNotice
+              label="Orbit commercial targets"
+              state={{ ...targets, loading: pending(targets), data: plan }}
+            />
+            {open && (
+              <p className="text-xs font-medium text-slate-600">
+                Open-month saved cohort vs full-month target · pace not
+                assessed. No elapsed-time forecast or on-track status.
+              </p>
+            )}
+          </div>
+          <div
+            aria-label="Orbit cohort comparison"
+            className="rounded-xl border border-slate-200 p-4 text-xs text-slate-600"
+          >
+            <h3 className="font-semibold text-slate-800">
+              Saved cohort changes
+            </h3>
+            {open ? (
+              <p className="mt-2">
+                Like-for-like month-to-date comparison is not supplied yet. No
+                prior full-month delta is substituted.
+              </p>
+            ) : comparison ? (
+              <>
+                <p className="mt-2">
+                  Vs {MONTHS[comparison.previousMonth! - 1]} · closed saved
+                  cohorts, not certified like-for-like imported history.
+                </p>
+                <dl className="mt-3 grid gap-3 sm:grid-cols-3">
+                  {exactAmount(comparison.grossSalesDelta) && (
+                    <Change
+                      label="Gross sales change"
+                      value={money(comparison.grossSalesDelta)}
+                    />
+                  )}
+                  {typeof comparison.bookingCountDelta === "number" &&
+                    Number.isSafeInteger(comparison.bookingCountDelta) && (
+                      <Change
+                        label="Active bookings change"
+                        value={comparison.bookingCountDelta.toLocaleString(
+                          "en-GB"
+                        )}
+                      />
+                    )}
+                  {exactAmount(comparison.averageBookingValueDelta) && (
+                    <Change
+                      label="ABV change"
+                      value={money(comparison.averageBookingValueDelta)}
+                    />
+                  )}
+                </dl>
+                {comparison.grossSalesDelta === null &&
+                  comparison.bookingCountDelta === null &&
+                  comparison.averageBookingValueDelta === null && (
+                    <p className="mt-2">No supplied changes are available.</p>
+                  )}
+              </>
+            ) : (
+              <p className="mt-2">
+                {!ready
+                  ? "Source not ready · cohort changes not assessed."
+                  : data.comparison?.reason ||
+                    "Closed-cohort comparison is unavailable."}
+              </p>
+            )}
+          </div>
+        </>
+      )}
       <div>
         <button
           type="button"
@@ -575,61 +698,78 @@ function BookingContent({
         aria-label="12 month Orbit gross sales"
         className="min-w-0 border-t border-slate-100 pt-4"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-sm font-semibold text-slate-800">
-            {period.year} · active gross sales
-          </h3>
+        {emptyUnavailable && (
           <button
             type="button"
             className={`${control} !py-1.5 !text-xs`}
-            aria-pressed={table}
-            aria-controls={tableId}
-            onClick={() => setTable(!table)}
+            aria-expanded={historyOpen}
+            aria-controls={historyId}
+            onClick={() => setHistoryOpen(!historyOpen)}
           >
-            {table ? "Show sales chart" : "View exact sales table"}
+            View saved sales history
           </button>
-        </div>
-        <div id={tableId}>
-          {table ? (
-            <SalesTable data={data} selectedMonth={period.month} />
-          ) : (
-            <SalesChart data={data} />
-          )}
-        </div>
-      </section>
-      <section
-        aria-label="Orbit owner and supplier details"
-        className="min-w-0 border-t border-slate-100 pt-4"
-      >
-        <button
-          type="button"
-          className={control}
-          aria-expanded={expanded}
-          aria-controls={breakdownId}
-          onClick={() => {
-            if (!expanded && !requested.current) {
-              requested.current = true;
-              onLoadBreakdown?.();
-            }
-            setExpanded(!expanded);
-          }}
-        >
-          Owner and supplier details
-        </button>
-        <p className="mt-2 text-[11px] text-slate-500">
-          Loads saved detail only when opened. No chart or headline starts a
-          source query.
-        </p>
-        {expanded && (
-          <div id={breakdownId} className="mt-4">
-            <Breakdown
-              state={breakdown ?? {}}
-              period={period}
-              source={data.source}
-            />
+        )}
+        {(!emptyUnavailable || historyOpen) && (
+          <div id={historyId}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold text-slate-800">
+                {period.year} · active gross sales
+              </h3>
+              <button
+                type="button"
+                className={`${control} !py-1.5 !text-xs`}
+                aria-pressed={table}
+                aria-controls={tableId}
+                onClick={() => setTable(!table)}
+              >
+                {table ? "Show sales chart" : "View exact sales table"}
+              </button>
+            </div>
+            <div id={tableId}>
+              {table ? (
+                <SalesTable data={data} selectedMonth={period.month} />
+              ) : (
+                <SalesChart data={data} />
+              )}
+            </div>
           </div>
         )}
       </section>
+      {!emptyUnavailable && (
+        <section
+          aria-label="Orbit owner and supplier details"
+          className="min-w-0 border-t border-slate-100 pt-4"
+        >
+          <button
+            type="button"
+            className={control}
+            aria-expanded={expanded}
+            aria-controls={breakdownId}
+            onClick={() => {
+              if (!expanded && !requested.current) {
+                requested.current = true;
+                onLoadBreakdown?.();
+              }
+              setExpanded(!expanded);
+            }}
+          >
+            Owner and supplier details
+          </button>
+          <p className="mt-2 text-[11px] text-slate-500">
+            Loads saved detail only when opened. No chart or headline starts a
+            source query.
+          </p>
+          {expanded && (
+            <div id={breakdownId} className="mt-4">
+              <Breakdown
+                state={breakdown ?? {}}
+                period={period}
+                source={data.source}
+              />
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }
@@ -837,6 +977,8 @@ function SalesTable({
         <tbody>
           {Array.from({ length: 12 }, (_, index) => {
             const row = data.monthly.find(value => value.month === index + 1);
+            const emptyUnavailable =
+              row && emptyMonthUnavailable(row, data.source, data.year);
             return (
               <tr
                 key={index}
@@ -849,12 +991,18 @@ function SalesTable({
                   {money(row?.totals.grossSales.knownSum)}
                 </td>
                 <td className="p-3 tabular-nums">
-                  {count(row?.totals.bookingCount)}
+                  {emptyUnavailable
+                    ? "Unavailable"
+                    : count(row?.totals.bookingCount)}
                 </td>
                 <td className="p-3 text-slate-500">
                   {row ? coverageNote(row.totals.grossSales) : "Unavailable"}
                 </td>
-                <td className="p-3 text-slate-500">{salesStatus(row)}</td>
+                <td className="p-3 text-slate-500">
+                  {emptyUnavailable
+                    ? `Unavailable · saved report is not current${sourcePredatesMonth(data.source, data.year, row.month) ? "; observation predates this month" : ""}${data.source.stale ? "; report marked out of date" : ""}${data.source.updateState === "updating" ? "; update in progress" : data.source.updateState === "attention" ? "; update needs attention" : ""}`
+                    : salesStatus(row)}
+                </td>
               </tr>
             );
           })}

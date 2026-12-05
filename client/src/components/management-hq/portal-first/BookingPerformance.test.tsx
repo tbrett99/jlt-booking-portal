@@ -147,6 +147,33 @@ function fixture(monthNumber = 12): Available {
           },
   };
 }
+function emptyFixture(
+  monthNumber = 12,
+  sourcePatch: Partial<HqCommercialSource> = {
+    stale: true,
+    updateState: "attention",
+  }
+): Available {
+  const data = fixture(monthNumber);
+  data.source = source(sourcePatch);
+  data.selected.totals.bookingCount = 0;
+  for (const key of [
+    "grossSales",
+    "grossProfit",
+    "baselineJltRetainedCommission",
+    "completeJltRetainedCommission",
+    "settledJltIncome",
+  ] as const)
+    data.selected.totals[key] = coverage(null, {
+      eligibleCount: 0,
+      missingCount: 0,
+    });
+  data.selected.averageBookingValue = null;
+  data.selected.averageReason = "NO_ACTIVE_BOOKINGS";
+  data.selected.completeSalesPopulation = false;
+  data.monthly[monthNumber - 1] = structuredClone(data.selected);
+  return data;
+}
 function plan(monthNumber = 12) {
   const data = emptyHqTargetPlan(2026);
   data.revision = 4;
@@ -460,7 +487,7 @@ describe("BookingPerformance saved Orbit DTO presentation (SYNTHETIC offline)", 
       "ABV is undefined, not zero"
     );
     expect(v.scope("Active gross sales").textContent).toContain(
-      "no eligible bookings"
+      "No booking amounts in the saved report"
     );
   });
 
@@ -824,5 +851,381 @@ describe("BookingPerformance saved Orbit DTO presentation (SYNTHETIC offline)", 
     expect(v.scope("Active gross sales").textContent).not.toContain(
       "% of target"
     );
+  });
+
+  it("replaces the December stale attention empty state with one compact notice and no zero or action claims", () => {
+    const retry = vi.fn();
+    const load = vi.fn();
+    const v = mount({
+      commercial: { data: emptyFixture(), onRetry: retry },
+      targets: { error: true, onRetry: retry },
+      onLoadBreakdown: load,
+    });
+    const notice = v.scope("Saved month figures unavailable");
+    expect(notice.querySelector("h3")?.textContent).toBe(
+      "December figures are not available yet"
+    );
+    expect(notice.textContent).toContain(
+      "saved Orbit report has no active bookings for this month and is not current"
+    );
+    expect(notice.textContent).toContain(
+      "not evidence of zero sales or zero bookings"
+    );
+    expect(notice.textContent).toContain(
+      "This section shows booking sales and booking numbers, not JLT income."
+    );
+    expect(notice.textContent).toContain(
+      "Current December performance is unknown."
+    );
+    expect(notice.textContent).toContain("The report is marked out of date");
+    expect(notice.textContent).toContain("Update status: needs attention");
+    expect(v.host.querySelectorAll("article")).toHaveLength(0);
+    expect(v.host.querySelector("dd")).toBeNull();
+    expect(
+      v.host.querySelector('[aria-label="Orbit cohort comparison"]')
+    ).toBeNull();
+    expect(v.host.textContent).not.toMatch(
+      /target|cohort changes|NO_ACTIVE_BOOKINGS|£0\.00|0 bookings/i
+    );
+    expect(
+      Array.from(v.host.querySelectorAll("button"), node => node.textContent)
+    ).toEqual(["Source and cohort details", "View saved sales history"]);
+    expect(retry).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it("uses neutral update wording for empty updating and attention reports without inventing a backend cause", () => {
+    const v = mount({
+      commercial: { data: emptyFixture(12, { updateState: "updating" }) },
+    });
+    expect(v.scope("Saved month figures unavailable").textContent).toContain(
+      "Update status: update in progress"
+    );
+    expect(v.host.textContent).not.toContain("marked out of date");
+    v.render({
+      commercial: { data: emptyFixture(12, { updateState: "attention" }) },
+    });
+    expect(v.scope("Saved month figures unavailable").textContent).toContain(
+      "Update status: needs attention"
+    );
+    expect(v.host.textContent).not.toMatch(
+      /failed|broken|database|credentials|retry|repair|bootstrap/i
+    );
+  });
+
+  it("withholds historical empty figures when an idle nonstale source observation predates the selected month", () => {
+    const data = emptyFixture(11, {
+      observedFrom: "2025-10-31T23:59:00.000Z",
+      observedTo: "2025-10-31T23:59:59.000Z",
+      stale: false,
+      updateState: "idle",
+    });
+    const v = closed({ commercial: { data } });
+    const notice = v.scope("Saved month figures unavailable");
+    expect(notice.textContent).toContain(
+      "November figures are not available yet"
+    );
+    expect(notice.textContent).toContain(
+      "This observation predates November 2026"
+    );
+    expect(notice.textContent).toContain(
+      "Update status: no update in progress"
+    );
+    expect(notice.textContent).not.toContain("marked out of date");
+    expect(v.host.querySelector("article")).toBeNull();
+  });
+
+  it("visibly reports the exact last observation in London time rather than the later publication time", () => {
+    const data = emptyFixture(7, {
+      observedFrom: "2026-06-30T23:14:00.000Z",
+      observedTo: "2026-06-30T23:15:42.123Z",
+      publishedAt: "2026-12-05T09:00:10.000Z",
+      stale: true,
+      updateState: "idle",
+    });
+    const v = mount({
+      period: { year: 2026, month: 7, mode: "custom" },
+      commercial: { data },
+    });
+    const notice = v.scope("Saved month figures unavailable");
+    const time = notice.querySelector("time")!;
+    expect(time.getAttribute("datetime")).toBe(data.source.observedTo);
+    expect(time.textContent).toBe("1 Jul 2026, 00:15:42.123 (London)");
+    expect(notice.textContent).toContain("Last source observation:");
+    expect(notice.textContent).not.toContain("predates July");
+    expect(v.host.textContent).not.toContain("5 Dec 2026");
+    expect(v.host.textContent).not.toContain("As of publication");
+  });
+
+  it("compares observation months in London including the summer UTC month boundary", () => {
+    const make = (observedTo: string) =>
+      emptyFixture(7, {
+        observedFrom: "2026-06-30T22:58:00.000Z",
+        observedTo,
+        stale: false,
+        updateState: "idle",
+      });
+    const v = mount({
+      period: { year: 2026, month: 7, mode: "custom" },
+      commercial: { data: make("2026-06-30T23:00:00.000Z") },
+    });
+    expect(stat(v.scope("Active bookings"))).toBe("0");
+    expect(
+      v.host.querySelector('[aria-label="Saved month figures unavailable"]')
+    ).toBeNull();
+    v.render({ commercial: { data: make("2026-06-30T22:59:59.999Z") } });
+    expect(v.scope("Saved month figures unavailable").textContent).toContain(
+      "This observation predates July 2026"
+    );
+  });
+
+  it("preserves nonempty stale partial subtotals and source coverage instead of collapsing them", () => {
+    const data = emptyFixture();
+    data.selected.totals.bookingCount = 4;
+    data.selected.totals.grossSales = coverage("6000.00", {
+      coveredCount: 2,
+      actualRecordedCount: 2,
+      missingCount: 2,
+    });
+    const v = mount({ commercial: { data } });
+    expect(stat(v.scope("Active gross sales"))).toBe("£6,000.00");
+    expect(stat(v.scope("Active bookings"))).toBe("4");
+    expect(v.scope("Active gross sales").textContent).toContain(
+      "2 covered / 4 eligible · 2 missing"
+    );
+    expect(v.host.textContent).toContain("Saved Orbit source is stale");
+    expect(v.scope("Active gross sales").textContent).toContain(
+      "Source not ready · target gap not assessed"
+    );
+    expect(
+      v.host.querySelector('[aria-label="Saved month figures unavailable"]')
+    ).toBeNull();
+    data.selected.totals.grossSales = coverage(null);
+    v.render({ commercial: { data } });
+    expect(stat(v.scope("Active bookings"))).toBe("4");
+    expect(stat(v.scope("Active gross sales"))).toBe("Unavailable");
+  });
+
+  it("keeps a current fresh idle empty report on the existing zero-count path with missing amounts not zero", () => {
+    const v = mount({ commercial: { data: emptyFixture(12, {}) } });
+    expect(stat(v.scope("Active bookings"))).toBe("0");
+    expect(stat(v.scope("Active gross sales"))).toBe("Unavailable");
+    expect(stat(v.scope("Average booking value (ABV)"))).toBe("Unavailable");
+    expect(v.scope("Active gross sales").textContent).toContain(
+      "No booking amounts in the saved report"
+    );
+    expect(v.scope("Average booking value (ABV)").textContent).toContain(
+      "No active bookings · ABV is undefined, not zero"
+    );
+    expect(v.host.textContent).not.toContain("NO_ACTIVE_BOOKINGS");
+    expect(v.host.querySelectorAll("article")).toHaveLength(5);
+    expect(
+      v.host.querySelector('[data-testid="orbit-sales-chart"]')
+    ).toBeTruthy();
+  });
+
+  it("retains genuine recorded zero amounts even when the remaining stale empty totals are unknown", () => {
+    const v = mount();
+    for (const [key, label] of [
+      ["grossSales", "Active gross sales"],
+      ["grossProfit", "Source confirmed gross booking profit"],
+      ["baselineJltRetainedCommission", "Baseline JLT estimate"],
+    ] as const) {
+      const data = emptyFixture();
+      data.selected.totals[key] = coverage("0.00", {
+        coveredCount: 0,
+        eligibleCount: 0,
+        actualRecordedCount: 0,
+      });
+      v.render({ commercial: { data } });
+      expect(stat(v.scope(label))).toBe("£0.00");
+      expect(
+        v.host.querySelector('[aria-label="Saved month figures unavailable"]')
+      ).toBeNull();
+    }
+  });
+
+  it("does not collapse unusual zero-count rows with any known complete commission or settled income amount", () => {
+    const v = mount();
+    for (const key of [
+      "completeJltRetainedCommission",
+      "settledJltIncome",
+    ] as const) {
+      for (const knownSum of ["0.00", "42.01"]) {
+        const data = emptyFixture();
+        data.selected.totals[key] = coverage(knownSum);
+        v.render({ commercial: { data } });
+        expect(
+          v.host.querySelector('[aria-label="Saved month figures unavailable"]')
+        ).toBeNull();
+        expect(v.host.querySelectorAll("article")).toHaveLength(5);
+        expect(stat(v.scope("Active bookings"))).toBe("0");
+        expect(v.host.textContent).not.toContain("£42.01");
+      }
+    }
+  });
+
+  it("retains saved prior sales chart and exact table only behind the empty-state history disclosure without automatic detail reads", () => {
+    vi.useFakeTimers();
+    const load = vi.fn();
+    const data = emptyFixture();
+    data.monthly[10].totals.grossSales = coverage("1234.56");
+    const before = structuredClone(data);
+    const v = mount({
+      commercial: { data },
+      onLoadBreakdown: load,
+      breakdown: { loading: true },
+    });
+    const toggle = button(v.host, "View saved sales history");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(
+      v.host.querySelector('[data-testid="orbit-sales-chart"]')
+    ).toBeNull();
+    expect(v.host.querySelector("table")).toBeNull();
+    act(() => vi.advanceTimersByTime(20000));
+    click(v.host, "View saved sales history");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      document.getElementById(toggle.getAttribute("aria-controls")!)
+    ).toBeTruthy();
+    const chart = v.host.querySelector('[data-testid="orbit-sales-chart"]')!;
+    expect(chart.children).toHaveLength(12);
+    expect(
+      chart.querySelector('[data-month="11"]')?.getAttribute("data-value")
+    ).toBe("1234.56");
+    expect(
+      chart.querySelector('[data-month="12"]')?.getAttribute("data-value")
+    ).toBe("missing");
+    click(v.host, "View exact sales table");
+    const rows = v.host.querySelectorAll("tbody tr");
+    expect(rows[10].textContent).toContain("November£1,234.56");
+    expect(rows[11].querySelectorAll("td")[1].textContent).toBe("Unavailable");
+    click(v.host, "View saved sales history");
+    expect(v.host.querySelector("table")).toBeNull();
+    expect(load).not.toHaveBeenCalled();
+    expect(v.host.textContent).not.toContain("taking too long");
+    expect(data).toEqual(before);
+  });
+
+  it("withholds empty annual table booking zeros for stale updating attention and pre-month observations but retains ready zeros", () => {
+    const v = mount();
+    click(v.host, "View exact sales table");
+    for (const [patch, status] of [
+      [{ stale: true }, "report marked out of date"],
+      [{ updateState: "updating" }, "update in progress"],
+      [{ updateState: "attention" }, "update needs attention"],
+      [
+        {
+          observedFrom: "2026-10-31T23:58:00.000Z",
+          observedTo: "2026-10-31T23:59:00.000Z",
+        },
+        "observation predates this month",
+      ],
+      [{}, null],
+    ] as Array<[Partial<HqCommercialSource>, string | null]>) {
+      const data = fixture();
+      data.source = source(patch);
+      data.monthly[10] = emptyFixture(11).selected;
+      const before = structuredClone(data);
+      v.render({ commercial: { data } });
+      const row = v.host.querySelectorAll("tbody tr")[10];
+      const cells = row.querySelectorAll("td");
+      expect(cells[0].textContent).toBe("Unavailable");
+      expect(cells[1].textContent).toBe(status ? "Unavailable" : "0");
+      expect(cells[2].textContent).toBe(
+        "No booking amounts in the saved report"
+      );
+      if (status) expect(cells[3].textContent).toContain(status);
+      expect(
+        v.host.querySelectorAll("tbody tr")[0].querySelectorAll("td")[1]
+          .textContent
+      ).toBe("4");
+      expect(data).toEqual(before);
+    }
+  });
+
+  it("toggles source and history details locally and resets both disclosures and exact-table mode on a month switch", () => {
+    const load = vi.fn();
+    const v = mount({
+      commercial: { data: emptyFixture() },
+      onLoadBreakdown: load,
+    });
+    const sourceToggle = button(v.host, "Source and cohort details");
+    expect(sourceToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(v.host.textContent).not.toContain("generation 7");
+    click(v.host, "Source and cohort details");
+    expect(sourceToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(v.host.textContent).toContain("Published version 4 · generation 7");
+    click(v.host, "Source and cohort details");
+    expect(v.host.textContent).not.toContain("generation 7");
+    click(v.host, "Source and cohort details");
+    click(v.host, "View saved sales history");
+    click(v.host, "View exact sales table");
+    v.render({
+      period: { year: 2026, month: 11, mode: "previous-month" },
+      commercial: { data: emptyFixture(11) },
+    });
+    expect(v.scope("Saved month figures unavailable").textContent).toContain(
+      "November figures are not available yet"
+    );
+    expect(
+      button(v.host, "Source and cohort details").getAttribute("aria-expanded")
+    ).toBe("false");
+    expect(
+      button(v.host, "View saved sales history").getAttribute("aria-expanded")
+    ).toBe("false");
+    expect(v.host.querySelector("table")).toBeNull();
+    expect(v.host.textContent).not.toContain("generation 7");
+    click(v.host, "View saved sales history");
+    expect(
+      v.host.querySelector('[data-testid="orbit-sales-chart"]')
+    ).toBeTruthy();
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it("leaves future empty month handling unavailable rather than applying the nonfuture notice", () => {
+    const data = emptyFixture();
+    data.selected.calendar = "future";
+    const v = mount({
+      commercial: { data },
+      now: new Date("2026-11-05T09:00:00.000Z"),
+    });
+    expect(
+      v.host.querySelector('[aria-label="Saved month figures unavailable"]')
+    ).toBeNull();
+    expect(stat(v.scope("Active bookings"))).toBe("Unavailable");
+    expect(stat(v.scope("Active gross sales"))).toBe("Unavailable");
+    expect(v.host.textContent).toContain(
+      "Future month · performance and target outcomes are not assessed"
+    );
+    expect(v.host.querySelectorAll("article")).toHaveLength(5);
+    expect(v.host.textContent).not.toContain("View saved sales history");
+  });
+
+  it("translates production average reason codes without hiding unrecognized safe source messages", () => {
+    const data = fixture();
+    data.selected.averageBookingValue = null;
+    data.selected.completeSalesPopulation = false;
+    const v = mount();
+    for (const [reason, message] of [
+      ["NO_ACTIVE_BOOKINGS", "No active bookings · ABV is undefined, not zero"],
+      [
+        "GROSS_SALES_COVERAGE_INCOMPLETE",
+        "Some booking sales amounts are missing · average booking value is unavailable",
+      ],
+      ["SYNTHETIC <b>source note</b>", "SYNTHETIC <b>source note</b>"],
+    ]) {
+      data.selected.averageReason = reason;
+      v.render({ commercial: { data } });
+      expect(v.scope("Average booking value (ABV)").textContent).toContain(
+        message
+      );
+      expect(v.host.textContent).not.toMatch(
+        /NO_ACTIVE_BOOKINGS|GROSS_SALES_COVERAGE_INCOMPLETE/
+      );
+      expect(
+        v.scope("Average booking value (ABV)").querySelector("b")
+      ).toBeNull();
+    }
   });
 });

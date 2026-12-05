@@ -59,12 +59,12 @@ const network = vi.fn(() => {
 
 // Saved wire evidence goes through the existing projection/financial engine.
 // No display-money helper manufactures totals, and no bootstrap/provider is imported.
-async function overview(year: number) {
+async function overview(year: number, beforeDecember = false) {
   const body = structuredClone(examples.beforeAmendment.body);
   const entities: Record<string, any> = {};
   for (const id of [1, 2, 3]) {
     const payload = structuredClone(body.items[0].payload);
-    const month = year === 2026 && id === 1 ? 11 : 12;
+    const month = beforeDecember || (year === 2026 && id === 1) ? 11 : 12;
     const date = `${year}-${month}-02`;
     Object.assign(payload, {
       orbitBookingId: id,
@@ -116,8 +116,10 @@ async function overview(year: number) {
     seqProofs: {},
     metadata: {
       ...body,
-      sourceObservationWindow: { from: "2026-12-04T11:59:59.000Z", to: clock },
-      publishedAt: clock,
+      sourceObservationWindow: beforeDecember
+        ? { from: "2026-11-24T11:59:59.000Z", to: "2026-11-24T12:00:00.000Z" }
+        : { from: "2026-12-04T11:59:59.000Z", to: clock },
+      publishedAt: beforeDecember ? "2026-11-24T12:00:10.000Z" : clock,
       counts: { bookingCount: 3, businessCount: 1 },
     },
   };
@@ -141,7 +143,7 @@ async function overview(year: number) {
     sourceVersion: 1,
     cache: "saved" as const,
     reason: null,
-    updateState: "idle" as const,
+    updateState: beforeDecember ? ("attention" as const) : ("idle" as const),
     provisionalCurrentOwnerParticipationCount: 0,
     provisionalActiveBookingOwnerCount: 0,
   };
@@ -709,6 +711,74 @@ describe("Portal-first commercial real query lifecycle", () => {
     expect(profit(v)).toContain("Orbit · saved stale values");
     expect(commercial(v)?.textContent).toContain("Saved Orbit source is stale");
     expect(t.baseline()).toEqual(before);
+    expect(t.calls.filter(c => c.type === "mutation")).toEqual([]);
+  });
+  it("explains an old empty December source without zero business or replacing manual history", async () => {
+    const t = transport(),
+      before = t.baseline();
+    t.held.add("managementHq.businessOverview");
+    const v = render(t);
+    await until(() => t.pending.length === 1);
+    const old = await overview(2026, true);
+    expect(old.report.monthly[11].totals.bookingCount).toBe(0);
+    expect(old.report.monthly[11].totals.grossSales.knownSum).toBeNull();
+    await act(async () => t.pending[0].resolve(old));
+    await until(
+      () =>
+        commercial(v)?.textContent?.includes(
+          "December figures are not available yet"
+        ) === true
+    );
+    expect(
+      commercial(v)?.querySelector('[aria-label="Active bookings"] dd')
+    ).toBeNull();
+    expect(commercial(v)?.textContent).not.toContain("NO_ACTIVE_BOOKINGS");
+    expect(commercial(v)?.textContent).not.toContain("0 covered / 0 eligible");
+    expect(commercial(v)?.textContent).toContain("24 Nov 2026, 12:00");
+    expect(profit(v)).toContain("£240,863.45");
+    expect(v.host.textContent).toContain("£2,408,634.58");
+    expect(t.baseline()).toEqual(before);
+    expect(t.annual()).toHaveLength(1);
+    expect(t.detail()).toEqual([]);
+    expect(t.calls.filter(c => c.type === "mutation")).toEqual([]);
+    expect(
+      t.calls.some(c =>
+        /managementHq\.(status|report|run|finishInitialImport)/.test(c.path)
+      )
+    ).toBe(false);
+  });
+  it("opens old saved sales history locally without filling December from November or starting another source read", async () => {
+    const t = transport();
+    t.held.add("managementHq.businessOverview");
+    const v = render(t);
+    await until(() => t.pending.length === 1);
+    await act(async () => t.pending[0].resolve(await overview(2026, true)));
+    await until(
+      () =>
+        commercial(v)?.textContent?.includes(
+          "December figures are not available yet"
+        ) === true
+    );
+    const before = structuredClone(t.calls);
+    await click(v, "View saved sales history", commercial(v)!);
+    await click(v, "View exact sales table", commercial(v)!);
+    const rows = [...commercial(v)!.querySelectorAll("tbody tr")];
+    const november = rows.find(
+      row => row.querySelector("th")?.textContent === "November"
+    );
+    const december = rows.find(
+      row => row.querySelector("th")?.textContent === "December"
+    );
+    expect(november?.textContent).toContain("£30,000.00");
+    expect(december?.textContent).toContain("Unavailable");
+    expect(december?.querySelectorAll("td")[1]?.textContent).toBe(
+      "Unavailable"
+    );
+    expect(
+      commercial(v)?.querySelector('[aria-label="Active gross sales"] dd')
+    ).toBeNull();
+    expect(t.calls).toEqual(before);
+    expect(t.detail()).toEqual([]);
     expect(t.calls.filter(c => c.type === "mutation")).toEqual([]);
   });
   it("saves a manual correction only through the original editor and never rewrites or blends the Orbit summary", async () => {
