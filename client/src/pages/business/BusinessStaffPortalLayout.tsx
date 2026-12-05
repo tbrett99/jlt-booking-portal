@@ -124,7 +124,6 @@ function BusinessStaffPortalBody({ children }: { children: ReactNode }) {
               { label: "My Requests", href: "/my-requests", icon: <FileText size={16} /> },
               { label: "Messages", href: "/messages", icon: <Mail size={16} /> },
               ...(permissions.manageBookings ? [
-                { label: "Register Booking", href: "/bookings/new", icon: <BookOpen size={16} /> },
                 { label: "Request Amendment", href: "/request-amendment", icon: <FileText size={16} /> },
                 { label: "Flight Requests", href: "/flight-requests", icon: <Plane size={16} /> },
                 { label: "Cancel Booking", href: "/cancel-booking", icon: <X size={16} /> },

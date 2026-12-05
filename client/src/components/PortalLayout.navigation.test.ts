@@ -36,7 +36,7 @@ vi.mock("@/lib/trpc", () => {
     get: (_target, key: string) => {
       if (key === "useMutation") return () => ({ mutate: state.mutate, mutateAsync: state.mutate, isPending: false });
       if (key === "useQuery") return () => ({
-        data: path === "notes.myUnansweredThreads" ? [] : undefined,
+        data: path === "notes.myUnansweredThreads" ? [] : path === "crm.agentCrm.getMyProfile" ? { orbitEnabled: true } : undefined,
         refetch: vi.fn(),
       });
       return node(path ? `${path}.${key}` : key);
@@ -46,6 +46,8 @@ vi.mock("@/lib/trpc", () => {
 });
 
 import PortalLayout from "./PortalLayout";
+import { BusinessStaffPortalProvider } from "@/pages/business/BusinessStaffPortalLayout";
+import { DEFAULT_BUSINESS_STAFF_PERMISSIONS } from "@shared/business-staff";
 
 const source = readFileSync(resolve(process.cwd(), "client/src/components/PortalLayout.tsx"), "utf8");
 const app = readFileSync(resolve(process.cwd(), "client/src/App.tsx"), "utf8");
@@ -103,15 +105,21 @@ describe("Portal sidebar navigation", () => {
   it("mounts the same personal agreements page once in each authenticated branch, never publicly", () => {
     const route = '<Route path="/my-agreements" component={MyAgreements} />';
     const publicStart = app.indexOf("if (!user) {");
-    const agentStart = app.indexOf('if (user.role === "agent") {');
+    const classificationStart = app.indexOf('if (user.role === "agent") {');
+    const staffStart = app.indexOf("if (businessStaff.data.managed) {");
+    const agentStart = app.indexOf('if (user.role === "agent") {', app.indexOf("// Pure agent"));
     const agentViewStart = app.indexOf("if (isAdminUser && isAgentView) {");
     const adminStart = app.indexOf("// Admin / Super Admin — default admin view");
     expect(publicStart).toBeGreaterThan(-1);
-    expect(agentStart).toBeGreaterThan(publicStart);
+    expect(classificationStart).toBeGreaterThan(publicStart);
+    expect(staffStart).toBeGreaterThan(classificationStart);
+    expect(agentStart).toBeGreaterThan(staffStart);
     expect(agentViewStart).toBeGreaterThan(agentStart);
     expect(adminStart).toBeGreaterThan(agentViewStart);
-    expect(app.match(/<Route\s+path="\/my-agreements"/g)).toHaveLength(3);
-    expect(app.slice(publicStart, agentStart)).not.toContain('path="/my-agreements"');
+    expect(app.match(/<Route\s+path="\/my-agreements"/g)).toHaveLength(4);
+    expect(app.slice(publicStart, classificationStart)).not.toContain('path="/my-agreements"');
+    expect(app.slice(staffStart, agentStart).split(route)).toHaveLength(2);
+    expect(app.slice(staffStart, agentStart)).toContain("<BusinessStaffPortalLayout>");
     for (const branch of [
       app.slice(agentStart, agentViewStart),
       app.slice(agentViewStart, adminStart),
@@ -155,8 +163,13 @@ describe("shared personal agreements footer", () => {
     expect(fetch).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
-  async function render(collapsed: boolean) {
-    await act(async () => root.render(React.createElement(PortalLayout, { children: React.createElement("main", null, "Personal page") })));
+  async function render(collapsed: boolean, businessStaff = false) {
+    const page = React.createElement(PortalLayout, { children: React.createElement("main", null, "Personal page") });
+    const content = businessStaff ? React.createElement(BusinessStaffPortalProvider, {
+      authority: { managed: true, active: true, owner: { name: "Business owner" }, membership: { permissions: DEFAULT_BUSINESS_STAFF_PERMISSIONS } } as any,
+      children: page,
+    }) : page;
+    await act(async () => root.render(content));
     const aside = container.querySelector("aside")!;
     if (aside.classList.contains("w-14") !== collapsed) {
       const toggle = Array.from(aside.querySelectorAll("button")).find(button => button.classList.contains("lg:flex"))!;
@@ -195,6 +208,35 @@ describe("shared personal agreements footer", () => {
       expect(link.getAttribute("aria-current")).toBe("page");
     },
   );
+
+  it.each([
+    { role: "agent", agentView: false },
+    { role: "admin", agentView: true },
+    { role: "super_admin", agentView: true },
+  ].flatMap(value => [true, false].map(collapsed => ({ ...value, collapsed }))))(
+    "hides Portal registration but retains Orbit and booking requests for $role, agent view=$agentView, collapsed=$collapsed",
+    async ({ role, agentView, collapsed }) => {
+      state.role = role;
+      state.isAgentView = agentView;
+      await render(collapsed);
+      expect(container.querySelector('a[href="/bookings/new"]')).toBeNull();
+      expect(container.textContent).not.toContain("Register Booking");
+      expect(container.querySelector('a[href="/my-bookings"]')).toBeTruthy();
+      expect(container.querySelector('a[href="/request-amendment"]')).toBeTruthy();
+      expect(container.querySelector('a[href="/cancel-booking"]')).toBeTruthy();
+      expect(container.querySelector('button[title="Open Orbit"]')).toBeTruthy();
+    },
+  );
+
+  it.each([true, false])("hides registration for booking-capable business staff, collapsed=%s", async collapsed => {
+    await render(collapsed, true);
+    expect(container.querySelector('[data-business-staff-portal]')).toBeTruthy();
+    expect(container.querySelector('a[href="/bookings/new"]')).toBeNull();
+    expect(container.textContent).not.toContain("Register Booking");
+    expect(container.querySelector('a[href="/my-bookings"]')).toBeTruthy();
+    expect(container.querySelector('a[href="/request-amendment"]')).toBeTruthy();
+    expect(container.querySelector('a[href="/cancel-booking"]')).toBeTruthy();
+  });
 
   it.each(["/profile", "/terms", "/my-agreements/record", "/crm/agents/99/contract-evidence"])(
     "does not mark the personal link active at %s", async location => {
