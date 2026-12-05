@@ -4,6 +4,11 @@ import { drizzle } from "drizzle-orm/mysql2";
 import { protectedProcedure, router } from "./_core/trpc";
 import { getDb, getRawDbPool } from "./db";
 import { getHqReport, exportHqReportCsv } from "./management-hq-engine";
+import {
+  hqReadRequestActor,
+  requireFreshHqReadActor,
+  requireHqReadBackgroundActor,
+} from "./management-hq-read-actor";
 import type { HqReportOptions } from "../shared/management-hq-report";
 import {
   createHqImplementedSampleDirectory,
@@ -107,7 +112,7 @@ class HqBoundaryError extends TRPCError {}
 const freshAuthority = (
   db: unknown,
   user: Parameters<typeof requireFreshHqSuperAdmin>[1]
-) => hqReadDeadline(() => requireFreshHqSuperAdmin(db, user));
+) => hqReadDeadline(() => requireFreshHqReadActor(db, user));
 function deny(message: string): never {
   throw new HqBoundaryError({ code: "PRECONDITION_FAILED", message });
 }
@@ -138,11 +143,12 @@ function safeError(error: unknown): never {
       "Management HQ data or access could not be verified. Values are unavailable, not zero. No partial totals have been returned.",
   });
 }
-const procedure = protectedProcedure.use(async ({ ctx, next }) => {
+const procedure = protectedProcedure.use(async ({ ctx, next, type }) => {
   try {
+    const user = hqReadRequestActor(ctx.user, type);
     const db = await getDb();
-    await freshAuthority(db, ctx.user);
-    return next({ ctx: { ...ctx, hqDb: db! } });
+    await freshAuthority(db, user);
+    return next({ ctx: { ...ctx, user, hqDb: db! } });
   } catch (error) {
     safeError(error);
   }
@@ -248,7 +254,7 @@ async function backgroundAction<T>(
   const authorize = async (actorId: number) => {
     await guard();
     try {
-      await poolRuntime.requireHqBackgroundActor(pool, actorId);
+      await requireHqReadBackgroundActor(pool, actorId, user);
     } catch (error) {
       failure ??= error;
     } finally {
@@ -317,13 +323,13 @@ async function overviewDataAction<T>(
   runtime.assertHqBackgroundDatabaseBinding();
   const pool = runtime.getHqBackgroundPool();
   await guard();
-  await runtime.requireHqBackgroundActor(pool, user.id);
+  await requireHqReadBackgroundActor(pool, user.id, user);
   await guard();
   try {
     return await work({ pool, guard, start });
   } finally {
     await guard();
-    await runtime.requireHqBackgroundActor(pool, user.id);
+    await requireHqReadBackgroundActor(pool, user.id, user);
     await guard();
   }
 }
@@ -459,7 +465,7 @@ async function regularUpdatesAction<T>(
       try {
         if (actorId !== user.id) deny("Active Super Admin access required.");
         await guard();
-        await actors.requireHqBackgroundActor(pool, actorId);
+        await requireHqReadBackgroundActor(pool, actorId, user);
         await guard();
       } catch (error) {
         denied ??= { error };

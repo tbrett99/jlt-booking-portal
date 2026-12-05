@@ -4,7 +4,11 @@ import { z } from "zod";
 import { users } from "../drizzle/schema";
 import { protectedProcedure } from "./_core/trpc";
 import { getDb, getRawDbPool } from "./db";
-import { requireFreshHqSuperAdmin, type HqActor } from "./management-hq-store";
+import type { HqActor } from "./management-hq-store";
+import {
+  hqReadRequestActor,
+  requireFreshHqReadActor,
+} from "./management-hq-read-actor";
 import { hqReadDeadline } from "./management-hq-read-deadline";
 import { readHqPortalFinance } from "./management-hq-portal-finance";
 import { readHqPortalPeople } from "./management-hq-portal-people";
@@ -64,15 +68,21 @@ function safeFailure(error: unknown): never {
 
 /** Database and authority only. Orbit settings, publications and import locks
  * are deliberately not dependencies of this management surface. */
-const procedure = protectedProcedure.use(async ({ ctx, next }) => {
+const procedure = protectedProcedure.use(async ({ ctx, next, type }) => {
   try {
+    const user = hqReadRequestActor(ctx.user, type);
     const database = process.env.DATABASE_URL;
     const db = await getDb();
     if (process.env.DATABASE_URL !== database) throw unavailable();
-    await hqReadDeadline(() => requireFreshHqSuperAdmin(db, ctx.user));
+    await hqReadDeadline(() => requireFreshHqReadActor(db, user));
     if (process.env.DATABASE_URL !== database) throw unavailable();
     return next({
-      ctx: { ...ctx, portalHqDb: db!, portalHqBinding: { db: db!, database } },
+      ctx: {
+        ...ctx,
+        user,
+        portalHqDb: db!,
+        portalHqBinding: { db: db!, database },
+      },
     });
   } catch (error) {
     safeFailure(error);
@@ -91,7 +101,7 @@ async function portalAction<T>(
   const guard = async () => {
     try {
       if (settled || process.env.DATABASE_URL !== database) throw unavailable();
-      await hqReadDeadline(() => requireFreshHqSuperAdmin(db, actor));
+      await hqReadDeadline(() => requireFreshHqReadActor(db, actor));
       if (settled || process.env.DATABASE_URL !== database) throw unavailable();
     } catch (error) {
       denied ??= { error };
