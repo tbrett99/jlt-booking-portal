@@ -62,7 +62,9 @@ vi.mock("@/lib/trpc", () => {
             (path === "portalPeople" && mock.peopleError)
               ? new Error("Unavailable")
               : null;
-          const pending = mock.pending && path === "portalFinance";
+          const pending =
+            mock.pending &&
+            ["portalFinance", "businessOverview"].includes(path);
           return {
             data,
             error,
@@ -198,6 +200,16 @@ beforeEach(() => {
   mock.values = {
     portalAccess: { actorId: 47, checkedAt: "2026-12-04T12:00:00.000Z" },
     portalFinance: finance,
+    businessOverview: {
+      status: "unavailable",
+      report: null,
+      summaryBuiltAt: null,
+      sourceVersion: null,
+      cache: "saved",
+      reason: "COMMERCIAL_CONNECTION_PENDING",
+      provisionalCurrentOwnerParticipationCount: null,
+      provisionalActiveBookingOwnerCount: null,
+    },
     portalPeople: {
       asOf: "2026-12-04T12:00:00.000Z",
       period: {
@@ -317,17 +329,23 @@ describe("Portal-first Management HQ real DOM", () => {
     ).not.toBeNull();
   });
   it("never interprets pending Orbit as zero or calls a legacy HQ endpoint", () => {
+    mock.pending = true;
     const v = render();
     const orbit = v.host.querySelector(
-      '[aria-label="Orbit commercial connection"]'
+      '[aria-label="Orbit booking performance"]'
     )!;
-    expect(orbit.textContent).toContain("pending");
-    expect(orbit.textContent).toContain("not £0");
+    expect(orbit.textContent).toContain("Loading orbit booking performance");
+    expect(orbit.textContent).not.toContain("£0");
+    expect(mock.calls.filter(call => call.path === "businessOverview")).toEqual(
+      [{ path: "businessOverview", input: { year: 2026 } }]
+    );
+    expect(mock.calls.some(call => call.path === "commercialBreakdown")).toBe(
+      false
+    );
     expect(
       mock.calls.some(call =>
         [
           "status",
-          "businessOverview",
           "report",
           "agentGrowth",
           "portalOverview",
@@ -345,7 +363,7 @@ describe("Portal-first Management HQ real DOM", () => {
       "utf8"
     );
     expect(source).not.toMatch(
-      /rpc\.(status|report|businessOverview|portalOverview|agentGrowth|source|store)\b/
+      /rpc\.(status|report|portalOverview|agentGrowth|source|store)\b/
     );
     const chart = readFileSync(
       "client/src/components/management-hq/portal-first/FinanceOverview.tsx",

@@ -26,6 +26,12 @@ import {
 } from "@shared/management-hq-actions";
 import type { HqPortalFinanceResult } from "@shared/management-hq-portal-finance";
 import type { HqPortalPeopleResult } from "@shared/management-hq-portal-people";
+import type { HqBusinessOverview } from "@shared/management-hq-business-overview";
+import {
+  buildHqCommercialView,
+  validateHqCommercialBreakdown,
+  type HqCommercialBreakdown,
+} from "@shared/management-hq-commercial";
 import {
   hqCostPlanSchema,
   hqCostClientSaveSchema,
@@ -120,6 +126,11 @@ interface PortalRpc {
   costs: Reader<{ year: number }, HqCostPlan>;
   saveCosts: Writer<HqCostClientSave, HqCostPlan>;
   weeklyScorecard: Reader<undefined, HqWeeklyScorecard>;
+  businessOverview: Reader<{ year: number }, HqBusinessOverview>;
+  commercialBreakdown: Reader<
+    { year: number; month: number },
+    HqCommercialBreakdown
+  >;
 }
 const rpc = trpc.managementHq as unknown as PortalRpc;
 interface Actor {
@@ -277,6 +288,12 @@ function VerifiedPortal({
     { year: period.year },
     readOptions
   );
+  // The same durable annual summary supplies all 12 months. It is never a
+  // prerequisite for independent Portal income, costs or operational reads.
+  const commercial = rpc.businessOverview.useQuery(
+    { year: period.year },
+    readOptions
+  );
   if (!validPeriod(period))
     return (
       <p role="alert" className="p-6">
@@ -289,6 +306,7 @@ function VerifiedPortal({
       actorId={actorId}
       isCurrent={isCurrent}
       finance={finance}
+      commercial={commercial}
       period={period}
       onPeriodChange={setPeriod}
     />
@@ -298,12 +316,14 @@ function PeriodPortal({
   actorId,
   isCurrent,
   finance,
+  commercial,
   period,
   onPeriodChange,
 }: {
   actorId: number;
   isCurrent: () => boolean;
   finance: Query<HqPortalFinanceResult>;
+  commercial: Query<HqBusinessOverview>;
   period: PortalPeriod;
   onPeriodChange: (period: PortalPeriod) => void;
 }) {
@@ -316,6 +336,11 @@ function PeriodPortal({
   const [costEditor, setCostEditor] = useState(false);
   const [costEditorPlan, setCostEditorPlan] = useState<HqCostPlan | null>(null);
   const [weeklyOpen, setWeeklyOpen] = useState(false);
+  const [breakdownOpen, setBreakdownOpen] = useState(false);
+  const breakdown = rpc.commercialBreakdown.useQuery(
+    { year, month },
+    { ...readOptions, enabled: breakdownOpen }
+  );
   const costs = rpc.costs.useQuery({ year }, readOptions);
   const weekly = rpc.weeklyScorecard.useQuery(undefined, {
     ...readOptions,
@@ -363,6 +388,8 @@ function PeriodPortal({
   const saveCosts = rpc.saveCosts.useMutation();
   const queries = [
     finance,
+    commercial,
+    breakdown,
     people,
     costs,
     weekly,
@@ -405,6 +432,24 @@ function PeriodPortal({
       : undefined;
   const parsedWeekly = hqWeeklyScorecardSchema.safeParse(fresh(weekly));
   const weeklyData = parsedWeekly.success ? parsedWeekly.data : undefined;
+  const commercialData = useMemo(() => {
+    const overview = fresh(commercial);
+    return overview
+      ? buildHqCommercialView(overview, { year, month }, new Date())
+      : undefined;
+  }, [
+    commercial.data,
+    commercial.error,
+    commercial.isFetching,
+    commercial.isFetchedAfterMount,
+    year,
+    month,
+  ]);
+  const breakdownData = validateHqCommercialBreakdown(
+    fresh(breakdown),
+    year,
+    month
+  );
   const staff = fresh(owners)?.filter(
     owner =>
       owner &&
@@ -613,6 +658,11 @@ function PeriodPortal({
         }}
         weekly={state(weekly, weeklyData)}
         onLoadWeekly={() => setWeeklyOpen(true)}
+        commercial={state(commercial, commercialData)}
+        commercialBreakdown={state(breakdown, breakdownData)}
+        onLoadCommercialBreakdown={() => {
+          if (isCurrent()) setBreakdownOpen(true);
+        }}
         onEditIncomeTarget={() => {
           if (plan && !lock.current && !saveTargets.isPending && isCurrent())
             setIncomeTargetEditor(true);
@@ -620,6 +670,7 @@ function PeriodPortal({
         onRefresh={() => {
           [
             finance,
+            commercial,
             people,
             membership,
             recruitment,
@@ -634,6 +685,7 @@ function PeriodPortal({
             void query.refetch();
           });
           if (weeklyOpen) void weekly.refetch();
+          if (breakdownOpen) void breakdown.refetch();
           if (year === 2026) void manual.refetch();
         }}
         actions={{

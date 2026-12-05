@@ -6,6 +6,10 @@ import type { HqCostPlan } from "@shared/management-hq-costs";
 import type { HqMembershipGrowth } from "@shared/management-hq-membership-growth";
 import type { HqWeeklyScorecard } from "@shared/management-hq-weekly";
 import type {
+  HqCommercialView,
+  HqCommercialBreakdown,
+} from "@shared/management-hq-commercial";
+import type {
   HqPortalOverviewResult,
   HqPortalSection,
 } from "@shared/management-hq-portal-overview";
@@ -141,6 +145,9 @@ export interface PortalFirstViewProps {
   onEditCosts?: () => void;
   weekly?: ReadState<HqWeeklyScorecard>;
   onLoadWeekly?: () => void;
+  commercial?: ReadState<HqCommercialView>;
+  commercialBreakdown?: ReadState<HqCommercialBreakdown>;
+  onLoadCommercialBreakdown?: () => void;
   now?: Date;
 }
 export const MONTHS = [

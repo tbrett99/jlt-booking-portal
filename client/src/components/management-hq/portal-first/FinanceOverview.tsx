@@ -25,6 +25,7 @@ import type { PortalFirstViewProps } from "./contracts";
 import { MONTHS, money, numeric } from "./contracts";
 import { IncomeSummary } from "./IncomeSummary";
 import { CostsSummary } from "./Costs";
+import { BookingPerformance } from "./BookingPerformance";
 import {
   control,
   panel,
@@ -42,6 +43,10 @@ type Props = Pick<
   | "onEditIncomeTarget"
   | "costs"
   | "onEditCosts"
+  | "commercial"
+  | "commercialBreakdown"
+  | "onLoadCommercialBreakdown"
+  | "now"
 >;
 const metrics: Record<HqHistoryMetric, string> = {
   grossSales: "Gross sales",
@@ -80,6 +85,10 @@ export function FinanceOverview({
   onEditIncomeTarget,
   costs,
   onEditCosts,
+  commercial,
+  commercialBreakdown,
+  onLoadCommercialBreakdown,
+  now,
 }: Props) {
   const [basis, setBasis] = useState<"cash" | "commercial">("cash");
   const [table, setTable] = useState(false);
@@ -159,6 +168,17 @@ export function FinanceOverview({
     selectedManual?.grossProfit.status !== "withdrawn"
       ? selectedManual?.grossProfit.value
       : null;
+  const orbitProfit =
+    !weekly &&
+    !commercial?.error &&
+    !commercial?.loading &&
+    commercial?.data?.status === "available" &&
+    commercial.data.selected.calendar !== "future" &&
+    commercial.data.year === period.year &&
+    commercial.data.month === period.month
+      ? commercial.data.selected.totals.grossProfit
+      : undefined;
+  const hasManualProfit = manualProfit !== null && manualProfit !== undefined;
   const comparison =
     !weekly && financeData?.comparison?.month === period.month
       ? financeData.comparison
@@ -233,16 +253,22 @@ export function FinanceOverview({
         />
         <Headline
           label="Booking gross profit"
-          value={display(manualProfit)}
+          value={display(
+            hasManualProfit ? manualProfit : orbitProfit?.knownSum
+          )}
           source={
-            manualProfit !== null && manualProfit !== undefined
+            hasManualProfit
               ? "Manual 2026"
-              : "Orbit · pending"
+              : orbitProfit
+                ? `Orbit · saved ${commercial?.data?.source?.stale ? "stale " : ""}values`
+                : "Orbit · unavailable"
           }
           note={
-            manualProfit !== null && manualProfit !== undefined
+            hasManualProfit
               ? `${selectedManual?.grossProfit.status.replaceAll("_", " ")} · ${selectedManual?.grossProfit.coverage.replaceAll("_", " ")}`
-              : "Commercial results are not available yet."
+              : orbitProfit
+                ? `Known profit on ${orbitProfit.coveredCount}/${orbitProfit.eligibleCount} confirmed source-eligible bookings · not JLT income`
+                : "No saved manual profit or available Orbit profit for this month."
           }
           dark
         />
@@ -702,20 +728,16 @@ export function FinanceOverview({
           )}
         </div>
       </section>
-      <div
-        className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-stone-50 px-4 py-3"
-        aria-label="Orbit commercial connection"
-      >
-        <CircleDashed size={17} className="text-slate-400" aria-hidden="true" />
-        <p className="flex-1 text-xs text-slate-600">
-          <strong className="font-semibold text-slate-800">
-            Orbit commercial summary pending.
-          </strong>{" "}
-          Sales, quotes and agent commercial activation will appear when a
-          verified aggregate is available.
-        </p>
-        <SourceBadge>Unavailable · not £0</SourceBadge>
-      </div>
+      {commercial && (
+        <BookingPerformance
+          period={period}
+          commercial={commercial}
+          targets={targets}
+          breakdown={commercialBreakdown}
+          onLoadBreakdown={onLoadCommercialBreakdown}
+          now={now}
+        />
+      )}
       {financeData?.warnings.length ? (
         <details className="text-xs text-slate-500">
           <summary className="cursor-pointer">

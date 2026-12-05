@@ -67,6 +67,17 @@ function transport() {
     if (path === "managementHq.portalAccess")
       return { actorId: who?.id, checkedAt: "2026-12-04T12:00:00Z" };
     if (path === "managementHq.portalFinance") return financeResult(input.year);
+    if (path === "managementHq.businessOverview")
+      return {
+        status: "unavailable",
+        report: null,
+        summaryBuiltAt: null,
+        sourceVersion: null,
+        cache: "saved",
+        reason: "COMMERCIAL_CONNECTION_PENDING",
+        provisionalCurrentOwnerParticipationCount: null,
+        provisionalActiveBookingOwnerCount: null,
+      };
     if (path === "managementHq.portalSummary")
       return {
         section: input.section,

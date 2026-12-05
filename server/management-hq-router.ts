@@ -54,6 +54,7 @@ import { createHqGrowthMergeResolver } from "./management-hq-agent-growth-identi
 import { withHqGrowthPublication } from "./management-hq-agent-growth-publication";
 import { hqComparisonsInput } from "../shared/management-hq-comparisons";
 import { readHqComparisons } from "./management-hq-comparisons";
+import { readHqCommercialBreakdown } from "./management-hq-commercial-breakdown";
 import { createHqHistoryStore } from "./management-hq-history-store";
 import {
   hqHistoryYearSchema,
@@ -512,6 +513,141 @@ const regularRevision = z
 
 export const managementHqRouter = router({
   ...managementHqPortalProcedures,
+  commercialBreakdown: procedure
+    .input(
+      z
+        .object({
+          year: z.number().int().min(2000).max(2100),
+          month: z.number().int().min(1).max(12),
+        })
+        .strict()
+    )
+    .query(async ({ ctx, input }) => {
+      try {
+        return await overviewDataAction(
+          ctx.hqDb,
+          ctx.user,
+          async ({ pool, guard, start }) => {
+            if (
+              start.mode !== "live" ||
+              !start.configuration.configured ||
+              !start.configuration.readEnabled ||
+              !start.fingerprint
+            )
+              deny(
+                "Management HQ commercial reporting is awaiting connection or read approval. Values are unavailable, not zero."
+              );
+            let settled = false;
+            const activeGuard = async () => {
+              if (settled) throw new Error("HQ_COMMERCIAL_REQUEST_SETTLED");
+              await guard();
+              if (settled) throw new Error("HQ_COMMERCIAL_REQUEST_SETTLED");
+            };
+            try {
+              const live = createHqLiveService({
+                config: start.config,
+                controlledCatchupGuard: activeGuard,
+                createStore: config =>
+                  createHqLiveStore(pool, config, {
+                    cooperativeGuard: activeGuard,
+                  }),
+              });
+              const reportingDb = drizzle(pool);
+              return await withHqGrowthPublication(
+                {
+                  live,
+                  sourceFingerprint: start.fingerprint,
+                  guard: activeGuard,
+                  readAnchor: () =>
+                    readHqOverviewPublicationAnchor(pool, start.fingerprint!),
+                },
+                async (state, readGuard) => {
+                  if (!live.getDashboardStatus)
+                    throw new Error("HQ_COMMERCIAL_STATUS_UNAVAILABLE");
+                  await readGuard();
+                  const operational = await hqReadDeadline(() =>
+                    live.getDashboardStatus!()
+                  );
+                  await readGuard();
+                  if (!operational.hasPublished)
+                    throw new Error("HQ_COMMERCIAL_STATUS_UNAVAILABLE");
+                  const attention =
+                    operational.health === "needs_attention" ||
+                    operational.health === "backoff" ||
+                    operational.stageStatus === "needs_attention" ||
+                    operational.stageStatus === "backoff";
+                  const updating =
+                    operational.stageStatus === "running" ||
+                    operational.stageStatus === "progress" ||
+                    operational.progress !== null;
+                  // All financial/source facts belong to this one strongly verified
+                  // publication. The status read provides an operational warning only.
+                  const now = new Date();
+                  const age = Math.min(
+                    Number.MAX_SAFE_INTEGER,
+                    Math.max(
+                      state.metadata.sourceAgeSeconds +
+                        Math.floor(
+                          (now.getTime() -
+                            Date.parse(state.metadata.publishedAt)) /
+                            1000
+                        ),
+                      Math.floor(
+                        (now.getTime() -
+                          Date.parse(
+                            state.metadata.sourceObservationWindow.to
+                          )) /
+                          1000
+                      )
+                    )
+                  );
+                  if (!Number.isFinite(age) || age < 0)
+                    throw new Error("HQ_COMMERCIAL_SOURCE_UNAVAILABLE");
+                  return readHqCommercialBreakdown(input, {
+                    state,
+                    guard: readGuard,
+                    directory: memoizeHqReportDirectory(
+                      createPortalHqImplementedDirectory(
+                        reportingDb,
+                        createHqGrowthMergeResolver(pool, readGuard),
+                        readGuard
+                      ),
+                      readGuard
+                    ),
+                    now: () => now,
+                    source: {
+                      publishedVersion: state.version,
+                      generationId: state.metadata.generationId,
+                      observedFrom: state.metadata.sourceObservationWindow.from,
+                      observedTo: state.metadata.sourceObservationWindow.to,
+                      publishedAt: state.metadata.publishedAt,
+                      sourceAgeSeconds: age,
+                      stale:
+                        state.metadata.stale ||
+                        age >
+                          Math.min(
+                            state.metadata.freshnessTargetSeconds,
+                            start.configuration.freshnessSeconds
+                          ),
+                      updateState: attention
+                        ? "attention"
+                        : updating
+                          ? "updating"
+                          : "idle",
+                      historyCoverage: "unknown",
+                    },
+                  });
+                }
+              );
+            } finally {
+              settled = true;
+            }
+          }
+        );
+      } catch (error) {
+        safeError(error);
+      }
+    }),
   comparisons: procedure
     .input(hqComparisonsInput)
     .query(async ({ ctx, input }) => {

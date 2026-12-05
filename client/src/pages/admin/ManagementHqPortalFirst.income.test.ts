@@ -154,6 +154,17 @@ function transport() {
       return { actorId: who?.id, checkedAt: clock };
     if (path === "managementHq.portalFinance")
       return syntheticFinance(input.year);
+    if (path === "managementHq.businessOverview")
+      return {
+        status: "unavailable",
+        report: null,
+        summaryBuiltAt: null,
+        sourceVersion: null,
+        cache: "saved",
+        reason: "COMMERCIAL_CONNECTION_PENDING",
+        provisionalCurrentOwnerParticipationCount: null,
+        provisionalActiveBookingOwnerCount: null,
+      };
     if (path === "managementHq.targets") return getPlan(input.year);
     if (path === "managementHq.saveTargets") {
       if (rejectSave) throw rpcError(rejectSave);

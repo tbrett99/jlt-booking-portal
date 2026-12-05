@@ -134,6 +134,17 @@ function transport() {
       if (financeError) throw Error("Synthetic source failed");
       return finance(input.year);
     }
+    if (path === "managementHq.businessOverview")
+      return {
+        status: "unavailable",
+        report: null,
+        summaryBuiltAt: null,
+        sourceVersion: null,
+        cache: "saved",
+        reason: "COMMERCIAL_CONNECTION_PENDING",
+        provisionalCurrentOwnerParticipationCount: null,
+        provisionalActiveBookingOwnerCount: null,
+      };
     if (path === "managementHq.costs") return get(input.year);
     if (path === "managementHq.saveCosts") {
       if (saveError) throw rejection(saveError);
