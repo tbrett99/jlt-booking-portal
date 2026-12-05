@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { agentCrmProfiles, agentRecordMerges, businessStaffMemberships, staffRoleAssignments, users } from "../drizzle/schema";
 import { readBusinessStaffPermissions, BUSINESS_STAFF_ORBIT_NOTICE, type BusinessStaffPermissions } from "../shared/business-staff";
-export type BusinessStaffActor = { id: number; role: string; isActive?: boolean | number; portalStatus?: string; mustChangePassword?: boolean };
+export type BusinessStaffActor = { id: number; role: string; email?: unknown; isActive?: boolean | number; portalStatus?: string; mustChangePassword?: boolean };
 export type BusinessStaffAuthority = {
   managed: boolean; active: boolean; orbitReady: false; orbitNotice: string;
   owner: { id: number; name: string | null; email: null } | null;

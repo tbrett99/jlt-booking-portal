@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { router, protectedProcedure, adminProcedure } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
+import { isReadOnlyPortalAccount } from "./read-only-account";
 import {
   listCommunityPosts,
   getCommunityPost,
@@ -123,7 +124,7 @@ export const communityRouter = router({
     .query(async ({ ctx, input }) => {
       const post = await getReadableCommunityPostForUser(ctx.user, input.postId);
       // Record view
-      await recordPostView(input.postId, ctx.user.id);
+      if (!isReadOnlyPortalAccount(ctx.user)) await recordPostView(input.postId, ctx.user.id);
       return post;
     }),
 

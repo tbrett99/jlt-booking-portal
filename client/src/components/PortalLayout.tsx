@@ -1,6 +1,7 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import GlobalSearch from "@/components/GlobalSearch";
 import { TermsSigningBanner } from "@/components/TermsSigningBanner";
+import { ReadOnlyAccountBanner } from "@/components/ReadOnlyAccountBanner";
 import { useStaffAccess } from "@/pages/staff/StaffWorkspace";
 import { BusinessStaffPortalLayout, useBusinessStaffPortalAuthority } from "@/pages/business/BusinessStaffPortalLayout";
 import { trpc } from "@/lib/trpc";
@@ -331,6 +332,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
 
 function RegularPortalLayout({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
+  const readOnly = user?.readOnly === true;
   const [location] = useLocation();
   const { isAgentView, setViewMode } = useViewMode();
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -682,9 +684,21 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
     ? onboardingNavGroups
     : (user?.role === "agent" || isAgentView) ? agentNavGroups : adminNavGroups;
 
+  // Explicit write-entry shortcuts only, not a permission/security boundary.
+  // Mixed read/write pages (finance, CRM, calendar, users, etc.) stay available;
+  // legacy page actions are rejected by the server, not intercepted here.
+  const visibleNavGroups = readOnly
+    ? navGroups.map(group => ({
+        ...group,
+        items: group.items.filter(item => ![
+          "/import", "/bookings/new", "/request-amendment", "/cancel-booking",
+        ].includes(item.href)),
+      }))
+    : navGroups;
+
   const handleBellClick = () => {
     setNotifOpen((prev) => !prev);
-    if (!notifOpen && unreadCount > 0) {
+    if (!readOnly && !notifOpen && unreadCount > 0) {
       markRead.mutate();
     }
   };
@@ -774,7 +788,7 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
 
         {/* Nav groups */}
         <nav className="portal-sidebar-scroll flex-1 px-2 py-3 space-y-1 overflow-y-auto">
-          {navGroups.map((group) => (
+          {visibleNavGroups.map((group) => (
             <SidebarGroup
               key={group.label}
               group={group}
@@ -789,7 +803,7 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
         </nav>
 
         {/* Open Orbit button — admins always; agents only if orbitEnabled is true */}
-        {orbitEnabled && <OpenCrmButton collapsed={collapsed} />}
+        {orbitEnabled && !readOnly && <OpenCrmButton collapsed={collapsed} />}
 
         {/* View switcher */}
         {isAdminUser && (
@@ -925,7 +939,7 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
                       ))
                     )}
                   </div>
-                  {notifications && notifications.length > 0 && (
+                  {!readOnly && notifications && notifications.length > 0 && (
                     <div className="px-4 py-2 border-t text-center">
                       <button
                         onClick={() => markRead.mutate()}
@@ -956,12 +970,13 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
               ))}
             </div>
           )}
+          <ReadOnlyAccountBanner readOnly={readOnly} />
         </header>
 
         {/* Orbit switch-over countdown banner — shown to all logged-in users */}
         <OrbitCountdownBanner />
         {/* Terms signing banner — shown to agents with unsigned active terms */}
-        <TermsSigningBanner />
+        {!readOnly && <TermsSigningBanner />}
 
         {/* Page content */}
         <main data-portal-primary-scroll-root className="flex-1 p-4 md:p-6 overflow-auto">

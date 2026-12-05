@@ -8,6 +8,8 @@ import type { User } from "../../drizzle/schema";
 import * as db from "../db";
 import { ENV } from "./env";
 import { assertAgentNotMerged } from "../agent-merge-identity";
+import { isReadOnlyPortalAccount } from "../read-only-identity";
+import { updateReadOnlyLastSignIn } from "../read-only-sign-in";
 import type {
   ExchangeTokenRequest,
   ExchangeTokenResponse,
@@ -305,6 +307,7 @@ class SDKServer {
     if (!user && !sessionUserId.startsWith("agent_")) {
       try {
         const userInfo = await this.getUserInfoWithJwt(sessionCookie ?? "");
+        if (isReadOnlyPortalAccount(userInfo)) throw ForbiddenError("User not found");
         await db.upsertUser({
           openId: userInfo.openId,
           name: userInfo.name || null,
@@ -329,10 +332,14 @@ class SDKServer {
       throw ForbiddenError("This account is inactive");
     }
     await assertAgentNotMerged(user.id);
-    await db.upsertUser({
-      openId: user.openId,
-      lastSignedIn: signedInAt,
-    });
+    if (isReadOnlyPortalAccount(user)) {
+      await updateReadOnlyLastSignIn(user.id, user.openId, signedInAt);
+    } else {
+      await db.upsertUser({
+        openId: user.openId,
+        lastSignedIn: signedInAt,
+      });
+    }
 
     return user;
   }

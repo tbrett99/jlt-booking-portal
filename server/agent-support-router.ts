@@ -4,6 +4,7 @@ import { and, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { adminProcedure, router } from "./_core/trpc";
 import { getDb } from "./db";
+import { isReadOnlyPortalAccount } from "./read-only-account";
 import {
   agentSupportConversations,
   agentSupportFeedback,
@@ -266,9 +267,9 @@ function safeConditionChecks(value: unknown) {
 }
 
 export const agentSupportRouter = router({
-  overview: safeAdminProcedure.query(async () => {
+  overview: safeAdminProcedure.query(async ({ ctx }) => {
     const db = await database();
-    await purgeExpiredSupportHistory(db);
+    if (!isReadOnlyPortalAccount(ctx.user)) await purgeExpiredSupportHistory(db);
     const sources = await loadAdminPilotSupportSources();
     const now = new Date();
     const recent = new Date(now.getTime() - 30 * 86400000);

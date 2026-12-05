@@ -3,6 +3,8 @@ import type { Express, Request, Response } from "express";
 import * as db from "../db";
 import { getSessionCookieOptions } from "./cookies";
 import { sdk } from "./sdk";
+import { isReadOnlyPortalAccount } from "../read-only-identity";
+import { updateReadOnlyLastSignIn } from "../read-only-sign-in";
 
 function getQueryParam(req: Request, key: string): string | undefined {
   const value = req.query[key];
@@ -28,13 +30,22 @@ export function registerOAuthRoutes(app: Express) {
         return;
       }
 
-      await db.upsertUser({
-        openId: userInfo.openId,
-        name: userInfo.name || null,
-        email: userInfo.email ?? null,
-        loginMethod: userInfo.loginMethod ?? userInfo.platform ?? null,
-        lastSignedIn: new Date(),
-      });
+      const existing = await db.getUserByOpenId(userInfo.openId);
+      if (isReadOnlyPortalAccount(existing) || isReadOnlyPortalAccount(userInfo)) {
+        if (!existing || !isReadOnlyPortalAccount(existing) || !existing.isActive) {
+          res.status(403).json({ error: "Account authentication unavailable" });
+          return;
+        }
+        await updateReadOnlyLastSignIn(existing.id, existing.openId, new Date());
+      } else {
+        await db.upsertUser({
+          openId: userInfo.openId,
+          name: userInfo.name || null,
+          email: userInfo.email ?? null,
+          loginMethod: userInfo.loginMethod ?? userInfo.platform ?? null,
+          lastSignedIn: new Date(),
+        });
+      }
 
       const sessionToken = await sdk.createSessionToken(userInfo.openId, {
         name: userInfo.name || "",

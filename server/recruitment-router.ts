@@ -8,6 +8,7 @@ import { router, publicProcedure, protectedProcedure } from "./_core/trpc";
 import { recruitmentSignupLinkProcedures } from "./recruitment-signup-link-router";
 import { isRecruitmentSignupLinked } from "./recruitment-signup-link-integration";
 import { getRecruitmentAnalytics } from "./recruitment-analytics";
+import { isReadOnlyPortalAccount } from "./read-only-account";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { nanoid } from "nanoid";
@@ -32,7 +33,12 @@ import { PROSPECT_FROM, PROSPECT_REPLY_TO } from "./resend-email";
 import { sendSupportEmail } from "./email";
 import { Resend } from "resend";
 import { ENV } from "./_core/env";
-import { getEmailBrandingSettings, getProspectByEmail, moveProspectStage, getAllProspects } from "./crm-db";
+import {
+  getEmailBrandingSettings,
+  getProspectByEmail,
+  moveProspectStage,
+  getAllProspects,
+} from "./crm-db";
 import { enrollProspectInWorkflow } from "./recruitment-workflow-db";
 import {
   processWorkflowEmailsInternal,
@@ -188,7 +194,9 @@ export const recruitmentRouter = router({
 
       // TikTok leads are attributed to Max Kelly (user ID 760)
       const MAX_KELLY_USER_ID = 760;
-      const isTikTokLead = (input.howHeard ?? "").toLowerCase().includes("tiktok");
+      const isTikTokLead = (input.howHeard ?? "")
+        .toLowerCase()
+        .includes("tiktok");
 
       // Create prospect
       const id = await createRecruitmentProspect({
@@ -212,7 +220,10 @@ export const recruitmentRouter = router({
         await enrollProspectInWorkflow(id, "new_enquiry");
         await processWorkflowEmailsInternal({ prospectId: id });
       } catch (workflowError) {
-        console.error("[Recruitment] Failed to send New Enquiry workflow email:", workflowError);
+        console.error(
+          "[Recruitment] Failed to send New Enquiry workflow email:",
+          workflowError
+        );
       }
 
       return { success: true, duplicate: false };
@@ -223,16 +234,30 @@ export const recruitmentRouter = router({
    */
   getApplicationByToken: publicProcedure
     .input(z.object({ token: z.string() }))
-    .query(async ({ input }) => {
+    .query(async ({ ctx, input }) => {
       // Search recruitment_prospects first with a direct database lookup.
-      let prospect = await getRecruitmentProspectByApplicationToken(input.token);
+      let prospect = await getRecruitmentProspectByApplicationToken(
+        input.token
+      );
       // Fallback: search CRM prospects table (for enquiry-form submissions)
       if (!prospect) {
         const crmProspects = await getAllProspects();
         const crmMatch = crmProspects.find(
-          (p) => extractApplicationToken(p.adminNotes) === input.token
+          p => extractApplicationToken(p.adminNotes) === input.token
         );
         if (crmMatch) {
+          // Read-only lookups can pre-fill from the existing CRM record, but must
+          // never materialize a recruitment prospect as a query side effect.
+          if (isReadOnlyPortalAccount(ctx.user)) {
+            return {
+              id: crmMatch.id,
+              firstName: crmMatch.firstName,
+              lastName: crmMatch.lastName,
+              email: crmMatch.email,
+              pipelineStage: "new_enquiry" as const,
+              applicationSubmittedAt: null,
+            };
+          }
           // Auto-create a recruitment_prospect so future lookups work
           const existing = await getRecruitmentProspectByEmail(crmMatch.email);
           if (!existing) {
@@ -247,11 +272,16 @@ export const recruitmentRouter = router({
             });
           }
           // Re-fetch after creation
-          prospect = await getRecruitmentProspectByApplicationToken(input.token);
+          prospect = await getRecruitmentProspectByApplicationToken(
+            input.token
+          );
         }
       }
       if (!prospect) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Invalid or expired application link" });
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Invalid or expired application link",
+        });
       }
       // Only return safe fields
       return {
@@ -278,34 +308,38 @@ export const recruitmentRouter = router({
         linkedinUrl: z.string().url().optional().or(z.literal("")).optional(),
         anythingElse: z.string().max(2000).optional(),
         // Extended Agent Readiness Form fields
-        extendedData: z.object({
-          selfEmployed: z.string().optional(),
-          travelExperience: z.string().optional(),
-          travelExperienceDetails: z.string().optional(),
-          mainGoal: z.array(z.string()).optional(),
-          travelSpecialism: z.string().optional(),
-          hoursPerWeek: z.string().optional(),
-          homeSupport: z.string().optional(),
-          investmentReadiness: z.string().optional(),
-          selfEmployedAwareness: z.string().optional(),
-          biggestWorry: z.string().optional(),
-          techConfidence: z.string().optional(),
-          financialReadiness: z.string().optional(),
-          twoYearVision: z.string().optional(),
-          heardAbout: z.array(z.string()).optional(),
-          heardAboutOther: z.string().optional(),
-          lookingAtOthers: z.string().optional(),
-          lookingAtOthersDetails: z.string().optional(),
-        }).optional(),
+        extendedData: z
+          .object({
+            selfEmployed: z.string().optional(),
+            travelExperience: z.string().optional(),
+            travelExperienceDetails: z.string().optional(),
+            mainGoal: z.array(z.string()).optional(),
+            travelSpecialism: z.string().optional(),
+            hoursPerWeek: z.string().optional(),
+            homeSupport: z.string().optional(),
+            investmentReadiness: z.string().optional(),
+            selfEmployedAwareness: z.string().optional(),
+            biggestWorry: z.string().optional(),
+            techConfidence: z.string().optional(),
+            financialReadiness: z.string().optional(),
+            twoYearVision: z.string().optional(),
+            heardAbout: z.array(z.string()).optional(),
+            heardAboutOther: z.string().optional(),
+            lookingAtOthers: z.string().optional(),
+            lookingAtOthersDetails: z.string().optional(),
+          })
+          .optional(),
       })
     )
-        .mutation(async ({ input }) => {
+    .mutation(async ({ input }) => {
       // Find prospect by token directly, then use CRM as a fallback.
-      let prospect = await getRecruitmentProspectByApplicationToken(input.token);
+      let prospect = await getRecruitmentProspectByApplicationToken(
+        input.token
+      );
       if (!prospect) {
         const crmProspects = await getAllProspects();
         const crmMatch = crmProspects.find(
-          (p) => extractApplicationToken(p.adminNotes) === input.token
+          p => extractApplicationToken(p.adminNotes) === input.token
         );
         if (crmMatch) {
           const existing = await getRecruitmentProspectByEmail(crmMatch.email);
@@ -320,15 +354,24 @@ export const recruitmentRouter = router({
               adminNotes: `APP_TOKEN:${input.token}`,
             });
           }
-          prospect = await getRecruitmentProspectByApplicationToken(input.token);
+          prospect = await getRecruitmentProspectByApplicationToken(
+            input.token
+          );
         }
       }
       if (!prospect) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Invalid or expired application link" });
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Invalid or expired application link",
+        });
       }
       // Already submitted?
       if (await isRecruitmentSignupLinked(prospect.id)) {
-        throw new TRPCError({ code: "CONFLICT", message: "This enquiry is already linked to a completed signup. Please sign in to the Portal or contact JLT." });
+        throw new TRPCError({
+          code: "CONFLICT",
+          message:
+            "This enquiry is already linked to a completed signup. Please sign in to the Portal or contact JLT.",
+        });
       }
 
       if (prospect.applicationSubmittedAt) {
@@ -350,31 +393,48 @@ export const recruitmentRouter = router({
       // If heardAbout includes TikTok and no referrer is set, attribute to Max Kelly
       const MAX_KELLY_USER_ID = 760;
       const heardAboutArr: string[] = input.extendedData?.heardAbout ?? [];
-      const isTikTokViaForm = heardAboutArr.some((h) => h.toLowerCase().includes("tiktok"));
+      const isTikTokViaForm = heardAboutArr.some(h =>
+        h.toLowerCase().includes("tiktok")
+      );
 
       await updateRecruitmentProspect(prospect.id, {
         applicationData,
         applicationSubmittedAt: new Date(),
         pipelineStage: "application_received",
-        ...(isTikTokViaForm && !prospect.referredById ? { referredById: MAX_KELLY_USER_ID } : {}),
+        ...(isTikTokViaForm && !prospect.referredById
+          ? { referredById: MAX_KELLY_USER_ID }
+          : {}),
       });
       // A public applicant must never be shown a success screen unless their
       // submission is present in the recruitment pipeline.
       const savedApplication = await getRecruitmentProspectById(prospect.id);
-      if (!savedApplication?.applicationSubmittedAt || savedApplication.pipelineStage !== "application_received") {
+      if (
+        !savedApplication?.applicationSubmittedAt ||
+        savedApplication.pipelineStage !== "application_received"
+      ) {
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
-          message: "We could not save your application. Please try again in a moment.",
+          message:
+            "We could not save your application. Please try again in a moment.",
         });
       }
       // Sync CRM prospect stage to "AR Submitted" if a matching CRM prospect exists
       try {
         const crmProspect = await getProspectByEmail(prospect.email);
         if (crmProspect && crmProspect.stage === "New Enquiry") {
-          await moveProspectStage(crmProspect.id, "AR Submitted", null, "Application form submitted (auto-synced from recruitment pipeline)");
+          await moveProspectStage(
+            crmProspect.id,
+            "AR Submitted",
+            null,
+            "Application form submitted (auto-synced from recruitment pipeline)"
+          );
         } else if (!crmProspect) {
           // No CRM prospect exists — create one at AR Submitted so it appears in the CRM pipeline
-          const nameParts = (prospect.firstName + " " + prospect.lastName).trim();
+          const nameParts = (
+            prospect.firstName +
+            " " +
+            prospect.lastName
+          ).trim();
           const newCrmProspect = await createProspect({
             firstName: prospect.firstName,
             lastName: prospect.lastName,
@@ -384,11 +444,19 @@ export const recruitmentRouter = router({
             source: prospect.source ?? "recruitment_form",
           });
           if (newCrmProspect?.id) {
-            await moveProspectStage(newCrmProspect.id, "AR Submitted", null, "Application form submitted — CRM prospect auto-created from recruitment pipeline");
+            await moveProspectStage(
+              newCrmProspect.id,
+              "AR Submitted",
+              null,
+              "Application form submitted — CRM prospect auto-created from recruitment pipeline"
+            );
           }
         }
       } catch (syncErr) {
-        console.error("[Recruitment] Failed to sync CRM prospect stage:", syncErr);
+        console.error(
+          "[Recruitment] Failed to sync CRM prospect stage:",
+          syncErr
+        );
       }
       // Log stage change
       await moveRecruitmentProspectStage({
@@ -408,9 +476,9 @@ export const recruitmentRouter = router({
               <table style="width:100%;border-collapse:collapse;">
                 <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Name</td><td style="padding:6px 0;color:#414141;font-weight:600;">${prospect.firstName} ${prospect.lastName}</td></tr>
                 <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Email</td><td style="padding:6px 0;color:#414141;">${prospect.email}</td></tr>
-                <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Phone</td><td style="padding:6px 0;color:#414141;">${prospect.phone ?? '—'}</td></tr>
-                <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Tier Interest</td><td style="padding:6px 0;color:#414141;">${prospect.tierInterest ?? '—'}</td></tr>
-                <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Source</td><td style="padding:6px 0;color:#414141;">${prospect.source ?? '—'}</td></tr>
+                <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Phone</td><td style="padding:6px 0;color:#414141;">${prospect.phone ?? "—"}</td></tr>
+                <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Tier Interest</td><td style="padding:6px 0;color:#414141;">${prospect.tierInterest ?? "—"}</td></tr>
+                <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Source</td><td style="padding:6px 0;color:#414141;">${prospect.source ?? "—"}</td></tr>
                 <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Submitted</td><td style="padding:6px 0;color:#414141;">${new Date().toUTCString()}</td></tr>
               </table>
               <p style="margin:20px 0 0;"><a href="https://portal.thejltgroup.co.uk/crm/recruitment" style="display:inline-block;background:#02E6D2;color:#1a1a1a;font-weight:600;padding:12px 28px;border-radius:8px;text-decoration:none;">View in Agent Recruitment</a></p>
@@ -419,7 +487,10 @@ export const recruitmentRouter = router({
           `,
         });
       } catch (adminEmailErr) {
-        console.error("[Recruitment] Failed to send admin application notification:", adminEmailErr);
+        console.error(
+          "[Recruitment] Failed to send admin application notification:",
+          adminEmailErr
+        );
       }
 
       // Send the acknowledgement from the branded, editable Application Received workflow.
@@ -427,7 +498,10 @@ export const recruitmentRouter = router({
         await enrollProspectInWorkflow(prospect.id, "application_received");
         await processWorkflowEmailsInternal({ prospectId: prospect.id });
       } catch (workflowError) {
-        console.error("[Recruitment] Failed to send Application Received workflow email:", workflowError);
+        console.error(
+          "[Recruitment] Failed to send Application Received workflow email:",
+          workflowError
+        );
       }
 
       return { success: true, alreadySubmitted: false };
@@ -555,7 +629,10 @@ export const recruitmentRouter = router({
         await enrollProspectInWorkflow(input.id, input.toStage);
         await processWorkflowEmailsInternal({ prospectId: input.id });
       } catch (workflowError) {
-        console.error(`[Recruitment] Failed to send ${input.toStage} workflow email:`, workflowError);
+        console.error(
+          `[Recruitment] Failed to send ${input.toStage} workflow email:`,
+          workflowError
+        );
       }
 
       return { success: true };
@@ -595,7 +672,12 @@ export const recruitmentRouter = router({
       const prospect = await getRecruitmentProspectById(input.id);
       if (!prospect) throw new TRPCError({ code: "NOT_FOUND" });
 
-      if (await isRecruitmentSignupLinked(prospect.id)) throw new TRPCError({ code: "CONFLICT", message: "This enquiry is linked to a completed signup; recruitment reminders are stopped." });
+      if (await isRecruitmentSignupLinked(prospect.id))
+        throw new TRPCError({
+          code: "CONFLICT",
+          message:
+            "This enquiry is linked to a completed signup; recruitment reminders are stopped.",
+        });
 
       let token = extractApplicationToken(prospect.adminNotes);
       if (!token) {
@@ -624,14 +706,19 @@ export const recruitmentRouter = router({
   resendApplicationLink: protectedProcedure
     .input(z.object({ id: z.number(), origin: z.string().optional() }))
     .mutation(async ({ input, ctx }) => {
-      if (!['admin', 'super_admin'].includes(ctx.user.role)) {
-        throw new TRPCError({ code: 'FORBIDDEN' });
+      if (!["admin", "super_admin"].includes(ctx.user.role)) {
+        throw new TRPCError({ code: "FORBIDDEN" });
       }
       const prospect = await getRecruitmentProspectById(input.id);
-      if (!prospect) throw new TRPCError({ code: 'NOT_FOUND' });
+      if (!prospect) throw new TRPCError({ code: "NOT_FOUND" });
 
       // Ensure a token exists
-      if (await isRecruitmentSignupLinked(prospect.id)) throw new TRPCError({ code: "CONFLICT", message: "This enquiry is linked to a completed signup; recruitment reminders are stopped." });
+      if (await isRecruitmentSignupLinked(prospect.id))
+        throw new TRPCError({
+          code: "CONFLICT",
+          message:
+            "This enquiry is linked to a completed signup; recruitment reminders are stopped.",
+        });
 
       let token = extractApplicationToken(prospect.adminNotes);
       if (!token) {
@@ -645,8 +732,8 @@ export const recruitmentRouter = router({
         ? `${input.origin}/apply/form?token=${token}`
         : `https://portal.thejltgroup.co.uk/apply/form?token=${token}`;
 
-      const firstName = prospect.firstName || 'there';
-      const subject = 'Your JLT Group Application Link';
+      const firstName = prospect.firstName || "there";
+      const subject = "Your JLT Group Application Link";
       const bodyHtml = `
 <p>Hi ${firstName},</p>
 <p>We're following up on your interest in joining JLT Group. Here is your personal application link:</p>
@@ -668,7 +755,7 @@ export const recruitmentRouter = router({
       await logRecruitmentEmail({
         prospectId: input.id,
         stage: prospect.pipelineStage,
-        emailKey: 'application_link_resent',
+        emailKey: "application_link_resent",
         subject,
       });
 
@@ -703,8 +790,7 @@ export const recruitmentRouter = router({
    * ADMIN — Count prospects by stage (for pipeline overview).
    */
   stageCounts: protectedProcedure.query(async ({ ctx }) => {
-    if (![
-"admin", "super_admin"].includes(ctx.user.role)) {
+    if (!["admin", "super_admin"].includes(ctx.user.role)) {
       throw new TRPCError({ code: "FORBIDDEN" });
     }
     const all = await getAllRecruitmentProspects({ limit: 5000 });
@@ -736,7 +822,10 @@ export const recruitmentRouter = router({
     if (!["admin", "super_admin"].includes(ctx.user.role)) {
       throw new TRPCError({ code: "FORBIDDEN" });
     }
-    const all = await getAllRecruitmentProspects({ stage: "new_enquiry", limit: 5000 });
+    const all = await getAllRecruitmentProspects({
+      stage: "new_enquiry",
+      limit: 5000,
+    });
     return { count: all.length };
   }),
 
@@ -746,9 +835,11 @@ export const recruitmentRouter = router({
    * happens in the background and can be polled via bulkEmailJobStatus.
    */
   bulkSendReEngagementEmail: protectedProcedure
-    .input(z.object({
-      origin: z.string().url().optional(),
-    }))
+    .input(
+      z.object({
+        origin: z.string().url().optional(),
+      })
+    )
     .mutation(async ({ ctx, input }) => {
       if (!["admin", "super_admin"].includes(ctx.user.role)) {
         throw new TRPCError({ code: "FORBIDDEN" });
@@ -756,10 +847,17 @@ export const recruitmentRouter = router({
 
       // Prevent double-start
       if (bulkEmailJob.status === "running") {
-        return { started: false, reason: "already_running", job: getBulkEmailJobState() };
+        return {
+          started: false,
+          reason: "already_running",
+          job: getBulkEmailJobState(),
+        };
       }
 
-      const prospects = await getAllRecruitmentProspects({ stage: "new_enquiry", limit: 5000 });
+      const prospects = await getAllRecruitmentProspects({
+        stage: "new_enquiry",
+        limit: 5000,
+      });
       const baseUrl = input.origin ?? "https://portal.thejltgroup.co.uk";
 
       // Reset job state and start
@@ -778,26 +876,41 @@ export const recruitmentRouter = router({
         try {
           for (const prospect of prospects) {
             try {
-              if (await isRecruitmentSignupLinked(prospect.id)) { bulkEmailJob.skipped++; continue; }
-              const alreadySent = await hasRecruitmentEmailBeenSent(prospect.id, "re_engagement_june_2026");
+              if (await isRecruitmentSignupLinked(prospect.id)) {
+                bulkEmailJob.skipped++;
+                continue;
+              }
+              const alreadySent = await hasRecruitmentEmailBeenSent(
+                prospect.id,
+                "re_engagement_june_2026"
+              );
               if (alreadySent) {
                 bulkEmailJob.skipped++;
                 continue;
               }
 
-              if (await isRecruitmentSignupLinked(prospect.id)) throw new TRPCError({ code: "CONFLICT", message: "This enquiry is linked to a completed signup; recruitment reminders are stopped." });
+              if (await isRecruitmentSignupLinked(prospect.id))
+                throw new TRPCError({
+                  code: "CONFLICT",
+                  message:
+                    "This enquiry is linked to a completed signup; recruitment reminders are stopped.",
+                });
 
-      let token = extractApplicationToken(prospect.adminNotes);
+              let token = extractApplicationToken(prospect.adminNotes);
               if (!token) {
                 token = generateApplicationToken();
                 await updateRecruitmentProspect(prospect.id, {
-                  adminNotes: encodeApplicationToken(token, prospect.adminNotes),
+                  adminNotes: encodeApplicationToken(
+                    token,
+                    prospect.adminNotes
+                  ),
                 });
               }
 
               const applicationUrl = `${baseUrl}/apply/form?token=${token}`;
               const firstName = prospect.firstName || "there";
-              const subject = "Your JLT Group Application — Join Before the Price Increase";
+              const subject =
+                "Your JLT Group Application — Join Before the Price Increase";
               const bodyHtml = `
 <p style="margin:0 0 16px;">Hi ${firstName},</p>
 <p style="margin:0 0 16px;">We hope you're well! We wanted to reach out as you previously showed an interest in joining JLT Group, and we didn't want you to miss out on some exciting news.</p>
@@ -815,18 +928,33 @@ export const recruitmentRouter = router({
 <p style="margin:0 0 16px;">If you have any questions before applying, feel free to reply to this email — we'd love to hear from you.</p>
 <p style="margin:0;">Warm regards,<br/><strong>The JLT Group Team</strong></p>`;
 
-              await sendProspectEmail({ toEmail: prospect.email, toName: firstName, subject, bodyHtml });
-              await logRecruitmentEmail({ prospectId: prospect.id, stage: "new_enquiry", emailKey: "re_engagement_june_2026", subject });
+              await sendProspectEmail({
+                toEmail: prospect.email,
+                toName: firstName,
+                subject,
+                bodyHtml,
+              });
+              await logRecruitmentEmail({
+                prospectId: prospect.id,
+                stage: "new_enquiry",
+                emailKey: "re_engagement_june_2026",
+                subject,
+              });
               bulkEmailJob.sent++;
-              await new Promise((r) => setTimeout(r, 100));
+              await new Promise(r => setTimeout(r, 100));
             } catch (e) {
-              console.error(`[BulkEmail] Failed for prospect ${prospect.id}:`, e);
+              console.error(
+                `[BulkEmail] Failed for prospect ${prospect.id}:`,
+                e
+              );
               bulkEmailJob.errors++;
             }
           }
           bulkEmailJob.status = "done";
           bulkEmailJob.finishedAt = new Date();
-          console.log(`[BulkEmail] Completed: ${bulkEmailJob.sent} sent, ${bulkEmailJob.skipped} skipped, ${bulkEmailJob.errors} errors`);
+          console.log(
+            `[BulkEmail] Completed: ${bulkEmailJob.sent} sent, ${bulkEmailJob.skipped} skipped, ${bulkEmailJob.errors} errors`
+          );
         } catch (e) {
           console.error("[BulkEmail] Fatal error:", e);
           bulkEmailJob.status = "error";
@@ -837,7 +965,7 @@ export const recruitmentRouter = router({
       return { started: true, reason: null, job: getBulkEmailJobState() };
     }),
 
-/**
+  /**
    * ADMIN — Poll the current bulk email job status.
    */
   bulkEmailJobStatus: protectedProcedure.query(async ({ ctx }) => {
@@ -855,31 +983,58 @@ export const recruitmentRouter = router({
   bulkSendApologyEmail: protectedProcedure
     .input(z.object({ origin: z.string().url().optional() }))
     .mutation(async ({ ctx, input }) => {
-      if (!['admin', 'super_admin'].includes(ctx.user.role)) {
-        throw new TRPCError({ code: 'FORBIDDEN' });
+      if (!["admin", "super_admin"].includes(ctx.user.role)) {
+        throw new TRPCError({ code: "FORBIDDEN" });
       }
-      if (apologyEmailJob.status === 'running') {
-        return { started: false, reason: 'already_running', job: getApologyEmailJobState() };
+      if (apologyEmailJob.status === "running") {
+        return {
+          started: false,
+          reason: "already_running",
+          job: getApologyEmailJobState(),
+        };
       }
 
-      const baseUrl = input.origin ?? 'https://portal.thejltgroup.co.uk';
-      const db = await (await import('./db')).getDb();
-      if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'DB unavailable' });
+      const baseUrl = input.origin ?? "https://portal.thejltgroup.co.uk";
+      const db = await (await import("./db")).getDb();
+      if (!db)
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "DB unavailable",
+        });
 
       // Find all prospects who received a broken follow-up email but haven't submitted
-      const { recruitmentProspects, recruitmentEmailsSent } = await import('../drizzle/schema').then(m => m);
-      const { eq, isNull, inArray, sql: drizzleSql } = await import('drizzle-orm').then(m => m);
+      const { recruitmentProspects, recruitmentEmailsSent } = await import(
+        "../drizzle/schema"
+      ).then(m => m);
+      const {
+        eq,
+        isNull,
+        inArray,
+        sql: drizzleSql,
+      } = await import("drizzle-orm").then(m => m);
 
       // Get IDs of prospects who received a broken follow-up email
       const brokenEmailRows = await (db as any)
         .selectDistinct({ prospectId: recruitmentEmailsSent.prospectId })
         .from(recruitmentEmailsSent)
-        .where(inArray(recruitmentEmailsSent.emailKey, ['followup_day3', 'followup_day7', 'followup_day14']));
+        .where(
+          inArray(recruitmentEmailsSent.emailKey, [
+            "followup_day3",
+            "followup_day7",
+            "followup_day14",
+          ])
+        );
 
-      const affectedIds: number[] = brokenEmailRows.map((r: any) => r.prospectId);
+      const affectedIds: number[] = brokenEmailRows.map(
+        (r: any) => r.prospectId
+      );
 
       if (affectedIds.length === 0) {
-        return { started: false, reason: 'no_affected_prospects', job: getApologyEmailJobState() };
+        return {
+          started: false,
+          reason: "no_affected_prospects",
+          job: getApologyEmailJobState(),
+        };
       }
 
       // Filter to those who haven't submitted and are still in new_enquiry
@@ -887,11 +1042,14 @@ export const recruitmentRouter = router({
         .select()
         .from(recruitmentProspects)
         .where(
-          drizzleSql`${recruitmentProspects.id} IN (${drizzleSql.join(affectedIds.map(id => drizzleSql`${id}`), drizzleSql`, `)}) AND ${recruitmentProspects.applicationSubmittedAt} IS NULL AND ${recruitmentProspects.pipelineStage} = 'new_enquiry'`
+          drizzleSql`${recruitmentProspects.id} IN (${drizzleSql.join(
+            affectedIds.map(id => drizzleSql`${id}`),
+            drizzleSql`, `
+          )}) AND ${recruitmentProspects.applicationSubmittedAt} IS NULL AND ${recruitmentProspects.pipelineStage} = 'new_enquiry'`
         );
 
       apologyEmailJob = {
-        status: 'running',
+        status: "running",
         total: prospects.length,
         sent: 0,
         skipped: 0,
@@ -900,7 +1058,7 @@ export const recruitmentRouter = router({
         finishedAt: null,
       };
 
-      const EMAIL_KEY = 'apology_link_resend_may2026';
+      const EMAIL_KEY = "apology_link_resend_may2026";
 
       // Fire-and-forget
       (async () => {
@@ -908,23 +1066,37 @@ export const recruitmentRouter = router({
           for (const prospect of prospects) {
             try {
               // Idempotency — skip if already sent this apology email
-              const alreadySent = await hasRecruitmentEmailBeenSent(prospect.id, EMAIL_KEY);
-              if (alreadySent) { apologyEmailJob.skipped++; continue; }
+              const alreadySent = await hasRecruitmentEmailBeenSent(
+                prospect.id,
+                EMAIL_KEY
+              );
+              if (alreadySent) {
+                apologyEmailJob.skipped++;
+                continue;
+              }
 
               // Ensure prospect has a token
-              if (await isRecruitmentSignupLinked(prospect.id)) throw new TRPCError({ code: "CONFLICT", message: "This enquiry is linked to a completed signup; recruitment reminders are stopped." });
+              if (await isRecruitmentSignupLinked(prospect.id))
+                throw new TRPCError({
+                  code: "CONFLICT",
+                  message:
+                    "This enquiry is linked to a completed signup; recruitment reminders are stopped.",
+                });
 
-      let token = extractApplicationToken(prospect.adminNotes);
+              let token = extractApplicationToken(prospect.adminNotes);
               if (!token) {
                 token = generateApplicationToken();
                 await updateRecruitmentProspect(prospect.id, {
-                  adminNotes: encodeApplicationToken(token, prospect.adminNotes),
+                  adminNotes: encodeApplicationToken(
+                    token,
+                    prospect.adminNotes
+                  ),
                 });
               }
 
               const applicationUrl = `${baseUrl}/apply/form?token=${token}`;
-              const firstName = prospect.firstName || 'there';
-              const subject = 'Important — Your JLT Group Application Link';
+              const firstName = prospect.firstName || "there";
+              const subject = "Important — Your JLT Group Application Link";
               const bodyHtml = `
 <p style="margin:0 0 16px;">Hi ${firstName},</p>
 <p style="margin:0 0 16px;">We owe you an apology.</p>
@@ -937,21 +1109,36 @@ export const recruitmentRouter = router({
 <p style="margin:0 0 16px;">Again, we apologise for any frustration this may have caused. If you have any questions, simply reply to this email and we'll be happy to help.</p>
 <p style="margin:0;">Warm regards,<br/><strong>The JLT Group Team</strong></p>`;
 
-              await sendProspectEmail({ toEmail: prospect.email, toName: firstName, subject, bodyHtml });
-              await logRecruitmentEmail({ prospectId: prospect.id, stage: 'new_enquiry', emailKey: EMAIL_KEY, subject });
+              await sendProspectEmail({
+                toEmail: prospect.email,
+                toName: firstName,
+                subject,
+                bodyHtml,
+              });
+              await logRecruitmentEmail({
+                prospectId: prospect.id,
+                stage: "new_enquiry",
+                emailKey: EMAIL_KEY,
+                subject,
+              });
               apologyEmailJob.sent++;
               await new Promise(r => setTimeout(r, 120)); // ~8 emails/sec to stay within Resend limits
             } catch (e) {
-              console.error(`[ApologyEmail] Failed for prospect ${prospect.id}:`, e);
+              console.error(
+                `[ApologyEmail] Failed for prospect ${prospect.id}:`,
+                e
+              );
               apologyEmailJob.errors++;
             }
           }
-          apologyEmailJob.status = 'done';
+          apologyEmailJob.status = "done";
           apologyEmailJob.finishedAt = new Date();
-          console.log(`[ApologyEmail] Completed: ${apologyEmailJob.sent} sent, ${apologyEmailJob.skipped} skipped, ${apologyEmailJob.errors} errors`);
+          console.log(
+            `[ApologyEmail] Completed: ${apologyEmailJob.sent} sent, ${apologyEmailJob.skipped} skipped, ${apologyEmailJob.errors} errors`
+          );
         } catch (e) {
-          console.error('[ApologyEmail] Fatal error:', e);
-          apologyEmailJob.status = 'error';
+          console.error("[ApologyEmail] Fatal error:", e);
+          apologyEmailJob.status = "error";
           apologyEmailJob.finishedAt = new Date();
         }
       })();
@@ -963,8 +1150,8 @@ export const recruitmentRouter = router({
    * ADMIN — Poll the apology email job status.
    */
   apologyEmailJobStatus: protectedProcedure.query(async ({ ctx }) => {
-    if (!['admin', 'super_admin'].includes(ctx.user.role)) {
-      throw new TRPCError({ code: 'FORBIDDEN' });
+    if (!["admin", "super_admin"].includes(ctx.user.role)) {
+      throw new TRPCError({ code: "FORBIDDEN" });
     }
     return getApologyEmailJobState();
   }),

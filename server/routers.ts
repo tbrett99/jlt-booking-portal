@@ -5,6 +5,7 @@ import { writableAgentUser } from "./agent-merge-user-write";
 import { businessStaffRouter } from "./business-staff-management-router";
 import { businessStaffBookingsRouter } from "./business-staff-bookings";
 import { publicAuthIdentity } from "./public-auth-identity";
+import { isReadOnlyPortalAccount, READ_ONLY_MESSAGE } from "./read-only-account";
 import { assertSharedBookingAttachmentReferences, bookingDocumentDownloadUrl, canonicalBookingDocumentProvider, isEncryptedBookingDocument, isSharedMessageReceipt, sharedBookingNoteAttachments, SHARED_BOOKING_DOCUMENT_PREFIX, SHARED_BOOKING_MESSAGE_PREFIX } from "./booking-document-download-routes";
 import { getBusinessStaffAuthority } from "./business-staff-access";
 import { getBookingActorScope as formalRequestScope, assertBookingActorAccess as assertFormalBookingAccess, withBookingActorWrite as withFormalBookingWrite } from "./business-staff-booking-scope";
@@ -510,6 +511,7 @@ export const appRouter = router({
         password: z.string().min(8, "Password must be at least 8 characters"),
       }))
       .mutation(async ({ input, ctx }) => {
+        if (isReadOnlyPortalAccount(input)) throw new TRPCError({ code: "FORBIDDEN", message: READ_ONLY_MESSAGE });
         // Check if email already exists
         const existing = await getUserByEmail(input.email);
         if (existing) {
@@ -553,7 +555,7 @@ export const appRouter = router({
         await updateUserPassword(ctx.user.id, hashed);
         return { success: true };
       }),
-    seedTemplates: publicProcedure.mutation(async () => {
+    seedTemplates: adminProcedure.mutation(async () => {
       for (const t of DEFAULT_TEMPLATES) {
         await upsertNotificationTemplate({ ...t, updatedById: 1 });
       }
@@ -565,6 +567,7 @@ export const appRouter = router({
       .mutation(async ({ input }) => {
         // Always return success to avoid user enumeration
         const user = await getUserForLoginByEmail(input.email);
+        if (isReadOnlyPortalAccount(user)) return { success: true };
         if (!user || !user.isActive || user.loginMethod !== "password") {
           return { success: true };
         }
@@ -588,6 +591,8 @@ export const appRouter = router({
         if (!record) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid or expired reset link" });
         if (record.usedAt) throw new TRPCError({ code: "BAD_REQUEST", message: "This reset link has already been used" });
         if (new Date() > record.expiresAt) throw new TRPCError({ code: "BAD_REQUEST", message: "This reset link has expired" });
+        const resetUser = await getUserById(record.userId);
+        if (isReadOnlyPortalAccount(resetUser)) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid or expired reset link" });
         const hashed = await bcrypt.hash(input.newPassword, 12);
         await updateUserPassword(record.userId, hashed);
         await markPasswordResetTokenUsed(record.id);

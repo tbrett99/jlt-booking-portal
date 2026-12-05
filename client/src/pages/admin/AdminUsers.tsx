@@ -423,7 +423,7 @@ export default function AdminUsers() {
                                 <ExternalLink size={12} />
                               </Button>
                             )}
-                            {isSuperAdmin && u.role !== "super_admin" && (
+                            {isSuperAdmin && me?.readOnly !== true && u.role !== "super_admin" && (
                               <Button
                                 size="sm"
                                 variant="outline"

@@ -1,4 +1,5 @@
 import type { User } from "../drizzle/schema";
+import { isReadOnlyPortalAccount } from "./read-only-account";
 /** Authentication reads keep hashes internally; responses never do. */
 export function publicAuthIdentity(user: User, businessStaffOnly = false) {
   return {
@@ -11,5 +12,6 @@ export function publicAuthIdentity(user: User, businessStaffOnly = false) {
     ...(businessStaffOnly ? {} : { commissionRatePct: user.commissionRatePct }),
     suspendedAt: user.suspendedAt, suspensionReason: user.suspensionReason,
     createdAt: user.createdAt, updatedAt: user.updatedAt, lastSignedIn: user.lastSignedIn,
+    ...(isReadOnlyPortalAccount(user) ? { readOnly: true } : {}),
   };
 }

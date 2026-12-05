@@ -1,7 +1,14 @@
-import { NOT_ADMIN_ERR_MSG, UNAUTHED_ERR_MSG } from '@shared/const';
+import { NOT_ADMIN_ERR_MSG, UNAUTHED_ERR_MSG } from "@shared/const";
 import { initTRPC, TRPCError } from "@trpc/server";
 import superjson from "superjson";
 import type { TrpcContext } from "./context";
+import {
+  assertReadOnlyPortalOperationAllowed,
+  isReadOnlyPortalAccount,
+  readonlySafeResponseError,
+  sanitizeReadOnlyResult,
+} from "../read-only-account";
+import { projectReadOnlyResponse } from "../read-only-response";
 
 const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
@@ -11,16 +18,38 @@ export const router = t.router;
 // Business employees never inherit the independent-agent or JLT-staff APIs.
 // The registry is rechecked per request; revoked links remain restrictive.
 const businessStaffBoundary = t.middleware(async opts => {
-  if (opts.path === "auth.logout") return opts.next({ ctx: { businessStaffAuthority: null } });
+  if (opts.path === "auth.logout")
+    return opts.next({ ctx: { businessStaffAuthority: null } });
   if (opts.ctx.user?.role === "agent") {
-    const { assertBusinessStaffRouteAllowed, getBusinessStaffAuthority } = await import("../business-staff-access");
+    const { assertBusinessStaffRouteAllowed, getBusinessStaffAuthority } =
+      await import("../business-staff-access");
     const authority = await getBusinessStaffAuthority(opts.ctx.user);
     await assertBusinessStaffRouteAllowed(opts.ctx.user, opts.path, authority);
     return opts.next({ ctx: { businessStaffAuthority: authority } });
   }
   return opts.next({ ctx: { businessStaffAuthority: null } });
 });
-export const publicProcedure = t.procedure.use(businessStaffBoundary);
+
+const readOnlyBoundary = t.middleware(async opts => {
+  assertReadOnlyPortalOperationAllowed(opts.ctx.user, opts.path, opts.type);
+  const result = await opts.next();
+  if (isReadOnlyPortalAccount(opts.ctx.user)) {
+    if (!result.ok)
+      return { ...result, error: readonlySafeResponseError(result.error.code) };
+    return {
+      ...result,
+      data: projectReadOnlyResponse(
+        opts.path,
+        sanitizeReadOnlyResult(result.data)
+      ),
+    };
+  }
+  return result;
+});
+
+export const publicProcedure = t.procedure
+  .use(businessStaffBoundary)
+  .use(readOnlyBoundary);
 
 const requireUser = t.middleware(async opts => {
   const { ctx, next } = opts;
@@ -37,21 +66,30 @@ const requireUser = t.middleware(async opts => {
   });
 });
 
-export const protectedProcedure = t.procedure.use(requireUser).use(businessStaffBoundary);
+export const protectedProcedure = t.procedure
+  .use(requireUser)
+  .use(businessStaffBoundary)
+  .use(readOnlyBoundary);
 
-export const adminProcedure = t.procedure.use(
-  t.middleware(async opts => {
-    const { ctx, next } = opts;
+export const adminProcedure = t.procedure
+  .use(
+    t.middleware(async opts => {
+      const { ctx, next } = opts;
 
-    if (!ctx.user || (ctx.user.role !== 'admin' && ctx.user.role !== 'super_admin')) {
-      throw new TRPCError({ code: "FORBIDDEN", message: NOT_ADMIN_ERR_MSG });
-    }
+      if (
+        !ctx.user ||
+        (ctx.user.role !== "admin" && ctx.user.role !== "super_admin")
+      ) {
+        throw new TRPCError({ code: "FORBIDDEN", message: NOT_ADMIN_ERR_MSG });
+      }
 
-    return next({
-      ctx: {
-        ...ctx,
-        user: ctx.user,
-      },
-    });
-  }),
-).use(businessStaffBoundary);
+      return next({
+        ctx: {
+          ...ctx,
+          user: ctx.user,
+        },
+      });
+    })
+  )
+  .use(businessStaffBoundary)
+  .use(readOnlyBoundary);

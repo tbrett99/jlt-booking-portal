@@ -5,6 +5,7 @@
  *                   toggleWorkflow, processWorkflowEmails (also called by scheduled task)
  */
 import { router, protectedProcedure, publicProcedure } from "./_core/trpc";
+import { isReadOnlyPortalAccount } from "./read-only-account";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import {
@@ -105,7 +106,7 @@ async function sendConfiguredWorkflowStep(opts: {
   if (!workflow?.isActive) return false;
 
   const step = (await getWorkflowEmails(workflow.id)).find(
-    (email) => email.stepOrder === opts.stepOrder
+    email => email.stepOrder === opts.stepOrder
   );
   if (!step) return false;
 
@@ -122,8 +123,14 @@ async function sendConfiguredWorkflowStep(opts: {
     joinLink: JOIN_LINK,
     discoveryCallDate: formatDiscoveryCallDate(prospect.discoveryCallAt),
   };
-  const subject = renderRecruitmentWorkflowTemplate(step.subject, templateContext);
-  const bodyHtml = renderRecruitmentWorkflowTemplate(step.bodyHtml, templateContext);
+  const subject = renderRecruitmentWorkflowTemplate(
+    step.subject,
+    templateContext
+  );
+  const bodyHtml = renderRecruitmentWorkflowTemplate(
+    step.bodyHtml,
+    templateContext
+  );
 
   await sendWorkflowEmail({
     toEmail: prospect.email,
@@ -140,7 +147,9 @@ async function sendConfiguredWorkflowStep(opts: {
   });
 
   if (workflow.stage === "new_enquiry" && opts.stepOrder === 1) {
-    await updateRecruitmentProspect(prospect.id, { prospectusEmailSentAt: new Date() });
+    await updateRecruitmentProspect(prospect.id, {
+      prospectusEmailSentAt: new Date(),
+    });
   }
 
   return true;
@@ -152,13 +161,19 @@ export async function sendRecruitmentWorkflowEmailNow(opts: {
   stage: string;
   stepOrder?: number;
 }): Promise<boolean> {
-  return sendConfiguredWorkflowStep({ ...opts, stepOrder: opts.stepOrder ?? 1 });
+  return sendConfiguredWorkflowStep({
+    ...opts,
+    stepOrder: opts.stepOrder ?? 1,
+  });
 }
 
 // ─── Default workflow email content ──────────────────────────────────────────
 // Pre-populated from the existing hardcoded stage emails.
 
-const DEFAULT_WORKFLOW_EMAILS: Record<string, { subject: string; bodyHtml: string }[]> = {
+const DEFAULT_WORKFLOW_EMAILS: Record<
+  string,
+  { subject: string; bodyHtml: string }[]
+> = {
   new_enquiry: [
     {
       subject: "Your JLT Group Prospectus — and Your Next Step",
@@ -330,10 +345,12 @@ export const recruitmentWorkflowRouter = router({
    */
   listWorkflows: protectedProcedure.query(async ({ ctx }) => {
     requireAdmin(ctx);
-    await seedDefaultWorkflows();
+    if (!isReadOnlyPortalAccount(ctx.user)) {
+      await seedDefaultWorkflows();
+    }
     const workflows = await listWorkflows();
     const result = await Promise.all(
-      workflows.map(async (w) => ({
+      workflows.map(async w => ({
         ...w,
         emails: await getWorkflowEmails(w.id),
       }))
@@ -357,26 +374,38 @@ export const recruitmentWorkflowRouter = router({
    * Save (create or update) a workflow email step.
    */
   previewWorkflowEmail: protectedProcedure
-    .input(z.object({
-      subject: z.string().trim().max(255),
-      bodyHtml: z.string().trim().min(1).max(100_000),
-    }))
+    .input(
+      z.object({
+        subject: z.string().trim().max(255),
+        bodyHtml: z.string().trim().min(1).max(100_000),
+      })
+    )
     .mutation(async ({ ctx, input }) => {
       requireAdmin(ctx);
       const previewContext = {
         firstName: "Grace",
         lastName: "Fryer",
         email: "grace@example.com",
-        applicationLink: "https://portal.thejltgroup.co.uk/apply/form?token=example",
+        applicationLink:
+          "https://portal.thejltgroup.co.uk/apply/form?token=example",
         discoveryCallLink: DISCOVERY_CALL_LINK,
         joinLink: JOIN_LINK,
         discoveryCallDate: "Friday, 12 September 2026 at 10:00",
       };
-      const subject = renderRecruitmentWorkflowTemplate(input.subject, previewContext);
-      const bodyHtml = renderRecruitmentWorkflowTemplate(input.bodyHtml, previewContext);
+      const subject = renderRecruitmentWorkflowTemplate(
+        input.subject,
+        previewContext
+      );
+      const bodyHtml = renderRecruitmentWorkflowTemplate(
+        input.bodyHtml,
+        previewContext
+      );
       return {
         subject,
-        html: await buildBrandedRecruitmentWorkflowEmailHtml({ subject, bodyHtml }),
+        html: await buildBrandedRecruitmentWorkflowEmailHtml({
+          subject,
+          bodyHtml,
+        }),
       };
     }),
 
@@ -485,9 +514,11 @@ export const recruitmentWorkflowRouter = router({
 
 // ─── Internal email processor ─────────────────────────────────────────────────
 
-export async function processWorkflowEmailsInternal(opts?: { prospectId?: number }) {
+export async function processWorkflowEmailsInternal(opts?: {
+  prospectId?: number;
+}) {
   const due = (await getDueEnrollments()).filter(
-    (enrollment) => !opts?.prospectId || enrollment.prospectId === opts.prospectId
+    enrollment => !opts?.prospectId || enrollment.prospectId === opts.prospectId
   );
   let sent = 0;
   let errors = 0;
@@ -500,14 +531,28 @@ export async function processWorkflowEmailsInternal(opts?: { prospectId?: number
         continue;
       }
 
-      const currentProspect = await getRecruitmentProspectById(enrollment.prospectId);
-      if (!currentProspect || currentProspect.pipelineStage !== workflow.stage || await isRecruitmentSignupLinked(enrollment.prospectId)) continue;
+      const currentProspect = await getRecruitmentProspectById(
+        enrollment.prospectId
+      );
+      if (
+        !currentProspect ||
+        currentProspect.pipelineStage !== workflow.stage ||
+        (await isRecruitmentSignupLinked(enrollment.prospectId))
+      )
+        continue;
 
       const steps = await getWorkflowEmails(enrollment.workflowId);
-      const currentStepData = steps.find((s) => s.stepOrder === enrollment.currentStep);
+      const currentStepData = steps.find(
+        s => s.stepOrder === enrollment.currentStep
+      );
       if (!currentStepData) {
         // Step not found — mark as done
-        await advanceEnrollment(enrollment.id, enrollment.workflowId, enrollment.currentStep + 1, enrollment.enrolledAt);
+        await advanceEnrollment(
+          enrollment.id,
+          enrollment.workflowId,
+          enrollment.currentStep + 1,
+          enrollment.enrolledAt
+        );
         continue;
       }
 
@@ -518,9 +563,17 @@ export async function processWorkflowEmailsInternal(opts?: { prospectId?: number
       });
       if (sentStep) sent++;
       // Advance to next step
-      await advanceEnrollment(enrollment.id, enrollment.workflowId, enrollment.currentStep + 1, enrollment.enrolledAt);
+      await advanceEnrollment(
+        enrollment.id,
+        enrollment.workflowId,
+        enrollment.currentStep + 1,
+        enrollment.enrolledAt
+      );
     } catch (err) {
-      console.error(`[WorkflowProcessor] Error processing enrollment ${enrollment.id}:`, err);
+      console.error(
+        `[WorkflowProcessor] Error processing enrollment ${enrollment.id}:`,
+        err
+      );
       errors++;
     }
   }

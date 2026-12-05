@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { router, protectedProcedure } from "./_core/trpc";
 import { getDb, getRawDbPool, createInAppNotification, getUpcomingAgentEvents } from "./db";
+import { isReadOnlyPortalAccount } from "./read-only-account";
 import { sendDirectEmail, sendSupportEmail } from "./email";
 import { sdk } from "./_core/sdk";
 import { assertBusinessStaffRouteAllowed, getBusinessStaffAuthority } from "./business-staff-access";
@@ -1590,7 +1591,7 @@ export const academyRouter = router({
       if (!course) throw new TRPCError({ code: "NOT_FOUND", message: "Course not found" });
       if (course.status !== "published") throw new TRPCError({ code: "NOT_FOUND", message: "Course not available" });
       await requireFirstClassCourseMembership(course, ctx.user.id);
-      if (course.isAcceleratorJourney) await releaseAvailableJourneyActions();
+      if (course.isAcceleratorJourney && !isReadOnlyPortalAccount(ctx.user)) await releaseAvailableJourneyActions();
       const structure = await courseStructure(course.id);
       const progress = await db.select().from(academyLessonProgress).where(eq(academyLessonProgress.enrollmentId, enrollment.id));
       const attempts = await db.select().from(academyAssessmentAttempts).where(eq(academyAssessmentAttempts.enrollmentId, enrollment.id)).orderBy(desc(academyAssessmentAttempts.takenAt));

@@ -119,6 +119,7 @@ export const systemRouter = router({
       managementHqCapacityFailureReportRead: 1,
       managementHqCatchupCapacityRepair: 1,
       managementHqTimeoutDiagnostic: 1,
+      grokReadOnlySuperAdmin: 1,
     })),
 
   notifyOwner: adminProcedure

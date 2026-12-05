@@ -529,9 +529,6 @@ router.get("/sso/verify", async (req: Request, res: Response) => {
       return res.status(403).json({ valid: false, error: "Agent account is archived" });
     }
 
-    // Mark as used
-    await db.update(ssoTokens).set({ usedAt: new Date() }).where(eq(ssoTokens.id, record.id));
-
     // Get agent details
     const agentResults = await db
       .select({ id: users.id, email: users.email, name: users.name, role: users.role, phone: users.phone, isActive: users.isActive, portalStatus: users.portalStatus, mustChangePassword: users.mustChangePassword })
@@ -544,6 +541,9 @@ router.get("/sso/verify", async (req: Request, res: Response) => {
     if (!await legacyExternalSignInAllowed(agent)) {
       return res.status(403).json({ valid: false, error: "This account cannot use unscoped Orbit sign-in. Business staff sign-in requires Orbit-side support." });
     }
+
+    // Consume the token only after the freshly-loaded account is eligible.
+    await db.update(ssoTokens).set({ usedAt: new Date() }).where(eq(ssoTokens.id, record.id));
 
     // Get Agent ID (JLT-XXXX) from CRM profile so Orbit can link the account
     const profileResults = await db
