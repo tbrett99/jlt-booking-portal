@@ -30,6 +30,13 @@ import {
 } from "./management-hq-storage-v2";
 import { createHqCpuCheckpoint } from "./management-hq-cooperative";
 import type { HqProgressSnapshot } from "./management-hq-progress";
+import {
+  getHqTimeoutProof,
+  hqTimeoutDiagnosticInteger,
+  markHqPreGetBudgetTimeout,
+  type HqTimeoutDiagnostic,
+  type HqTimeoutEndpoint,
+} from "./management-hq-timeout-diagnostic";
 // One lazy process-wide pool, not one per HTTP request. No raw DB URI is retained in exported data.
 // A runtime DB binding change requires process restart rather than silently mixing stores/pools.
 let sharedPool: Promise<Pool> | null = null;
@@ -295,6 +302,8 @@ export interface HqLiveServiceOptions {
   acceleratedInitialImport?: boolean;
   /** Synchronous raw settings guard; CPU-only yields cannot perform side effects. */
   initialImportCpuBindingGuard?: () => void;
+  /** Internal synchronous observer only; never included in results, status, or storage. */
+  onTimeoutDiagnostic?: (diagnostic: HqTimeoutDiagnostic) => void;
 }
 export interface HqLiveService {
   configurationStatus(): HqLiveConfigurationStatus;
@@ -691,6 +700,7 @@ export function createHqLiveService(
         : "not_repairable";
     },
     async invoke() {
+      const diagnosticStarted = performance.now();
       const configuration = config.status();
       if (
         !configuration.syncEnabled &&
@@ -748,6 +758,53 @@ export function createHqLiveService(
         retryAfter = 0;
       let dataStartedAt: number | null = null,
         largestDataWorkMs = 0;
+      let sourceMethodsStarted = 0;
+      let timeoutProof: ReturnType<typeof getHqTimeoutProof> = null;
+      let timeoutEndpoint: HqTimeoutEndpoint | null = null;
+      let pagesBefore: number | null = null,
+        pagesAfter: number | null = null,
+        pagesObserved = false,
+        diagnosticEmitted = false;
+      const observePages = (pages: number | undefined) => {
+        const observed =
+          pages !== undefined &&
+          Number.isSafeInteger(pages) &&
+          pages >= 0 &&
+          pages <= 1000
+            ? pages
+            : null;
+        if (!pagesObserved) {
+          pagesBefore = observed;
+          pagesObserved = true;
+        }
+        pagesAfter = observed;
+      };
+      const emitTimeout = (code: HqLiveErrorCode) => {
+        if (code !== "TIMEOUT" || diagnosticEmitted) return;
+        diagnosticEmitted = true;
+        try {
+          options.onTimeoutDiagnostic?.(
+            Object.freeze({
+              version: 1,
+              origin: timeoutProof?.origin ?? "unclassified",
+              endpoint: timeoutProof?.endpoint ?? timeoutEndpoint,
+              requestPhase: timeoutProof?.requestPhase ?? null,
+              elapsedMs: hqTimeoutDiagnosticInteger(
+                performance.now() - diagnosticStarted
+              ),
+              requestElapsedMs: timeoutProof?.requestElapsedMs ?? null,
+              sourceMethodsStarted: Math.min(
+                HQ_LIVE_MAX_SOURCE_METHODS,
+                hqTimeoutDiagnosticInteger(sourceMethodsStarted)
+              ),
+              pagesBefore,
+              pagesAfter,
+            })
+          );
+        } catch {
+          // This synchronous observer cannot alter completion or expose raw errors.
+        }
+      };
       try {
         if (options.onlyInitialPublication && !initialAcquisitionChecked) {
           // Renew proves the acquired fence before checking the published checkpoint.
@@ -764,7 +821,10 @@ export function createHqLiveService(
           ? options.createReader(config)
           : config.createReader();
         // Capture only the bounded delay hint; never provider errors/messages/records in the result.
-        const call = async <T>(work: () => Promise<T>): Promise<T> => {
+        const call = async <T>(
+          endpoint: HqTimeoutEndpoint,
+          work: () => Promise<T>
+        ): Promise<T> => {
           try {
             return await guarded(() => {
               // The manual pre-GET authority await also consumes the existing
@@ -774,10 +834,16 @@ export function createHqLiveService(
                   options.controlledCatchupGuard) &&
                 now() - started >= deadlineMs
               )
-                throw new HqLiveError("TIMEOUT");
+                throw markHqPreGetBudgetTimeout(
+                  new HqLiveError("TIMEOUT"),
+                  endpoint
+                );
+              sourceMethodsStarted++;
               return work();
             });
           } catch (error) {
+            timeoutEndpoint = endpoint;
+            timeoutProof = getHqTimeoutProof(error);
             const hint = (error as { safeRetryAfter?: unknown })
               ?.safeRetryAfter;
             if (
@@ -791,14 +857,41 @@ export function createHqLiveService(
           }
         };
         const reader: HqWireReader = {
-          status: () => call(() => source.status()),
-          capabilities: () => call(() => source.capabilities()),
-          bookings: q => call(() => source.bookings(q)),
-          businessMappings: q => call(() => source.businessMappings(q)),
-          catalogue: (type, q) => call(() => source.catalogue(type, q)),
-          changes: (cursor, limit) => call(() => source.changes(cursor, limit)),
+          status: () => call("status", () => source.status()),
+          capabilities: () => call("capabilities", () => source.capabilities()),
+          bookings: q => call("bookings", () => source.bookings(q)),
+          businessMappings: q =>
+            call("business-mappings", () => source.businessMappings(q)),
+          catalogue: (type, q) =>
+            call("catalogue", () => source.catalogue(type, q)),
+          changes: (cursor, limit) =>
+            call("changes", () => source.changes(cursor, limit)),
         };
         const fenced = store.fencedSyncStore(lease.lease);
+        // Observe only successful existing fenced operations; no extra reads,
+        // validation, cloning, awaits, or speculative/in-flight page accounting.
+        const observedFenced: typeof fenced = {
+          readSync: () => {
+            const pending = fenced.readSync();
+            void pending.then(
+              state => {
+                observePages(state?.stage?.pages);
+              },
+              () => undefined
+            );
+            return pending;
+          },
+          compareAndSwapSync: (expected, next) => {
+            const pending = fenced.compareAndSwapSync(expected, next);
+            void pending.then(
+              committed => {
+                if (committed) observePages(next.stage?.pages);
+              },
+              () => undefined
+            );
+            return pending;
+          },
+        };
         let renewedAt = performance.now();
         const cpu = createHqCpuCheckpoint(async () => {
           await cpuYieldGuard();
@@ -815,11 +908,13 @@ export function createHqLiveService(
           reader,
           guard
             ? {
-                readSync: () => guarded(() => fenced.readSync()),
+                readSync: () => guarded(() => observedFenced.readSync()),
                 compareAndSwapSync: (expected, next) =>
-                  guarded(() => fenced.compareAndSwapSync(expected, next)),
+                  guarded(() =>
+                    observedFenced.compareAndSwapSync(expected, next)
+                  ),
               }
-            : fenced,
+            : observedFenced,
           {
             ...HQ_LIVE_V2_VALIDATION_OPTIONS,
             cooperativeCheckpoint: cpu,
@@ -897,6 +992,7 @@ export function createHqLiveService(
               errorCode: code,
             })
           );
+          emitTimeout(code);
           return { status: "progress", errorCode: code };
         }
         await guarded(() =>
@@ -919,6 +1015,7 @@ export function createHqLiveService(
                 errorCode: code,
               })
             );
+            emitTimeout(code);
           } catch {
             /* crash expiry remains safe */
           }

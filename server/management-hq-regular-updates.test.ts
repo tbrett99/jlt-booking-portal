@@ -2402,3 +2402,76 @@ describe("regular worker applied-result ownership", () => {
     }
   );
 });
+
+describe("regular-update timeout provenance is diagnostic only", () => {
+  it("forwards a private sink through the real native service without adding public or persisted fields", async () => {
+    const s = await setup();
+    await s.controller.start(47);
+    const before = s.syncRows();
+    const sink = vi.fn();
+    s.reader.status = async () => {
+      throw Object.assign(new Error("private-provider-message"), {
+        code: "TIMEOUT",
+      });
+    };
+    const result = await s.make({ onTimeoutDiagnostic: sink }).run();
+    expect(result).toEqual({ status: "progress", errorCode: "TIMEOUT" });
+    expect(sink).toHaveBeenCalledTimes(1);
+    expect(sink.mock.calls[0][0]).toMatchObject({
+      version: 1,
+      origin: "unclassified",
+      endpoint: "status",
+      requestPhase: null,
+      requestElapsedMs: null,
+      sourceMethodsStarted: 1,
+    });
+    expect(s.control()).toMatchObject({
+      stageStatus: "backoff",
+      lastErrorCode: "TIMEOUT",
+      nextDueAtMs: s.f.now() + 60000,
+    });
+    expect(s.intent()).toMatchObject({
+      status: "enabled",
+      lastOutcome: "progress",
+    });
+    expect(s.syncRows()).toEqual(before);
+    const saved = JSON.stringify(Array.from(s.f.rows));
+    expect(saved).not.toMatch(
+      /private-provider-message|onTimeoutDiagnostic|provider_request|pre_get_budget|sourceMethodsStarted/
+    );
+    expect(JSON.stringify(result)).not.toMatch(
+      /origin|endpoint|elapsedMs|pagesBefore/
+    );
+    expect(await s.make({ onTimeoutDiagnostic: sink }).run()).toEqual({
+      status: "notdue",
+    });
+    expect(sink).toHaveBeenCalledTimes(1);
+  });
+  it("a failing logger preserves the same outcome, authority count, SQL calls and exact saved bytes as no logger", async () => {
+    async function run(sink?: () => void) {
+      const s = await setup();
+      await s.controller.start(47);
+      s.reader.status = async () => {
+        throw Object.assign(new Error("private-source-error"), {
+          code: "TIMEOUT",
+        });
+      };
+      s.authorize.mockClear();
+      s.sql.execute.mockClear();
+      const result = await s.make({ onTimeoutDiagnostic: sink }).run();
+      return {
+        result,
+        rows: Array.from(s.f.rows),
+        authorities: s.authorize.mock.calls.length,
+        queries: s.sql.execute.mock.calls,
+      };
+    }
+    const without = await run();
+    const sink = vi.fn(() => {
+      throw new Error("private-logger-error");
+    });
+    const withLogger = await run(sink);
+    expect(sink).toHaveBeenCalledTimes(1);
+    expect(withLogger).toEqual(without);
+  });
+});

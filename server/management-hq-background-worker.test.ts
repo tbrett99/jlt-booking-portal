@@ -186,6 +186,7 @@ describe("finite background worker entry", () => {
       "../server/management-hq-regular-updates",
       "../server/management-hq-live-store",
       "../server/management-hq-read-deadline",
+      "../server/management-hq-timeout-log",
     ]);
     expect(text).not.toMatch(/(?:setInterval|setTimeout|node-cron)\s*\(/);
   });

@@ -1,4 +1,6 @@
 import { isIP } from "node:net";
+import { performance } from "node:perf_hooks";
+import { createHqProviderTimeout } from "./management-hq-timeout-diagnostic";
 import type {
   HqWireReader,
   HqWirePageQuery,
@@ -284,6 +286,8 @@ async function read<T>(
   const controller = new AbortController();
   let timedOut = false;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  const requestStarted = performance.now();
+  let requestPhase: "headers" | "body" = "headers";
   let rejectTimeout: (reason: HqContractError) => void = () => undefined;
   const timeout = new Promise<never>((_, reject) => {
     rejectTimeout = reject;
@@ -310,6 +314,7 @@ async function read<T>(
         signal: controller.signal,
       })
     );
+    requestPhase = "body";
     if (
       response.redirected ||
       response.type === "opaqueredirect" ||
@@ -408,7 +413,12 @@ async function read<T>(
       throw createHqWireFailure("query_limit");
     return page;
   } catch (error) {
-    if (timedOut) throw new HqContractError("TIMEOUT");
+    if (timedOut)
+      throw createHqProviderTimeout(
+        endpoint,
+        requestPhase,
+        performance.now() - requestStarted
+      );
     if (error instanceof HqContractError) {
       const sanitized = new HqContractError(error.code, error.safeRetryAfter);
       copyHqWireFailureRule(error, sanitized);

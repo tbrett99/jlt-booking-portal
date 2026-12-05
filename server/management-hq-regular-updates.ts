@@ -74,6 +74,8 @@ export type HqRegularUpdatesOptions = {
   ) => HqLiveStore | Promise<HqLiveStore>;
   createReader?: HqLiveServiceOptions["createReader"];
   createService?: (options: HqLiveServiceOptions) => HqLiveService;
+  /** Content-free, in-memory diagnostic sink; never persisted or returned by RPC. */
+  onTimeoutDiagnostic?: HqLiveServiceOptions["onTimeoutDiagnostic"];
 };
 const integer = (value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER) =>
   typeof value === "number" &&
@@ -668,6 +670,7 @@ export function createHqRegularUpdatesController(
           controlledCatchupGuard: gate,
           controlledCatchupCpuGuard: cpuGate,
           controlledCatchupStatusOnlyResult: true,
+          onTimeoutDiagnostic: options.onTimeoutDiagnostic,
           createReader: c => {
             // The service may build this inert adapter before engine.readSync().
             // Construct the real reader only inside its first guarded method,

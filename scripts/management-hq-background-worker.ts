@@ -13,6 +13,7 @@ import {
   safeHqLiveErrorCode,
 } from "../server/management-hq-live-store";
 import { hqReadDeadline } from "../server/management-hq-read-deadline";
+import { formatHqTimeoutDiagnostic } from "../server/management-hq-timeout-log";
 
 /** Dedicated Railway Cron start command. No web-server import, schema migration,
  * operational scheduler, setInterval, detached promise, or provider write. */
@@ -65,7 +66,14 @@ async function main() {
       initialResult = await coordinator.run();
     }
     if (regularEnabled && !stopped) {
-      regular = createHqRegularUpdatesController({ pool, authorize });
+      regular = createHqRegularUpdatesController({
+        pool,
+        authorize,
+        onTimeoutDiagnostic: diagnostic => {
+          const line = formatHqTimeoutDiagnostic(diagnostic);
+          if (line) console.log(line);
+        },
+      });
       const result = await regular.run();
       if (
         result.status === "needs_attention" ||

@@ -118,6 +118,7 @@ export const systemRouter = router({
       managementHqWorkerReadEfficiency: 1,
       managementHqCapacityFailureReportRead: 1,
       managementHqCatchupCapacityRepair: 1,
+      managementHqTimeoutDiagnostic: 1,
     })),
 
   notifyOwner: adminProcedure
