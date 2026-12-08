@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,18 +12,43 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { useLocation, useSearch } from "wouter";
-import { getLoginUrl } from "@/const";
+import { useSearch } from "wouter";
+import MfaLoginChallenge from "@/components/MfaLoginChallenge";
+import { requiresMfa, safeReturnPath } from "@/lib/safeReturnPath";
 import { Eye, EyeOff, Loader2, CheckCircle2 } from "lucide-react";
 
 export default function LoginPage() {
-  const [, navigate] = useLocation();
   const search = useSearch();
-  const returnTo = new URLSearchParams(search).get("returnTo");
+  const params = new URLSearchParams(search);
+  const ownCallsLink =
+    window.location.pathname === "/my-calls"
+      ? `/my-calls${window.location.search}`
+      : "/";
+  const returnTo = safeReturnPath(
+    params.get("returnTo"),
+    safeReturnPath(ownCallsLink)
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [mfaRequired, setMfaRequired] = useState(params.get("mfa") === "1");
+  const alive = useRef(true);
+  const locked = useRef(false);
+  const owner = useRef(0);
+  useEffect(() => {
+    alive.current = true;
+    setPassword("");
+    setShowPassword(false);
+    setIsLoading(false);
+    locked.current = false;
+    if (params.get("mfa") === "1") setMfaRequired(true);
+    return () => {
+      alive.current = false;
+      owner.current += 1;
+      locked.current = false;
+    };
+  }, [search]);
 
   // Forgot password modal state
   const [forgotOpen, setForgotOpen] = useState(false);
@@ -31,25 +56,6 @@ export default function LoginPage() {
   const [forgotSent, setForgotSent] = useState(false);
 
   const utils = trpc.useUtils();
-
-  const loginMutation = trpc.auth.loginWithPassword.useMutation({
-    onSuccess: () => {
-      // Hard reload so the new session cookie is sent with the next request
-      // and the auth context is fully re-initialised from scratch.
-      // If a returnTo param is present (e.g. from OAuth authorize redirect), honour it.
-      // A signed-out shared calendar link is rendered here in place, not redirected.
-      const ownCallsLink =
-        window.location.pathname === "/my-calls"
-          ? `/my-calls${window.location.search}`
-          : null;
-      window.location.href = returnTo ?? ownCallsLink ?? "/";
-    },
-    onError: err => {
-      toast.error(err.message || "Invalid email or password");
-      setIsLoading(false);
-    },
-  });
-
   const forgotMutation = trpc.auth.forgotPassword.useMutation({
     onSuccess: () => {
       setForgotSent(true);
@@ -61,12 +67,46 @@ export default function LoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (locked.current || mfaRequired) return;
     if (!email || !password) {
       toast.error("Please enter your email and password");
       return;
     }
+    locked.current = true;
+    const id = ++owner.current;
+    const submittedPassword = password;
+    setPassword("");
+    setShowPassword(false);
     setIsLoading(true);
-    loginMutation.mutate({ email, password });
+    try {
+      // Do not put passwords in QueryClient's MutationCache, even while pending.
+      const data = await utils.client.auth.loginWithPassword.mutate({
+        email,
+        password: submittedPassword,
+      });
+      if (!alive.current || owner.current !== id) return;
+      if (requiresMfa(data)) {
+        setMfaRequired(true);
+        return;
+      }
+      if (!data.success) {
+        toast.error("Sign-in was not completed. Please try again.");
+        return;
+      }
+      // Hard reload reinitialises auth with the new cookie; own-call and local
+      // OAuth authorize return paths retain their query parameters.
+      window.location.href = returnTo;
+    } catch {
+      if (alive.current && owner.current === id)
+        toast.error(
+          "Invalid email or password, or sign-in could not be completed. Please try again."
+        );
+    } finally {
+      if (alive.current && owner.current === id) {
+        locked.current = false;
+        setIsLoading(false);
+      }
+    }
   };
 
   const handleForgotSubmit = (e: React.FormEvent) => {
@@ -123,67 +163,89 @@ export default function LoginPage() {
             </h2>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="email">Email address</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  placeholder="you@example.com"
-                  value={email}
-                  onChange={e => setEmail(e.target.value)}
-                  autoComplete="email"
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="password">Password</Label>
-                  <button
-                    type="button"
-                    onClick={() => setForgotOpen(true)}
-                    className="text-xs font-medium hover:underline"
-                    style={{ color: "#02E6D2" }}
-                  >
-                    Forgot password?
-                  </button>
-                </div>
-                <div className="relative">
+            {mfaRequired ? (
+              <MfaLoginChallenge
+                returnTo={returnTo}
+                onCancel={() => {
+                  setPassword("");
+                  setShowPassword(false);
+                  setMfaRequired(false);
+                  setIsLoading(false);
+                  locked.current = false;
+                  const clean = new URL(window.location.href);
+                  clean.searchParams.delete("mfa");
+                  window.history.replaceState(
+                    null,
+                    "",
+                    clean.pathname + clean.search + clean.hash
+                  );
+                }}
+              />
+            ) : (
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="email">Email address</Label>
                   <Input
-                    id="password"
-                    type={showPassword ? "text" : "password"}
-                    placeholder="Enter your password"
-                    value={password}
-                    onChange={e => setPassword(e.target.value)}
-                    autoComplete="current-password"
+                    id="email"
+                    type="email"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={e => setEmail(e.target.value)}
+                    autoComplete="email"
+                    disabled={isLoading}
                     required
-                    className="pr-10"
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  >
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
                 </div>
-              </div>
-              <Button
-                type="submit"
-                className="w-full font-semibold"
-                style={{ background: "#70FFE8", color: "#414141" }}
-                disabled={isLoading}
-              >
-                {isLoading ? (
-                  <>
-                    <Loader2 size={16} className="animate-spin mr-2" />
-                    Signing in...
-                  </>
-                ) : (
-                  "Sign In"
-                )}
-              </Button>
-            </form>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="password">Password</Label>
+                    <button
+                      type="button"
+                      onClick={() => setForgotOpen(true)}
+                      className="text-xs font-medium hover:underline"
+                      style={{ color: "#02E6D2" }}
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Input
+                      id="password"
+                      type={showPassword ? "text" : "password"}
+                      placeholder="Enter your password"
+                      value={password}
+                      onChange={e => setPassword(e.target.value)}
+                      autoComplete="current-password"
+                      disabled={isLoading}
+                      required
+                      className="pr-10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    >
+                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </div>
+                <Button
+                  type="submit"
+                  className="w-full font-semibold"
+                  style={{ background: "#70FFE8", color: "#414141" }}
+                  disabled={isLoading}
+                >
+                  {isLoading ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin mr-2" />
+                      Signing in...
+                    </>
+                  ) : (
+                    "Sign In"
+                  )}
+                </Button>
+              </form>
+            )}
           </CardContent>
         </Card>
 

@@ -829,6 +829,17 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
             <UserCircle size={16} />
             {!collapsed && <span>My Profile</span>}
           </Link>
+          {!readOnly && <Link
+            href="/security"
+            title="Security"
+            aria-label="Security"
+            aria-current={location === "/security" ? "page" : undefined}
+            className={`flex items-center gap-2.5 w-full px-2.5 py-2 rounded-lg text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent opacity-70 hover:opacity-100 transition-colors ${collapsed ? "justify-center" : ""}`}
+            onClick={() => setSidebarOpen(false)}
+          >
+            <Key size={16} />
+            {!collapsed && <span>Security</span>}
+          </Link>}
           <Link
             href="/my-agreements"
             title="Agreements & Policies"

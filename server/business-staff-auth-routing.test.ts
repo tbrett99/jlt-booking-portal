@@ -28,6 +28,7 @@ const dependencies: Record<string, any> = {
  BusinessStaffWorkspace: staff, BusinessStaffPortalProvider: ({ children }: any) => children, BusinessStaffPortalLayout: ({ children }: any) => React.createElement("section", { "data-familiar-staff-shell": true }, children),
  AcademyHome: academy, AcademyCourse: academy, ChangePasswordPage: password,
  SupplierDirectory: suppliers, KnowledgeBase: knowledge, WebinarLibrary: webinars,
+ SecurityPage: page("Own account security"),
  AgentRequestTracker: bookings, AgentBookings: bookings, AgentBookingDetail: detail, AgentMessages: messages, RegisterBooking: registration, AgentRequestAmendment: amendment, AgentCancelBooking: cancellation, RefundForm: refund, AmendmentForm: amendment, CancellationForm: cancellation, AgentFlightRequests: flights,
  StaffBookingWriteNotice: page("Booking management is disabled"),
  MyAgreements: page("Self-owned agreements"), TermsAndPolicies: page("Public policies"), Link: ({ children }: any) => React.createElement("span", null, children), Switch: select, Route: route, NotFound: () => null,

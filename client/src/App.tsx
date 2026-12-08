@@ -13,6 +13,7 @@ const AdminBusinessStaff = lazy(() => import("./pages/business/AdminBusinessStaf
 import BusinessStaffPortalLayout, { BusinessStaffPortalProvider } from "./pages/business/BusinessStaffPortalLayout";
 
 // Critical path — always bundled
+const SecurityPage = lazy(() => import("./pages/SecurityPage"));
 import LoginPage from "./pages/LoginPage";
 import OAuthLoginPage from "./pages/OAuthLoginPage";
 import RegisterPage from "./pages/RegisterPage";
@@ -354,6 +355,7 @@ export function AuthRouter() {
               {academyAvailable && <Route path="/academy/course/:enrollmentId">{params => <AcademyCourse enrollmentId={params.enrollmentId} />}</Route>}
               <Route path="/my-agreements" component={MyAgreements} />
               <Route path="/terms" component={TermsAndPolicies} />
+              <Route path="/security" component={SecurityPage} />
               <Route component={BusinessStaffWorkspace} />
             </Switch>
           </BusinessStaffPortalLayout>
@@ -370,6 +372,10 @@ export function AuthRouter() {
   }
 
   const isAdminUser = user.role === "admin" || user.role === "super_admin";
+
+  if (location === "/security") {
+    return <PortalLayout><SecurityPage key={user.id} /></PortalLayout>;
+  }
 
   if (location === "/my-holiday-showcases") {
     const content = <PortalLayout><MyHolidayShowcases /></PortalLayout>;

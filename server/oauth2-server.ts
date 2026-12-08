@@ -16,10 +16,12 @@ import jwt from "jsonwebtoken";
 import { jwtVerify } from "jose";
 import { getDb } from "./db";
 import { oauthClients, oauthCodes, users } from "../drizzle/schema";
-import { eq, and, gt } from "drizzle-orm";
+import { eq, and, gt, isNull } from "drizzle-orm";
 import { ENV } from "./_core/env";
 import { COOKIE_NAME } from "../shared/const";
 import { legacyExternalSignInAllowed } from "./business-staff-external-access";
+import { sdk } from "./_core/sdk";
+import { createPortalHandoffToken, verifyPortalHandoffToken, assertOrbitAccessMfa } from "./mfa-handoff";
 
 const router = Router();
 
@@ -83,10 +85,8 @@ router.get("/authorize", async (req: Request, res: Response) => {
   // Verify session using jose (same as core SDK)
   let openId: string;
   try {
-    const secretKey = new TextEncoder().encode(ENV.cookieSecret);
-    const { payload } = await jwtVerify(sessionCookie, secretKey, { algorithms: ["HS256"] });
-    openId = payload.openId as string;
-    if (!openId) throw new Error("Missing openId");
+    const authenticated = await sdk.authenticateRequest(req);
+    openId = authenticated.openId;
   } catch {
     const returnUrl = encodeURIComponent(req.originalUrl);
     return res.redirect(`/oauth2/login?returnTo=${returnUrl}`);
@@ -110,7 +110,9 @@ router.get("/authorize", async (req: Request, res: Response) => {
   } catch { return res.status(503).send("External sign-in access could not be verified."); }
 
   // Issue auth code (valid for 10 minutes, single-use)
-  const code = crypto.randomBytes(32).toString("hex");
+  let code: string;
+  try { code = await createPortalHandoffToken("oauth-code", user.id, req); }
+  catch { return res.redirect(`/oauth2/login?returnTo=${encodeURIComponent(req.originalUrl)}`); }
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
   await db.insert(oauthCodes).values({
@@ -202,10 +204,11 @@ router.post("/token", async (req: Request, res: Response) => {
   }
 
   // Mark code as used (prevent replay)
-  await db
+  const consumed = await db
     .update(oauthCodes)
     .set({ usedAt: now })
-    .where(eq(oauthCodes.id, codeRecord.id));
+    .where(and(eq(oauthCodes.id, codeRecord.id), isNull(oauthCodes.usedAt), gt(oauthCodes.expiresAt, now)));
+  if (Number((consumed as any)?.[0]?.affectedRows) !== 1) return res.status(400).json({ error: "invalid_grant", error_description: "Code is invalid, expired or already used" });
 
   // Load the user
   const userResults = await db.select().from(users).where(eq(users.id, codeRecord.userId)).limit(1);
@@ -216,6 +219,9 @@ router.post("/token", async (req: Request, res: Response) => {
   try {
     if (!await legacyExternalSignInAllowed(user)) return res.status(400).json({ error: "invalid_grant", error_description: "This identity cannot use unscoped external sign-in." });
   } catch { return res.status(503).json({ error: "server_error" }); }
+  let assurance;
+  try { assurance = await verifyPortalHandoffToken(codeRecord.code, "oauth-code", user.id); }
+  catch { return res.status(400).json({ error: "invalid_grant", error_description: "Sign in again before opening Orbit." }); }
 
   // Issue JWT access token (valid 1 hour)
   const accessToken = jwt.sign(
@@ -227,6 +233,9 @@ router.post("/token", async (req: Request, res: Response) => {
       openId: user.openId,
       iss: "https://portal.thejltgroup.co.uk",
       aud: clientId,
+      purpose: "orbit_access",
+      mfaVersion: assurance.version,
+      mfaVerified: assurance.enabled,
     },
     ENV.cookieSecret,
     { expiresIn: "1h" }
@@ -252,7 +261,7 @@ router.get("/userinfo", async (req: Request, res: Response) => {
   const token = authHeader.slice(7);
   let payload: any;
   try {
-    payload = jwt.verify(token, ENV.cookieSecret);
+    payload = jwt.verify(token, ENV.cookieSecret, { algorithms: ["HS256"] });
   } catch {
     return res.status(401).json({ error: "invalid_token", error_description: "Token is invalid or expired" });
   }
@@ -272,6 +281,8 @@ router.get("/userinfo", async (req: Request, res: Response) => {
   try {
     if (!await legacyExternalSignInAllowed(user)) return res.status(401).json({ error: "invalid_token", error_description: "This identity cannot use unscoped external sign-in." });
   } catch { return res.status(503).json({ error: "server_error" }); }
+  try { await assertOrbitAccessMfa(user.id, payload); }
+  catch { return res.status(401).json({ error: "invalid_token", error_description: "Sign in again before opening Orbit." }); }
 
   // Return standard OIDC-style userinfo
   return res.json({

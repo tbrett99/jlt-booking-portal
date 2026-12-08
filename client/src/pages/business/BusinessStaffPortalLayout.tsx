@@ -307,6 +307,10 @@ function BusinessStaffPortalBody({ children }: { children: ReactNode }) {
             <Shield size={16} />
             {!collapsed && <span>Agreements & Policies</span>}
           </Link>
+          <Link href="/security" title="Security" aria-label="Security" aria-current={location === "/security" ? "page" : undefined} className={footerClass} onClick={closeSidebar}>
+            <Shield size={16} />
+            {!collapsed && <span>Security</span>}
+          </Link>
           <button
             type="button"
             aria-label="Sign out"

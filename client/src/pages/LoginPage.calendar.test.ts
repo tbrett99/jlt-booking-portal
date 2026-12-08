@@ -3,18 +3,14 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mock = vi.hoisted(() => ({
-  success: undefined as (() => void) | undefined,
+  login: vi.fn(async () => ({ success: true })),
 }));
 vi.mock("@/lib/trpc", () => ({
   trpc: {
-    useUtils: () => ({}),
+    useUtils: () => ({
+      client: { auth: { loginWithPassword: { mutate: mock.login } } },
+    }),
     auth: {
-      loginWithPassword: {
-        useMutation: (options: any) => {
-          mock.success = options.onSuccess;
-          return { mutate: vi.fn() };
-        },
-      },
       forgotPassword: {
         useMutation: () => ({ mutate: vi.fn(), isPending: false }),
       },
@@ -46,7 +42,25 @@ async function loginAt(url: string) {
   window.history.replaceState(null, "", url);
   await act(async () => root.render(React.createElement(LoginPage)));
   expect(container.querySelector('input[type="email"]')).toBeTruthy();
-  await act(async () => mock.success!());
+  // Submit the actual form; direct tRPC calls keep passwords out of MutationCache.
+  for (const [id, value] of [
+    ["email", "agent@example.test"],
+    ["password", "test-password"],
+  ]) {
+    const input = container.querySelector<HTMLInputElement>(`#${id}`)!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  await act(async () => {
+    container
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
 }
 describe("shared own-call links through existing login", () => {
   it("preserves the host selection and booking flag when login is rendered in place", async () => {

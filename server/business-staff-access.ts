@@ -55,6 +55,7 @@ export async function assertBusinessStaffRouteAllowed(user: BusinessStaffActor |
   const authority = verifiedAuthority ?? await getBusinessStaffAuthority(user);
   if (!authority.managed) return;
   if (["auth.me", "auth.logout", "auth.changePassword", "auth.loginWithPassword", "auth.forgotPassword", "auth.resetPassword", "businessStaff.mine"].includes(path)) return;
+  if (["mfa.status", "mfa.beginEnrolment", "mfa.confirmEnrolment", "mfa.regenerateRecoveryCodes", "mfa.disable", "mfa.loginChallenge", "mfa.verifyLogin", "mfa.cancelLogin"].includes(path)) return;
   if (path.startsWith("businessBookings.") && authority.active) return;
   if (path.startsWith("academy.") && authority.active && authority.membership?.permissions.academyAccess) return;
   if (path.startsWith("myAgreements.")) return; // Existing self-owned signing history; no signing campaign.

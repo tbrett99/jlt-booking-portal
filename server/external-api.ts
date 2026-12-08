@@ -12,7 +12,7 @@ import { BookingReferenceConflictError, findBookingByUniqueReference, normaliseB
 
 import { Router, Request, Response } from "express";
 import crypto from "crypto";
-import { eq, and } from "drizzle-orm";
+import { eq, and, isNull, gt } from "drizzle-orm";
 import {
   getDb,
   createBooking,
@@ -562,23 +562,32 @@ router.get("/sso/verify", async (req: Request, res: Response) => {
       .from(users)
       .where(eq(users.id, record.userId))
       .limit(1);
-    const agent = agentResults[0];
+    let agent = agentResults[0];
     if (!agent) return res.status(404).json({ valid: false, error: "Agent not found" });
     const { legacyExternalSignInAllowed } = await import("./business-staff-external-access");
     if (!await legacyExternalSignInAllowed(agent)) {
       return res.status(403).json({ valid: false, error: "This account cannot use unscoped Orbit sign-in. Business staff sign-in requires Orbit-side support." });
     }
+    const { verifyPortalHandoffToken } = await import("./mfa-handoff");
+    try { await verifyPortalHandoffToken(record.token, "orbit-sso", agent.id); }
+    catch { return res.status(403).json({ valid: false, error: "Sign in again before opening Orbit." }); }
 
-    // Consume the token only after the freshly-loaded account is eligible.
-    await db.update(ssoTokens).set({ usedAt: new Date() }).where(eq(ssoTokens.id, record.id));
-
-    // Get Agent ID (JLT-XXXX) from CRM profile so Orbit can link the account
-    const profileResults = await db
-      .select({ uniqueAgentId: agentCrmProfiles.uniqueAgentId })
-      .from(agentCrmProfiles)
-      .where(eq(agentCrmProfiles.userId, record.userId))
-      .limit(1);
-    const uniqueAgentId = profileResults[0]?.uniqueAgentId ?? null;
+    let uniqueAgentId: string | null;
+    if (process.env.PORTAL_MFA_ENABLED === "true") {
+      try {
+        const { consumeMfaSsoToken } = await import("./mfa-handoff");
+        const redeemed = await consumeMfaSsoToken(record.token, record.id, record.userId);
+        agent = redeemed.agent;
+        uniqueAgentId = redeemed.uniqueAgentId;
+      } catch { return res.status(403).json({ valid: false, error: "Sign in again before opening Orbit." }); }
+    } else {
+      // Default-off consumption retains the same one-use, expiry-checked SQL.
+      const usedAt = new Date();
+      const consumed = await db.update(ssoTokens).set({ usedAt }).where(and(eq(ssoTokens.id, record.id), isNull(ssoTokens.usedAt), gt(ssoTokens.expiresAt, usedAt)));
+      if (Number((consumed as any)?.[0]?.affectedRows) !== 1) return res.status(410).json({ valid: false, error: "Token expired or already used" });
+      const profileResults = await db.select({ uniqueAgentId: agentCrmProfiles.uniqueAgentId }).from(agentCrmProfiles).where(eq(agentCrmProfiles.userId, record.userId)).limit(1);
+      uniqueAgentId = profileResults[0]?.uniqueAgentId ?? null;
+    }
 
     return res.status(200).json({
       valid: true,

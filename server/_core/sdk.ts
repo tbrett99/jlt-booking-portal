@@ -10,6 +10,8 @@ import { ENV } from "./env";
 import { assertAgentNotMerged } from "../agent-merge-identity";
 import { isReadOnlyPortalAccount } from "../read-only-identity";
 import { updateReadOnlyLastSignIn } from "../read-only-sign-in";
+import { readMfaState, mfaFeatureEnabled } from "../mfa-service";
+import { assertPortalMfaSession, parsePortalSessionPayload, PORTAL_SESSION_ISSUER, PORTAL_SESSION_PURPOSE, type PortalSession } from "../mfa-session";
 import type {
   ExchangeTokenRequest,
   ExchangeTokenResponse,
@@ -25,6 +27,10 @@ export type SessionPayload = {
   openId: string;
   appId: string;
   name: string;
+  mfaVersion?: number;
+  mfaVerified?: boolean;
+  impersonatedBy?: number;
+  impersonatorMfaVersion?: number;
 };
 
 const EXCHANGE_TOKEN_PATH = `/webdev.v1.WebDevAuthPublicService/ExchangeToken`;
@@ -192,15 +198,23 @@ class SDKServer {
    */
   async createSessionToken(
     openId: string,
-    options: { expiresInMs?: number; name?: string } = {}
+    options: { expiresInMs?: number; name?: string; mfaVersion?: number; mfaVerified?: boolean; impersonatedBy?: number; impersonatorMfaVersion?: number } = {}
   ): Promise<string> {
     const user = await db.getUserByOpenId(openId);
     if (user) await assertAgentNotMerged(user.id);
+    if (!user && mfaFeatureEnabled()) throw ForbiddenError("User not found");
+    const state = user ? await readMfaState(user.id) : { enabled: false, version: 0 };
+    if ((options.mfaVersion ?? state.version) !== state.version || (state.enabled && (options.mfaVerified !== true || options.impersonatedBy !== undefined))) {
+      throw ForbiddenError("Two-factor authentication must be completed before creating a session.");
+    }
     return this.signSession(
       {
         openId,
         appId: ENV.appId || "jlt-portal",
         name: options.name || "",
+        mfaVersion: state.version,
+        mfaVerified: state.enabled && options.mfaVerified === true,
+        ...(options.impersonatedBy === undefined ? {} : { impersonatedBy: options.impersonatedBy, impersonatorMfaVersion: options.impersonatorMfaVersion }),
       },
       options
     );
@@ -219,15 +233,23 @@ class SDKServer {
       openId: payload.openId,
       appId: payload.appId,
       name: payload.name,
+      purpose: PORTAL_SESSION_PURPOSE,
+      mfaVersion: payload.mfaVersion ?? 0,
+      mfaVerified: payload.mfaVerified === true,
+      ...(payload.mfaVerified === true ? { mfaVerifiedAt: Math.floor(issuedAt / 1000) } : {}),
+      ...(payload.impersonatedBy === undefined ? {} : { impersonatedBy: payload.impersonatedBy, impersonatorMfaVersion: payload.impersonatorMfaVersion }),
     })
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+      .setIssuer(PORTAL_SESSION_ISSUER)
+      .setAudience(ENV.appId || "jlt-portal")
+      .setIssuedAt(Math.floor(issuedAt / 1000))
       .setExpirationTime(expirationSeconds)
       .sign(secretKey);
   }
 
   async verifySession(
     cookieValue: string | undefined | null
-  ): Promise<{ openId: string; appId: string; name: string } | null> {
+  ): Promise<PortalSession | null> {
     if (!cookieValue) {
       console.warn("[Auth] Missing session cookie");
       return null;
@@ -238,18 +260,7 @@ class SDKServer {
       const { payload } = await jwtVerify(cookieValue, secretKey, {
         algorithms: ["HS256"],
       });
-      const { openId, appId, name } = payload as Record<string, unknown>;
-
-      if (!isNonEmptyString(openId)) {
-        console.warn("[Auth] Session payload missing openId");
-        return null;
-      }
-
-      return {
-        openId,
-        appId: isNonEmptyString(appId) ? appId : "jlt-portal",
-        name: isNonEmptyString(name) ? name : "",
-      };
+      return parsePortalSessionPayload(payload as Record<string, unknown>);
     } catch (error) {
       console.warn("[Auth] Session verification failed", String(error));
       return null;
@@ -304,6 +315,8 @@ class SDKServer {
     // Skip OAuth sync for locally-created users (openId starts with "agent_") —
     // these users were created via the portal's own password system and are not
     // registered with Manus OAuth, so calling getUserInfoWithJwt would fail.
+    // An existing cookie must not recreate a deleted MFA identity with version zero.
+    if (!user && mfaFeatureEnabled()) throw ForbiddenError("User not found");
     if (!user && !sessionUserId.startsWith("agent_")) {
       try {
         const userInfo = await this.getUserInfoWithJwt(sessionCookie ?? "");
@@ -332,6 +345,14 @@ class SDKServer {
       throw ForbiddenError("This account is inactive");
     }
     await assertAgentNotMerged(user.id);
+    await assertPortalMfaSession(user.id, session);
+    if (mfaFeatureEnabled() && session.impersonatedBy !== undefined) {
+      const administrator = await db.getUserById(session.impersonatedBy);
+      if (!administrator || administrator.role !== "super_admin" || !administrator.isActive || ["cancelled", "paused", "suspended"].includes(administrator.portalStatus)) throw ForbiddenError("Impersonation administrator is unavailable.");
+      await assertAgentNotMerged(administrator.id);
+      const adminMfa = await readMfaState(administrator.id);
+      if (adminMfa.version !== session.impersonatorMfaVersion) throw ForbiddenError("Please sign in again as the administrator.");
+    }
     if (isReadOnlyPortalAccount(user)) {
       await updateReadOnlyLastSignIn(user.id, user.openId, signedInAt);
     } else {

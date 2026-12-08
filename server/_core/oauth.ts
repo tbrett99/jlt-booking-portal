@@ -1,10 +1,9 @@
-import { COOKIE_NAME, ONE_YEAR_MS } from "@shared/const";
 import type { Express, Request, Response } from "express";
 import * as db from "../db";
-import { getSessionCookieOptions } from "./cookies";
 import { sdk } from "./sdk";
 import { isReadOnlyPortalAccount } from "../read-only-identity";
 import { updateReadOnlyLastSignIn } from "../read-only-sign-in";
+import { beginPortalLogin } from "../mfa-login";
 
 function getQueryParam(req: Request, key: string): string | undefined {
   const value = req.query[key];
@@ -47,17 +46,15 @@ export function registerOAuthRoutes(app: Express) {
         });
       }
 
-      const sessionToken = await sdk.createSessionToken(userInfo.openId, {
-        name: userInfo.name || "",
-        expiresInMs: ONE_YEAR_MS,
-      });
-
-      const cookieOptions = getSessionCookieOptions(req);
-      res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });
-
-      res.redirect(302, "/");
+      const account = await db.getUserByOpenId(userInfo.openId);
+      if (!account || !account.isActive || ["cancelled", "paused", "suspended"].includes(account.portalStatus)) {
+        res.status(403).json({ error: "Account authentication unavailable" });
+        return;
+      }
+      const login = await beginPortalLogin(account, req, res, true);
+      res.redirect(302, login.mfaRequired ? "/login?mfa=1" : "/");
     } catch (error) {
-      console.error("[OAuth] Callback failed", error);
+      console.error("[OAuth] Callback failed");
       res.status(500).json({ error: "OAuth callback failed" });
     }
   });

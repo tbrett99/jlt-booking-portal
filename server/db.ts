@@ -329,6 +329,10 @@ export async function updateUserPassword(userId: number, hashedPassword: string)
   await assertAgentNotMerged(userId);
   const db = await getDb();
   if (!db) throw new Error("DB unavailable");
+  if (process.env.PORTAL_MFA_ENABLED === "true") {
+    const { updateMfaPassword } = await import("./mfa-service");
+    return updateMfaPassword(userId, hashedPassword, false);
+  }
   await db
     .update(users)
     .set({ tempPassword: hashedPassword, mustChangePassword: false })

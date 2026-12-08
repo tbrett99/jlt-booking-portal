@@ -1,0 +1,688 @@
+import { useEffect, useRef, useState } from "react";
+import QRCode from "qrcode";
+import { trpc } from "@/lib/trpc";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Download,
+  KeyRound,
+  Loader2,
+  ShieldCheck,
+  Smartphone,
+} from "lucide-react";
+
+type Status = {
+  configured: boolean;
+  enabled: boolean;
+  canEnrol: boolean;
+  mandatory: false;
+  recoveryCodesRemaining: number;
+  enabledAt: Date | null;
+};
+type Enrolment = {
+  enrolmentId: string;
+  secret: string;
+  otpauthUri: string;
+  expiresAt: Date;
+};
+type Action = "setup" | "regenerate" | "disable" | null;
+
+export default function SecurityPage() {
+  // No credential state is tied to QueryClient. An account change remounts the
+  // credential panel; logout removes it, invalidating all in-flight ownership.
+  const account = trpc.auth.me.useQuery(undefined, {
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
+  if (account.isLoading)
+    return (
+      <div className="p-6" role="status">
+        Loading account security…
+      </div>
+    );
+  if (account.error)
+    return (
+      <div className="p-6" role="alert">
+        Your account could not be verified. Sign in again before managing
+        security.
+      </div>
+    );
+  if (!account.data)
+    return (
+      <div className="p-6" role="status">
+        Sign in to manage your account security.
+      </div>
+    );
+  return <SecurityPanel key={account.data.id} />;
+}
+
+function SecurityPanel() {
+  const utils = trpc.useUtils();
+  const [status, setStatus] = useState<Status | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [action, setAction] = useState<Action>(null);
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [enrolment, setEnrolment] = useState<Enrolment | null>(null);
+  const [qr, setQr] = useState("");
+  const [manual, setManual] = useState(false);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [saved, setSaved] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const alive = useRef(true);
+  const owner = useRef(0);
+  const locked = useRef(false);
+  const current = (id: number) => alive.current && owner.current === id;
+  function wipeCredentials() {
+    setPassword("");
+    setCode("");
+    setEnrolment(null);
+    setQr("");
+    setManual(false);
+    setRecoveryCodes([]);
+    setSaved(false);
+    setAction(null);
+  }
+  async function readStatus(id: number) {
+    // The non-secret status is read afresh, never reused across accounts.
+    const next = await utils.client.mfa.status.query();
+    if (current(id)) setStatus(next);
+    return next;
+  }
+  async function refresh() {
+    if (locked.current) return;
+    const id = ++owner.current;
+    locked.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await readStatus(id);
+    } catch {
+      if (current(id)) {
+        setStatus(null);
+        setError(
+          "We could not check your security status. Please retry before making changes."
+        );
+      }
+    } finally {
+      if (current(id)) {
+        locked.current = false;
+        setBusy(false);
+      }
+    }
+  }
+  useEffect(() => {
+    alive.current = true;
+    void refresh();
+    return () => {
+      alive.current = false;
+      owner.current += 1;
+      locked.current = false;
+    };
+    // One fresh read per account-scoped mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!enrolment) return;
+    let cancelled = false;
+    setQr("");
+    // The authenticator URI never leaves this browser or appears in a URL.
+    void QRCode.toDataURL(enrolment.otpauthUri, {
+      width: 220,
+      margin: 2,
+      errorCorrectionLevel: "M",
+    })
+      .then(image => {
+        if (!cancelled && alive.current) setQr(image);
+      })
+      .catch(() => {
+        if (!cancelled && alive.current)
+          setError(
+            "The QR code could not be generated. Use the manual setup key instead."
+          );
+      });
+    const checkExpiry = () => {
+      if (Date.now() >= new Date(enrolment.expiresAt).getTime()) {
+        setEnrolment(null);
+        setQr("");
+        setManual(false);
+        setCode("");
+        setAction(null);
+        setError(
+          "This setup has expired. Start again with your password to get a new key."
+        );
+      }
+    };
+    checkExpiry();
+    const timer = window.setInterval(checkExpiry, 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [enrolment]);
+
+  async function run(e: React.FormEvent) {
+    e.preventDefault();
+    if (locked.current || !status) return;
+    if (enrolment && Date.now() >= new Date(enrolment.expiresAt).getTime()) {
+      wipeCredentials();
+      setError("This setup has expired. Start again with your password.");
+      return;
+    }
+    if (enrolment && !/^\d{6}$/.test(code)) {
+      setError("Enter a six-digit authenticator code.");
+      return;
+    }
+    if (!enrolment && !password) return;
+    if (action === "regenerate" && !/^\d{6}$/.test(code)) {
+      setError("Enter a six-digit authenticator code.");
+      return;
+    }
+    if (action === "disable" && !code.trim()) return;
+    const id = ++owner.current;
+    const submittedPassword = password;
+    const submittedCode = code.trim();
+    const pending = enrolment;
+    const operation = action;
+    locked.current = true;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    setPassword("");
+    setCode("");
+    try {
+      // Imperative tRPC mutations do not put passwords, seeds or recovery codes
+      // in MutationCache (including mutation variables and success data).
+      if (pending) {
+        const result = await utils.client.mfa.confirmEnrolment.mutate({
+          enrolmentId: pending.enrolmentId,
+          code: submittedCode,
+        });
+        if (!current(id)) return;
+        setEnrolment(null);
+        setQr("");
+        setManual(false);
+        setAction(null);
+        setRecoveryCodes(result.recoveryCodes);
+        setSaved(false);
+        setMessage(
+          "Two-step sign-in is now enabled. Save your recovery codes before leaving this page."
+        );
+      } else if (operation === "setup") {
+        const result = await utils.client.mfa.beginEnrolment.mutate({
+          password: submittedPassword,
+        });
+        if (!current(id)) return;
+        if (new Date(result.expiresAt).getTime() <= Date.now()) {
+          setAction(null);
+          setError("This setup has expired. Start again with your password.");
+        } else setEnrolment(result);
+      } else if (operation === "regenerate") {
+        const result = await utils.client.mfa.regenerateRecoveryCodes.mutate({
+          password: submittedPassword,
+          code: submittedCode,
+        });
+        if (!current(id)) return;
+        setAction(null);
+        setRecoveryCodes(result.recoveryCodes);
+        setSaved(false);
+        setMessage(
+          "New recovery codes created. Your previous codes no longer work; other sessions have been signed out."
+        );
+      } else if (operation === "disable") {
+        await utils.client.mfa.disable.mutate({
+          password: submittedPassword,
+          code: submittedCode,
+        });
+        if (!current(id)) return;
+        wipeCredentials();
+        setMessage(
+          "Two-step sign-in is disabled. Other sessions have been signed out."
+        );
+      }
+      if (pending || operation === "regenerate" || operation === "disable") {
+        // Identity refresh uses the rotated cookie. The account-id key stays
+        // stable, so a same-account refresh cannot hide the one-time codes.
+        void utils.auth.me.invalidate().catch(() => {});
+      }
+      try {
+        await readStatus(id);
+      } catch {
+        if (current(id)) {
+          setStatus(null);
+          setError(
+            "Your change completed, but security status could not be refreshed. Keep any recovery codes shown and retry status."
+          );
+        }
+      }
+    } catch {
+      if (!current(id)) return;
+      wipeCredentials();
+      setStatus(null);
+      setError(
+        "We could not confirm the outcome. Checking your security status…"
+      );
+      try {
+        const next = await readStatus(id);
+        if (!current(id)) return;
+        setError(
+          next.enabled
+            ? "Two-step sign-in is enabled. If a code-changing request completed but no codes were received, generate new recovery codes with your password and authenticator."
+            : "Two-step sign-in is not enabled. The request was not confirmed; check your password and start again."
+        );
+      } catch {
+        if (current(id))
+          setError(
+            "The outcome is unknown. Retry security status before making another change."
+          );
+      }
+    } finally {
+      if (current(id)) {
+        locked.current = false;
+        setBusy(false);
+      }
+    }
+  }
+  function choose(next: Action) {
+    if (locked.current) return;
+    wipeCredentials();
+    setAction(next);
+    setError("");
+    setMessage("");
+  }
+  function downloadCodes() {
+    if (!recoveryCodes.length) return;
+    const blob = new Blob(
+      [
+        "JLT Portal recovery codes\n\nEach code can be used once. Store privately, away from your device.\n\n" +
+          recoveryCodes.join("\n") +
+          "\n",
+      ],
+      { type: "text/plain;charset=utf-8" }
+    );
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "jlt-recovery-codes.txt";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    // The local Blob URL contains no credentials and is never a login URL.
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-4xl space-y-5 p-4 sm:p-6">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+            Your account
+          </p>
+          <h1 className="mt-1 text-2xl font-semibold text-foreground">
+            Security
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            An extra layer of protection for your JLT sign-in.
+          </p>
+        </div>
+        <span className="rounded-full bg-primary/20 px-3 py-1 text-xs font-semibold text-foreground">
+          Optional pilot
+        </span>
+      </header>
+      <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_240px]">
+        <Card className="overflow-hidden shadow-sm">
+          <CardHeader className="border-b border-border bg-muted/30">
+            <div className="flex items-center gap-3">
+              <div className="rounded-xl bg-primary/25 p-2">
+                <ShieldCheck size={24} aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="font-semibold">Authenticator app</h2>
+                <p className="text-sm text-muted-foreground">
+                  Two-step sign-in
+                </p>
+              </div>
+              <span className="ml-auto rounded-full bg-muted px-2.5 py-1 text-xs font-medium">
+                {status
+                  ? status.enabled
+                    ? "Enabled"
+                    : "Not enabled"
+                  : "Checking"}
+              </span>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4 pt-5">
+            {busy && (
+              <p role="status" className="flex items-center gap-2 text-sm">
+                <Loader2
+                  size={16}
+                  className="animate-spin"
+                  aria-hidden="true"
+                />
+                Updating security…
+              </p>
+            )}
+            {message && (
+              <p role="status" className="rounded-lg bg-primary/15 p-3 text-sm">
+                {message}
+              </p>
+            )}
+            {error && (
+              <p
+                role="alert"
+                className="rounded-lg bg-destructive/5 p-3 text-sm text-destructive"
+              >
+                {error}
+              </p>
+            )}
+            {!status && !busy && (
+              <Button variant="outline" onClick={refresh}>
+                Retry security status
+              </Button>
+            )}
+            {recoveryCodes.length > 0 ? (
+              <section className="space-y-4" aria-label="Recovery codes">
+                <div>
+                  <h3 className="font-semibold">Save your recovery codes</h3>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    These are shown only once. Each code lets you sign in once
+                    if you lose access to your phone. Store them somewhere
+                    private, separate from your authenticator.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 gap-2 rounded-lg border border-border bg-muted/40 p-3 sm:grid-cols-2">
+                  {recoveryCodes.map(value => (
+                    <code key={value} className="break-all font-mono text-xs">
+                      {value}
+                    </code>
+                  ))}
+                </div>
+                <Button type="button" variant="outline" onClick={downloadCodes}>
+                  <Download size={16} className="mr-2" aria-hidden="true" />
+                  Download recovery codes
+                </Button>
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={saved}
+                    onChange={e => setSaved(e.target.checked)}
+                    className="mt-1 accent-[var(--jlt-dark-turquoise)]"
+                  />
+                  I have saved these recovery codes somewhere safe.
+                </label>
+                <Button
+                  type="button"
+                  disabled={!saved || busy}
+                  onClick={() => {
+                    wipeCredentials();
+                    setMessage("Recovery codes saved. Keep them private.");
+                  }}
+                >
+                  Done — hide codes
+                </Button>
+              </section>
+            ) : enrolment ? (
+              <form
+                onSubmit={run}
+                className="space-y-4"
+                aria-label="Confirm authenticator setup"
+              >
+                <div>
+                  <h3 className="font-semibold">Scan & confirm</h3>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Add an account in your authenticator app and scan this QR
+                    code. Setup expires at{" "}
+                    {new Date(enrolment.expiresAt).toLocaleTimeString()}.
+                  </p>
+                </div>
+                {qr ? (
+                  <img
+                    src={qr}
+                    alt="Authenticator setup QR code"
+                    width={220}
+                    height={220}
+                    className="mx-auto rounded-lg border border-border bg-white"
+                  />
+                ) : (
+                  <p className="text-sm" role="status">
+                    Generating QR code on this device…
+                  </p>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setManual(!manual)}
+                  aria-expanded={manual}
+                >
+                  {manual ? "Hide manual setup key" : "Show manual setup key"}
+                </Button>
+                {manual && (
+                  <div className="rounded-lg border border-border p-3">
+                    <p className="mb-1 text-xs text-muted-foreground">
+                      Enter this key in your authenticator. Do not share it.
+                    </p>
+                    <code className="break-all font-mono text-sm">
+                      {enrolment.secret}
+                    </code>
+                  </div>
+                )}
+                <div className="space-y-2">
+                  <Label htmlFor="security-confirm-code">
+                    Six-digit authenticator code
+                  </Label>
+                  <Input
+                    id="security-confirm-code"
+                    value={code}
+                    onChange={e =>
+                      setCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                    }
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    placeholder="000000"
+                    disabled={busy}
+                    required
+                    className="font-mono text-lg tracking-[0.3em]"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="submit" disabled={busy || code.length !== 6}>
+                    Confirm & enable
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => choose(null)}
+                  >
+                    Cancel setup
+                  </Button>
+                </div>
+              </form>
+            ) : action ? (
+              <form
+                onSubmit={run}
+                className="space-y-4"
+                aria-label="Confirm security change"
+              >
+                <div>
+                  <h3 className="font-semibold">
+                    {action === "setup"
+                      ? "Set up your authenticator"
+                      : action === "regenerate"
+                        ? "Generate new recovery codes"
+                        : "Disable two-step sign-in"}
+                  </h3>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {action === "setup"
+                      ? "Confirm your current password to start. You will need an authenticator app on your phone."
+                      : action === "regenerate"
+                        ? "Your old recovery codes will stop working and other sessions will be signed out. Confirm with your current password and authenticator code."
+                        : "Your account will no longer require a second step. Confirm with your current password and authenticator code, or a recovery code if you lost your phone. Other sessions will be signed out."}
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="security-password">Current password</Label>
+                  <Input
+                    id="security-password"
+                    type="password"
+                    value={password}
+                    onChange={e => setPassword(e.target.value)}
+                    autoComplete="current-password"
+                    disabled={busy}
+                    required
+                  />
+                </div>
+                {action !== "setup" && (
+                  <div className="space-y-2">
+                    <Label htmlFor="security-factor">
+                      {action === "disable"
+                        ? "Authenticator or recovery code"
+                        : "Six-digit authenticator code"}
+                    </Label>
+                    <Input
+                      id="security-factor"
+                      value={code}
+                      onChange={e =>
+                        setCode(
+                          action === "regenerate"
+                            ? e.target.value.replace(/\D/g, "").slice(0, 6)
+                            : e.target.value
+                        )
+                      }
+                      inputMode={action === "regenerate" ? "numeric" : "text"}
+                      autoComplete="one-time-code"
+                      maxLength={action === "regenerate" ? 6 : 100}
+                      disabled={busy}
+                      required
+                      className="font-mono"
+                    />
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="submit"
+                    variant={action === "disable" ? "destructive" : "default"}
+                    disabled={
+                      busy || !password || (action !== "setup" && !code.trim())
+                    }
+                  >
+                    {action === "setup"
+                      ? "Continue to setup"
+                      : action === "regenerate"
+                        ? "Generate new codes"
+                        : "Confirm disable"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => choose(null)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              status && (
+                <div className="space-y-4">
+                  <p className="text-sm text-muted-foreground">
+                    {status.enabled
+                      ? "You will be asked for an authenticator code when you sign in. Keep recovery codes safe in case you lose your phone."
+                      : "Use an authenticator app to add a six-digit verification code after your password. This pilot is optional."}
+                  </p>
+                  {status.enabled ? (
+                    <>
+                      <div className="rounded-lg border border-border p-3 text-sm">
+                        <KeyRound
+                          size={16}
+                          className="mr-2 inline"
+                          aria-hidden="true"
+                        />
+                        <strong>{status.recoveryCodesRemaining}</strong>{" "}
+                        recovery codes remaining
+                        {status.enabledAt && (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Enabled{" "}
+                            {new Date(status.enabledAt).toLocaleDateString()}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          variant="outline"
+                          disabled={busy || !status.configured}
+                          onClick={() => choose("regenerate")}
+                        >
+                          Generate new recovery codes
+                        </Button>
+                        <Button
+                          variant="outline"
+                          disabled={busy || !status.configured}
+                          onClick={() => choose("disable")}
+                        >
+                          Disable two-step sign-in
+                        </Button>
+                      </div>
+                      {!status.configured && (
+                        <p
+                          role="status"
+                          className="text-sm text-muted-foreground"
+                        >
+                          Security changes are temporarily unavailable. Your
+                          existing protection remains in place.
+                        </p>
+                      )}
+                    </>
+                  ) : status.configured && status.canEnrol ? (
+                    <Button disabled={busy} onClick={() => choose("setup")}>
+                      Set up authenticator
+                    </Button>
+                  ) : (
+                    <p
+                      role="status"
+                      className="rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground"
+                    >
+                      {status.configured
+                        ? "Authenticator setup is currently limited to eligible pilot accounts. Your existing sign-in is unchanged."
+                        : "Authenticator setup is not available yet. Your existing sign-in is unchanged."}
+                    </p>
+                  )}
+                </div>
+              )
+            )}
+            {status && !enrolment && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={refresh}
+              >
+                Refresh security status
+              </Button>
+            )}
+          </CardContent>
+        </Card>
+        <aside className="space-y-3 rounded-xl bg-[var(--jlt-dark-grey)] p-5 text-white">
+          <Smartphone
+            size={24}
+            className="text-[var(--jlt-turquoise)]"
+            aria-hidden="true"
+          />
+          <h2 className="font-semibold">Your phone. Your protection.</h2>
+          <p className="text-sm leading-relaxed text-white/75">
+            Use an authenticator such as Google Authenticator, Microsoft
+            Authenticator or 1Password. Codes work without a text message.
+          </p>
+          <p className="border-t border-white/15 pt-3 text-xs leading-relaxed text-white/70">
+            Never share your setup key, password or recovery codes. JLT will not
+            ask you to send these by email.
+          </p>
+        </aside>
+      </div>
+    </div>
+  );
+}

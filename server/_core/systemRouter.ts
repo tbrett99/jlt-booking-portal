@@ -122,6 +122,7 @@ export const systemRouter = router({
       managementHqTimeoutDiagnostic: 1,
       grokReadOnlySuperAdmin: 1,
       grokReadOnlyHqAccess: 1,
+      portalAuthenticatorPilot: 1,
     })),
 
   notifyOwner: adminProcedure

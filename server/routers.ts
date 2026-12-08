@@ -7,6 +7,10 @@ import { businessStaffBookingsRouter } from "./business-staff-bookings";
 import { publicAuthIdentity } from "./public-auth-identity";
 import { isReadOnlyPortalAccount, READ_ONLY_MESSAGE } from "./read-only-account";
 import { assertSharedBookingAttachmentReferences, bookingDocumentDownloadUrl, canonicalBookingDocumentProvider, isEncryptedBookingDocument, isSharedMessageReceipt, sharedBookingNoteAttachments, SHARED_BOOKING_DOCUMENT_PREFIX, SHARED_BOOKING_MESSAGE_PREFIX } from "./booking-document-download-routes";
+import { mfaRouter } from "./mfa-router";
+import { beginPortalLogin } from "./mfa-login";
+import { readMfaState } from "./mfa-service";
+import { createPortalHandoffToken } from "./mfa-handoff";
 import { getBusinessStaffAuthority } from "./business-staff-access";
 import { getBookingActorScope as formalRequestScope, assertBookingActorAccess as assertFormalBookingAccess, withBookingActorWrite as withFormalBookingWrite } from "./business-staff-booking-scope";
 import { assertBookingActorAccess, getBookingActorScope, withBookingActorWrite, withoutStaffClaimFields } from "./business-staff-booking-scope";
@@ -478,6 +482,7 @@ export const appRouter = router({
   system: systemRouter,
   agentDevelopment: agentDevelopmentRouter,
   library: libraryRouter,
+  mfa: mfaRouter,
   managementHq: managementHqRouter,
   staffHandbook: staffHandbookRouter,
   staffCalls: staffCallsRouter,
@@ -522,9 +527,8 @@ export const appRouter = router({
         // Ensure recruitment pipeline is updated to 'won'
         await ensureProspectWon(input.email, input.name, newUser.id);
         // Immediately log them in
-        const token = await sdk.createSessionToken(newUser.openId, { name: newUser.name ?? newUser.email ?? "" });
-        const cookieOptions = getSessionCookieOptions(ctx.req);
-        ctx.res.cookie(COOKIE_NAME, token, cookieOptions);
+        const login = await beginPortalLogin(newUser, ctx.req, ctx.res);
+        if (login.mfaRequired) return { success: false as const, mfaRequired: true as const };
         return { success: true };
       }),
 
@@ -543,10 +547,9 @@ export const appRouter = router({
         }
         const authority = await getBusinessStaffAuthority(user);
         // Issue JWT session cookie using the SDK so the token format matches verifySession
-        const token = await sdk.createSessionToken(user.openId, { name: user.name ?? user.email ?? "" });
-        const cookieOptions = getSessionCookieOptions(ctx.req);
-        ctx.res.cookie(COOKIE_NAME, token, cookieOptions);
-        return { success: true, mustChangePassword: user.mustChangePassword, user: publicAuthIdentity(user, authority.managed) };
+        const login = await beginPortalLogin(user, ctx.req, ctx.res);
+        if (login.mfaRequired) return { success: false as const, mfaRequired: true as const };
+        return { success: true as const, mustChangePassword: user.mustChangePassword, user: publicAuthIdentity(user, authority.managed) };
       }),
     changePassword: protectedProcedure
       .input(z.object({ newPassword: z.string().min(8) }))
@@ -855,9 +858,12 @@ export const appRouter = router({
         if (!target) throw new TRPCError({ code: "NOT_FOUND", message: "User not found" });
         if (target.role === "super_admin") throw new TRPCError({ code: "FORBIDDEN", message: "Cannot impersonate another super admin" });
         // Sign a short-lived session for the target user
+        const targetMfa = await readMfaState(target.id);
+        if (targetMfa.enabled) throw new TRPCError({ code: "FORBIDDEN", message: "Authenticator-protected accounts cannot be impersonated." });
+        const adminMfa = await readMfaState(ctx.user.id);
         const impersonationToken = await sdk.createSessionToken(
           target.openId,
-          { name: target.name ?? "", expiresInMs: 1000 * 60 * 60 * 4 }
+          { name: target.name ?? "", expiresInMs: 1000 * 60 * 60 * 4, mfaVersion: targetMfa.version, impersonatedBy: ctx.user.id, impersonatorMfaVersion: adminMfa.version }
         );
         // Back up the admin's current session cookie so we can restore it later
         const rawCookies = ctx.req.headers.cookie ?? "";
@@ -931,6 +937,8 @@ export const appRouter = router({
       );
       const adminToken = cookieMap["app_session_admin_backup"];
       if (!adminToken) throw new TRPCError({ code: "BAD_REQUEST", message: "No active impersonation session" });
+      const restored = await sdk.authenticateRequest({ ...ctx.req, headers: { ...ctx.req.headers, cookie: `${COOKIE_NAME}=${adminToken}` } } as any);
+      if (restored.role !== "super_admin" || isReadOnlyPortalAccount(restored)) throw new TRPCError({ code: "FORBIDDEN", message: "Administrator session is no longer available. Sign in again." });
       const cookieOpts = getSessionCookieOptions(ctx.req);
       ctx.res.cookie(COOKIE_NAME, adminToken, { ...cookieOpts, maxAge: 1000 * 60 * 60 * 24 * 365 });
       ctx.res.clearCookie("app_session_admin_backup", cookieOpts);
@@ -7199,7 +7207,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         if (!canAccess) throw new TRPCError({ code: 'FORBIDDEN', message: 'Orbit access not enabled for this account' });
       }
 
-      const token = crypto.randomBytes(48).toString('hex'); // 96-char hex token
+      const token = await createPortalHandoffToken("orbit-sso", user.id, ctx.req); // Existing 96-char opaque hex format
       const expiresAt = new Date(Date.now() + 90_000); // 90 seconds
 
       await db.insert(ssoTokens).values({ token, userId: user.id, expiresAt });

@@ -3485,3 +3485,47 @@ export const membershipPaymentFollowupDigestDeliveries = /* @__PURE__ */ mysqlTa
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, t => [uniqueIndex("payment_followup_digest_daily_unique").on(t.digestDate, t.recipientId, t.kind)]);
+
+// ─── Authenticator MFA pilot (isolated; no user/table projection changes) ──────
+export const mfaFactors = mysqlTable("portal_mfa_factors", {
+  userId: int("userId").primaryKey(),
+  enabled: boolean("enabled").default(false).notNull(),
+  version: int("version").default(0).notNull(),
+  encryptedSeed: text("encryptedSeed"),
+  lastAcceptedStep: int("lastAcceptedStep"),
+  enabledAt: timestamp("enabledAt", { fsp: 3 }),
+  pendingIdHash: varchar("pendingIdHash", { length: 64 }),
+  pendingEncryptedSeed: text("pendingEncryptedSeed"),
+  pendingExpiresAt: timestamp("pendingExpiresAt", { fsp: 3 }),
+  pendingVersion: int("pendingVersion"),
+  failureCount: int("failureCount").default(0).notNull(),
+  failureWindowStartedAt: timestamp("failureWindowStartedAt", { fsp: 3 }),
+  blockedUntil: timestamp("blockedUntil", { fsp: 3 }),
+  challengeCount: int("challengeCount").default(0).notNull(),
+  challengeWindowStartedAt: timestamp("challengeWindowStartedAt", { fsp: 3 }),
+});
+export const mfaRecoveryCodes = mysqlTable("portal_mfa_recovery_codes", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull(),
+  codeHash: varchar("codeHash", { length: 64 }).notNull(),
+  usedAt: timestamp("usedAt", { fsp: 3 }),
+}, (t) => [
+  uniqueIndex("portal_mfa_recovery_user_hash_unique").on(t.userId, t.codeHash),
+]);
+export const mfaLoginChallenges = mysqlTable("portal_mfa_login_challenges", {
+  tokenHash: varchar("tokenHash", { length: 64 }).primaryKey(),
+  userId: int("userId").notNull(),
+  openId: varchar("openId", { length: 64 }).notNull(),
+  factorVersion: int("factorVersion").notNull(),
+  expiresAt: timestamp("expiresAt", { fsp: 3 }).notNull(),
+  createdAt: timestamp("createdAt", { fsp: 3 }).notNull(),
+  consumedAt: timestamp("consumedAt", { fsp: 3 }),
+  attempts: int("attempts").default(0).notNull(),
+}, (t) => [index("portal_mfa_challenge_user_idx").on(t.userId, t.createdAt)]);
+export const mfaAuditEvents = mysqlTable("portal_mfa_audit_events", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull(),
+  event: varchar("event", { length: 48 }).notNull(),
+  factorVersion: int("factorVersion").notNull(),
+  occurredAt: timestamp("occurredAt", { fsp: 3 }).notNull(),
+}, (t) => [index("portal_mfa_audit_user_time_idx").on(t.userId, t.occurredAt)]);
