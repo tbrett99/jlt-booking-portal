@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo } from "react";
+import { useState, useRef } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,10 +17,8 @@ export default function RegisterBooking() {
   const [, navigate] = useLocation();
   const [clientName, setClientName] = useState("");
   const [departureDate, setDepartureDate] = useState("");
-  const [bookedDate, setBookedDate] = useState(() => {
-    const today = new Date();
-    return today.toISOString().split("T")[0];
-  });
+  const [bookedDate, setBookedDate] = useState("");
+  const [historicBookingAcknowledged, setHistoricBookingAcknowledged] = useState(false);
   const [isHistoricBooking, setIsHistoricBooking] = useState(false);
   const [topdogRef, setTopdogRef] = useState("");
   const [reimbursementsRequired, setReimbursementsRequired] = useState(false);
@@ -38,13 +36,6 @@ export default function RegisterBooking() {
   const [showHistoricConfirm, setShowHistoricConfirm] = useState(false);
   const [useFnfVoucher, setUseFnfVoucher] = useState(false);
 
-  // Warn if booked date is >7 days ago and historic toggle is off
-  const bookedDateIsOld = useMemo(() => {
-    if (!bookedDate) return false;
-    const diff = (Date.now() - new Date(bookedDate).getTime()) / (1000 * 60 * 60 * 24);
-    return diff > 7;
-  }, [bookedDate]);
-  const showHistoricWarning = bookedDateIsOld && !isHistoricBooking;
   const fileRef = useRef<HTMLInputElement>(null);
 
   const utils = trpc.useUtils();
@@ -73,6 +64,10 @@ export default function RegisterBooking() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canManage) return;
+    if (!historicBookingAcknowledged) {
+      toast.error("Confirm this is a historic booking. New or recent bookings must be added and registered in Orbit.");
+      return;
+    }
     if (!clientName || !departureDate || !bookedDate) {
       toast.error("Please fill in all required fields");
       return;
@@ -143,15 +138,24 @@ export default function RegisterBooking() {
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       <div className="flex items-center gap-3">
-        <Link href="/dashboard">
+        <Link href="/my-bookings">
           <Button variant="ghost" size="sm" className="gap-2">
             <ArrowLeft size={16} />
             Back
           </Button>
         </Link>
         <div>
-          <h1 className="text-xl font-bold">Register a Booking</h1>
-          <p className="text-sm text-muted-foreground">Submit a new booking for processing</p>
+          <h1 className="text-xl font-bold">Register a historic booking</h1>
+          <p className="text-sm text-muted-foreground">Add an older booking that is missing from the Portal.</p>
+        </div>
+      </div>
+
+      <div className="flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950" role="note">
+        <AlertTriangle size={20} className="mt-0.5 shrink-0" aria-hidden="true" />
+        <div className="space-y-1 text-sm">
+          <p className="font-semibold">Historic bookings only</p>
+          <p>New or recent bookings must be added and registered in Orbit.</p>
+          <p className="text-xs">Check your existing Portal bookings first to avoid registering the same booking twice.</p>
         </div>
       </div>
 
@@ -206,30 +210,7 @@ export default function RegisterBooking() {
                 onChange={(e) => setBookedDate(e.target.value)}
                 required
               />
-              {!isHistoricBooking && (
-                <p className="text-xs text-muted-foreground">Defaults to today — bookings should be registered immediately.</p>
-              )}
-              {showHistoricWarning && (
-                <div className="mt-2 flex items-start gap-3 rounded-lg border-2 p-3" style={{ borderColor: '#f59e0b', background: '#fffbeb' }}>
-                  <span className="mt-0.5 text-amber-500" style={{ flexShrink: 0 }}>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold" style={{ color: '#92400e' }}>This looks like a historic booking</p>
-                    <p className="text-xs mt-0.5" style={{ color: '#78350f' }}>
-                      The booked date is more than 7 days ago. If this booking is already on PTS and you need to claim commission, request a refund, or make an amendment — please enable the <strong>"Historic Booking"</strong> toggle at the bottom of this form.
-                    </p>
-                    <button
-                      type="button"
-                      className="mt-2 text-xs font-semibold underline"
-                      style={{ color: '#b45309' }}
-                      onClick={() => setIsHistoricBooking(true)}
-                    >
-                      Enable Historic Booking →
-                    </button>
-                  </div>
-                </div>
-              )}
+              <p className="text-xs text-muted-foreground">Enter the original date this historic booking was made, not the date you are registering it.</p>
             </div>
 
             {/* Departure Date */}
@@ -560,7 +541,7 @@ export default function RegisterBooking() {
               </DialogContent>
             </Dialog>
 
-            {/* Historic Booking Toggle — kept at the bottom to avoid accidental selection */}
+            {/* Preserve the existing optional skip-to-PTS behaviour; historic-only acknowledgement is separate. */}
             <div className={`rounded-lg border-2 border-dashed p-4 space-y-2 transition-colors`} style={{ borderColor: isHistoricBooking ? '#FFC3BC' : '#e5e7eb', background: isHistoricBooking ? '#FFF6ED' : undefined }}>
               <label className="flex items-start gap-3 cursor-pointer">
                 <input
@@ -576,24 +557,39 @@ export default function RegisterBooking() {
                   className="w-4 h-4 mt-0.5 accent-pink-400"
                 />
                 <div>
-                  <span className="text-sm font-semibold">This is a historic booking</span>
+                  <span className="text-sm font-semibold">Already added to PTS</span>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Only tick this if the booking was made previously and you are registering it now to claim commission. It will be moved directly to <strong>Added to PTS</strong>. Do not tick this for new bookings.
+                    Only tick this if the historic booking is already on PTS. It will skip the normal pipeline and move directly to <strong>Added to PTS</strong>. Leave unticked if it still needs PTS processing.
                   </p>
                 </div>
               </label>
             </div>
 
+            <label htmlFor="historicBookingAcknowledged" className="flex items-start gap-3 rounded-lg border p-4 text-sm cursor-pointer">
+              <input
+                id="historicBookingAcknowledged"
+                type="checkbox"
+                checked={historicBookingAcknowledged}
+                onChange={(e) => setHistoricBookingAcknowledged(e.target.checked)}
+                required
+                className="mt-0.5 h-4 w-4 shrink-0"
+              />
+              <span>
+                <span className="font-semibold">I confirm this is a historic booking, not a new or recent booking.</span>
+                <span className="mt-1 block text-xs text-muted-foreground">New or recent bookings must be added and registered in Orbit.</span>
+              </span>
+            </label>
+
             <div className="flex gap-3 pt-2">
               <Button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={isSubmitting || !historicBookingAcknowledged}
                 style={{ background: '#70FFE8', color: '#414141' }}
                 className="font-semibold"
               >
-                {isSubmitting ? <><Loader2 size={16} className="animate-spin mr-2" />Submitting...</> : "Register Booking"}
+                {isSubmitting ? <><Loader2 size={16} className="animate-spin mr-2" />Submitting...</> : "Register historic booking"}
               </Button>
-              <Link href="/dashboard">
+              <Link href="/my-bookings">
                 <Button type="button" variant="outline">Cancel</Button>
               </Link>
             </div>
@@ -606,15 +602,15 @@ export default function RegisterBooking() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <span style={{ color: '#FFC3BC', fontSize: 20 }}>⚠</span>
-              Are you sure this is a historic booking?
+              Confirm this booking is already on PTS
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
-              Only tick this if the booking was <strong>already made</strong> and you are registering it retrospectively to claim commission. It will skip the normal pipeline and go directly to <strong>Added to PTS</strong>.
+              Only confirm if this historic booking is <strong>already on PTS</strong>. It will skip the normal pipeline and go directly to <strong>Added to PTS</strong>.
             </p>
             <p className="text-sm font-semibold" style={{ color: '#92400e' }}>
-              Do not use this for new bookings — it will cause confusion for the admin team.
+              New or recent bookings must be added and registered in Orbit.
             </p>
             <div className="flex gap-3 pt-1">
               <Button
@@ -622,7 +618,7 @@ export default function RegisterBooking() {
                 style={{ background: '#FFC3BC', color: '#414141' }}
                 onClick={() => { setIsHistoricBooking(true); setShowHistoricConfirm(false); }}
               >
-                Yes, this is a historic booking
+                Yes, already on PTS
               </Button>
               <Button
                 variant="outline"
@@ -643,7 +639,7 @@ export default function RegisterBooking() {
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <CheckCircle2 size={20} className="text-green-500" />
-                Booking Registered!
+                Historic booking registered
               </DialogTitle>
             </DialogHeader>
             <div className="space-y-4">
@@ -661,7 +657,7 @@ export default function RegisterBooking() {
                   <span className="font-medium">#{successBooking.id}</span>
                 </div>
               </div>
-              <p className="text-sm text-muted-foreground">Your booking has been submitted to the JLT team for processing.</p>
+              <p className="text-sm text-muted-foreground">Your historic booking has been registered. New or recent bookings must be added and registered in Orbit.</p>
               <div className="flex gap-3">
                 <Button
                   className="flex-1 font-semibold"
@@ -675,13 +671,13 @@ export default function RegisterBooking() {
                   className="flex-1"
                   onClick={() => {
                     setSuccessBooking(null);
-                    const todayStr = new Date().toISOString().split("T")[0];
-                    setClientName(""); setDepartureDate(""); setBookedDate(todayStr); setTopdogRef("");
+                    setClientName(""); setDepartureDate(""); setBookedDate(""); setTopdogRef("");
+                    setHistoricBookingAcknowledged(false);
                     setReimbursementsRequired(false); setReimbItems([{ supplierName: "", amount: "", jltCompanyCard: false }]); setDocFile(null); setExpectedCommission("");
                     setGrossCost(""); setDestination(""); setIsHistoricBooking(false);
                   }}
                 >
-                  Register Another
+                  Register another historic booking
                 </Button>
               </div>
             </div>

@@ -147,6 +147,10 @@ function BookingCentre({ topUpRequests, orbitButton }: { topUpRequests: any[]; o
       </section>
 
       {actionItems.length > 6 && <p className="text-center text-sm text-muted-foreground">Use the search above to find and review your other files.</p>}
+      {canManage && <div className="border-t pt-4 text-xs text-muted-foreground">
+        <Link href="/bookings/new" className="underline underline-offset-4 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4">Register a historic booking</Link>
+        <p className="mt-2">Historic bookings only. New or recent bookings must be added and registered in Orbit.</p>
+      </div>}
     </div>
   );
 }
