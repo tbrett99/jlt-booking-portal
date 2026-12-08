@@ -1734,14 +1734,11 @@ export async function recordHistoricalCommissionPaid(data: {
   });
 }
 
-export async function getCommissionClaimByBooking(bookingId: number) {
-  const db = await getDb();
+export async function getCommissionClaimByBooking(bookingId: number, writer?: BookingWriter) {
+  const db = writer ?? await getDb();
   if (!db) return undefined;
-  const result = await db
-    .select()
-    .from(commissionClaims)
-    .where(eq(commissionClaims.bookingId, bookingId))
-    .limit(1);
+  const query = db.select().from(commissionClaims).where(eq(commissionClaims.bookingId, bookingId)).limit(1);
+  const result = await (writer ? query.for("update") : query);
   return result[0];
 }
 

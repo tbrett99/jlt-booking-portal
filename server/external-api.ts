@@ -31,8 +31,45 @@ import {
   toSafeFinancialSnapshotIssues,
 } from "./orbit-financial-snapshot";
 import { nanoid } from "nanoid";
+import { assertBookingActorAccess, withBookingActorWrite } from "./business-staff-booking-scope";
 
 const router = Router();
+
+/** Resolve the sender's own identity; business ownership is verified separately. */
+async function resolveBookingAgentByEmail(db: NonNullable<Awaited<ReturnType<typeof getDb>>>, email: unknown) {
+  if (typeof email !== "string" || !email.trim()) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "agentEmail must be a non-empty email address." });
+  }
+  const normalizedEmail = email.toLowerCase().trim();
+  const archived = new Set(await getArchivedAgentMergeIds());
+  const primary = await db.select().from(users).where(eq(users.email, normalizedEmail));
+  const candidates = primary.filter(user => !archived.has(user.id));
+  if (candidates.length > 1 || (primary.length > 0 && candidates.length === 0)) {
+    throw new TRPCError({ code: "CONFLICT", message: "Agent email is archived or ambiguous. Use the current account's email." });
+  }
+  let agent = candidates[0];
+  if (!agent) {
+    const aliases = await db.select().from(users).where(eq(users.crmEmail, normalizedEmail));
+    const aliasCandidates = aliases.filter(user => !archived.has(user.id));
+    if (aliasCandidates.length > 1 || (aliases.length > 0 && aliasCandidates.length === 0)) {
+      throw new TRPCError({ code: "CONFLICT", message: "Agent alias is archived or ambiguous. Use the current account's email." });
+    }
+    agent = aliasCandidates[0];
+  }
+  if (!agent) {
+    throw new TRPCError({ code: "NOT_FOUND", message: `No agent account found with email: ${email}. Please ensure the agent is registered on the JLT portal, or ask them to set their CRM email alias in their profile.` });
+  }
+  if (agent.role !== "agent" && agent.role !== "admin" && agent.role !== "super_admin") {
+    throw new TRPCError({ code: "FORBIDDEN", message: "The account associated with this email is not an agent account." });
+  }
+  return agent;
+}
+
+class LegacyFinancialReviewRequiredError extends TRPCError {
+  constructor() {
+    super({ code: "CONFLICT", message: "This booking has entered the protected commission lifecycle. Send the full versioned Orbit financial snapshot so the update can be retained for staff review without changing claim or payment history." });
+  }
+}
 
 // ─── Helper: hash a raw API key ──────────────────────────────────────────────
 
@@ -108,38 +145,7 @@ router.post("/register-booking", async (req: Request, res: Response) => {
     const db = await getDb();
     if (!db) return res.status(503).json({ error: "Database unavailable" });
 
-    const normalizedEmail = agentEmail.toLowerCase().trim();
-    const archived = new Set(await getArchivedAgentMergeIds());
-    // First try matching by primary portal email, then fall back to crmEmail alias
-    const agentResults = await db
-      .select()
-      .from(users)
-      .where(eq(users.email, normalizedEmail));
-    const candidates = agentResults.filter((user) => !archived.has(user.id));
-    if (candidates.length > 1 || (agentResults.length > 0 && candidates.length === 0)) {
-      return res.status(409).json({ error: "Agent email is archived or ambiguous. Use the current account's email." });
-    }
-    let agent = candidates[0];
-    if (!agent) {
-      // Try CRM email alias
-      const aliasResults = await db
-        .select()
-        .from(users)
-        .where(eq(users.crmEmail, normalizedEmail));
-      const aliasCandidates = aliasResults.filter((user) => !archived.has(user.id));
-      if (aliasCandidates.length > 1 || (aliasResults.length > 0 && aliasCandidates.length === 0)) {
-        return res.status(409).json({ error: "Agent alias is archived or ambiguous. Use the current account's email." });
-      }
-      agent = aliasCandidates[0];
-    }
-    if (!agent) {
-      return res.status(404).json({
-        error: `No agent account found with email: ${agentEmail}. Please ensure the agent is registered on the JLT portal, or ask them to set their CRM email alias in their profile.`,
-      });
-    }
-    if (agent.role !== "agent" && agent.role !== "admin" && agent.role !== "super_admin") {
-      return res.status(403).json({ error: "The account associated with this email is not an agent account." });
-    }
+    const agent = await resolveBookingAgentByEmail(db, agentEmail);
 
     // 5. Parse dates
     const parsedDepartureDate = new Date(departureDate);
@@ -168,22 +174,28 @@ router.post("/register-booking", async (req: Request, res: Response) => {
       return res.status(400).json({ error: "grossCost must be a positive number" });
     }
 
-    // 7. Create the booking
-    const booking = await createBooking({
-      agentId: agent.id,
-      clientName: String(clientName).trim(),
-      departureDate: parsedDepartureDate,
-      bookedDate: parsedBookedDate,
-      destination: String(destination).trim(),
-      passengers: parsedPassengers,
-      numberOfNights: parsedNights,
-      grossCost: parsedGross,
-      expectedCommission: parsedCommission,
-      topdogRef: topdogRef ? String(topdogRef).trim() : undefined,
-      crmRef: crmRef ? String(crmRef).trim() : undefined,
-      reimbursementsRequired: false,
-      orbitMarginPct: parsedMarginPct,
-    });
+    // 7. Preserve the sender as actor, but store the verified business owner.
+    const booking = await withBookingActorWrite({ user: agent }, null, async (writer, scope) => {
+      const created = await createBooking({
+        agentId: scope.ownerUserId,
+        clientName: String(clientName).trim(),
+        departureDate: parsedDepartureDate,
+        bookedDate: parsedBookedDate,
+        destination: String(destination).trim(),
+        passengers: parsedPassengers,
+        numberOfNights: parsedNights,
+        grossCost: parsedGross,
+        expectedCommission: parsedCommission,
+        topdogRef: topdogRef ? String(topdogRef).trim() : undefined,
+        crmRef: crmRef ? String(crmRef).trim() : undefined,
+        reimbursementsRequired: false,
+        orbitMarginPct: parsedMarginPct,
+      }, writer);
+      if (scope.managed && !created?.id) {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "The booking could not be verified." });
+      }
+      return created;
+    }, "operate", { referenceLock: true, operation: "external_booking_created" });
 
     if (!booking) {
       return res.status(500).json({ error: "Failed to create booking" });
@@ -200,8 +212,9 @@ router.post("/register-booking", async (req: Request, res: Response) => {
       message: `Booking registered successfully. View at ${portalUrl}`,
     });
   } catch (err: any) {
-    if (err instanceof TRPCError && (err.code === "CONFLICT" || err.code === "BAD_REQUEST")) {
-      return res.status(err.code === "CONFLICT" ? 409 : 400).json({
+    if (err instanceof TRPCError && ["CONFLICT", "BAD_REQUEST", "FORBIDDEN", "NOT_FOUND"].includes(err.code)) {
+      const status = err.code === "CONFLICT" ? 409 : err.code === "FORBIDDEN" ? 403 : err.code === "NOT_FOUND" ? 404 : 400;
+      return res.status(status).json({
         error: err.message,
         ...(err instanceof BookingReferenceConflictError ? { field: err.field, conflictingBookingId: err.conflictingBookingId } : {}),
       });
@@ -430,7 +443,8 @@ router.post("/update-commission", async (req: Request, res: Response) => {
       return res.status(404).json({ error: `No booking found with ${identifier}` });
     }
 
-    // 5. Optional: verify agentEmail matches the booking's agent (security check)
+    // 5. Optional sender check: an owner or a freshly verified managing employee.
+    let staffSender: Awaited<ReturnType<typeof resolveBookingAgentByEmail>> | undefined;
     if (agentEmail) {
       const normalizedEmail = String(agentEmail).toLowerCase().trim();
       const agentResults = await db.select().from(users).where(eq(users.id, booking.agentId)).limit(1);
@@ -439,9 +453,11 @@ router.post("/update-commission", async (req: Request, res: Response) => {
         const portalEmail = (agent.email ?? "").toLowerCase();
         const crmAliasEmail = ((agent as any).crmEmail ?? "").toLowerCase();
         if (portalEmail !== normalizedEmail && crmAliasEmail !== normalizedEmail) {
-          return res.status(403).json({
-            error: `The agentEmail provided (${agentEmail}) does not match the agent assigned to this booking.`,
-          });
+          staffSender = await resolveBookingAgentByEmail(db, agentEmail);
+          const scope = await assertBookingActorAccess({ user: staffSender }, booking, "operate");
+          if (!scope.managed) {
+            throw new TRPCError({ code: "FORBIDDEN", message: "The supplied agentEmail is not permitted to update this business booking." });
+          }
         }
       }
     }
@@ -460,23 +476,30 @@ router.post("/update-commission", async (req: Request, res: Response) => {
       updateFields.crmRef = String(newCrmRef).trim();
     }
 
-    const hasLegacyFinancialUpdate = updateFields.expectedCommission !== undefined
-      || updateFields.orbitMarginPct !== undefined;
-    if (hasLegacyFinancialUpdate) {
-      const claim = await getCommissionClaimByBooking(booking.id);
-      const decision = decideOrbitFinancialSync({
-        currentStage: booking.currentStage,
-        hasCommissionClaim: Boolean(claim),
-      });
-      if (decision.outcome === "held_for_claim_review") {
-        return res.status(409).json({
-          error: "This booking has entered the protected commission lifecycle. Send the full versioned Orbit financial snapshot so the update can be retained for staff review without changing claim or payment history.",
-          outcome: decision.outcome,
+    const applyUpdate = async (writer?: Parameters<typeof updateBookingAdminFields>[2]) => {
+      // Staff ownership and authority have been locked on this transaction.
+      const current = writer ? await getBookingById(booking.id, writer) : booking;
+      if (!current) throw new TRPCError({ code: "NOT_FOUND", message: "Booking not available." });
+      const hasLegacyFinancialUpdate = updateFields.expectedCommission !== undefined
+        || updateFields.orbitMarginPct !== undefined;
+      if (hasLegacyFinancialUpdate) {
+        const claim = writer ? await getCommissionClaimByBooking(booking.id, writer) : await getCommissionClaimByBooking(booking.id);
+        const decision = decideOrbitFinancialSync({
+          currentStage: current.currentStage,
+          hasCommissionClaim: Boolean(claim),
         });
+        if (decision.outcome === "held_for_claim_review") throw new LegacyFinancialReviewRequiredError();
       }
+      if (writer) await updateBookingAdminFields(booking.id, updateFields, writer);
+      else await updateBookingAdminFields(booking.id, updateFields);
+    };
+    if (staffSender) {
+      await withBookingActorWrite({ user: staffSender }, booking.id, async writer => {
+        await applyUpdate(writer);
+      }, "operate", { referenceLock: Boolean(newCrmRef), operation: "external_booking_updated" });
+    } else {
+      await applyUpdate();
     }
-
-    await updateBookingAdminFields(booking.id, updateFields);
 
     return res.status(200).json({
       success: true,
@@ -487,8 +510,12 @@ router.post("/update-commission", async (req: Request, res: Response) => {
       orbitMarginPct: updateFields.orbitMarginPct ?? null,
     });
   } catch (err: any) {
-    if (err instanceof TRPCError && (err.code === "CONFLICT" || err.code === "BAD_REQUEST")) {
-      return res.status(err.code === "CONFLICT" ? 409 : 400).json({
+    if (err instanceof LegacyFinancialReviewRequiredError) {
+      return res.status(409).json({ error: err.message, outcome: "held_for_claim_review" });
+    }
+    if (err instanceof TRPCError && ["CONFLICT", "BAD_REQUEST", "FORBIDDEN", "NOT_FOUND"].includes(err.code)) {
+      const status = err.code === "CONFLICT" ? 409 : err.code === "FORBIDDEN" ? 403 : err.code === "NOT_FOUND" ? 404 : 400;
+      return res.status(status).json({
         error: err.message,
         ...(err instanceof BookingReferenceConflictError ? { field: err.field, conflictingBookingId: err.conflictingBookingId } : {}),
       });

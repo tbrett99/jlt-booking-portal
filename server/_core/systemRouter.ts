@@ -29,6 +29,7 @@ export const systemRouter = router({
       businessStaffOrbitPending: 1,
       businessStaffPortalResources: 1,
       businessStaffStandardBookings: 1,
+      businessStaffExternalBookingOwner: 1,
       adminBookingAgentReassignment: 1,
       adminBookingFinancialHandover: 1,
       flightRequestsFaremine: 1,
