@@ -166,24 +166,25 @@ describe("server-authoritative session service", () => {
     expect(f.store.touch).toHaveBeenCalledTimes(1);
     expect(f.row.lastActivityAt.getTime()).toBe(start.getTime() + 40_000);
     expect(status.idleExpiresAt!.getTime()).toBe(
-      f.row.lastActivityAt.getTime() + 15 * 60_000
+      f.row.lastActivityAt.getTime() + 60 * 60_000
     );
     expect(f.row.absoluteExpiresAt).toEqual(expiry);
   });
   it("uses the account's current role, not a JWT role, on every check", async () => {
     const f = fixture();
     await f.service.issue(user, 2);
-    f.advance(20 * 60_000);
+    f.advance(35 * 60_000);
     await expect(
       f.service.assertAuthenticated(user, session)
-    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    ).resolves.toBeUndefined();
     const staff = { ...user, role: "agent" as const };
     await expect(
       f.service.assertAuthenticated(staff, session)
-    ).resolves.toBeUndefined();
-    expect((await f.service.status(staff, session)).idleMinutes).toBe(30);
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    expect((await f.service.status(user, session)).idleMinutes).toBe(60);
+    expect((await f.service.status(staff, session)).authenticated).toBe(false);
   });
-  it("uses 15 minutes for an administrator impersonating an agent and retains shorter absolute limit", async () => {
+  it("uses 60 minutes for an administrator impersonating an agent and retains shorter absolute limit", async () => {
     const f = fixture();
     const agent = { ...user, role: "agent" as const };
     const impersonation = {
@@ -192,19 +193,19 @@ describe("server-authoritative session service", () => {
       impersonatorMfaVersion: 2,
     };
     await f.service.issue(agent, 2, 4 * 60 * 60_000);
-    expect((await f.service.status(agent, impersonation)).idleMinutes).toBe(15);
+    expect((await f.service.status(agent, impersonation)).idleMinutes).toBe(60);
     const absolute = f.row.absoluteExpiresAt;
     f.advance(40_000);
     expect((await f.service.activity(agent, impersonation)).idleMinutes).toBe(
-      15
+      60
     );
     expect(f.store.touch).toHaveBeenCalledWith(
       expect.any(Object),
       expect.any(Date),
-      15
+      60
     );
     expect(f.row.absoluteExpiresAt).toEqual(absolute);
-    f.advance(15 * 60_000);
+    f.advance(60 * 60_000);
     await expect(
       f.service.assertAuthenticated(agent, impersonation)
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
@@ -215,7 +216,7 @@ describe("server-authoritative session service", () => {
       const f = fixture();
       const account = { ...user, role };
       await f.service.issue(account, 2);
-      f.advance((role === "agent" ? 30 : 15) * 60_000);
+      f.advance((role === "agent" ? 30 : 60) * 60_000);
       await expect(f.service.activity(account, session)).rejects.toMatchObject({
         code: "UNAUTHORIZED",
       });
@@ -315,7 +316,7 @@ describe("server-authoritative session service", () => {
   it("time crossing expiry during storage does not renew", async () => {
     const f = fixture();
     await f.service.issue(user, 2);
-    f.advance(14 * 60_000);
+    f.advance(59 * 60_000);
     vi.mocked(f.store.find).mockImplementation(async () => {
       f.advance(60_000);
       return structuredClone(f.row);
@@ -330,7 +331,7 @@ describe("server-authoritative session service", () => {
     async operation => {
       const f = fixture();
       await f.service.issue(user, 2);
-      f.advance(14 * 60_000);
+      f.advance(59 * 60_000);
       vi.mocked(f.store.find).mockImplementation(async () => {
         f.advance(60_000);
         return structuredClone(f.row);
@@ -342,7 +343,7 @@ describe("server-authoritative session service", () => {
       else
         expect(await f.service.status(user, session)).toMatchObject({
           authenticated: false,
-          serverNow: new Date(start.getTime() + 15 * 60_000),
+          serverNow: new Date(start.getTime() + 60 * 60_000),
           expiresAt: null,
         });
     }
@@ -350,7 +351,7 @@ describe("server-authoritative session service", () => {
   it("queued touch denied by database-time CAS cannot renew or return authenticated status", async () => {
     const f = fixture();
     await f.service.issue(user, 2);
-    f.advance(14 * 60_000);
+    f.advance(59 * 60_000);
     vi.mocked(f.store.touch).mockImplementation(async () => {
       f.advance(60_000);
       return false;

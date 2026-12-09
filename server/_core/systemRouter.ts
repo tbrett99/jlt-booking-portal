@@ -125,6 +125,7 @@ export const systemRouter = router({
       portalAuthenticatorPilot: 1,
       portalHumanSessionControls: 1,
       portalAdminAuthenticatorEnrolment: 1,
+      portalAdminInactivity60Minutes: 1,
     })),
 
   notifyOwner: adminProcedure

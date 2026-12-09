@@ -42,7 +42,7 @@ export function portalSessionIdleMinutes(
   return session?.impersonatedBy !== undefined ||
     user.role === "admin" ||
     user.role === "super_admin"
-    ? 15
+    ? 60
     : 30;
 }
 const expired = () =>

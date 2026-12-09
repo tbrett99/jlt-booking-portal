@@ -168,8 +168,8 @@ describe("enabled persisted sessions through actual SDK and router", () => {
       authenticated: true,
       serverNow: start,
       expiresAt: new Date(start.getTime() + PORTAL_SESSION_MAX_MS),
-      idleExpiresAt: new Date(start.getTime() + 15 * 60_000),
-      idleMinutes: 15,
+      idleExpiresAt: new Date(start.getTime() + 60 * 60_000),
+      idleMinutes: 60,
     });
     expect(c.response.setHeader).toHaveBeenCalledWith(
       "Cache-Control",
@@ -187,7 +187,7 @@ describe("enabled persisted sessions through actual SDK and router", () => {
       if (reason === "missing") rows.delete(hash);
       if (reason === "revoked") rows.get(hash)!.revokedAt = start;
       if (reason === "idle")
-        vi.setSystemTime(new Date(start.getTime() + 15 * 60_000));
+        vi.setSystemTime(new Date(start.getTime() + 60 * 60_000));
       await expect(sdk.authenticateRequest(req(jwt))).rejects.toMatchObject({
         code: "UNAUTHORIZED",
       });
@@ -258,7 +258,7 @@ describe("enabled persisted sessions through actual SDK and router", () => {
     const c = caller(jwt);
     const result = await c.api.activity();
     expect(result.idleExpiresAt).toEqual(
-      new Date(start.getTime() + 40_000 + 15 * 60_000)
+      new Date(start.getTime() + 40_000 + 60 * 60_000)
     );
     expect(result.expiresAt).toEqual(
       new Date(start.getTime() + PORTAL_SESSION_MAX_MS)
@@ -300,7 +300,7 @@ describe("enabled persisted sessions through actual SDK and router", () => {
   });
   it("logout revokes an idle-expired current signed row without authenticated context", async () => {
     const jwt = await token();
-    vi.setSystemTime(new Date(start.getTime() + 15 * 60_000));
+    vi.setSystemTime(new Date(start.getTime() + 60 * 60_000));
     await revokeCurrentPortalSession(req(jwt));
     expect(
       rows.get(portalSessionIdHash(decodeJwt(jwt).sessionId as string))!
@@ -328,12 +328,10 @@ describe("enabled persisted sessions through actual SDK and router", () => {
       appId: "offline-session-integration",
       name: "Cron",
     });
-    const provider = vi
-      .spyOn(sdk, "getUserInfoWithJwt")
-      .mockResolvedValue({
-        openId: "cron_offline",
-        taskUid: "offline-task",
-      } as any);
+    const provider = vi.spyOn(sdk, "getUserInfoWithJwt").mockResolvedValue({
+      openId: "cron_offline",
+      taskUid: "offline-task",
+    } as any);
     await expect(sdk.authenticateRequest(req(jwt))).resolves.toMatchObject({
       id: -1,
       isCron: true,
