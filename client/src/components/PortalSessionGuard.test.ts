@@ -821,3 +821,168 @@ describe("narrow lock helpers and shared MFA completion", () => {
     expect(window.location.pathname).toBe("/login");
   });
 });
+
+describe("PortalSessionGuard shared password sign-in error mapping", () => {
+  const password = "PRIVATE-REAUTH-PASSWORD";
+  const rawMessage = "PRIVATE-REAUTH-ERROR";
+  const cookie = "PRIVATE-REAUTH-COOKIE";
+  const seed = "PRIVATE-REAUTH-SEED";
+  const credentialText =
+    "Your email or password was not accepted. Enter your latest password and check your email address. Support code: SIGN_IN_CREDENTIALS";
+  const mfaUnavailableText =
+    "Portal could not start or confirm two-factor sign-in. Contact support; resetting your password will not fix this error. Support code: SIGN_IN_MFA_UNAVAILABLE";
+  const limitedText =
+    "Too many sign-in or verification attempts. Wait 15 minutes before trying again; another password reset will not clear this limit. Support code: SIGN_IN_LIMITED";
+
+  it.each([
+    {
+      name: "credentials",
+      code: "UNAUTHORIZED",
+      message: rawMessage,
+      text: credentialText,
+    },
+    {
+      name: "MFA unavailable",
+      code: "INTERNAL_SERVER_ERROR",
+      message: "MFA is temporarily unavailable. Try again later.",
+      text: mfaUnavailableText,
+    },
+    {
+      name: "limited",
+      code: "TOO_MANY_REQUESTS",
+      message: rawMessage,
+      text: limitedText,
+    },
+  ])(
+    "keeps a persistent static $name alert, cleared password, locked owner and unchanged draft",
+    async ({ code, message, text }) => {
+      await render();
+      await input("draft", "UNSAVED error-mapping draft");
+      const original = container.querySelector<HTMLInputElement>("#draft")!;
+      const mounts = mock.mounts.mock.calls.length;
+      mock.user = null;
+      await render();
+      expect(container.querySelector('[role="dialog"]')).toBeTruthy();
+      const pending = deferred<any>();
+      mock.login.mockReturnValueOnce(pending.promise);
+      await input("portal-session-password", password);
+      await submit("portal-session-password");
+      // Even a second real DOM submit cannot duplicate a pending direct-client call.
+      await submit("portal-session-password");
+      expect(mock.login).toHaveBeenCalledTimes(1);
+      expect(mock.login).toHaveBeenCalledWith({
+        email: identity.email,
+        password,
+      });
+      expect(
+        container.querySelector<HTMLInputElement>("#portal-session-password")!
+          .value
+      ).toBe("");
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+      await act(async () =>
+        pending.reject(
+          Object.assign(new Error(message), {
+            data: { code, password, cookie, seed },
+            password,
+            cookie,
+            seed,
+          })
+        )
+      );
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(text);
+      expect(container.textContent).not.toContain(message);
+      expect(
+        container.querySelector<HTMLInputElement>("#portal-session-password")!
+          .value
+      ).toBe("");
+      expect(button("Sign in & continue")).toBeTruthy();
+      await advance(6000);
+      await render();
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(text);
+      expect(container.querySelector('[role="dialog"]')).toBeTruthy();
+      expect(container.querySelector('[data-page-owner="47"]')).toBeTruthy();
+      expect(container.querySelector("#draft")).toBe(original);
+      expect(original.value).toBe("UNSAVED error-mapping draft");
+      expect(mock.mounts).toHaveBeenCalledTimes(mounts);
+      expect(mock.unmounts).not.toHaveBeenCalled();
+      const lockedContent = container.querySelector<HTMLElement>(
+        "[data-portal-session-content]"
+      )!;
+      expect(lockedContent.hasAttribute("inert")).toBe(true);
+      expect(lockedContent.getAttribute("aria-hidden")).toBe("true");
+      expect(lockedContent.style.visibility).toBe("hidden");
+      expect(window.location.pathname).toBe("/bookings/new");
+      expect(mock.reload).not.toHaveBeenCalled();
+      expect(mock.authRead).not.toHaveBeenCalled();
+      expect(mock.setMe).not.toHaveBeenCalled();
+      expect(mock.login).toHaveBeenCalledTimes(1);
+      expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
+      for (const secret of [rawMessage, password, cookie, seed]) {
+        expect(container.textContent).not.toContain(secret);
+        expect(container.innerHTML).not.toContain(secret);
+        expect(
+          JSON.stringify(queryClient.getQueryCache().getAll())
+        ).not.toContain(secret);
+        expect(JSON.stringify(localWrites.mock.calls)).not.toContain(secret);
+      }
+    }
+  );
+
+  it("keeps post-password UNAUTHORIZED session reads as SESSION_CONFIRMATION, never rejected credentials", async () => {
+    await expire();
+    await input("draft", "UNSAVED confirmation draft");
+    const original = container.querySelector<HTMLInputElement>("#draft")!;
+    const mounts = mock.mounts.mock.calls.length;
+    mock.login.mockResolvedValueOnce({ success: true });
+    mock.statusRead.mockRejectedValueOnce(
+      Object.assign(new Error(`${rawMessage} ${password} ${cookie} ${seed}`), {
+        data: { code: "UNAUTHORIZED", password, cookie, seed },
+      })
+    );
+    await input("portal-session-password", password);
+    await submit("portal-session-password");
+    expect(mock.login).toHaveBeenCalledTimes(1);
+    expect(mock.login).toHaveBeenCalledWith({
+      email: identity.email,
+      password,
+    });
+    expect(mock.authRead).toHaveBeenCalledOnce();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      "Sign-in could not be confirmed. Retry checking your session or sign in again. Support code: SESSION_CONFIRMATION"
+    );
+    expect(
+      container.querySelector('[role="alert"]')?.textContent
+    ).not.toContain("SIGN_IN_CREDENTIALS");
+    expect(
+      container.querySelector<HTMLInputElement>("#portal-session-password")!
+        .value
+    ).toBe("");
+    await advance(6000);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "Support code: SESSION_CONFIRMATION"
+    );
+    expect(container.querySelector('[role="dialog"]')).toBeTruthy();
+    expect(container.querySelector('[data-page-owner="47"]')).toBeTruthy();
+    expect(container.querySelector("#draft")).toBe(original);
+    expect(original.value).toBe("UNSAVED confirmation draft");
+    expect(mock.mounts).toHaveBeenCalledTimes(mounts);
+    expect(mock.unmounts).not.toHaveBeenCalled();
+    expect(
+      container
+        .querySelector("[data-portal-session-content]")!
+        .hasAttribute("inert")
+    ).toBe(true);
+    expect(mock.setMe).not.toHaveBeenCalled();
+    expect(mock.reload).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe("/bookings/new");
+    expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
+    for (const secret of [rawMessage, password, cookie, seed]) {
+      expect(container.textContent).not.toContain(secret);
+      expect(container.innerHTML).not.toContain(secret);
+      expect(
+        JSON.stringify(queryClient.getQueryCache().getAll())
+      ).not.toContain(secret);
+      expect(JSON.stringify(localWrites.mock.calls)).not.toContain(secret);
+    }
+  });
+});

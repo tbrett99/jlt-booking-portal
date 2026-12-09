@@ -16,6 +16,7 @@ import { useSearch } from "wouter";
 import MfaLoginChallenge from "@/components/MfaLoginChallenge";
 import { requiresMfa, safeReturnPath } from "@/lib/safeReturnPath";
 import { Eye, EyeOff, Loader2, CheckCircle2 } from "lucide-react";
+import { passwordSignInErrorText } from "@/lib/passwordSignInError";
 
 export default function LoginPage() {
   const search = useSearch();
@@ -32,6 +33,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [loginError, setLoginError] = useState("");
   const [mfaRequired, setMfaRequired] = useState(params.get("mfa") === "1");
   const alive = useRef(true);
   const locked = useRef(false);
@@ -41,6 +43,7 @@ export default function LoginPage() {
     setPassword("");
     setShowPassword(false);
     setIsLoading(false);
+    setLoginError("");
     locked.current = false;
     if (params.get("mfa") === "1") setMfaRequired(true);
     return () => {
@@ -78,6 +81,7 @@ export default function LoginPage() {
     setPassword("");
     setShowPassword(false);
     setIsLoading(true);
+    setLoginError("");
     try {
       // Do not put passwords in QueryClient's MutationCache, even while pending.
       const data = await utils.client.auth.loginWithPassword.mutate({
@@ -90,17 +94,21 @@ export default function LoginPage() {
         return;
       }
       if (!data.success) {
-        toast.error("Sign-in was not completed. Please try again.");
+        const text =
+          "Sign-in was not completed. Please try again. Support code: SIGN_IN_UNCONFIRMED";
+        setLoginError(text);
+        toast.error(text);
         return;
       }
       // Hard reload reinitialises auth with the new cookie; own-call and local
       // OAuth authorize return paths retain their query parameters.
       window.location.href = returnTo;
-    } catch {
-      if (alive.current && owner.current === id)
-        toast.error(
-          "Invalid email or password, or sign-in could not be completed. Please try again."
-        );
+    } catch (error) {
+      if (alive.current && owner.current === id) {
+        const text = passwordSignInErrorText(error);
+        setLoginError(text);
+        toast.error(text);
+      }
     } finally {
       if (alive.current && owner.current === id) {
         locked.current = false;
@@ -229,6 +237,14 @@ export default function LoginPage() {
                     </button>
                   </div>
                 </div>
+                {loginError && (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive"
+                  >
+                    {loginError}
+                  </p>
+                )}
                 <Button
                   type="submit"
                   className="w-full font-semibold"

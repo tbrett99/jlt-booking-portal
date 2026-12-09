@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import MfaLoginChallenge from "@/components/MfaLoginChallenge";
 import { requiresMfa, safeReturnPath } from "@/lib/safeReturnPath";
+import { passwordSignInErrorText } from "@/lib/passwordSignInError";
 
 export default function OAuthLoginPage() {
   const search = useSearch();
@@ -56,6 +57,7 @@ export default function OAuthLoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [loginError, setLoginError] = useState("");
   const alive = useRef(true);
   const locked = useRef(false);
   const owner = useRef(0);
@@ -64,6 +66,7 @@ export default function OAuthLoginPage() {
     setPassword("");
     setShowPassword(false);
     setIsLoading(false);
+    setLoginError("");
     locked.current = false;
     if (params.get("mfa") === "1") setMfaRequired(true);
     return () => {
@@ -99,6 +102,7 @@ export default function OAuthLoginPage() {
     setPassword("");
     setShowPassword(false);
     setIsLoading(true);
+    setLoginError("");
     try {
       // Direct tRPC avoids keeping the password in QueryClient mutation state.
       const data = await utils.client.auth.loginWithPassword.mutate({
@@ -111,15 +115,19 @@ export default function OAuthLoginPage() {
         return;
       }
       if (!data.success) {
-        toast.error("Sign-in was not completed. Please try again.");
+        const text =
+          "Sign-in was not completed. Please try again. Support code: SIGN_IN_UNCONFIRMED";
+        setLoginError(text);
+        toast.error(text);
         return;
       }
       window.location.href = returnTo;
-    } catch {
-      if (alive.current && owner.current === id)
-        toast.error(
-          "Invalid email or password, or sign-in could not be completed. Please try again."
-        );
+    } catch (error) {
+      if (alive.current && owner.current === id) {
+        const text = passwordSignInErrorText(error);
+        setLoginError(text);
+        toast.error(text);
+      }
     } finally {
       if (alive.current && owner.current === id) {
         locked.current = false;
@@ -269,6 +277,14 @@ export default function OAuthLoginPage() {
                     </button>
                   </div>
                 </div>
+                {loginError && (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive"
+                  >
+                    {loginError}
+                  </p>
+                )}
                 <Button
                   type="submit"
                   className="w-full font-semibold"

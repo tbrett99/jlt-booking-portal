@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import MfaLoginChallenge from "@/components/MfaLoginChallenge";
 import { requiresMfa } from "@/lib/safeReturnPath";
 import { LockKeyhole, ShieldCheck } from "lucide-react";
+import { passwordSignInErrorText } from "@/lib/passwordSignInError";
 
 /** The public DTO contains no user or session identifiers. */
 export interface PortalSessionStatus {
@@ -428,6 +429,7 @@ export default function PortalSessionGuard({
     setPassword("");
     setBusy(true);
     setMessage("");
+    let primaryCompleted = false;
     try {
       // Credentials never enter MutationCache, storage, query keys, or error messages.
       const result = await utils.client.auth.loginWithPassword.mutate({
@@ -443,11 +445,14 @@ export default function PortalSessionGuard({
         setMessage("Sign-in was not completed. Please try again.");
         return;
       }
+      primaryCompleted = true;
       await verifyAndUnlock(epoch);
-    } catch {
+    } catch (error) {
       if (owns(epoch))
         setMessage(
-          "Sign-in could not be confirmed. Retry checking your session or sign in again."
+          primaryCompleted
+            ? "Sign-in could not be confirmed. Retry checking your session or sign in again. Support code: SESSION_CONFIRMATION"
+            : passwordSignInErrorText(error)
         );
     } finally {
       if (alive.current) {
