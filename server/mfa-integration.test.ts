@@ -644,6 +644,8 @@ describe("own security management gates on the actual router", () => {
       configured: true,
       enabled: false,
       canEnrol: false,
+      adminEnrolmentAvailable: false,
+      adminEnrolmentReminder: false,
       mandatory: false,
       recoveryCodesRemaining: 0,
       enabledAt: null,

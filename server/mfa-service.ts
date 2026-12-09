@@ -26,10 +26,13 @@ type Environment = Pick<
   | "PORTAL_MFA_ENABLED"
   | "PORTAL_MFA_ENCRYPTION_KEY"
   | "PORTAL_MFA_ENROLMENT_USER_IDS"
+  | "PORTAL_MFA_ADMIN_ENROLMENT_ENABLED"
 >;
 export type MfaEligibilityUser = {
   id: number;
   email?: unknown;
+  // Optional for legacy pilot snapshots; admin enrolment requires a fresh role.
+  role?: unknown;
   isActive: boolean;
   portalStatus: string;
   mustChangePassword: boolean;
@@ -121,8 +124,17 @@ export function createMfaService(options: {
     if (!ids || !/^\s*[1-9]\d*(\s*,\s*[1-9]\d*)*\s*$/.test(ids)) return false;
     return ids.split(",").some(id => Number(id.trim()) === userId);
   };
+  const adminEnrolmentAvailable = (
+    user: MfaEligibilityUser | null | undefined
+  ) =>
+    configured() &&
+    env().PORTAL_MFA_ADMIN_ENROLMENT_ENABLED === "true" &&
+    accountAllowed(user) &&
+    (user!.role === "admin" || user!.role === "super_admin");
   const canEnrol = (user: MfaEligibilityUser | null | undefined) =>
-    configured() && accountAllowed(user) && pilot(user!.id);
+    configured() &&
+    accountAllowed(user) &&
+    (pilot(user!.id) || adminEnrolmentAvailable(user));
   const transaction = async <T>(
     userId: number,
     work: (
@@ -239,6 +251,7 @@ export function createMfaService(options: {
     mfaFeatureEnabled: featureEnabled,
     mfaConfigured: configured,
     canEnrolMfa: canEnrol,
+    adminMfaEnrolmentAvailable: adminEnrolmentAvailable,
     async updateMfaPassword(
       userId: number,
       passwordHash: string,
@@ -662,6 +675,7 @@ export const {
   mfaFeatureEnabled,
   mfaConfigured,
   canEnrolMfa,
+  adminMfaEnrolmentAvailable,
   verifyMfaPassword,
   updateMfaPassword,
   revokeMfaSessions,

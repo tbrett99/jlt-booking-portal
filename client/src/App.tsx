@@ -8,6 +8,8 @@ import { ThemeProvider } from "./contexts/ThemeContext";
 import { ViewModeProvider, useViewMode } from "./contexts/ViewModeContext";
 import PortalLayout from "./components/PortalLayout";
 import { Link } from "wouter";
+import PortalSessionGuard from "./components/PortalSessionGuard";
+import AdminMfaReminder from "./components/AdminMfaReminder";
 const BusinessStaffWorkspace = lazy(() => import("./pages/business/BusinessStaffWorkspace"));
 const AdminBusinessStaff = lazy(() => import("./pages/business/AdminBusinessStaff"));
 import BusinessStaffPortalLayout, { BusinessStaffPortalProvider } from "./pages/business/BusinessStaffPortalLayout";
@@ -659,7 +661,7 @@ function App() {
                 </div>
               </div>
             }>
-              {isConsumerSite ? <ConsumerSite /> : <AuthRouter />}
+              {isConsumerSite ? <ConsumerSite /> : <PortalSessionGuard><AdminMfaReminder /><AuthRouter /></PortalSessionGuard>}
             </Suspense>
           </TooltipProvider>
         </ViewModeProvider>

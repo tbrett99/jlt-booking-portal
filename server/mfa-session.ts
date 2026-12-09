@@ -14,6 +14,7 @@ export type PortalSession = {
   mfaVerifiedAt?: number;
   impersonatedBy?: number;
   impersonatorMfaVersion?: number;
+  sessionId?: string;
 };
 
 /** Only legacy Portal cookies are compatible: outbound OAuth credentials never are. */
@@ -72,6 +73,9 @@ export function parsePortalSessionPayload(
       Number(payload.impersonatorMfaVersion) < 0)
   )
     return null;
+  if (payload.sessionId !== undefined &&
+      (typeof payload.sessionId !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(payload.sessionId)))
+    return null;
   return {
     openId: payload.openId,
     appId,
@@ -88,6 +92,7 @@ export function parsePortalSessionPayload(
           impersonatedBy: Number(payload.impersonatedBy),
           impersonatorMfaVersion: Number(payload.impersonatorMfaVersion),
         }),
+    ...(payload.sessionId === undefined ? {} : { sessionId: payload.sessionId as string }),
   };
 }
 

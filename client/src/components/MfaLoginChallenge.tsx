@@ -9,11 +9,14 @@ import { safeReturnPath } from "@/lib/safeReturnPath";
 export interface MfaLoginChallengeProps {
   returnTo?: string;
   onCancel: () => void;
+  /** Reauthentication callers verify fresh identity themselves, without navigation. */
+  onSuccess?: () => void | Promise<void>;
 }
 
 export default function MfaLoginChallenge({
   returnTo = "/",
   onCancel,
+  onSuccess,
 }: MfaLoginChallengeProps) {
   const utils = trpc.useUtils();
   const challenge = trpc.mfa.loginChallenge.useQuery(undefined, {
@@ -49,9 +52,11 @@ export default function MfaLoginChallenge({
     if (!pending) setCode("");
   }, [pending]);
   const current = (id: number) => alive.current && owner.current === id;
-  const go = () => {
+  const go = async () => {
     setCode("");
-    window.location.href = safeReturnPath(returnTo);
+    setMessage("");
+    if (onSuccess) await onSuccess();
+    else window.location.href = safeReturnPath(returnTo);
   };
 
   async function verify(e: React.FormEvent) {
@@ -81,7 +86,7 @@ export default function MfaLoginChallenge({
         code: submitted,
       });
       if (!current(id)) return;
-      if (result.success === true) go();
+      if (result.success === true) await go();
       else
         setMessage(
           "Verification was not completed. Check your code and try again."
@@ -99,7 +104,7 @@ export default function MfaLoginChallenge({
           const user = await utils.client.auth.me.query();
           if (!current(id)) return;
           if (user) {
-            go();
+            await go();
             return;
           }
         }

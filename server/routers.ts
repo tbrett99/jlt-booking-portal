@@ -11,6 +11,8 @@ import { mfaRouter } from "./mfa-router";
 import { beginPortalLogin } from "./mfa-login";
 import { readMfaState } from "./mfa-service";
 import { createPortalHandoffToken } from "./mfa-handoff";
+import { portalSessionRouter } from "./portal-session-router";
+import { revokeCurrentPortalSession } from "./portal-session-service";
 import { getBusinessStaffAuthority } from "./business-staff-access";
 import { getBookingActorScope as formalRequestScope, assertBookingActorAccess as assertFormalBookingAccess, withBookingActorWrite as withFormalBookingWrite } from "./business-staff-booking-scope";
 import { assertBookingActorAccess, getBookingActorScope, withBookingActorWrite, withoutStaffClaimFields } from "./business-staff-booking-scope";
@@ -483,6 +485,7 @@ export const appRouter = router({
   agentDevelopment: agentDevelopmentRouter,
   library: libraryRouter,
   mfa: mfaRouter,
+  portalSession: portalSessionRouter,
   managementHq: managementHqRouter,
   staffHandbook: staffHandbookRouter,
   staffCalls: staffCallsRouter,
@@ -503,8 +506,9 @@ export const appRouter = router({
       const authority = await getBusinessStaffAuthority(ctx.user);
       return publicAuthIdentity(ctx.user, authority.managed);
     }),
-    logout: publicProcedure.mutation(({ ctx }) => {
+    logout: publicProcedure.mutation(async ({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
+      await revokeCurrentPortalSession(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
       return { success: true } as const;
     }),

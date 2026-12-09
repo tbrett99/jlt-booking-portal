@@ -1,5 +1,6 @@
 import { getLoginUrl } from "@/const";
 import { trpc } from "@/lib/trpc";
+import { usePortalSessionLock } from "@/contexts/PortalSessionContext";
 import { TRPCClientError } from "@trpc/client";
 import { useCallback, useEffect, useMemo } from "react";
 
@@ -17,6 +18,7 @@ export function useAuth(options?: UseAuthOptions) {
     : redirectPath.split('?')[0];
   const utils = trpc.useUtils();
 
+  const sessionLock = usePortalSessionLock();
   const meQuery = trpc.auth.me.useQuery(undefined, {
     retry: false,
     refetchOnWindowFocus: false,
@@ -46,17 +48,24 @@ export function useAuth(options?: UseAuthOptions) {
   }, [logoutMutation, utils]);
 
   const state = useMemo(() => {
-    localStorage.setItem(
-      "manus-runtime-user-info",
-      JSON.stringify(meQuery.data)
-    );
+    if (!sessionLock.locked) {
+      localStorage.setItem(
+        "manus-runtime-user-info",
+        JSON.stringify(meQuery.data)
+      );
+    }
+    const user = sessionLock.locked
+      ? sessionLock.retainedUser
+      : meQuery.data ?? null;
     return {
-      user: meQuery.data ?? null,
-      loading: meQuery.isLoading || logoutMutation.isPending,
+      user,
+      loading: (!sessionLock.locked && meQuery.isLoading) || logoutMutation.isPending,
       error: meQuery.error ?? logoutMutation.error ?? null,
-      isAuthenticated: Boolean(meQuery.data),
+      isAuthenticated: Boolean(user),
     };
   }, [
+    sessionLock.locked,
+    sessionLock.retainedUser,
     meQuery.data,
     meQuery.error,
     meQuery.isLoading,
@@ -66,6 +75,7 @@ export function useAuth(options?: UseAuthOptions) {
 
   useEffect(() => {
     if (!redirectOnUnauthenticated) return;
+    if (sessionLock.locked) return;
     if (meQuery.isLoading || logoutMutation.isPending) return;
     if (state.user) return;
     if (typeof window === "undefined") return;
@@ -76,6 +86,7 @@ export function useAuth(options?: UseAuthOptions) {
     redirectOnUnauthenticated,
     redirectPath,
     redirectPathname,
+    sessionLock.locked,
     logoutMutation.isPending,
     meQuery.isLoading,
     state.user,

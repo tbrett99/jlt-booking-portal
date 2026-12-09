@@ -10,6 +10,7 @@ import { getBusinessStaffAuthority } from "./business-staff-access";
 import {
   mfaConfigured,
   canEnrolMfa,
+  adminMfaEnrolmentAvailable,
   readMfaState,
   verifyMfaPassword,
   beginMfaEnrolment,
@@ -71,14 +72,18 @@ export const mfaRouter = router({
     const session = await sdk.verifySession(
       parse(ctx.req.headers.cookie ?? "")[COOKIE_NAME]
     );
+    const ownSession =
+      !!session &&
+      session.openId === user.openId &&
+      session.impersonatedBy === undefined;
+    const adminEnrolmentAvailable =
+      ownSession && adminMfaEnrolmentAvailable(user);
     return {
       configured: mfaConfigured(),
       enabled: state.enabled,
-      canEnrol:
-        !!session &&
-        session.openId === user.openId &&
-        session.impersonatedBy === undefined &&
-        canEnrolMfa(user),
+      canEnrol: ownSession && canEnrolMfa(user),
+      adminEnrolmentAvailable,
+      adminEnrolmentReminder: adminEnrolmentAvailable && !state.enabled,
       mandatory: false as const,
       recoveryCodesRemaining: state.recoveryCodesRemaining,
       enabledAt: state.enabledAt,
@@ -92,7 +97,7 @@ export const mfaRouter = router({
         throw new TRPCError({
           code: "FORBIDDEN",
           message:
-            "Authenticator setup is currently limited to the pilot account.",
+            "Authenticator setup is not available for this account in the current optional rollout.",
         });
       const proof = await verifyMfaPassword(user.id, input.password);
       return beginMfaEnrolment(user.id, user.email ?? user.openId, proof);
@@ -105,7 +110,7 @@ export const mfaRouter = router({
         throw new TRPCError({
           code: "FORBIDDEN",
           message:
-            "Authenticator setup is currently limited to the pilot account.",
+            "Authenticator setup is not available for this account in the current optional rollout.",
         });
       const result = await confirmMfaEnrolment(
         user.id,

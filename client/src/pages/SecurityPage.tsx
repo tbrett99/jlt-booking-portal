@@ -17,6 +17,8 @@ type Status = {
   configured: boolean;
   enabled: boolean;
   canEnrol: boolean;
+  adminEnrolmentAvailable: boolean;
+  adminEnrolmentReminder: boolean;
   mandatory: false;
   recoveryCodesRemaining: number;
   enabledAt: Date | null;
@@ -329,7 +331,11 @@ function SecurityPanel() {
           </p>
         </div>
         <span className="rounded-full bg-primary/20 px-3 py-1 text-xs font-semibold text-foreground">
-          Optional pilot
+          {status?.adminEnrolmentAvailable
+            ? "Optional admin rollout"
+            : status?.canEnrol
+              ? "Optional pilot"
+              : "Optional protection"}
         </span>
       </header>
       <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_240px]">
@@ -592,7 +598,11 @@ function SecurityPanel() {
                   <p className="text-sm text-muted-foreground">
                     {status.enabled
                       ? "You will be asked for an authenticator code when you sign in. Keep recovery codes safe in case you lose your phone."
-                      : "Use an authenticator app to add a six-digit verification code after your password. This pilot is optional."}
+                      : status.adminEnrolmentAvailable
+                        ? "Use an authenticator app to add a six-digit verification code after your password. Admin setup is optional; there is no enrolment deadline."
+                        : status.canEnrol
+                          ? "Use an authenticator app to add a six-digit verification code after your password. This pilot is optional."
+                          : "Two-step sign-in adds a six-digit verification code after your password. Enrolment is optional."}
                   </p>
                   {status.enabled ? (
                     <>
@@ -647,7 +657,7 @@ function SecurityPanel() {
                       className="rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground"
                     >
                       {status.configured
-                        ? "Authenticator setup is currently limited to eligible pilot accounts. Your existing sign-in is unchanged."
+                        ? "Authenticator setup is not available for this account in the current optional rollout. Your existing sign-in is unchanged."
                         : "Authenticator setup is not available yet. Your existing sign-in is unchanged."}
                     </p>
                   )}
@@ -676,6 +686,18 @@ function SecurityPanel() {
           <p className="text-sm leading-relaxed text-white/75">
             Use an authenticator such as Google Authenticator, Microsoft
             Authenticator or 1Password. Codes work without a text message.
+          </p>
+          <p className="text-sm leading-relaxed text-white/75">
+            Lost your phone? Sign in with an unused recovery code. Once signed
+            in, you can disable two-step sign-in with your current password and
+            an unused recovery code, then set up a new authenticator if
+            eligible.
+          </p>
+          <p className="text-sm leading-relaxed text-white/75">
+            If you have neither your authenticator nor an unused recovery code,
+            contact support@thejltgroup.co.uk for the human account-recovery
+            process. Identity checks are required; there is no self-service
+            bypass or automatic MFA reset.
           </p>
           <p className="border-t border-white/15 pt-3 text-xs leading-relaxed text-white/70">
             Never share your setup key, password or recovery codes. JLT will not

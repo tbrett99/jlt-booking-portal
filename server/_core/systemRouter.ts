@@ -123,6 +123,8 @@ export const systemRouter = router({
       grokReadOnlySuperAdmin: 1,
       grokReadOnlyHqAccess: 1,
       portalAuthenticatorPilot: 1,
+      portalHumanSessionControls: 1,
+      portalAdminAuthenticatorEnrolment: 1,
     })),
 
   notifyOwner: adminProcedure

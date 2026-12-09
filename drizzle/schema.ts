@@ -3529,3 +3529,14 @@ export const mfaAuditEvents = mysqlTable("portal_mfa_audit_events", {
   factorVersion: int("factorVersion").notNull(),
   occurredAt: timestamp("occurredAt", { fsp: 3 }).notNull(),
 }, (t) => [index("portal_mfa_audit_user_time_idx").on(t.userId, t.occurredAt)]);
+
+// Optional server-side human session controls; only a hash of the signed random ID is stored.
+export const portalSessions = mysqlTable("portal_sessions", {
+  sessionIdHash: varchar("sessionIdHash", { length: 64 }).primaryKey(),
+  userId: int("userId").notNull(),
+  mfaVersion: int("mfaVersion").notNull(),
+  issuedAt: timestamp("issuedAt", { fsp: 3 }).notNull(),
+  absoluteExpiresAt: timestamp("absoluteExpiresAt", { fsp: 3 }).notNull(),
+  lastActivityAt: timestamp("lastActivityAt", { fsp: 3 }).notNull(),
+  revokedAt: timestamp("revokedAt", { fsp: 3 }),
+}, t => [index("portal_session_user_idx").on(t.userId), index("portal_session_expiry_idx").on(t.absoluteExpiresAt)]);

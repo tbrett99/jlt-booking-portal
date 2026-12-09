@@ -13,6 +13,7 @@ import {
   cancelMfaLoginChallenge,
 } from "./mfa-service";
 import { isReadOnlyPortalAccount } from "./read-only-identity";
+import { portalSessionControlsEnabled, PORTAL_SESSION_MAX_MS } from "./portal-session-service";
 
 export const MFA_LOGIN_COOKIE = "jlt_mfa_login";
 export const MFA_SESSION_MS = 12 * 60 * 60 * 1000;
@@ -75,7 +76,8 @@ export async function issuePortalSession(
   verified = false,
   persistent = false
 ): Promise<void> {
-  const duration = verified ? MFA_SESSION_MS : ONE_YEAR_MS;
+  const controlled = portalSessionControlsEnabled() && !isReadOnlyPortalAccount(user);
+  const duration = controlled ? PORTAL_SESSION_MAX_MS : verified ? MFA_SESSION_MS : ONE_YEAR_MS;
   const token = await sdk.createSessionToken(user.openId, {
     name: user.name ?? user.email ?? "",
     expiresInMs: duration,

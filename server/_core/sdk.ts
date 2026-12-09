@@ -12,6 +12,7 @@ import { isReadOnlyPortalAccount } from "../read-only-identity";
 import { updateReadOnlyLastSignIn } from "../read-only-sign-in";
 import { readMfaState, mfaFeatureEnabled } from "../mfa-service";
 import { assertPortalMfaSession, parsePortalSessionPayload, PORTAL_SESSION_ISSUER, PORTAL_SESSION_PURPOSE, type PortalSession } from "../mfa-session";
+import { portalSessionControlsEnabled, portalSessionService } from "../portal-session-service";
 import type {
   ExchangeTokenRequest,
   ExchangeTokenResponse,
@@ -203,6 +204,7 @@ class SDKServer {
     const user = await db.getUserByOpenId(openId);
     if (user) await assertAgentNotMerged(user.id);
     if (!user && mfaFeatureEnabled()) throw ForbiddenError("User not found");
+    if (!user && portalSessionControlsEnabled() && !openId.startsWith(CRON_OPEN_ID_PREFIX)) throw ForbiddenError("User not found");
     const state = user ? await readMfaState(user.id) : { enabled: false, version: 0 };
     if ((options.mfaVersion ?? state.version) !== state.version || (state.enabled && (options.mfaVerified !== true || options.impersonatedBy !== undefined))) {
       throw ForbiddenError("Two-factor authentication must be completed before creating a session.");
@@ -226,7 +228,26 @@ class SDKServer {
   ): Promise<string> {
     const issuedAt = Date.now();
     const expiresInMs = options.expiresInMs ?? ONE_YEAR_MS;
-    const expirationSeconds = Math.floor((issuedAt + expiresInMs) / 1000);
+    let persisted: Awaited<ReturnType<typeof portalSessionService.issue>> = null;
+    if (portalSessionControlsEnabled() && !payload.openId.startsWith(CRON_OPEN_ID_PREFIX)) {
+      const user = await db.getUserByOpenId(payload.openId);
+      if (!user) throw ForbiddenError("User not found");
+      if (!isReadOnlyPortalAccount(user)) {
+        await assertAgentNotMerged(user.id);
+        const state = await readMfaState(user.id);
+        if ((payload.mfaVersion ?? 0) !== state.version || (state.enabled && (payload.mfaVerified !== true || payload.impersonatedBy !== undefined))) throw ForbiddenError("Two-factor authentication must be completed before creating a session.");
+        if (payload.impersonatedBy !== undefined) {
+          const administrator = await db.getUserById(payload.impersonatedBy);
+          if (!administrator || administrator.role !== "super_admin" || !administrator.isActive || ["cancelled", "paused", "suspended"].includes(administrator.portalStatus)) throw ForbiddenError("Impersonation administrator is unavailable.");
+          await assertAgentNotMerged(administrator.id);
+          const adminMfa = await readMfaState(administrator.id);
+          if (adminMfa.version !== payload.impersonatorMfaVersion) throw ForbiddenError("Please sign in again as the administrator.");
+        }
+        persisted = await portalSessionService.issue(user, state.version, options.expiresInMs);
+      }
+    }
+    const tokenIssuedAt = persisted?.issuedAt.getTime() ?? issuedAt;
+    const expirationSeconds = persisted ? Math.floor(persisted.absoluteExpiresAt.getTime() / 1000) : Math.floor((issuedAt + expiresInMs) / 1000);
     const secretKey = this.getSessionSecret();
 
     return new SignJWT({
@@ -236,13 +257,14 @@ class SDKServer {
       purpose: PORTAL_SESSION_PURPOSE,
       mfaVersion: payload.mfaVersion ?? 0,
       mfaVerified: payload.mfaVerified === true,
-      ...(payload.mfaVerified === true ? { mfaVerifiedAt: Math.floor(issuedAt / 1000) } : {}),
+      ...(payload.mfaVerified === true ? { mfaVerifiedAt: Math.floor(tokenIssuedAt / 1000) } : {}),
       ...(payload.impersonatedBy === undefined ? {} : { impersonatedBy: payload.impersonatedBy, impersonatorMfaVersion: payload.impersonatorMfaVersion }),
+      ...(persisted ? { sessionId: persisted.sessionId } : {}),
     })
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
       .setIssuer(PORTAL_SESSION_ISSUER)
       .setAudience(ENV.appId || "jlt-portal")
-      .setIssuedAt(Math.floor(issuedAt / 1000))
+      .setIssuedAt(Math.floor(tokenIssuedAt / 1000))
       .setExpirationTime(expirationSeconds)
       .sign(secretKey);
   }
@@ -262,7 +284,7 @@ class SDKServer {
       });
       return parsePortalSessionPayload(payload as Record<string, unknown>);
     } catch (error) {
-      console.warn("[Auth] Session verification failed", String(error));
+      console.warn("[Auth] Session verification failed");
       return null;
     }
   }
@@ -317,6 +339,7 @@ class SDKServer {
     // registered with Manus OAuth, so calling getUserInfoWithJwt would fail.
     // An existing cookie must not recreate a deleted MFA identity with version zero.
     if (!user && mfaFeatureEnabled()) throw ForbiddenError("User not found");
+    if (!user && portalSessionControlsEnabled()) throw ForbiddenError("User not found");
     if (!user && !sessionUserId.startsWith("agent_")) {
       try {
         const userInfo = await this.getUserInfoWithJwt(sessionCookie ?? "");
@@ -330,7 +353,7 @@ class SDKServer {
         });
         user = await db.getUserByOpenId(userInfo.openId);
       } catch (error) {
-        console.error("[Auth] Failed to sync user from OAuth:", error);
+        console.error("[Auth] Failed to sync user from OAuth");
         throw ForbiddenError("Failed to sync user info");
       }
     }
@@ -346,7 +369,8 @@ class SDKServer {
     }
     await assertAgentNotMerged(user.id);
     await assertPortalMfaSession(user.id, session);
-    if (mfaFeatureEnabled() && session.impersonatedBy !== undefined) {
+    await portalSessionService.assertAuthenticated(user, session);
+    if ((mfaFeatureEnabled() || portalSessionControlsEnabled()) && session.impersonatedBy !== undefined) {
       const administrator = await db.getUserById(session.impersonatedBy);
       if (!administrator || administrator.role !== "super_admin" || !administrator.isActive || ["cancelled", "paused", "suspended"].includes(administrator.portalStatus)) throw ForbiddenError("Impersonation administrator is unavailable.");
       await assertAgentNotMerged(administrator.id);

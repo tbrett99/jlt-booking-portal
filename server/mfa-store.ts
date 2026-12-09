@@ -20,7 +20,7 @@ export type MfaAccount = Pick<
   | "portalStatus"
   | "mustChangePassword"
   | "loginMethod"
-> & { merged: boolean; passwordHash: string | null };
+> & { merged: boolean; passwordHash: string | null; role?: unknown };
 export interface MfaTransaction {
   factor: MfaFactor;
   account: MfaAccount | null;
@@ -148,6 +148,7 @@ export function createDrizzleMfaStore(
             mustChangePassword: users.mustChangePassword,
             loginMethod: users.loginMethod,
             passwordHash: users.tempPassword,
+            role: users.role,
           })
           .from(users)
           .where(eq(users.id, userId))

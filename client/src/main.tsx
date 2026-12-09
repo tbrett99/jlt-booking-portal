@@ -1,6 +1,7 @@
 import { trpc } from "@/lib/trpc";
 import { hqReadIsolationLink } from "@/lib/hq-read-transport";
 import { paymentReadIsolationLink } from "@/lib/payment-read-transport";
+import { lockPortalSessionOnUnauthorized } from "@/contexts/PortalSessionContext";
 import { UNAUTHED_ERR_MSG } from '@shared/const';
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { httpBatchLink, TRPCClientError } from "@trpc/client";
@@ -57,6 +58,7 @@ const redirectToLoginIfUnauthorized = (error: unknown) => {
   const isUnauthorized = error.message === UNAUTHED_ERR_MSG;
 
   if (!isUnauthorized) return;
+  if (lockPortalSessionOnUnauthorized()) return;
 
   window.location.href = getLoginUrl();
 };
