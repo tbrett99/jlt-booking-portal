@@ -19,6 +19,7 @@ export const systemRouter = router({
       academyPdfLessonEmbed: 1,
       academyUploadOnlyAssessment: 1,
       academyWrittenAssessmentAutosave: 1,
+      agentEngagementOneToOneRequired: 1,
       termsReviewCaa10aDraft: 1,
       agentSupportConversationalPilot: 1,
       agentSupportTopicRetrieval: 1,

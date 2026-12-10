@@ -815,7 +815,7 @@ export const agentDevelopmentRouter = router({
       return { success: true };
     }),
 
-    engagementCases: engagementProcedure.input(z.object({ status: z.enum(["active", "waiting", "monitoring", "closed", "all"]).default("active") }).optional()).query(async ({ ctx, input }) => {
+    engagementCases: engagementProcedure.input(z.object({ status: z.enum(["active", "waiting", "monitoring", "closed", "all", "one_to_one_required"]).default("active") }).optional()).query(async ({ ctx, input }) => {
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
       const rows = await db.select({ case: agentEngagementCases, agent: engagementIdentityColumns(ctx.user), profile: engagementTeachingColumns(ctx.user) })
@@ -872,7 +872,7 @@ export const agentDevelopmentRouter = router({
       return { ...row, agent: engagementIdentityDto(ctx.user, row.agent), profile: engagementTeachingDto(ctx.user, row.profile), interactions: interactions.map((item) => ({ ...item, staff: item.staff ? engagementIdentityDto(ctx.user, item.staff) : null })) };
     }),
 
-    logEngagementInteraction: engagementProcedure.input(z.object({ caseId: z.number().int().positive(), channel: z.enum(["call", "email", "whatsapp", "meeting", "other"]), summary: z.string().trim().min(3).max(20_000), outcome: z.string().trim().max(10_000).nullable().optional(), nextFollowUpAt: z.date().nullable().optional(), status: z.enum(["active", "waiting", "monitoring", "closed"]) })).mutation(async ({ ctx, input }) => {
+    logEngagementInteraction: engagementProcedure.input(z.object({ caseId: z.number().int().positive(), channel: z.enum(["call", "email", "whatsapp", "meeting", "other"]), summary: z.string().trim().min(3).max(20_000), outcome: z.string().trim().max(10_000).nullable().optional(), nextFollowUpAt: z.date().nullable().optional(), status: z.enum(["active", "waiting", "monitoring", "closed", "one_to_one_required"]) })).mutation(async ({ ctx, input }) => {
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
       const [caseRecord] = await db.select().from(agentEngagementCases).where(eq(agentEngagementCases.id, input.caseId)).limit(1);
@@ -903,7 +903,7 @@ export const agentDevelopmentRouter = router({
       return { success: true };
     }),
 
-    updateEngagementCase: engagementProcedure.input(z.object({ caseId: z.number().int().positive(), status: z.enum(["active", "waiting", "monitoring", "closed"]), ownerId: z.number().int().positive().nullable().optional(), nextFollowUpAt: z.date().nullable().optional(), riskReason: z.string().trim().min(3).max(10_000).optional() })).mutation(async ({ ctx, input }) => {
+    updateEngagementCase: engagementProcedure.input(z.object({ caseId: z.number().int().positive(), status: z.enum(["active", "waiting", "monitoring", "closed", "one_to_one_required"]), ownerId: z.number().int().positive().nullable().optional(), nextFollowUpAt: z.date().nullable().optional(), riskReason: z.string().trim().min(3).max(10_000).optional() })).mutation(async ({ ctx, input }) => {
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
       const [caseRecord] = await db.select().from(agentEngagementCases).where(eq(agentEngagementCases.id, input.caseId)).limit(1);

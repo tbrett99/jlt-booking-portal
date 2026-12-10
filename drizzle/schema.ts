@@ -2000,7 +2000,7 @@ export type AcademyEmailAlertDelivery = typeof academyEmailAlertDeliveries.$infe
 export const agentEngagementCases = mysqlTable("agent_engagement_cases", {
   id: int("id").autoincrement().primaryKey(),
   agentId: int("agentId").notNull(),
-  status: mysqlEnum("status", ["active", "waiting", "monitoring", "closed"]).default("active").notNull(),
+  status: mysqlEnum("status", ["active", "waiting", "monitoring", "closed", "one_to_one_required"]).default("active").notNull(),
   riskReason: text("riskReason").notNull(),
   ownerId: int("ownerId"),
   openedById: int("openedById").notNull(),

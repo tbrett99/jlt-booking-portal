@@ -16,7 +16,7 @@ import {
 
 type CaseDetail =
   inferRouterOutputs<AppRouter>["agentDevelopment"]["admin"]["getEngagementCase"];
-type CaseStatus = "active" | "waiting" | "monitoring" | "closed";
+type CaseStatus = "active" | "waiting" | "monitoring" | "closed" | "one_to_one_required";
 export default function StaffCheckIns({
   learners,
 }: {
@@ -66,6 +66,7 @@ export default function StaffCheckIns({
           <option value="waiting">Waiting</option>
           <option value="monitoring">Monitoring</option>
           <option value="closed">Closed</option>
+          <option value="one_to_one_required">1:1 required</option>
           <option value="all">All</option>
         </select>
       </StaffField>
@@ -82,7 +83,9 @@ export default function StaffCheckIns({
                   {row.agent.name || `Agent #${row.agent.id}`}
                 </h3>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {row.case.status} · follow-up{" "}
+                  {row.case.status === "one_to_one_required" ? (
+                    <span className="rounded-full bg-violet-100 px-2 py-0.5 font-semibold text-violet-800">1:1 required</span>
+                  ) : row.case.status} · follow-up{" "}
                   {staffDate(row.case.nextFollowUpAt)}
                 </p>
                 <p className="mt-3 line-clamp-2 text-sm">
@@ -253,7 +256,7 @@ function InteractionForm({
           {data.case.riskReason}
         </p>
         <p className="mt-2 text-xs text-muted-foreground">
-          Current status: {data.case.status} · last contact{" "}
+          Current status: {data.case.status === "one_to_one_required" ? "1:1 required" : data.case.status} · last contact{" "}
           {staffDate(data.case.lastContactAt)}
         </p>
       </header>
@@ -327,6 +330,7 @@ function InteractionForm({
               <option value="waiting">Waiting</option>
               <option value="monitoring">Monitoring</option>
               <option value="closed">Closed</option>
+              <option value="one_to_one_required">1:1 required</option>
             </select>
           </StaffField>
           {status !== "closed" && (

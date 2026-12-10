@@ -21,6 +21,7 @@ export default defineConfig({
       "client/src/**/*.spec.ts",
       "client/src/pages/academy/AcademyCourse.draft-dom.test.tsx",
       "client/src/components/AcademyDraftSupport.test.tsx",
+      "client/src/pages/admin/AdminAgentEngagement.one-to-one.test.tsx",
       "shared/academy-assessment-drafts.test.ts",
     ],
     environmentMatchGlobs: [
@@ -29,6 +30,7 @@ export default defineConfig({
         "happy-dom",
       ],
       ["client/src/components/AcademyDraftSupport.test.tsx", "happy-dom"],
+      ["client/src/pages/admin/AdminAgentEngagement.one-to-one.test.tsx", "happy-dom"],
     ],
   },
 });
