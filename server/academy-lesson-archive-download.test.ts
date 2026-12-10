@@ -48,6 +48,10 @@ vi.mock("./staff-access", () => ({
   requireInstructorCourse: external.requireCourse,
   assertNotSelfReview: external.selfReview,
 }));
+vi.mock("./academy-assessment-drafts", async importOriginal => {
+  const actual = await importOriginal<typeof import("./academy-assessment-drafts")>();
+  return { ...actual, getAcademyAssessmentDraftState: async () => ({ ready: true, row: null }) };
+});
 import {
   createAcademyDocumentDownloadUrl,
   registerAcademyDocumentDownloadRoutes,

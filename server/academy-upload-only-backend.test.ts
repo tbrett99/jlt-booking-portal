@@ -24,6 +24,10 @@ vi.mock("./staff-access", () => ({
   assertNotSelfReview: (user: any, learnerId: number) => { if (user.id === learnerId) throw new TRPCError({ code: "FORBIDDEN" }); },
   recordStaffOperation: state.operation,
 }));
+vi.mock("./academy-assessment-drafts", async importOriginal => {
+  const actual = await importOriginal<typeof import("./academy-assessment-drafts")>();
+  return { ...actual, getAcademyAssessmentDraftState: async () => ({ ready: true, row: null }) };
+});
 import { academyRouter } from "./academy-router";
 import { systemRouter } from "./_core/systemRouter";
 import { academyAssessmentAttempts, academyLessons } from "../drizzle/schema";

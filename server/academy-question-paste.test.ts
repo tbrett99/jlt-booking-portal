@@ -7,13 +7,25 @@ const state = vi.hoisted(() => ({
   courseIds: [1] as number[],
   audit: vi.fn(),
   execute: vi.fn(),
+  draftExecute: vi.fn(),
+  draftRow: null as any,
   notify: vi.fn(),
   email: vi.fn(),
 }));
 vi.mock("./db", () => ({
   getDb: async () => state.db,
   // A strictly in-memory stub, only enabled by the learner tampering test.
-  getRawDbPool: async () => ({ execute: (...args: any[]) => state.execute(...args) }),
+  getRawDbPool: async () => ({
+    execute: (...args: any[]) => state.execute(...args),
+    getConnection: async () => ({
+      beginTransaction: async () => undefined,
+      commit: async () => undefined,
+      rollback: async () => undefined,
+      release: () => undefined,
+      execute: (sql: string, params: any[]) => sql.includes("academy_assessment_drafts")
+        ? state.draftExecute(sql, params) : state.execute(sql, params),
+    }),
+  }),
   createInAppNotification: (...args: any[]) => state.notify(...args),
   getUpcomingAgentEvents: vi.fn(),
 }));
@@ -40,6 +52,10 @@ vi.mock("./staff-access", () => ({
     if (!["admin", "super_admin"].includes(args[0].role)) await state.audit(...args);
   },
 }));
+vi.mock("./academy-assessment-drafts", async importOriginal => {
+  const actual = await importOriginal<typeof import("./academy-assessment-drafts")>();
+  return { ...actual, getAcademyAssessmentDraftState: async () => ({ ready: true, row: state.draftRow }) };
+});
 import { academyRouter } from "./academy-router";
 
 const instructor = { id: 10, name: "Synthetic Instructor", email: "instructor@example.test", role: "agent", isActive: true, portalStatus: "active", mustChangePassword: false } as any;
@@ -66,6 +82,14 @@ const questionWrites = () => mock.writes.filter(write => write.table === "academ
 const questionForLesson = () => mock.tables.academy_questions.find(question => question.lessonId === 1);
 const auditRow = () => mock.tables.academy_audit_log.at(-1);
 const protectedTables = ["academy_assessment_responses", "academy_assessment_attempts", "academy_lesson_progress", "academy_enrollments", "academy_assessment_question_resets"];
+function savedDraft(answers: any[] = []) {
+  state.draftRow = {
+    draftId: "00000000-0000-4000-8000-000000000021", enrollmentId: 21, lessonId: 1,
+    revision: 1, status: "active", submittedAttemptId: null, answers,
+    startedAt: new Date("2026-01-01"), savedAt: new Date("2026-01-02"),
+  };
+  return { draftId: state.draftRow.draftId, expectedRevision: state.draftRow.revision };
+}
 function addEvidence(kind: "progress" | "attempt" = "attempt") {
   if (kind === "progress") mock.tables.academy_lesson_progress.push({ id: 31, enrollmentId: 21, lessonId: 1, completedAt: new Date("2026-01-01"), startedAt: new Date("2025-12-31") });
   else {
@@ -79,6 +103,8 @@ beforeEach(() => {
   state.courseIds = [1];
   state.audit.mockReset().mockResolvedValue(undefined);
   state.execute.mockReset().mockImplementation(() => { throw new Error("Raw database access is disabled in this isolated test"); });
+  state.draftExecute.mockReset().mockImplementation(() => { throw new Error("Unexpected draft SQL; live access forbidden"); });
+  state.draftRow = null;
   mock = academyMockDb({
     business_staff_memberships: [],
     academy_courses: [{ id: 1, title: "Synthetic Assigned Course", status: "published", isAcceleratorJourney: false }, { id: 2, title: "Synthetic Other Course", status: "published" }],
@@ -217,6 +243,11 @@ describe("learner and staff preview paste-policy projections", () => {
       written(11, { allowPaste: true }), written(12, { allowPaste: false }), written(13),
       written(14, { allowPaste: null }), multipleChoice(15, { allowPaste: true }),
     ];
+    if (view === "learner") {
+      const beforeStart = await caller(learner).agent.course({ enrollmentId: 21 });
+      expect(beforeStart.modules[0].lessons[0].questions).toEqual([]);
+      savedDraft();
+    }
     const result = view === "learner" ? await caller(learner).agent.course({ enrollmentId: 21 }) : await caller(admin).agent.previewCourse({ courseId: 1 });
     const lesson = result.modules[0].lessons[0];
     expect(lesson.questions.map(question => question.allowPaste)).toEqual([true, false, false, false, false]);
@@ -271,22 +302,42 @@ describe("paste setting input and authority boundaries", () => {
 
   it("learner answer submission strips a forged paste setting and never writes question policy", async () => {
     state.courseIds = [];
+    const draft = savedDraft([{ questionId: 11, responseText: "Synthetic learner answer" }]);
+    state.draftExecute.mockImplementation(async (sql: string, params: any[]) => {
+      if (sql.startsWith("SELECT ") && sql.endsWith("WHERE draftId = ? LIMIT 1 FOR UPDATE")) {
+        expect(params).toEqual([draft.draftId]);
+        return [[{ ...state.draftRow, updatedAt: state.draftRow.savedAt }]];
+      }
+      if (sql.startsWith("UPDATE academy_assessment_drafts SET status = 'submitted'")) {
+        expect(params).toEqual([71, expect.any(Date), 21, draft.draftId, 1]);
+        return [{ affectedRows: 1 }];
+      }
+      throw new Error("Unexpected draft SQL; live access forbidden");
+    });
     state.execute.mockResolvedValue([{ insertId: 71 }]);
     await expect(caller(learner).agent.submitAssessment({
-      enrollmentId: 21, lessonId: 1, allowPaste: true,
+      enrollmentId: 21, lessonId: 1, ...draft, allowPaste: true,
       answers: [{ questionId: 11, responseText: "Synthetic learner answer", allowPaste: true }],
     } as any)).resolves.toMatchObject({ attemptId: 71, status: "awaiting_marking" });
     expect(questionForLesson()).not.toHaveProperty("allowPaste");
     expect(questionWrites()).toEqual([]);
     expect(JSON.parse(state.execute.mock.calls[0][1][5])).toEqual([{ questionId: 11, responseText: "Synthetic learner answer" }]);
-    expect(mock.tables.academy_assessment_responses[0]).not.toHaveProperty("allowPaste");
+    // The response now uses the same transaction connection as the attempt.
+    expect(state.execute.mock.calls[1]).toEqual([
+      "INSERT INTO academy_assessment_responses (attemptId, questionId, selectedIndex, responseText, score) VALUES (?, ?, ?, ?, ?)",
+      [71, 11, null, "Synthetic learner answer", null],
+    ]);
+    expect(state.execute.mock.calls[1][0]).not.toContain("allowPaste");
+    expect(state.draftExecute).toHaveBeenCalledTimes(2);
   });
 
   it.each([false, true])("keeps the stored written word limit enforced with paste permission %s", async allowPaste => {
     mock.tables.academy_questions[0].allowPaste = allowPaste;
-    await expect(caller(learner).agent.submitAssessment({ enrollmentId: 21, lessonId: 1, answers: [{ questionId: 11, responseText: Array(251).fill("synthetic").join(" ") }] })).rejects.toThrow("Written responses must be 250 words or fewer");
+    const draft = savedDraft([{ questionId: 11, responseText: "Synthetic saved answer" }]);
+    await expect(caller(learner).agent.submitAssessment({ enrollmentId: 21, lessonId: 1, ...draft, answers: [{ questionId: 11, responseText: Array(251).fill("synthetic").join(" ") }] })).rejects.toThrow("Written responses must be 250 words or fewer");
     expect(mock.writes).toEqual([]);
     expect(state.execute).not.toHaveBeenCalled();
+    expect(state.draftExecute).not.toHaveBeenCalled();
   });
 });
 

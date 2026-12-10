@@ -14,6 +14,21 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["server/**/*.test.ts", "server/**/*.spec.ts", "client/src/**/*.test.ts", "client/src/**/*.spec.ts"],
+    include: [
+      "server/**/*.test.ts",
+      "server/**/*.spec.ts",
+      "client/src/**/*.test.ts",
+      "client/src/**/*.spec.ts",
+      "client/src/pages/academy/AcademyCourse.draft-dom.test.tsx",
+      "client/src/components/AcademyDraftSupport.test.tsx",
+      "shared/academy-assessment-drafts.test.ts",
+    ],
+    environmentMatchGlobs: [
+      [
+        "client/src/pages/academy/AcademyCourse.draft-dom.test.tsx",
+        "happy-dom",
+      ],
+      ["client/src/components/AcademyDraftSupport.test.tsx", "happy-dom"],
+    ],
   },
 });

@@ -14,6 +14,10 @@ vi.mock("./_core/sdk", () => ({ sdk: { authenticateRequest: state.authenticate }
 vi.mock("./business-staff-access", () => ({ getBusinessStaffAuthority: async () => ({ managed: state.managed, active: state.businessActive, membership: { permissions: { academyAccess: state.businessAcademy } } }), assertBusinessStaffRouteAllowed: vi.fn() }));
 vi.mock("./staff-access", () => ({ isFullAdmin: (user: any) => ["admin", "super_admin"].includes(user.role), requireInstructorCourse: state.requireCourse,
   getInstructorCourseIds: async (user: any) => user.role === "admin" ? null : state.grants, assertNotSelfReview: vi.fn(), recordStaffOperation: vi.fn() }));
+vi.mock("./academy-assessment-drafts", async importOriginal => {
+  const actual = await importOriginal<typeof import("./academy-assessment-drafts")>();
+  return { ...actual, getAcademyAssessmentDraftState: async () => ({ ready: true, row: null }) };
+});
 import { academyRouter } from "./academy-router";
 import { academyPrivateAttachmentUrl } from "./academy-staff-access";
 import { isCanonicalAcademyPdfAttachment, isMissingAcademyPdfColumn, registerAcademyDocumentDownloadRoutes, createAcademyDocumentDownloadUrl } from "./academy-document-download-routes";

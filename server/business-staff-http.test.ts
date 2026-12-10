@@ -19,6 +19,10 @@ vi.mock("./staff-access", () => ({
   isFullAdmin: (user: User) => ["admin", "super_admin"].includes(user.role),
   requireInstructorCourse: external.requireCourse, assertNotSelfReview: external.selfReview,
 }));
+vi.mock("./academy-assessment-drafts", async importOriginal => {
+  const actual = await importOriginal<typeof import("./academy-assessment-drafts")>();
+  return { ...actual, getAcademyAssessmentDraftState: async () => ({ ready: true, row: null }) };
+});
 import { createAcademyDocumentDownloadUrl, registerAcademyDocumentDownloadRoutes } from "./academy-document-download-routes";
 
 const epoch = new Date("2026-01-01T00:00:00.000Z");

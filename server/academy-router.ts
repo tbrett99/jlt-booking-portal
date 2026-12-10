@@ -1,4 +1,7 @@
 import { TRPCError } from "@trpc/server";
+import { getAcademyAssessmentDraftState, startAcademyAssessmentDraft, saveAcademyAssessmentDraft, finalizeAcademyAssessmentDraft, releaseAcademyAssessmentDraft, type DraftConnection } from "./academy-assessment-drafts";
+import { academyDraftDto, redactPendingAcademyDraft, sameAcademyDraftAnswers } from "../shared/academy-assessment-drafts";
+import { readAcademyAssessmentDraftState, ACTIVE_ASSESSMENT_MESSAGE, restrictAcademyLessonForDraft, throwAcademyDraftError, validateAcademyPartialAnswers } from "./academy-assessment-policy";
 import { and, asc, desc, eq, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { router, protectedProcedure } from "./_core/trpc";
@@ -1382,7 +1385,11 @@ async function ensureFeedbackAcknowledgedBeforeLesson(enrollment: { id: number; 
  * authority. It prevents direct tRPC calls from opening, completing or
  * submitting work for any unfinished material after the current required step.
  */
-async function ensureSequentialAcademyLessonAccess(enrollment: { id: number; courseId: number }, lessonId: number) {
+async function ensureSequentialAcademyLessonAccess(enrollment: { id: number; courseId: number }, lessonId: number, allowActiveAssessment = false) {
+  const draftState = await readAcademyAssessmentDraftState(enrollment.id);
+  if (draftState.row?.status === "active" && (!allowActiveAssessment || draftState.row.lessonId !== lessonId)) {
+    throw new TRPCError({ code: "FORBIDDEN", message: ACTIVE_ASSESSMENT_MESSAGE });
+  }
   const db = await getDb();
   if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
   const [course] = await db.select().from(academyCourses).where(eq(academyCourses.id, enrollment.courseId)).limit(1);
@@ -1583,6 +1590,53 @@ export const academyRouter = router({
       };
     }),
 
+    getAssessmentDraft: protectedProcedure.input(z.object({ enrollmentId: z.number().int().positive() })).query(async ({ ctx, input }) => {
+      const enrollment = await resolveEnrollmentForAgent(input.enrollmentId, ctx.user.id);
+      const state = await readAcademyAssessmentDraftState(enrollment.id);
+      return { ready: state.ready, draft: state.row?.status === "active" ? academyDraftDto(state.row) : null };
+    }),
+
+    startAssessment: protectedProcedure.input(z.object({ enrollmentId: z.number().int().positive(), lessonId: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
+      const enrollment = await resolveEnrollmentForAgent(input.enrollmentId, ctx.user.id);
+      const { target: lesson, recap } = await ensureSequentialAcademyLessonAccess(enrollment, input.lessonId, true);
+      if (recap || ["completed", "waived"].includes(enrollment.status)) throw new TRPCError({ code: "BAD_REQUEST", message: "A completed course is read-only." });
+      await ensureFeedbackAcknowledgedBeforeLesson(enrollment, lesson.id);
+      const db = await getDb();
+      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+      if (!lesson.requiresAssessment || lesson.assessmentMode === "document_upload") throw new TRPCError({ code: "BAD_REQUEST", message: "This lesson does not have a written assessment." });
+      const questions = await db.select().from(academyQuestions).where(eq(academyQuestions.lessonId, lesson.id)).orderBy(asc(academyQuestions.sortOrder));
+      if (!questions.some(question => question.questionType === "free_text")) throw new TRPCError({ code: "BAD_REQUEST", message: "This lesson does not have a written assessment." });
+      const priorAttempts = await db.select().from(academyAssessmentAttempts).where(and(eq(academyAssessmentAttempts.enrollmentId, enrollment.id), eq(academyAssessmentAttempts.lessonId, lesson.id)));
+      const ids = priorAttempts.map(attempt => attempt.id);
+      const responses = ids.length ? await db.select().from(academyAssessmentResponses).where(inArray(academyAssessmentResponses.attemptId, ids)) : [];
+      const resets = await db.select().from(academyAssessmentQuestionResets).where(and(eq(academyAssessmentQuestionResets.enrollmentId, enrollment.id), eq(academyAssessmentQuestionResets.lessonId, lesson.id)));
+      const states = deriveQuestionResitStates({ questions, attempts: priorAttempts, responses, resets, passMark: lesson.assessmentPassMark });
+      if (states.some(state => state.awaitingMarking || state.feedbackPending)) throw new TRPCError({ code: "BAD_REQUEST", message: "Wait for assessment feedback and acknowledge it before starting a resit." });
+      if (states.some(state => state.supportRequired)) throw new TRPCError({ code: "BAD_REQUEST", message: "This assessment needs JLT team support before another attempt can be made" });
+      if (!states.some(state => !state.passed)) throw new TRPCError({ code: "BAD_REQUEST", message: "All questions in this assessment have already been passed" });
+      if (lesson.requiresAcknowledgement) {
+        const [progress] = await db.select().from(academyLessonProgress).where(and(eq(academyLessonProgress.enrollmentId, enrollment.id), eq(academyLessonProgress.lessonId, lesson.id))).limit(1);
+        if (!progress?.acknowledgedAt) throw new TRPCError({ code: "BAD_REQUEST", message: "Please acknowledge this lesson before starting the assessment." });
+      }
+      try { return await startAcademyAssessmentDraft(enrollment.id, lesson.id); } catch (error) { throwAcademyDraftError(error); }
+    }),
+
+    saveAssessmentDraft: protectedProcedure.input(z.object({
+      enrollmentId: z.number().int().positive(), lessonId: z.number().int().positive(), draftId: z.string().uuid(), expectedRevision: z.number().int().min(0).max(2_147_483_646),
+      answers: z.array(z.object({ questionId: z.number().int().positive(), selectedIndex: z.number().int().min(0).max(20).nullable().optional(), responseText: z.string().max(20_000).nullable().optional() })).max(MAX_ACADEMY_ASSESSMENT_QUESTIONS),
+    })).mutation(async ({ ctx, input }) => {
+      const enrollment = await resolveEnrollmentForAgent(input.enrollmentId, ctx.user.id);
+      const state = await readAcademyAssessmentDraftState(enrollment.id);
+      if (!state.ready) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Assessment draft storage is not ready." });
+      if (!state.row || state.row.status !== "active" || state.row.draftId !== input.draftId || state.row.lessonId !== input.lessonId) throw new TRPCError({ code: "CONFLICT", message: "This assessment draft is no longer active. Reload the saved assessment." });
+      const { recap } = await ensureSequentialAcademyLessonAccess(enrollment, input.lessonId, true);
+      if (recap || ["completed", "waived"].includes(enrollment.status)) throw new TRPCError({ code: "BAD_REQUEST", message: "A completed course is read-only." });
+      const db = await getDb(); if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+      const questions = await db.select().from(academyQuestions).where(eq(academyQuestions.lessonId, input.lessonId));
+      const answers = validateAcademyPartialAnswers(input.answers, questions);
+      try { return await saveAcademyAssessmentDraft(enrollment.id, input.draftId, input.expectedRevision, answers); } catch (error) { throwAcademyDraftError(error); }
+    }),
+
     course: protectedProcedure.input(z.object({ enrollmentId: z.number().int().positive() })).query(async ({ ctx, input }) => {
       const enrollment = await resolveEnrollmentForAgent(input.enrollmentId, ctx.user.id);
       const db = await getDb();
@@ -1593,6 +1647,8 @@ export const academyRouter = router({
       await requireFirstClassCourseMembership(course, ctx.user.id);
       if (course.isAcceleratorJourney && !isReadOnlyPortalAccount(ctx.user)) await releaseAvailableJourneyActions();
       const structure = await courseStructure(course.id);
+      const draftState = await readAcademyAssessmentDraftState(enrollment.id);
+      const assessmentDraft = draftState.row?.status === "active" ? academyDraftDto(draftState.row) : null;
       const progress = await db.select().from(academyLessonProgress).where(eq(academyLessonProgress.enrollmentId, enrollment.id));
       const attempts = await db.select().from(academyAssessmentAttempts).where(eq(academyAssessmentAttempts.enrollmentId, enrollment.id)).orderBy(desc(academyAssessmentAttempts.takenAt));
       const attemptIds = attempts.map((attempt) => attempt.id);
@@ -1614,6 +1670,8 @@ export const academyRouter = router({
       return {
         enrollment,
         course,
+        assessmentDraft,
+        assessmentDraftsReady: draftState.ready,
         progress: summary,
         modules: structure.modules.map((module) => {
           const firstClassRelease = course.isFirstClassTraining ? firstClassModuleRelease(enrollment, structure.modules, module.id) : null;
@@ -1633,8 +1691,13 @@ export const academyRouter = router({
               ...agentLesson
             } = lesson;
             const locked = releaseLocked || (!isFirstClassRecap(course, enrollment) && learningPath.lockedLessonIds.has(lesson.id));
-            return {
+            const hasWrittenAssessment = lesson.assessmentMode !== "document_upload" && lesson.requiresAssessment && lesson.questions.some(question => question.questionType === "free_text");
+            const hasReview = (attemptsByLesson.get(lesson.id) ?? []).length > 0;
+            const discloseQuestions = !hasWrittenAssessment || assessmentDraft?.lessonId === lesson.id || hasReview || !!progressByLesson.get(lesson.id)?.completedAt || ["completed", "waived"].includes(enrollment.status);
+            return restrictAcademyLessonForDraft({
               ...agentLesson,
+              hasWrittenAssessment,
+              writtenAssessmentQuestionCount: lesson.questions.filter(question => question.questionType === "free_text").length,
               summary: locked ? (releaseLocked ? `Available ${releaseLabel}.` : "Complete the current lesson to unlock this section.") : agentLesson.summary,
               contentHtml: locked ? null : agentLesson.contentHtml,
               videoUrl: locked ? null : agentLesson.videoUrl,
@@ -1649,7 +1712,7 @@ export const academyRouter = router({
               locked,
               lockedReason: releaseLocked ? `Available ${releaseLabel}` : "Complete the current lesson to unlock this section",
               // Correct answer keys and staff-only question explanation stay server-side.
-              questions: locked ? [] : lesson.questions.map((question) => {
+              questions: locked || !discloseQuestions ? [] : lesson.questions.map((question) => {
                 const resit = deriveQuestionResitStates({
                   questions: lesson.questions,
                   attempts: attempts.filter((attempt) => attempt.lessonId === lesson.id),
@@ -1670,7 +1733,7 @@ export const academyRouter = router({
                 takenAt: attempt.takenAt,
                 responses: responses.filter((response) => response.attemptId === attempt.id).map((response) => ({ questionId: response.questionId, responseText: response.responseText, score: response.score, feedback: response.feedback })),
               })),
-            };
+            }, assessmentDraft);
           }),
           };
         }),
@@ -1704,6 +1767,8 @@ export const academyRouter = router({
             } = lesson;
             return {
             ...previewLesson,
+            hasWrittenAssessment: lesson.assessmentMode !== "document_upload" && lesson.requiresAssessment && lesson.questions.some(question => question.questionType === "free_text"),
+            writtenAssessmentQuestionCount: lesson.questions.filter(question => question.questionType === "free_text").length,
             embedPdf: previewLesson.embedPdf === true,
             hasAssessmentTemplate: !!lesson.assessmentTemplateKey,
             locked: false,
@@ -1732,7 +1797,7 @@ export const academyRouter = router({
         const enrollment = await resolveEnrollmentForAgent(input.enrollmentId, ctx.user.id);
         const db = await getDb();
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
-        const { target: lesson, recap } = await ensureSequentialAcademyLessonAccess(enrollment, input.lessonId);
+        const { target: lesson, recap } = await ensureSequentialAcademyLessonAccess(enrollment, input.lessonId, true);
         if (recap) return { success: true };
         await ensureFeedbackAcknowledgedBeforeLesson(enrollment, input.lessonId);
         const [existing] = await db.select().from(academyLessonProgress)
@@ -1755,7 +1820,7 @@ export const academyRouter = router({
       const enrollment = await resolveEnrollmentForAgent(input.enrollmentId, ctx.user.id);
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
-      const { recap } = await ensureSequentialAcademyLessonAccess(enrollment, input.lessonId);
+      const { recap } = await ensureSequentialAcademyLessonAccess(enrollment, input.lessonId, input.area === "knowledge_check");
       if (recap) return { creditedSeconds: 0 };
       await ensureFeedbackAcknowledgedBeforeLesson(enrollment, input.lessonId);
       const [existing] = await db.select().from(academyLessonProgress)
@@ -1974,17 +2039,31 @@ export const academyRouter = router({
     submitAssessment: protectedProcedure.input(z.object({
       enrollmentId: z.number().int().positive(),
       lessonId: z.number().int().positive(),
+      draftId: z.string().uuid().optional(),
+      expectedRevision: z.number().int().min(0).max(2_147_483_646).optional(),
       answers: z.array(z.object({
         questionId: z.number().int().positive(),
         selectedIndex: z.number().int().min(0).max(20).nullable().optional(),
-        responseText: z.string().trim().min(1).max(20_000).nullable().optional(),
+        responseText: z.string().min(1).max(20_000).nullable().optional(),
       })).min(1).max(MAX_ACADEMY_ASSESSMENT_QUESTIONS),
     }))
       .mutation(async ({ ctx, input }) => {
         const enrollment = await resolveEnrollmentForAgent(input.enrollmentId, ctx.user.id);
         const db = await getDb();
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
-        const { target: lesson, recap } = await ensureSequentialAcademyLessonAccess(enrollment, input.lessonId);
+        const { target: lesson, recap } = await ensureSequentialAcademyLessonAccess(enrollment, input.lessonId, true);
+        const draftState = await readAcademyAssessmentDraftState(enrollment.id);
+        const submittedDraftResult = async (attemptId: number) => {
+          const [prior] = await db.select().from(academyAssessmentAttempts).where(and(eq(academyAssessmentAttempts.id, attemptId), eq(academyAssessmentAttempts.enrollmentId, enrollment.id), eq(academyAssessmentAttempts.lessonId, lesson.id))).limit(1);
+          if (!prior) throw new TRPCError({ code: "CONFLICT", message: "The saved assessment submission could not be confirmed." });
+          const submittedResponses = await db.select().from(academyAssessmentResponses).where(eq(academyAssessmentResponses.attemptId, prior.id));
+          const correct = submittedResponses.filter(response => response.selectedIndex != null && response.score === 100).length;
+          const total = submittedResponses.length;
+          return prior.status === "auto_graded"
+            ? { attemptId: prior.id, status: "auto_graded" as const, score: prior.score, passed: prior.passed === true, passMark: AUTOMATIC_ASSESSMENT_PASS_MARK, correct, total }
+            : { attemptId: prior.id, status: "awaiting_marking" as const, passMark: lesson.assessmentPassMark, correct, total };
+        };
+        if (input.draftId && draftState.row?.draftId === input.draftId && draftState.row.lessonId === lesson.id && draftState.row.status === "submitted" && draftState.row.submittedAttemptId) return submittedDraftResult(draftState.row.submittedAttemptId);
         if (recap) throw new TRPCError({ code: "BAD_REQUEST", message: "Your completed course is available as a read-only recap" });
         if (!lesson.requiresAssessment) throw new TRPCError({ code: "BAD_REQUEST", message: "This lesson does not have an assessment" });
         if (lesson.assessmentMode === "document_upload") throw new TRPCError({ code: "BAD_REQUEST", message: "Upload the completed document for this assessment instead" });
@@ -1996,6 +2075,9 @@ export const academyRouter = router({
         }
         const questions = await db.select().from(academyQuestions).where(eq(academyQuestions.lessonId, lesson.id)).orderBy(asc(academyQuestions.sortOrder));
         if (!questions.length) throw new TRPCError({ code: "BAD_REQUEST", message: "No knowledge-check questions have been added yet" });
+        const requiresDraft = questions.some(question => question.questionType === "free_text");
+        if (requiresDraft && (!input.draftId || input.expectedRevision === undefined || draftState.row?.status !== "active" || draftState.row.draftId !== input.draftId || draftState.row.lessonId !== lesson.id)) throw new TRPCError({ code: "CONFLICT", message: "Start or resume this assessment and save your answers before submitting." });
+        if (input.draftId && !requiresDraft) throw new TRPCError({ code: "BAD_REQUEST", message: "This assessment does not use a written draft." });
         const priorAttempts = await db.select().from(academyAssessmentAttempts)
           .where(and(eq(academyAssessmentAttempts.enrollmentId, enrollment.id), eq(academyAssessmentAttempts.lessonId, lesson.id)));
         const priorAttemptIds = priorAttempts.map((attempt) => attempt.id);
@@ -2015,6 +2097,10 @@ export const academyRouter = router({
           const state = resitStates.find((item) => item.questionId === question.id)!;
           return !state.passed;
         });
+        if (input.draftId && (resitStates.some(state => state.awaitingMarking || state.feedbackPending || state.supportRequired) || !outstandingQuestions.length)) {
+          const freshDraft = await readAcademyAssessmentDraftState(enrollment.id);
+          if (freshDraft.row?.draftId === input.draftId && freshDraft.row.lessonId === lesson.id && freshDraft.row.status === "submitted" && freshDraft.row.submittedAttemptId) return submittedDraftResult(freshDraft.row.submittedAttemptId);
+        }
         if (resitStates.some((state) => state.awaitingMarking || state.feedbackPending)) {
           throw new TRPCError({ code: "BAD_REQUEST", message: "Wait for assessment feedback and acknowledge it before submitting a resit" });
         }
@@ -2056,6 +2142,28 @@ export const academyRouter = router({
         // parameterised path that is already used for Academy lesson inserts.
         const pool = await getRawDbPool();
         if (!pool) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+        const insertDraftAttempt = async (connection: DraftConnection, exactSavedAnswers: typeof input.answers) => {
+          if (!sameAcademyDraftAnswers(exactSavedAnswers, input.answers)) throw new TRPCError({ code: "CONFLICT", message: "Your answers changed before submission. Save them and submit again." });
+          const [result] = await connection.execute(
+            `INSERT INTO academy_assessment_attempts (enrollmentId, lessonId, status, score, passed, answers, takenAt) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [enrollment.id, lesson.id, writtenQuestions.length ? "awaiting_marking" : "auto_graded", score, passed, JSON.stringify(exactSavedAnswers), now],
+          );
+          const id = Number((result as any).insertId);
+          if (!Number.isSafeInteger(id) || id < 1) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Academy assessment attempt insert did not return an ID" });
+          for (const question of outstandingQuestions) {
+            const answer = answers.get(question.id)!;
+            await connection.execute(`INSERT INTO academy_assessment_responses (attemptId, questionId, selectedIndex, responseText, score) VALUES (?, ?, ?, ?, ?)`, [id, question.id, question.questionType === "multiple_choice" ? answer.selectedIndex ?? null : null, question.questionType === "free_text" ? answer.responseText?.trim() ?? null : null, question.questionType === "multiple_choice" ? (answer.selectedIndex === question.correctAnswerIndex ? 100 : 0) : null]);
+          }
+          return id;
+        };
+        let attemptId: number;
+        if (input.draftId && input.expectedRevision !== undefined) {
+          try {
+            const committed = await finalizeAcademyAssessmentDraft({ enrollmentId: enrollment.id, draftId: input.draftId, expectedRevision: input.expectedRevision, commitAttempt: insertDraftAttempt });
+            attemptId = committed.attemptId;
+            if (committed.alreadySubmitted) return submittedDraftResult(attemptId);
+          } catch (error) { throwAcademyDraftError(error); }
+        } else {
         const [attemptInsert] = await pool.execute(
           `INSERT INTO academy_assessment_attempts
             (enrollmentId, lessonId, status, score, passed, answers, takenAt)
@@ -2070,7 +2178,7 @@ export const academyRouter = router({
             now,
           ],
         );
-        const attemptId = Number((attemptInsert as any).insertId);
+        attemptId = Number((attemptInsert as any).insertId);
         if (!Number.isSafeInteger(attemptId) || attemptId < 1) {
           throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Academy assessment attempt insert did not return an ID" });
         }
@@ -2084,6 +2192,7 @@ export const academyRouter = router({
             score: question.questionType === "multiple_choice" ? (answer.selectedIndex === question.correctAnswerIndex ? 100 : 0) : null,
           };
         }) as any);
+        }
         const allAttempts = [...priorAttempts, { id: attemptId, enrollmentId: enrollment.id, lessonId: lesson.id, status: writtenQuestions.length ? "awaiting_marking" : "auto_graded", score, passed, answers: input.answers, takenAt: now }];
         const allResponses = [...priorResponses, ...outstandingQuestions.map((question) => ({
           attemptId,
@@ -3699,6 +3808,35 @@ export const academyRouter = router({
           createdAt: item.createdAt,
         })),
       };
+    }),
+
+    assessmentDraftForSupport: adminProcedure.input(z.object({ enrollmentId: z.number().int().positive() })).query(async ({ ctx, input }) => {
+      const db = await getDb(); if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+      const [enrollment] = await db.select().from(academyEnrollments).where(eq(academyEnrollments.id, input.enrollmentId)).limit(1);
+      if (!enrollment) throw new TRPCError({ code: "NOT_FOUND", message: "Academy enrolment not found" });
+      await requireInstructorCourse(ctx.user, enrollment.courseId);
+      assertNotSelfReview(ctx.user, enrollment.agentId);
+      const state = await readAcademyAssessmentDraftState(enrollment.id);
+      return { ready: state.ready, draft: state.row?.status === "active" ? redactPendingAcademyDraft(state.row) : null };
+    }),
+
+    releaseAssessmentDraft: adminProcedure.input(z.object({ enrollmentId: z.number().int().positive(), draftId: z.string().uuid(), reason: z.string().trim().min(3).max(2000) })).mutation(async ({ ctx, input }) => {
+      const db = await getDb(); if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+      const [enrollment] = await db.select().from(academyEnrollments).where(eq(academyEnrollments.id, input.enrollmentId)).limit(1);
+      if (!enrollment) throw new TRPCError({ code: "NOT_FOUND", message: "Academy enrolment not found" });
+      await requireInstructorCourse(ctx.user, enrollment.courseId);
+      assertNotSelfReview(ctx.user, enrollment.agentId);
+      const state = await readAcademyAssessmentDraftState(enrollment.id);
+      if (!state.row || state.row.draftId !== input.draftId || state.row.status !== "active") throw new TRPCError({ code: "CONFLICT", message: "This unfinished assessment has changed. Reload the learner record." });
+      await recordStaffOperation(ctx.user, "academy.assessment_draft_release", { courseId: enrollment.courseId, targetUserId: enrollment.agentId, phase: "authorized_write", draftId: input.draftId, reason: input.reason });
+      // Archive the exact locked work before freeing the reusable draft slot.
+      // A concurrent autosave cannot slip between this history copy and release.
+      try {
+        await releaseAcademyAssessmentDraft(enrollment.id, input.draftId, new Date(), async (connection, locked) => {
+          await connection.execute(`INSERT INTO academy_audit_log (agentId, courseId, enrollmentId, actorId, action, summary, metadata) VALUES (?, ?, ?, ?, ?, ?, ?)`, [enrollment.agentId, enrollment.courseId, enrollment.id, ctx.user.id, "assessment_draft_released", "Staff support released an unfinished assessment", JSON.stringify({ draftId: locked.draftId, lessonId: locked.lessonId, revision: locked.revision, answers: locked.answers, reason: input.reason })]);
+        });
+      } catch (error) { throwAcademyDraftError(error); }
+      return { success: true };
     }),
 
     learnerReview: adminProcedure.input(z.object({ enrollmentId: z.number().int().positive() })).query(async ({ ctx, input }) => {

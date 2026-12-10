@@ -16,6 +16,10 @@ vi.mock("./_core/sdk", () => ({ sdk: { authenticateRequest: state.authenticate }
 vi.mock("./business-staff-access", () => ({ getBusinessStaffAuthority: async () => ({ managed: state.managed, active: state.employeeAccess, membership: { permissions: { academyAccess: state.employeeAccess } } }), assertBusinessStaffRouteAllowed: vi.fn() }));
 vi.mock("./staff-access", () => ({ isFullAdmin: (user: any) => ["admin", "super_admin"].includes(user.role), requireInstructorCourse: state.requireCourse,
   getInstructorCourseIds: async (user: any) => user.role === "admin" ? null : state.grants, assertNotSelfReview: (user: any, learnerId: number) => { if (user.role === "agent" && user.id === learnerId) throw new TRPCError({ code: "FORBIDDEN" }); }, recordStaffOperation: vi.fn() }));
+vi.mock("./academy-assessment-drafts", async importOriginal => {
+  const actual = await importOriginal<typeof import("./academy-assessment-drafts")>();
+  return { ...actual, getAcademyAssessmentDraftState: async () => ({ ready: true, row: null }) };
+});
 import { academyRouter } from "./academy-router";
 import { academyPrivateAttachmentUrl } from "./academy-staff-access";
 import { createAcademyDocumentDownloadUrl, registerAcademyDocumentDownloadRoutes } from "./academy-document-download-routes";

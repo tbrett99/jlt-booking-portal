@@ -84,7 +84,17 @@ describe("JLT Academy interface wiring", () => {
     expect(manager).toContain("MAX_ACADEMY_ASSESSMENT_QUESTIONS");
     expect(manager).toContain("draft.questions.length >= MAX_ACADEMY_ASSESSMENT_QUESTIONS");
     expect(academyRouter).toContain("MAX_ACADEMY_ASSESSMENT_QUESTIONS");
-    expect(academyRouter.match(/\.max\(MAX_ACADEMY_ASSESSMENT_QUESTIONS\)/g)).toHaveLength(3);
+    expect(academyRouter.match(/\.max\(MAX_ACADEMY_ASSESSMENT_QUESTIONS\)/g)).toHaveLength(4);
+    for (const [procedure, array] of [
+      ["replaceQuestions", "questions"], ["submitAssessment", "answers"],
+      ["markWrittenAssessment", "responses"], ["saveAssessmentDraft", "answers"],
+    ]) {
+      const start = academyRouter.indexOf(`    ${procedure}:`);
+      expect(start, `${procedure} input is present`).toBeGreaterThan(-1);
+      const input = academyRouter.slice(start, academyRouter.indexOf(".mutation(", start));
+      expect(input, `${procedure} bounds its ${array} array`).toContain(`${array}: z.array(`);
+      expect(input.match(/\.max\(MAX_ACADEMY_ASSESSMENT_QUESTIONS\)/g), `${procedure} assessment size bound`).toHaveLength(1);
+    }
     expect(academyRouter).toContain("existing.length + questions.length > MAX_ACADEMY_ASSESSMENT_QUESTIONS");
   });
 

@@ -19,6 +19,10 @@ vi.mock("./staff-access", () => ({
   assertNotSelfReview: (user: any, learnerId: number) => { if (!["admin", "super_admin"].includes(user.role) && user.id === learnerId) throw new TRPCError({ code: "FORBIDDEN" }); },
   recordStaffOperation: async (...args: any[]) => { if (!["admin", "super_admin"].includes(args[0].role)) await state.audit(...args); },
 }));
+vi.mock("./academy-assessment-drafts", async importOriginal => {
+  const actual = await importOriginal<typeof import("./academy-assessment-drafts")>();
+  return { ...actual, getAcademyAssessmentDraftState: async () => ({ ready: true, row: null }) };
+});
 import { academyRouter } from "./academy-router";
 import { assertAcademyLessonFiles } from "./academy-staff-access";
 import { createAcademyDocumentDownloadUrl, registerAcademyDocumentDownloadRoutes } from "./academy-document-download-routes";

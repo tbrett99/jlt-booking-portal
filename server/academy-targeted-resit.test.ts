@@ -35,7 +35,8 @@ describe("JLT Academy targeted-question resits", () => {
     expect(router).toContain('ensureSequentialAcademyLessonAccess');
     expect(router).toContain('Complete ${blockingLesson?.title ?? "the current lesson"} before continuing.');
     expect(router).toContain('locked ? null : agentLesson.contentHtml');
-    expect(router).toContain('locked ? [] : lesson.questions.map');
+    expect(router).toContain('questions: locked || !discloseQuestions ? [] : lesson.questions.map');
+    expect(router).toContain('const discloseQuestions = !hasWrittenAssessment || assessmentDraft?.lessonId === lesson.id || hasReview || !!progressByLesson.get(lesson.id)?.completedAt || ["completed", "waived"].includes(enrollment.status)');
   });
 
   it("escalates a question after three unsuccessful attempts and permits a recorded support reset", () => {

@@ -24,7 +24,8 @@ describe("Academy operational escalation and active-time tracking", () => {
     expect(router).toContain('if (existing?.completedAt) return { creditedSeconds: 0 }');
     expect(learner).toContain('window.setInterval(() => recordVisibleActivity(), 30_000)');
     expect(learner).toContain('document.addEventListener("visibilitychange", onVisibilityChange)');
-    expect(learner).toContain('area: isWorkingOnKnowledgeCheck ? "knowledge_check" : "lesson"');
+    expect(learner).toContain('area: activeWrittenAssessment || isWorkingOnKnowledgeCheck ? "knowledge_check" : "lesson"');
+    expect(learner).toContain('const activeWrittenAssessment = !!activeDraft && selectedLesson?.id === activeDraft.lessonId');
   });
 
   it("emails support for written marking and when an assessment reaches a new three-attempt lock", () => {

@@ -14,6 +14,10 @@ vi.mock("./_core/llm", () => ({ invokeLLM: (...args: any[]) => state.llm(...args
 // storage lookup or external URL is used. Only our synthetic history payloads
 // are accepted; unexpected issuer calls remain fail-closed.
 vi.mock("./academy-document-download-routes", () => ({ createAcademyDocumentDownloadUrl: (...args: any[]) => state.historyUrl(...args) }));
+vi.mock("./academy-assessment-drafts", async importOriginal => {
+  const actual = await importOriginal<typeof import("./academy-assessment-drafts")>();
+  return { ...actual, getAcademyAssessmentDraftState: async () => ({ ready: true, row: null }) };
+});
 import { academyRouter } from "./academy-router";
 import { getStaffAccessSnapshot } from "./staff-access";
 

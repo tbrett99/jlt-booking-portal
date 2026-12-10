@@ -4,13 +4,25 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ data: null as any, calls: [] as { path: string; input: any }[] }));
+vi.mock("@/_core/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: 9, role: "agent" }, loading: false, logout: vi.fn() }) }));
 vi.mock("@/contexts/ViewModeContext", () => ({ useViewMode: () => ({ isAgentView: false }) }));
 vi.mock("@/lib/trpc", () => {
   const node = (path = ""): any => new Proxy({}, { get: (_target, key: string) => {
     if (key === "useUtils") return () => node();
     if (key === "invalidate") return vi.fn();
     if (key === "useQuery") return () => ({ data: mocks.data, isLoading: false, error: null });
-    if (key === "useMutation") return () => ({ isPending: false, mutate: (input: any) => mocks.calls.push({ path, input }) });
+    if (key === "useMutation") return (options: any = {}) => {
+      const mutateAsync = async (input: any) => {
+        mocks.calls.push({ path, input });
+        const result = path === "academy.agent.startAssessment"
+          ? { draftId: "00000000-0000-4000-8000-000000000011", lessonId: input.lessonId, revision: 0,
+              answers: [], startedAt: new Date("2026-10-01"), savedAt: new Date("2026-10-01") }
+          : { success: true };
+        await options.onSuccess?.(result, input);
+        return result;
+      };
+      return { isPending: false, mutateAsync, mutate: (input: any) => { void mutateAsync(input); } };
+    };
     return node(path ? `${path}.${key}` : key);
   } });
   return { trpc: node() };
@@ -25,6 +37,7 @@ function lesson(overrides: Record<string, unknown> = {}) {
     videoUrl: null, attachmentUrl: null, requiresAcknowledgement: false, requiresAssessment: true,
     assessmentMode: "quiz", assessmentTemplateName: null, hasAssessmentTemplate: true, assessmentPassMark: 80, isRequired: true,
     locked: false, lockedReason: "", progress: { completedAt }, attempts: [],
+    hasWrittenAssessment: true,
     questions: [
       { id: 31, prompt: "What should you check before choosing a supplier?", questionType: "free_text", answerOptions: [], maxWords: 250, resit: { passed: false, attemptCount: 0, supportRequired: false } },
       { id: 32, prompt: "Which supplier terms should be checked?", questionType: "multiple_choice", answerOptions: ["Payment deadlines", "No terms"], maxWords: 250, resit: { passed: true, attemptCount: 1, supportRequired: false } },
@@ -35,6 +48,7 @@ async function render(currentLesson = lesson()) {
   mocks.data = {
     course: { id: 7, title: "Training course", summary: null, isAcceleratorJourney: false },
     enrollment: { id: 20 }, progress: { percentage: 50, completedRequiredLessons: 1, requiredLessons: 2, isComplete: false },
+    assessmentDraft: null, assessmentDraftsReady: true,
     modules: [{ id: 9, title: "Supplier Assessment", releaseLocked: false, releaseLabel: null, lessons: [currentLesson] }],
   };
   await act(async () => root.render(React.createElement(AcademyCourse, { enrollmentId: "20" })));
@@ -46,6 +60,7 @@ function button(text: string) {
 beforeEach(() => {
   (globalThis as any).React = React;
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  window.localStorage.clear();
   mocks.calls = []; container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); });
@@ -83,6 +98,11 @@ describe("agent completed assessment visibility", () => {
   });
   it("keeps the genuine incomplete quiz answer editor and submission action", async () => {
     await render(lesson({ progress: null }));
+    expect(container.querySelector("textarea")).toBeNull();
+    expect(container.textContent).toContain("Start when you are ready. There is no timer.");
+    expect(container.textContent).not.toContain("What should you check before choosing a supplier?");
+    await act(async () => button("Start written assessment").click());
+    expect(mocks.calls).toContainEqual({ path: "academy.agent.startAssessment", input: { enrollmentId: 20, lessonId: 11 } });
     expect(container.querySelector("textarea")).not.toBeNull();
     expect(container.textContent).not.toContain("Knowledge check — review");
     expect(button("Submit outstanding answers for marking").disabled).toBe(true);

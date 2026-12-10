@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, BookOpenCheck, CheckCircle2, Circle, ClipboardCh
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { useAuth } from "@/_core/hooks/useAuth";
 import { useViewMode } from "@/contexts/ViewModeContext";
 import { formatAcademyQuestionPrompt, splitAcademyQuestionInlineFormatting } from "@shared/academy-question-format";
 import { normaliseAcademyLessonContent } from "@shared/academy-lesson-content";
@@ -13,6 +14,7 @@ import { youtubeEmbedUrl } from "@shared/youtube-embed";
 import { isActionableAcademyFeedback } from "@shared/academy-feedback-state";
 import { AcademyCompletedAssessment } from "@/components/AcademyCompletedAssessment";
 import { AcademyLessonResource } from "@/components/AcademyLessonResource";
+import { useAcademyAssessmentDraft, type AcademyAssessmentDraft } from "@/hooks/useAcademyAssessmentDraft";
 function countWords(value: string) {
   return value.trim() ? value.trim().split(/\s+/).length : 0;
 }
@@ -35,6 +37,10 @@ export default function AcademyCourse({ enrollmentId, previewCourseId }: { enrol
   const numericPreviewCourseId = Number(previewCourseId);
   const { isAgentView } = useViewMode();
   const isPreview = isAgentView && Number.isInteger(numericPreviewCourseId) && numericPreviewCourseId > 0;
+  const { user } = useAuth();
+  const owner = `${user?.id ?? "anonymous"}:${numericEnrollmentId}:${isPreview}`;
+  const currentOwner = useRef(owner);
+  currentOwner.current = owner;
   const utils = trpc.useUtils();
   const agentCourse = trpc.academy.agent.course.useQuery({ enrollmentId: numericEnrollmentId }, {
     enabled: !isPreview && Number.isInteger(numericEnrollmentId) && numericEnrollmentId > 0,
@@ -85,9 +91,12 @@ export default function AcademyCourse({ enrollmentId, previewCourseId }: { enrol
   // Query clients retain prior data after a failed refresh. Do not render it,
   // derive a selected lesson from it or keep sending lesson activity after access is lost.
   const data = error ? undefined : isPreview ? previewCourse.data : agentCourse.data;
+  type CourseWithAssessmentDraft = typeof data & { assessmentDraft?: AcademyAssessmentDraft | null; assessmentDraftsReady?: boolean };
+  const courseWithDraft = data as CourseWithAssessmentDraft;
+  const draftOwnerMatches = !data?.enrollment || !("agentId" in data.enrollment) || data.enrollment.agentId === user?.id;
   const isFirstClassRecap = !!data?.course.isFirstClassTraining && ["completed", "waived"].includes(data?.enrollment?.status ?? "");
   const writesAllowed = useRef(false);
-  writesAllowed.current = !isPreview && !!data && !isFirstClassRecap && !accessDenial.current;
+  writesAllowed.current = !isPreview && !!data && draftOwnerMatches && !isFirstClassRecap && !accessDenial.current;
   const [failedKnowledgeCheck, setFailedKnowledgeCheck] = useState<{ lessonId: number; score: number; correct: number; total: number } | null>(null);
   const viewLesson = trpc.academy.agent.viewLesson.useMutation({ onError: handleMutationAccessError });
   const recordActivity = trpc.academy.agent.recordActivity.useMutation({ onError: handleMutationAccessError });
@@ -98,6 +107,7 @@ export default function AcademyCourse({ enrollmentId, previewCourseId }: { enrol
   }, onError: (error) => { handleMutationAccessError(error); toast.error(error.message); } });
   const completeLesson = trpc.academy.agent.completeLesson.useMutation({ onSuccess: () => { toast.success("Lesson completed"); utils.academy.agent.course.invalidate({ enrollmentId: numericEnrollmentId }); utils.academy.agent.home.invalidate(); }, onError: handleMutationAccessError });
   const submitAssessment = trpc.academy.agent.submitAssessment.useMutation({ onSuccess: (result, variables) => {
+    if (currentOwner.current !== owner) return;
     if (result.status === "awaiting_marking") toast.success("Written response submitted. A JLT team member will mark it and send feedback.");
     else if (result.passed) toast.success(`Passed with ${result.score}%`);
     else {
@@ -107,6 +117,7 @@ export default function AcademyCourse({ enrollmentId, previewCourseId }: { enrol
     utils.academy.agent.course.invalidate({ enrollmentId: numericEnrollmentId });
     utils.academy.agent.home.invalidate();
   }, onError: (error) => {
+    if (currentOwner.current !== owner) return;
     if (handleMutationAccessError(error)) { toast.error(error.message); return; }
     if (error.message === "Please answer each outstanding question before submitting") {
       // A staff edit or a prior attempt can change targeted-resit state while
@@ -142,27 +153,62 @@ export default function AcademyCourse({ enrollmentId, previewCourseId }: { enrol
   const [documentFile, setDocumentFile] = useState<File | null>(null);
   const [expandedModuleId, setExpandedModuleId] = useState<number | null>(null);
   const [isWorkingOnKnowledgeCheck, setIsWorkingOnKnowledgeCheck] = useState(false);
+  const [isSubmittingDraft, setIsSubmittingDraft] = useState(false);
+  const [isSavingExit, setIsSavingExit] = useState(false);
+  const finalizing = useRef(false);
+  const [draftStartError, setDraftStartError] = useState<string | null>(null);
   const scrollToTopAfterNextLesson = useRef(false);
 
-  const lessons = useMemo(() => data?.modules.flatMap((module) => module.lessons) ?? [], [data]);
-  const selectedLesson = lessons.find((lesson) => lesson.id === selectedLessonId && !lesson.locked) ?? lessons.find((lesson) => !lesson.locked) ?? null;
+  const submittedLessonIds = useMemo(() => data?.modules.flatMap(module => module.lessons
+    .filter(lesson => lesson.attempts.length > 0).map(lesson => lesson.id)) ?? [], [data]);
+  const submissionVersionsByLesson = useMemo(() => Object.fromEntries(data?.modules.flatMap(module => module.lessons
+    .map(lesson => [lesson.id, lesson.attempts.map(attempt => attempt.id).sort((a, b) => a - b).join(",")])) ?? []), [data]);
+  const questionIdsByLesson = useMemo(() => Object.fromEntries(data?.modules.flatMap(module => module.lessons
+    .map(lesson => [lesson.id, lesson.questions.map(question => question.id)])) ?? []), [data]);
+  const assessmentDraft = useAcademyAssessmentDraft(numericEnrollmentId, draftOwnerMatches ? courseWithDraft?.assessmentDraft : undefined, !isPreview && !!data && draftOwnerMatches && !isFirstClassRecap, !isPreview && !isFirstClassRecap, handleMutationAccessError, {
+    dataUpdatedAt: agentCourse.dataUpdatedAt, isSuccess: agentCourse.isSuccess && !error,
+    isFetching: agentCourse.isFetching, submissionInFlight: finalizing.current || isSubmittingDraft,
+    submittedLessonIds, submissionVersionsByLesson, questionIdsByLesson,
+  });
+  const activeDraft = assessmentDraft.draft;
+  const startAssessment = trpc.academy.agent.startAssessment.useMutation();
+
+  type CourseLesson = NonNullable<typeof data>["modules"][number]["lessons"][number];
+  const lessons = useMemo(() => data?.modules.flatMap<CourseLesson>((module) => module.lessons) ?? [], [data]);
+  const draftLessonId = activeDraft?.lessonId ?? (assessmentDraft.submittedLessonId ? undefined : courseWithDraft?.assessmentDraft?.lessonId);
+  const selectedLesson = lessons.find((lesson) => lesson.id === (draftLessonId ?? selectedLessonId) && (!lesson.locked || lesson.id === draftLessonId)) ?? lessons.find((lesson) => !lesson.locked) ?? null;
+  const activeWrittenAssessment = !!activeDraft && selectedLesson?.id === activeDraft.lessonId;
   const feedbackBlockingLessonIndex = isFirstClassRecap ? -1 : lessons.findIndex((lesson) => lesson.attempts.some((attempt) => isActionableAcademyFeedback(attempt, { requiresAssessment: lesson.requiresAssessment, completedAt: lesson.progress?.completedAt })));
   const pendingFeedback = isFirstClassRecap ? null : selectedLesson?.attempts.find((attempt) => isActionableAcademyFeedback(attempt, { requiresAssessment: selectedLesson.requiresAssessment, completedAt: selectedLesson.progress?.completedAt })) ?? null;
-  const awaitingMarking = selectedLesson?.attempts.find((attempt) => attempt.status === "awaiting_marking") ?? null;
+  const awaitingMarking = selectedLesson?.attempts.find((attempt) => attempt.status === "awaiting_marking") ?? (assessmentDraft.submittedLessonId === selectedLesson?.id ? { status: "awaiting_marking" } : null);
   const outstandingQuestions = selectedLesson?.questions.filter((question) => !question.resit.passed) ?? [];
   const passedQuestionCount = selectedLesson ? selectedLesson.questions.length - outstandingQuestions.length : 0;
   const supportRequired = outstandingQuestions.some((question) => question.resit.supportRequired);
   const failedCurrentKnowledgeCheck = failedKnowledgeCheck?.lessonId === selectedLesson?.id ? failedKnowledgeCheck : null;
+  const isWrittenAssessment = selectedLesson?.assessmentMode !== "document_upload" && !!selectedLesson && ((selectedLesson as typeof selectedLesson & { hasWrittenAssessment?: boolean }).hasWrittenAssessment === true || selectedLesson.questions.some((question) => question.questionType === "free_text"));
+
+  // The hook's live answers are the sole written-draft source of truth.
+  const currentAnswers = activeWrittenAssessment ? Object.fromEntries(assessmentDraft.answers.filter(answer => answer.selectedIndex != null).map(answer => [answer.questionId, answer.selectedIndex!])) : answers;
+  const currentWrittenAnswers = activeWrittenAssessment ? Object.fromEntries(assessmentDraft.answers.filter(answer => answer.responseText != null).map(answer => [answer.questionId, answer.responseText!])) : writtenAnswers;
+  const assessmentFrozen = isSubmittingDraft || isSavingExit || assessmentDraft.frozen;
+  const updateDraftAnswer = (questionId: number, patch: { selectedIndex?: number; responseText?: string }) => {
+    if (assessmentFrozen || !writesAllowed.current) return;
+    assessmentDraft.setAnswers(current => [...current.filter(answer => answer.questionId !== questionId), { ...current.find(answer => answer.questionId === questionId), questionId, ...patch }]);
+  };
 
   useEffect(() => {
-    if (!data || selectedLessonId) return;
+    if (!data || selectedLessonId || draftLessonId) return;
     // With one ordered path, the first unfinished required lesson is always
     // the learner's valid resume point, including after they leave mid-lesson.
     const next = lessons.find((lesson) => !lesson.locked && lesson.isRequired && !lesson.progress?.completedAt)
       ?? lessons.find((lesson) => !lesson.locked)
       ?? null;
     if (next) setSelectedLessonId(next.id);
-  }, [data, lessons, selectedLessonId]);
+  }, [data, draftLessonId, lessons, selectedLessonId]);
+
+  useEffect(() => {
+    if (draftLessonId && selectedLessonId !== draftLessonId) setSelectedLessonId(draftLessonId);
+  }, [draftLessonId, selectedLessonId]);
 
   useEffect(() => {
     if (!selectedLesson) return;
@@ -197,7 +243,7 @@ export default function AcademyCourse({ enrollmentId, previewCourseId }: { enrol
       recordActivity.mutate({
         enrollmentId: numericEnrollmentId,
         lessonId: selectedLesson.id,
-        area: isWorkingOnKnowledgeCheck ? "knowledge_check" : "lesson",
+        area: activeWrittenAssessment || isWorkingOnKnowledgeCheck ? "knowledge_check" : "lesson",
       });
     };
     const interval = window.setInterval(() => recordVisibleActivity(), 30_000);
@@ -209,9 +255,14 @@ export default function AcademyCourse({ enrollmentId, previewCourseId }: { enrol
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [isPreview, isFirstClassRecap, isWorkingOnKnowledgeCheck, numericEnrollmentId, recordActivity, selectedLesson?.id, selectedLesson?.progress?.completedAt]);
+  }, [isPreview, isFirstClassRecap, activeWrittenAssessment, isWorkingOnKnowledgeCheck, numericEnrollmentId, recordActivity, selectedLesson?.id, selectedLesson?.progress?.completedAt]);
 
   const chooseLesson = (lessonId: number, options?: { scrollToTop?: boolean }) => {
+    if (activeDraft && lessonId !== activeDraft.lessonId) {
+      toast.info("Finish or submit your assessment before opening another lesson.");
+      setSelectedLessonId(activeDraft.lessonId);
+      return;
+    }
     const targetIndex = lessons.findIndex((lesson) => lesson.id === lessonId);
     const target = lessons[targetIndex];
     if (target?.locked) {
@@ -234,6 +285,58 @@ export default function AcademyCourse({ enrollmentId, previewCourseId }: { enrol
     if (options?.scrollToTop) scrollToTopAfterNextLesson.current = true;
     setSelectedLessonId(lessonId);
   };
+
+  const startWrittenAssessment = async () => {
+    if (!selectedLesson || !writesAllowed.current || activeDraft || assessmentDraft.submittedLessonId !== null || startAssessment.isPending) return;
+    setDraftStartError(null);
+    try {
+      const created = await startAssessment.mutateAsync({ enrollmentId: numericEnrollmentId, lessonId: selectedLesson.id });
+      const nextDraft = created as AcademyAssessmentDraft;
+      if (currentOwner.current !== owner || !assessmentDraft.adopt(nextDraft)) return;
+      await utils.academy.agent.course.invalidate({ enrollmentId: numericEnrollmentId });
+      if (currentOwner.current === owner) setSelectedLessonId(nextDraft.lessonId);
+    } catch (caught) {
+      if (currentOwner.current !== owner) return;
+      const message = caught instanceof Error ? caught.message : "This assessment could not be started";
+      setDraftStartError(message);
+      toast.error(message);
+    }
+  };
+
+  const saveAndExit = async () => {
+    if (finalizing.current || !writesAllowed.current) return;
+    finalizing.current = true; assessmentDraft.setFrozen(true); setIsSavingExit(true);
+    try {
+      const saved = await assessmentDraft.flush();
+      if (currentOwner.current !== owner || !writesAllowed.current) return;
+      if (saved) window.location.assign("/academy");
+      else toast.error("Your draft was not saved. Stay here and retry before leaving.");
+    } finally {
+      if (currentOwner.current === owner) { finalizing.current = false; assessmentDraft.setFrozen(false); setIsSavingExit(false); }
+    }
+  };
+  const submitWrittenDraft = async () => {
+    if (finalizing.current || !selectedLesson || !writesAllowed.current) return;
+    finalizing.current = true; assessmentDraft.setFrozen(true); setIsSubmittingDraft(true);
+    try {
+      const saved = await assessmentDraft.flush();
+      if (!saved || currentOwner.current !== owner || !writesAllowed.current || accessDenial.current) return;
+      await submitAssessment.mutateAsync({ enrollmentId: numericEnrollmentId, lessonId: saved.lessonId,
+        draftId: saved.draftId, expectedRevision: saved.revision, answers: saved.answers });
+      if (currentOwner.current === owner) assessmentDraft.complete();
+    } catch { /* The mutation and hook display their errors; retain the local draft until acknowledgement. */ }
+    finally {
+      if (currentOwner.current === owner) { finalizing.current = false; assessmentDraft.setFrozen(false); setIsSubmittingDraft(false); }
+    }
+  };
+  const reloadDraftFromServer = async () => {
+    if (!writesAllowed.current || assessmentFrozen) return;
+    try {
+      const fresh = await agentCourse.refetch({ cancelRefetch: true });
+      if (currentOwner.current === owner && fresh.isSuccess && !fresh.error && fresh.data?.assessmentDraft) assessmentDraft.reloadServer(fresh.data.assessmentDraft);
+    } catch { if (currentOwner.current === owner) toast.error("The server draft could not be reloaded. Your local answers are still here."); }
+  };
+  useEffect(() => { finalizing.current = false; setIsSubmittingDraft(false); setIsSavingExit(false); setSelectedLessonId(null); setAnswers({}); setWrittenAnswers({}); }, [owner]);
 
   const chooseDocumentFile = (file?: File) => {
     if (!file || !writesAllowed.current || submitDocumentAssessment.isPending) return;
@@ -272,6 +375,7 @@ export default function AcademyCourse({ enrollmentId, previewCourseId }: { enrol
     });
   };
 
+  if (!draftOwnerMatches) return <div className="rounded-2xl border p-6"><h1 className="font-semibold">Course access unavailable</h1><p className="mt-2 text-sm">Refresh your course access after switching accounts.</p></div>;
   if (isLoading) return <div className="mx-auto max-w-7xl space-y-4 animate-pulse"><div className="h-10 w-32 rounded bg-muted" /><div className="h-24 rounded-2xl bg-muted" /><div className="h-[480px] rounded-2xl bg-muted" /></div>;
   if (["FORBIDDEN", "UNAUTHORIZED"].includes(error?.data?.code ?? "")) return <div className="rounded-2xl border bg-card p-6 text-card-foreground">
     <LockKeyhole className="text-muted-foreground" size={24} aria-hidden="true" />
@@ -287,7 +391,7 @@ export default function AcademyCourse({ enrollmentId, previewCourseId }: { enrol
   if (!selectedLesson) return <div className="rounded-2xl border bg-card p-8 text-center"><LockKeyhole className="mx-auto text-muted-foreground" /><h1 className="mt-4 text-xl font-bold">This course is being prepared</h1><p className="mt-2 text-sm text-muted-foreground">Your JLT team will add lessons shortly.</p></div>;
 
   const canComplete = !selectedLesson.progress?.completedAt && (isPreview || !selectedLesson.requiresAcknowledgement || !!selectedLesson.progress?.acknowledgedAt) && !selectedLesson.requiresAssessment;
-  const hasAnsweredAll = outstandingQuestions.length > 0 && outstandingQuestions.every((question) => question.questionType === "free_text" ? !!writtenAnswers[question.id]?.trim() : answers[question.id] !== undefined);
+  const hasAnsweredAll = assessmentDraft.obsoleteAnswers.length === 0 && outstandingQuestions.length > 0 && outstandingQuestions.every((question) => question.questionType === "free_text" ? !!currentWrittenAnswers[question.id]?.trim() : currentAnswers[question.id] !== undefined);
   const embeddedLoomUrl = loomEmbedUrl(selectedLesson.videoUrl);
   const embeddedYouTubeUrl = youtubeEmbedUrl(selectedLesson.videoUrl);
   const embeddedVideoUrl = embeddedLoomUrl ?? embeddedYouTubeUrl;
@@ -297,7 +401,7 @@ export default function AcademyCourse({ enrollmentId, previewCourseId }: { enrol
 
   return (
     <div className="mx-auto max-w-7xl">
-      <Link href="/academy" className="mb-5 inline-flex items-center gap-1 text-sm font-semibold text-muted-foreground hover:text-foreground"><ArrowLeft size={16} /> Back to Academy</Link>
+      <a href="/academy" onClick={(event) => { if (!activeDraft && !assessmentDraft.hasUnsaved) return; event.preventDefault(); void saveAndExit(); }} className="mb-5 inline-flex items-center gap-1 text-sm font-semibold text-muted-foreground hover:text-foreground"><ArrowLeft size={16} /> Back to Academy</a>
       {isFirstClassRecap && <div className="mb-5 rounded-2xl border bg-muted/30 px-4 py-3 text-sm"><span className="font-semibold">Read-only course recap:</span> review lessons, resources and recorded assessment history. Your {data.enrollment.status === "waived" ? "waiver" : "completion"} and lesson progress stay unchanged; no new learning activity or submissions are recorded.</div>}
       {isPreview && <div className="mb-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"><span className="font-semibold">Academy preview:</span> this course is shown exactly as an agent sees it. Quiz answers, acknowledgements and completions are intentionally not recorded in preview mode.</div>}
       <header className="rounded-2xl border bg-card p-5 shadow-sm md:p-6"><div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between"><div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">JLT Academy</p><h1 className="mt-1 text-2xl font-bold tracking-tight md:text-3xl">{data.course.title}</h1>{data.course.summary && <p className="mt-2 max-w-3xl text-sm text-muted-foreground">{data.course.summary}</p>}</div><div className="min-w-44"><div className="mb-1.5 flex justify-between text-xs font-medium"><span>Course progress</span><span>{data.progress.percentage}%</span></div><div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-[#00c9b4]" style={{ width: `${data.progress.percentage}%` }} /></div><p className="mt-1.5 text-right text-xs text-muted-foreground">{data.progress.completedRequiredLessons} / {data.progress.requiredLessons} required</p></div></div></header>
@@ -318,7 +422,7 @@ export default function AcademyCourse({ enrollmentId, previewCourseId }: { enrol
                 const complete = !!lesson.progress?.completedAt;
                 const current = lesson.id === selectedLesson.id;
                 const blockedByFeedback = feedbackBlockingLessonIndex >= 0 && lessons.findIndex((item) => item.id === lesson.id) > feedbackBlockingLessonIndex;
-                const locked = lesson.locked || blockedByFeedback;
+                const locked = lesson.locked || blockedByFeedback || (!!activeDraft && lesson.id !== activeDraft.lessonId);
                 const lockedReason = blockedByFeedback
                   ? "Read and acknowledge your assessment feedback first"
                   : lesson.lockedReason || "Complete the current lesson to unlock this section";
@@ -331,7 +435,7 @@ export default function AcademyCourse({ enrollmentId, previewCourseId }: { enrol
         <main className="min-w-0 rounded-2xl border bg-card p-5 shadow-sm md:p-8">
           <div className="flex flex-wrap items-center justify-between gap-3"><div><div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground"><BookOpenCheck size={14} /> Lesson</div><h2 className="mt-2 text-2xl font-bold tracking-tight">{selectedLesson.title}</h2>{selectedLesson.summary && <p className="mt-2 max-w-3xl text-muted-foreground">{selectedLesson.summary}</p>}</div>{selectedLesson.progress?.completedAt ? <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1.5 text-sm font-semibold text-emerald-800"><CheckCircle2 size={15} /> Completed</span> : <span className="rounded-full bg-muted px-3 py-1.5 text-sm font-medium text-muted-foreground">{isFirstClassRecap ? "Review only" : "In progress"}</span>}</div>
 
-          {(selectedLesson.contentHtml || selectedLesson.videoUrl || selectedLesson.attachmentUrl) && <div className="mt-7 space-y-6">
+          {!activeDraft && (selectedLesson.contentHtml || selectedLesson.videoUrl || selectedLesson.attachmentUrl) && <div className="mt-7 space-y-6">
             {selectedLesson.contentHtml && <div className="academy-lesson-content max-w-none text-[15px] leading-7 text-foreground" dangerouslySetInnerHTML={{ __html: normaliseAcademyLessonContent(selectedLesson.contentHtml) }} />}
             {selectedLesson.videoUrl && (embeddedVideoUrl ? (
               <section className="overflow-hidden rounded-2xl border border-[#70FFE8]/60 bg-[#70FFE8]/10">
@@ -347,6 +451,34 @@ export default function AcademyCourse({ enrollmentId, previewCourseId }: { enrol
             ) : <a href={selectedLesson.videoUrl} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-4 rounded-xl border border-[#70FFE8]/60 bg-[#70FFE8]/10 p-4 transition hover:bg-[#70FFE8]/20"><span className="flex items-center gap-3"><span className="flex size-10 items-center justify-center rounded-lg bg-[#414141] text-[#70FFE8]"><PlayCircle size={20} /></span><span><span className="block font-semibold">Watch the lesson video</span><span className="mt-0.5 block text-xs text-muted-foreground">Opens the approved video in a new tab</span></span></span><ExternalLink size={18} className="shrink-0" /></a>)}
             <AcademyLessonResource {...selectedLesson} />
           </div>}
+
+          {!isPreview && !isFirstClassRecap && isWrittenAssessment && !activeWrittenAssessment && !selectedLesson.progress?.completedAt && !pendingFeedback && !awaitingMarking && <section className="mt-8 rounded-xl border-2 border-primary/30 bg-primary/5 p-5" aria-label="Written assessment start">
+            <h3 className="font-bold">Written assessment</h3>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">Start when you are ready. There is no timer. While this assessment is unfinished, lessons and their materials remain unavailable, including if you pause or save and exit.</p>
+            {courseWithDraft?.assessmentDraftsReady === false && <p className="mt-3 text-sm font-semibold text-amber-800">Written assessments are temporarily unavailable while Academy setup is completed.</p>}
+            {draftStartError && <p className="mt-3 text-sm text-destructive">{draftStartError}</p>}
+            <Button className="mt-4" disabled={courseWithDraft?.assessmentDraftsReady === false || startAssessment.isPending || !writesAllowed.current} onClick={() => void startWrittenAssessment()}>{startAssessment.isPending ? "Starting..." : "Start written assessment"}</Button>
+          </section>}
+
+          {activeWrittenAssessment && <section className="mt-6 rounded-xl border p-4" aria-label="Assessment draft status">
+            <p role="status">{assessmentDraft.status === "saving" ? "Saving draft..." : assessmentDraft.status === "saved" ? "Draft saved" : assessmentDraft.status === "error" ? "Draft not saved" : assessmentDraft.status === "conflict" ? "Draft conflict — your local answers are preserved" : assessmentDraft.status === "recovery" ? "A local copy is available to recover" : "Unsaved draft changes"}</p>
+            {assessmentDraft.storageWarning && <p role="alert" className="mt-2 text-sm text-amber-800">{assessmentDraft.storageWarning}</p>}
+            {assessmentDraft.error && <p role="alert" className="mt-2 text-sm text-destructive">{assessmentDraft.error}</p>}
+            {assessmentDraft.status === "error" && <Button className="mt-3" variant="outline" disabled={assessmentFrozen} onClick={() => void assessmentDraft.retry()}>Retry draft save</Button>}
+            {assessmentDraft.status === "conflict" && <Button className="mt-3" variant="outline" disabled={assessmentFrozen || agentCourse.isFetching} onClick={() => void reloadDraftFromServer()}>Reload server draft</Button>}
+            {assessmentDraft.recovery && assessmentDraft.status === "recovery" && <div className="mt-3 space-x-3"><Button variant="outline" disabled={assessmentFrozen} onClick={assessmentDraft.applyRecovery}>Restore local answers</Button><Button variant="outline" disabled={assessmentFrozen} onClick={assessmentDraft.clearRecovery}>Keep server answers</Button></div>}
+            {assessmentDraft.obsoleteAnswers.length > 0 && <div className="mt-3 rounded-lg border border-amber-300 p-3" role="note" aria-label="Obsolete question recovery">
+              <p className="text-sm">Some saved questions have been removed. Saving is paused. Copy any retained answers you need before explicitly removing these questions from this draft.</p>
+              {assessmentDraft.obsoleteAnswers.map(answer => <div key={answer.questionId} className="mt-2 text-sm"><p className="font-semibold">Removed question {answer.questionId}</p><pre className="whitespace-pre-wrap break-words select-text" tabIndex={0} aria-label={`Retained answer for removed question ${answer.questionId}`}>{answer.responseText ?? ""}{answer.selectedIndex != null ? `\nSelected choice: ${answer.selectedIndex + 1}` : ""}</pre></div>)}
+              <Button className="mt-3 h-auto whitespace-normal text-left" variant="outline" disabled={assessmentFrozen || !!assessmentDraft.recovery || assessmentDraft.status === "conflict"} onClick={assessmentDraft.removeObsoleteQuestions}>Keep current answers and remove obsolete questions from this draft</Button>
+            </div>}
+            <Button className="mt-4" variant="outline" disabled={assessmentFrozen || assessmentDraft.obsoleteAnswers.length > 0 || assessmentDraft.status === "conflict" || assessmentDraft.status === "recovery"} onClick={() => void saveAndExit()}>{isSavingExit ? "Saving before exit..." : "Save & exit"}</Button>
+          </section>}
+
+          {!isPreview && !isFirstClassRecap && assessmentDraft.closedDraft && <section className="mt-4 rounded-lg border p-3 text-sm" role="note" aria-label="Preserved closed draft">
+            <p>{assessmentDraft.closure === "submitted" ? "This draft was submitted elsewhere." : "This draft was released by the JLT team. Lessons are available again."} No further saves will be sent for it. Your previous answers are retained below for copying.</p>
+            {assessmentDraft.closedDraft.answers.map(answer => <pre key={answer.questionId} className="mt-2 whitespace-pre-wrap break-words select-text" tabIndex={0} aria-label={`Preserved answer for question ${answer.questionId}`}>{`Question ${answer.questionId}\n`}{answer.responseText ?? ""}{answer.selectedIndex != null ? `\nSelected choice: ${answer.selectedIndex + 1}` : ""}</pre>)}
+          </section>}
 
           {selectedLesson.requiresAssessment && selectedLesson.progress?.completedAt && <AcademyCompletedAssessment
             mode={selectedLesson.assessmentMode}
@@ -406,12 +538,12 @@ export default function AcademyCourse({ enrollmentId, previewCourseId }: { enrol
             </div>}
           </section>}
 
-          {!isFirstClassRecap && selectedLesson.requiresAssessment && selectedLesson.assessmentMode !== "document_upload" && !selectedLesson.progress?.completedAt && <section className="mt-8 rounded-xl border bg-muted/20 p-4 md:p-5">
+          {!isFirstClassRecap && selectedLesson.requiresAssessment && selectedLesson.assessmentMode !== "document_upload" && !selectedLesson.progress?.completedAt && (!isWrittenAssessment || activeWrittenAssessment || !!pendingFeedback || !!awaitingMarking || isPreview) && <section className="mt-8 rounded-xl border bg-muted/20 p-4 md:p-5">
             <div className="flex items-center gap-2"><ClipboardCheck className="text-primary" size={20} /><div><h3 className="font-bold">Knowledge check</h3><p className="text-sm text-muted-foreground">{selectedLesson.questions.some((question) => question.questionType === "free_text") ? `Written assessments pass at ${selectedLesson.assessmentPassMark}% overall. Multiple-choice answers remain 100% mastery checks.` : "100% is required before you can move to the next lesson. Multiple-choice answers are checked immediately."}</p></div></div>
 
             {pendingFeedback ? <div className="mt-5 rounded-xl border-2 border-amber-300 bg-amber-50 p-4 text-amber-950"><p className="font-bold">Your feedback needs acknowledgement</p><p className="mt-1 text-sm leading-6">Read the feedback below. You must acknowledge it before you can move on in this course.</p><div className="mt-4 rounded-lg border border-amber-200 bg-background p-3"><p className="text-sm font-semibold">Assessment outcome: {pendingFeedback.score}% — {pendingFeedback.passed ? `passed the ${selectedLesson.assessmentPassMark}% overall standard` : `below the ${selectedLesson.assessmentPassMark}% overall standard`}</p><p className="mt-2 whitespace-pre-wrap text-sm leading-6">{pendingFeedback.graderFeedback}</p></div><div className="mt-4 space-y-3">{selectedLesson.questions.filter((question) => question.questionType === "free_text").map((question, index) => { const response = pendingFeedback.responses.find((item) => item.questionId === question.id); const needsResit = !pendingFeedback.passed && (response?.score ?? 0) < selectedLesson.assessmentPassMark; return <div key={question.id} className={`rounded-lg border p-3 ${needsResit ? "border-amber-300 bg-amber-50/45" : "border-emerald-200 bg-emerald-50/35"}`}><div><p className="font-semibold">Written question {index + 1}</p><AcademyStructuredQuestion text={question.prompt} className="mt-2 text-sm" /></div><p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">Your answer: {response?.responseText || "—"}</p><div className="mt-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold">Score: {response?.score ?? 0}%</p><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${needsResit ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-800"}`}>{needsResit ? "Needs attention — resubmit this answer" : "Passed — no resubmission"}</span></div><p className="mt-1 whitespace-pre-wrap text-sm leading-6">{response?.feedback || "No question-level feedback was recorded."}</p></div>; })}</div><Button className="mt-5" disabled={acknowledgeAssessmentFeedback.isPending} onClick={() => { if (!writesAllowed.current || accessDenial.current) return; acknowledgeAssessmentFeedback.mutate({ attemptId: pendingFeedback.id }); }}>{acknowledgeAssessmentFeedback.isPending ? "Recording acknowledgement..." : "I have read and acknowledge this feedback"}</Button></div> : awaitingMarking ? <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50 p-4 text-blue-950"><p className="font-bold">Written response submitted for marking</p><p className="mt-1 text-sm leading-6">A JLT team member will review your response and send feedback here. You cannot continue to the next lesson until you have read and acknowledged that feedback.</p></div> : failedCurrentKnowledgeCheck ? <div className="mt-5 rounded-xl border-2 border-amber-300 bg-amber-50 p-5 text-amber-950"><p className="font-bold">Knowledge check not passed yet</p><p className="mt-2 text-sm leading-6">You scored <strong>{failedCurrentKnowledgeCheck.score}%</strong> ({failedCurrentKnowledgeCheck.correct} of {failedCurrentKnowledgeCheck.total} correct). Every outstanding answer must be correct: <strong>100% is required</strong> before this lesson and the next section unlock.</p><p className="mt-2 text-sm leading-6">Please review the lesson material above, then retry when you are ready.</p><Button className="mt-5" onClick={() => { setFailedKnowledgeCheck(null); setAnswers({}); setWrittenAnswers({}); }}>Retry knowledge check</Button></div> : supportRequired ? <div className="mt-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-950"><p className="font-bold">JLT team support required</p><p className="mt-1 text-sm leading-6">You have used the three available attempts for an outstanding question. A JLT team member will review your progress and reopen the question after support.</p></div> : <>
               {passedQuestionCount > 0 && <div className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"><span className="font-semibold">{passedQuestionCount} {passedQuestionCount === 1 ? "question is" : "questions are"} already complete.</span> Only the outstanding {outstandingQuestions.length === 1 ? "question is" : "questions are"} shown below.</div>}
-              <div className="mt-5 space-y-5">{outstandingQuestions.map((question, index) => <fieldset key={question.id} className="rounded-xl border bg-background p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0 flex-1"><div className="flex items-start gap-2"><span className="mt-0.5 shrink-0 text-sm font-semibold text-muted-foreground">{index + 1}.</span><AcademyStructuredQuestion text={question.prompt} className="text-sm font-medium" /></div></div><span className="shrink-0 rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">Attempt {question.resit.attemptCount + 1} of 3</span></div>{question.questionType === "free_text" ? <div className="mt-2"><Textarea aria-label={`Answer for question ${index + 1}`} aria-describedby={`academy-answer-${question.id}-hint`} value={writtenAnswers[question.id] ?? ""} rows={6} placeholder={question.allowPaste === true ? "Type or paste your answer here. Pasting allowed." : "Type your answer here. Pasting is disabled for written questions."} onFocus={() => setIsWorkingOnKnowledgeCheck(true)} onPaste={(event) => { if (question.allowPaste !== true) { event.preventDefault(); toast.error("Pasting is disabled for written Academy answers."); } }} onDrop={(event) => { event.preventDefault(); toast.error("Dropping text is disabled for written Academy answers."); }} onChange={(event) => { setIsWorkingOnKnowledgeCheck(true); const next = event.target.value; if (countWords(next) > question.maxWords) { toast.error(`This answer is limited to ${question.maxWords} words.`); return; } setWrittenAnswers((current) => ({ ...current, [question.id]: next })); }} /><p id={`academy-answer-${question.id}-hint`} className="mt-1 text-right text-xs text-muted-foreground">{countWords(writtenAnswers[question.id] ?? "")} / {question.maxWords} words · {question.allowPaste === true ? "Pasting allowed" : "Paste disabled"}</p></div> : <div className="mt-2 space-y-2">{question.answerOptions.map((option, optionIndex) => <label key={`${question.id}-${optionIndex}`} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm transition ${answers[question.id] === optionIndex ? "border-primary bg-primary/5" : "bg-background hover:bg-muted/50"}`}><input type="radio" className="mt-0.5" name={`question-${question.id}`} checked={answers[question.id] === optionIndex} onChange={() => { setIsWorkingOnKnowledgeCheck(true); setAnswers((current) => ({ ...current, [question.id]: optionIndex })); }} /><span>{option}</span></label>)}</div>}</fieldset>)}</div>{outstandingQuestions.length ? <Button className="mt-6" disabled={!hasAnsweredAll || (!isPreview && submitAssessment.isPending)} onClick={() => { setIsWorkingOnKnowledgeCheck(true); if (isPreview) { toast.info("Preview only — no assessment answer or learning record was created."); return; } if (!writesAllowed.current || accessDenial.current) return; submitAssessment.mutate({ enrollmentId: numericEnrollmentId, lessonId: selectedLesson.id, answers: outstandingQuestions.map((question) => question.questionType === "free_text" ? ({ questionId: question.id, responseText: writtenAnswers[question.id] }) : ({ questionId: question.id, selectedIndex: answers[question.id] })) }); }}>{isPreview ? "Preview submission (not recorded)" : submitAssessment.isPending ? "Submitting..." : outstandingQuestions.some((question) => question.questionType === "free_text") ? "Submit outstanding answers for marking" : "Submit outstanding questions"}</Button> : <div className="mt-5 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">All questions in this knowledge check have been passed.</div>}</>}
+              <div className="mt-5 space-y-5">{outstandingQuestions.map((question, index) => <fieldset key={question.id} className="rounded-xl border bg-background p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0 flex-1"><div className="flex items-start gap-2"><span className="mt-0.5 shrink-0 text-sm font-semibold text-muted-foreground">{index + 1}.</span><AcademyStructuredQuestion text={question.prompt} className="text-sm font-medium" /></div></div><span className="shrink-0 rounded-full bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">Attempt {question.resit.attemptCount + 1} of 3</span></div>{question.questionType === "free_text" ? <div className="mt-2"><Textarea aria-label={`Answer for question ${index + 1}`} aria-describedby={`academy-answer-${question.id}-hint`} disabled={assessmentFrozen} value={currentWrittenAnswers[question.id] ?? ""} rows={6} placeholder={question.allowPaste === true ? "Type or paste your answer here. Pasting allowed." : "Type your answer here. Pasting is disabled for written questions."} onFocus={() => setIsWorkingOnKnowledgeCheck(true)} onPaste={(event) => { if (question.allowPaste !== true) { event.preventDefault(); toast.error("Pasting is disabled for written Academy answers."); } }} onDrop={(event) => { event.preventDefault(); toast.error("Dropping text is disabled for written Academy answers."); }} onChange={(event) => { setIsWorkingOnKnowledgeCheck(true); const next = event.target.value; if (countWords(next) > question.maxWords) { toast.error(`This answer is limited to ${question.maxWords} words.`); return; } if (activeWrittenAssessment) updateDraftAnswer(question.id, { responseText: next }); else setWrittenAnswers((current) => ({ ...current, [question.id]: next })); }} /><p id={`academy-answer-${question.id}-hint`} className="mt-1 text-right text-xs text-muted-foreground">{countWords(currentWrittenAnswers[question.id] ?? "")} / {question.maxWords} words · {question.allowPaste === true ? "Pasting allowed" : "Paste disabled"}</p></div> : <div className="mt-2 space-y-2">{question.answerOptions.map((option, optionIndex) => <label key={`${question.id}-${optionIndex}`} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm transition ${currentAnswers[question.id] === optionIndex ? "border-primary bg-primary/5" : "bg-background hover:bg-muted/50"}`}><input type="radio" disabled={assessmentFrozen} className="mt-0.5" name={`question-${question.id}`} checked={currentAnswers[question.id] === optionIndex} onChange={() => { setIsWorkingOnKnowledgeCheck(true); if (activeWrittenAssessment) updateDraftAnswer(question.id, { selectedIndex: optionIndex }); else setAnswers((current) => ({ ...current, [question.id]: optionIndex })); }} /><span>{option}</span></label>)}</div>}</fieldset>)}</div>{outstandingQuestions.length ? <Button className="mt-6" disabled={!hasAnsweredAll || assessmentFrozen || assessmentDraft.status === "conflict" || assessmentDraft.status === "recovery" || (!isPreview && submitAssessment.isPending)} onClick={() => { setIsWorkingOnKnowledgeCheck(true); if (isPreview) { toast.info("Preview only — no assessment answer or learning record was created."); return; } if (!writesAllowed.current || accessDenial.current) return; if (activeWrittenAssessment) { void submitWrittenDraft(); return; } submitAssessment.mutate({ enrollmentId: numericEnrollmentId, lessonId: selectedLesson.id, answers: outstandingQuestions.map((question) => question.questionType === "free_text" ? ({ questionId: question.id, responseText: writtenAnswers[question.id] }) : ({ questionId: question.id, selectedIndex: answers[question.id] })) }); }}>{isPreview ? "Preview submission (not recorded)" : (submitAssessment.isPending || isSubmittingDraft) ? "Submitting..." : outstandingQuestions.some((question) => question.questionType === "free_text") ? "Submit outstanding answers for marking" : "Submit outstanding questions"}</Button> : <div className="mt-5 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">All questions in this knowledge check have been passed.</div>}</>}
           </section>}
 
           {!isFirstClassRecap && !selectedLesson.progress?.completedAt && !selectedLesson.requiresAssessment && <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t pt-6"><p className="text-sm text-muted-foreground">{selectedLesson.requiresAcknowledgement && !selectedLesson.progress?.acknowledgedAt ? "Acknowledge this lesson above before marking it complete." : "When you are ready, save this lesson as complete."}</p><Button disabled={!canComplete || (!isPreview && completeLesson.isPending)} onClick={() => { if (isPreview) { toast.info("Preview only — no lesson completion or Academy progress was recorded."); return; } if (!writesAllowed.current || accessDenial.current) return; completeLesson.mutate({ enrollmentId: numericEnrollmentId, lessonId: selectedLesson.id }); }}><ShieldCheck className="mr-2" size={17} />{isPreview ? "Preview completion (not recorded)" : completeLesson.isPending ? "Saving..." : "Complete lesson"}</Button></div>}

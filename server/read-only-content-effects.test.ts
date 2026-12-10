@@ -78,6 +78,10 @@ vi.mock("./community-db", async importOriginal => {
   return { ...actual, recordPostView: vi.fn(actual.recordPostView) };
 });
 
+vi.mock("./academy-assessment-drafts", async importOriginal => {
+  const actual = await importOriginal<typeof import("./academy-assessment-drafts")>();
+  return { ...actual, getAcademyAssessmentDraftState: async () => ({ ready: true, row: null }) };
+});
 import { academyRouter } from "./academy-router";
 import { communityRouter } from "./community-router";
 import { agentSupportRouter } from "./agent-support-router";

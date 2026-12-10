@@ -18,6 +18,7 @@ const mock = vi.hoisted(() => ({
   info: vi.fn(),
   warning: vi.fn(),
   fetch: vi.fn(),
+  draft: null as any,
 }));
 vi.mock("@/_core/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -75,7 +76,23 @@ vi.mock("@/lib/trpc", async () => {
                 setPending(true);
                 try {
                   await Promise.resolve();
-                  const result = { id: input.id ?? 14, success: true };
+                  let result: any = { id: input.id ?? 14, success: true };
+                  if (path === "academy.agent.startAssessment") {
+                    mock.draft = { draftId: "00000000-0000-4000-8000-000000000014", lessonId: input.lessonId,
+                      revision: 0, answers: [], startedAt: new Date("2026-10-01T12:00:00Z"), savedAt: new Date("2026-10-01T12:00:00Z") };
+                    result = structuredClone(mock.draft);
+                  } else if (path === "academy.agent.saveAssessmentDraft") {
+                    expect(input.draftId).toBe(mock.draft.draftId);
+                    expect(input.expectedRevision).toBe(mock.draft.revision);
+                    mock.draft = { ...mock.draft, revision: mock.draft.revision + 1,
+                      answers: structuredClone(input.answers).sort((a: any, b: any) => a.questionId - b.questionId), savedAt: new Date() };
+                    result = structuredClone(mock.draft);
+                  } else if (path === "academy.agent.submitAssessment" && input.draftId) {
+                    expect(input.draftId).toBe(mock.draft.draftId);
+                    expect(input.expectedRevision).toBe(mock.draft.revision);
+                    expect(input.answers).toEqual(mock.draft.answers);
+                    result = { attemptId: 71, status: "awaiting_marking" };
+                  }
                   await options.onSuccess?.(result, input);
                   return result;
                 } finally {
@@ -171,6 +188,7 @@ function lesson(overrides: Record<string, unknown> = {}) {
     progress: null,
     attempts: [],
     questions: questions(),
+    hasWrittenAssessment: true,
     ...overrides,
   };
 }
@@ -187,6 +205,8 @@ function courseData(currentLesson = lesson()) {
       coverImageUrl: null,
     },
     enrollment: { id: 20 },
+    assessmentDraft: null,
+    assessmentDraftsReady: true,
     progress: {
       percentage: 0,
       completedRequiredLessons: 0,
@@ -228,6 +248,14 @@ async function renderLearner(currentLesson = lesson(), preview = false) {
       preview ? { previewCourseId: "7" } : { enrollmentId: "20" }
     )
   );
+  if (!preview && !currentLesson.progress?.completedAt) {
+    expect(container.querySelector("textarea")).toBeNull();
+    expect(container.textContent).toContain("Start when you are ready. There is no timer.");
+    await click(button("Start written assessment"));
+    expect(mock.calls.filter(call => call.path === "academy.agent.startAssessment")).toEqual([
+      { path: "academy.agent.startAssessment", input: { enrollmentId: 20, lessonId: 14 } },
+    ]);
+  }
 }
 function button(text: string, scope: ParentNode = container) {
   const matches = [
@@ -404,6 +432,8 @@ beforeEach(async () => {
   vi.spyOn(window, "confirm").mockReturnValue(true);
   mock.isAgentView = false;
   mock.calls = [];
+  mock.draft = null;
+  window.localStorage.clear();
   const data = courseData();
   mock.data = {
     "academy.admin.courses": [
@@ -537,6 +567,8 @@ describe("Academy learner question-specific paste permissions on the actual DOM"
         input: {
           enrollmentId: 20,
           lessonId: 14,
+          draftId: mock.draft.draftId,
+          expectedRevision: mock.draft.revision,
           answers: [
             { questionId: 31, responseText: "First typed answer" },
             {
@@ -628,6 +660,8 @@ describe("Academy learner question-specific paste permissions on the actual DOM"
         input: {
           enrollmentId: 20,
           lessonId: 14,
+          draftId: mock.draft.draftId,
+          expectedRevision: mock.draft.revision,
           answers: [
             { questionId: 32, responseText: "Revised reference answer" },
           ],

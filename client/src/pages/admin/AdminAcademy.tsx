@@ -1,3 +1,4 @@
+import { AcademyDraftSupport } from "@/components/AcademyDraftSupport";
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
@@ -3264,6 +3265,7 @@ export function LearnerManager({
                   <h2 className="mt-1 text-xl font-bold">
                     {review.agent.name || review.agent.email}
                   </h2>
+                  <AcademyDraftSupport key={review.enrollment.id} enrollmentId={review.enrollment.id} />
                   <p className="mt-1 text-sm text-muted-foreground">
                     {review.course.title} ·{" "}
                     {review.agent.trainingStage || "Training"}

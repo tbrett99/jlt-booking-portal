@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { readAcademyAssessmentDraftState, ACTIVE_ASSESSMENT_MESSAGE } from "./academy-assessment-policy";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { academyAccess, academyCourses, academyEnrollments, academyLessonProgress, academyLessons, academyModules, agentCrmProfiles, agentTeams } from "../drizzle/schema";
 import { FIRST_CLASS_UPGRADE_MESSAGE, firstClassModuleRelease, isFirstClassMembershipTier, isFirstClassRecap } from "../shared/academy-first-class";
@@ -48,6 +49,8 @@ export async function requireAcademyLearnerResourceAccess(agentId: number, enrol
   const [course] = await db.select().from(academyCourses).where(eq(academyCourses.id, enrollment.courseId)).limit(1);
   if (!course || course.status !== "published") throw new TRPCError({ code: "NOT_FOUND", message: "Course not available" });
   await requireFirstClassCourseMembership(course, agentId);
+  const draftState = await readAcademyAssessmentDraftState(enrollment.id);
+  if (draftState.row?.status === "active") throw new TRPCError({ code: "FORBIDDEN", message: ACTIVE_ASSESSMENT_MESSAGE });
   // Preserve pre-existing non-First-Class waived download behavior.
   if (enrollment.status === "waived" && !course.isFirstClassTraining) throw new TRPCError({ code: "NOT_FOUND", message: "Academy resource not available" });
   const modules = await db.select({ id: academyModules.id, sortOrder: academyModules.sortOrder, releaseWeek: academyModules.releaseWeek }).from(academyModules)

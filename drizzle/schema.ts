@@ -3540,3 +3540,23 @@ export const portalSessions = mysqlTable("portal_sessions", {
   lastActivityAt: timestamp("lastActivityAt", { fsp: 3 }).notNull(),
   revokedAt: timestamp("revokedAt", { fsp: 3 }),
 }, t => [index("portal_session_user_idx").on(t.userId), index("portal_session_expiry_idx").on(t.absoluteExpiresAt)]);
+
+
+// One bounded, resumable assessment draft slot per enrollment. Drafts are not attempts,
+// are never graded, and become immutable-in-place after submission/release.
+export const academyAssessmentDrafts = mysqlTable("academy_assessment_drafts", {
+  draftId: varchar("draftId", { length: 36 }).primaryKey(),
+  enrollmentId: int("enrollmentId").notNull(),
+  lessonId: int("lessonId").notNull(),
+  revision: int("revision").default(0).notNull(),
+  status: mysqlEnum("status", ["active", "submitted", "released"]).default("active").notNull(),
+  answers: json("answers").notNull(),
+  startedAt: timestamp("startedAt").notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  submittedAttemptId: int("submittedAttemptId"),
+}, (table) => [
+  uniqueIndex("academy_assessment_drafts_enrollment_unique").on(table.enrollmentId),
+  index("academy_assessment_drafts_status_updated_idx").on(table.status, table.updatedAt),
+]);
+export type AcademyAssessmentDraftRow = typeof academyAssessmentDrafts.$inferSelect;
+export type InsertAcademyAssessmentDraft = typeof academyAssessmentDrafts.$inferInsert;

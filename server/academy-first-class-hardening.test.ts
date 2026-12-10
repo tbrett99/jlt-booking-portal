@@ -21,6 +21,10 @@ vi.mock("./staff-access", () => ({
   requireInstructorCourse: async (user: any) => { if (!["admin", "super_admin"].includes(user.role)) throw new TRPCError({ code: "FORBIDDEN" }); },
   getInstructorCourseIds: async () => null, assertNotSelfReview: vi.fn(), recordStaffOperation: state.operation,
 }));
+vi.mock("./academy-assessment-drafts", async importOriginal => {
+  const actual = await importOriginal<typeof import("./academy-assessment-drafts")>();
+  return { ...actual, getAcademyAssessmentDraftState: async () => ({ ready: true, row: null }) };
+});
 import { academyRouter } from "./academy-router";
 import { academyPrivateAttachmentUrl } from "./academy-staff-access";
 
