@@ -1,5 +1,6 @@
 import { buildRemittanceBookingList, readRemittanceOrbitReferences } from "./remittance-email-reference";
-import { escapeBookingEmailText } from "../shared/booking-email-reference";
+import { canReceiveRemittanceEmail } from "./remittance-email-recipient";
+import { renderRemittanceAgentEmail } from "./remittance-agent-email";
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure, router } from "./_core/trpc";
 import { z } from "zod";
@@ -819,13 +820,13 @@ export const remittanceRouter = router({
           });
         } catch (_) {}
 
-        if (agentEmail) {
+        if (agentEmail && await canReceiveRemittanceEmail(db, agentId)) {
           try {
             await sendDirectEmail({
               toEmail: agentEmail,
               toName: agentName,
               subject: `JLT Group — Commission Remittance ${batch?.name ?? ""}`,
-              html: `<p>Hi ${escapeBookingEmailText(agentName)},</p><p>${escapeBookingEmailText(notifContent).replace(/\n/g, "<br>")}</p><p>If you have any questions, please contact <a href="mailto:memberships@thejltgroup.co.uk">memberships@thejltgroup.co.uk</a></p><p>The JLT Group Team</p>`,
+              html: renderRemittanceAgentEmail(agentName, notifContent),
             });
           } catch (_) {}
         }
@@ -967,13 +968,13 @@ export const remittanceRouter = router({
         try {
           await createInAppNotification({ userId: agentId, message: notifContent });
         } catch (_) {}
-        if (agentEmail) {
+        if (agentEmail && await canReceiveRemittanceEmail(db, agentId)) {
           try {
             await sendDirectEmail({
               toEmail: agentEmail,
               toName: agentName,
               subject: `JLT Group — Commission Payment ${batch?.name ?? ''}`,
-              html: `<p>Hi ${escapeBookingEmailText(agentName)},</p><p>${escapeBookingEmailText(notifContent).replace(/\n/g, '<br>')}</p><p>The JLT Group Team</p>`,
+              html: renderRemittanceAgentEmail(agentName, notifContent),
             });
           } catch (_) {}
         }
