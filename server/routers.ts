@@ -1,6 +1,8 @@
 import { sharedReimbursementAttachmentUrl } from "./booking-document-download-routes";
 import { normaliseBookingReference, staffBookingReferenceError } from "./booking-reference-guard";
 import { bookingOrbitReference, orbitReferenceEmailParagraph, normaliseBookingReferenceTemplate } from "../shared/booking-email-reference";
+import { getOwnAgentIdentity, getOwnAgentOwnerIds } from "./own-agent-identity";
+import { ownBookingsNewestFirst, readOwnAgentRows } from "./own-agent-data";
 import { writableAgentUser } from "./agent-merge-user-write";
 import { businessStaffRouter } from "./business-staff-management-router";
 import { businessStaffBookingsRouter } from "./business-staff-bookings";
@@ -955,7 +957,9 @@ export const appRouter = router({
   bookings: router({
     myBookings: protectedProcedure.query(async ({ ctx }) => {
       const scope = await getBookingActorScope(ctx);
-      const rows = await getBookingsByAgent(scope.ownerUserId, undefined, scope.managed);
+      const rows = scope.managed
+        ? await getBookingsByAgent(scope.ownerUserId, undefined, scope.managed)
+        : ownBookingsNewestFirst(await readOwnAgentRows(ctx.user, ownerId => getBookingsByAgent(ownerId)));
       return scope.managed ? rows.map(withoutStaffClaimFields) : rows;
     }),
     reassignmentAgents: adminProcedure
@@ -2087,15 +2091,16 @@ export const appRouter = router({
     countMissingGrossData: protectedProcedure.query(async ({ ctx }) => {
       const { getDb } = await import('./db');
       const { bookings: bookingsTable } = await import('../drizzle/schema');
-      const { eq, isNull, and, ne } = await import('drizzle-orm');
+      const { inArray, isNull, and, ne } = await import('drizzle-orm');
       const db = await getDb();
       if (!db) return { count: 0 };
+      const ownerIds = await getOwnAgentOwnerIds(ctx.user);
       const rows = await db
         .select({ id: bookingsTable.id })
         .from(bookingsTable)
         .where(
           and(
-            eq(bookingsTable.agentId, ctx.user.id),
+            inArray(bookingsTable.agentId, ownerIds),
             isNull(bookingsTable.grossCost),
             ne(bookingsTable.currentStage, 'Cancelled'),
           )
@@ -3584,6 +3589,10 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       .mutation(async ({ input, ctx }) => {
         const booking = await getBookingById(input.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
+        const ownIdentity = await getOwnAgentIdentity(ctx.user);
+        if (ownIdentity.linkedOwner && !ownIdentity.ownerIds.includes(booking.agentId)) {
+          throw new TRPCError({ code: "FORBIDDEN" });
+        }
         if (ctx.user.role === "agent" && booking.agentId !== ctx.user.id) {
           throw new TRPCError({ code: "FORBIDDEN" });
         }
@@ -3616,11 +3625,14 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         // ── Notice-period routing ───────────────────────────────────────────────
         // Claims from agents in notice are held separately — they cannot receive
         // commission until after their clients have departed.
-        const agentInNotice = (ctx.user as any).portalStatus === "in_notice";
+        const claimOwner = ownIdentity.linkedOwner && booking.agentId === ownIdentity.linkedOwner.id
+          ? ownIdentity.linkedOwner : ctx.user;
+        const agentInNotice = claimOwner.portalStatus === "in_notice";
         const claimStatus = agentInNotice ? "notice_hold" : "processing";
 
         const claimNow = new Date();
-        const claim = await createCommissionClaim(input.bookingId, ctx.user.id, input.bookingType, input.grossAmount, claimStatus as any, {
+        const claimAgentId = ownIdentity.linkedOwner ? booking.agentId : ctx.user.id;
+        const claim = await createCommissionClaim(input.bookingId, claimAgentId, input.bookingType, input.grossAmount, claimStatus as any, {
           bookingCompleteConfirmed: true,
           bookingCompleteConfirmedAt: claimNow,
           hasKeyTransferSupplier: input.hasKeyTransferSupplier,
@@ -3717,8 +3729,9 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
 
     // Agent: get own commission claims with booking info
     myCommissions: protectedProcedure.query(async ({ ctx }) => {
-      const agentBookings = await getBookingsByAgent(ctx.user.id);
-      const claims = await getCommissionClaimsByAgent(ctx.user.id);
+      const ownerIds = await getOwnAgentOwnerIds(ctx.user);
+      const agentBookings = ownBookingsNewestFirst((await Promise.all(ownerIds.map(id => getBookingsByAgent(id)))).flat());
+      const claims = (await Promise.all(ownerIds.map(id => getCommissionClaimsByAgent(id)))).flat();
       const claimMap = new Map(claims.map((c) => [c.bookingId, c]));
       return agentBookings.map((b) => ({
         ...b,
@@ -3727,8 +3740,9 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     }),
     // Agent: earnings summary for dashboard
     myEarningsSummary: protectedProcedure.query(async ({ ctx }) => {
-      const claims = await getCommissionClaimsByAgent(ctx.user.id);
-      const agentBookings = await getBookingsByAgent(ctx.user.id);
+      const ownerIds = await getOwnAgentOwnerIds(ctx.user);
+      const claims = (await Promise.all(ownerIds.map(id => getCommissionClaimsByAgent(id)))).flat();
+      const agentBookings = (await Promise.all(ownerIds.map(id => getBookingsByAgent(id)))).flat();
       const bookingMap = new Map(agentBookings.map((b) => [b.id, b]));
       let paidTotal = 0;
       let awaitingPaymentTotal = 0;
@@ -4253,6 +4267,8 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         const allClaims = await getAllCommissionClaims();
         const claim = allClaims.find((c) => c.id === input.claimId);
         if (!claim) throw new TRPCError({ code: 'NOT_FOUND' });
+        const ownIdentity = await getOwnAgentIdentity(ctx.user);
+        if (ownIdentity.linkedOwner && !ownIdentity.ownerIds.includes(claim.agentId)) throw new TRPCError({ code: 'FORBIDDEN' });
         if (ctx.user.role === 'agent' && claim.agentId !== ctx.user.id) throw new TRPCError({ code: 'FORBIDDEN' });
         if (claim.status !== 'top_up_required') throw new TRPCError({ code: 'BAD_REQUEST', message: 'No top-up is pending for this claim' });
         const booking = await getBookingById(claim.bookingId);
@@ -4289,11 +4305,12 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       const db = await getDb();
       if (!db) return [];
       const { commissionClaims: claimsTable } = await import('../drizzle/schema');
-      const { eq, and } = await import('drizzle-orm');
+      const { eq, and, inArray } = await import('drizzle-orm');
+      const ownerIds = await getOwnAgentOwnerIds(ctx.user);
       const claims = await db
         .select()
         .from(claimsTable)
-        .where(and(eq(claimsTable.agentId, ctx.user.id), eq(claimsTable.status, 'top_up_required')));
+        .where(and(inArray(claimsTable.agentId, ownerIds), eq(claimsTable.status, 'top_up_required')));
       // Enrich with booking info
       const enriched = [];
       for (const claim of claims) {
@@ -4305,13 +4322,14 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
 
     // Agent: commission timeline — bookings with finalSupplierPaymentDate set that haven't been paid yet
     myTimeline: protectedProcedure.query(async ({ ctx }) => {
+      const ownerIds = await getOwnAgentOwnerIds(ctx.user);
       const allBookings = await getAllBookings();
       const allUsers = await getAllUsers();
       const allClaims = await getAllCommissionClaims();
       // Filter to this agent's bookings that have a finalSupplierPaymentDate and are not terminal
       const terminalStages = ['Commission Claimed', 'Commission Due for Payment', 'Commission Paid', 'Cancelled', 'Paid'];
       const agentBookings = allBookings.filter((b) =>
-        b.agentId === ctx.user.id &&
+        ownerIds.includes(b.agentId) &&
         (b as any).finalSupplierPaymentDate &&
         !terminalStages.includes(b.currentStage)
       );
@@ -4335,7 +4353,8 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     markAgentPaid: protectedProcedure
       .input(z.object({ claimIds: z.array(z.number()).min(1) }))
       .mutation(async ({ input, ctx }) => {
-        if (ctx.user.role !== "agent") {
+        const ownIdentity = await getOwnAgentIdentity(ctx.user);
+        if (ctx.user.role !== "agent" && !ownIdentity.linkedOwner) {
           throw new TRPCError({ code: "FORBIDDEN", message: "Only the receiving agent can confirm commission payment receipt." });
         }
         const { markCommissionAgentPaid } = await import("./db");
@@ -4344,14 +4363,14 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           const claim = allClaims.find((c) => c.id === claimId);
           if (!claim) continue;
           // Agents can only mark their own claims
-          if (claim.agentId !== ctx.user.id) {
+          if (!ownIdentity.ownerIds.includes(claim.agentId)) {
             throw new TRPCError({ code: "FORBIDDEN" });
           }
           if (claim.status !== "awaiting_payment") {
             throw new TRPCError({ code: "BAD_REQUEST", message: "Claim is not in awaiting payment status" });
           }
         }
-        await markCommissionAgentPaid(input.claimIds, ctx.user.id);
+        await markCommissionAgentPaid(input.claimIds, ctx.user.id, ownIdentity.ownerIds);
         return { success: true };
       }),
   }),
@@ -4459,7 +4478,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         }).optional()
       )
       .query(async ({ ctx, input }) => {
-        const myBookings = await getBookingsByAgent(ctx.user.id);
+        const myBookings = ownBookingsNewestFirst(await readOwnAgentRows(ctx.user, ownerId => getBookingsByAgent(ownerId)));
         const filtered = myBookings
           .filter((b) => !b.isPersonalBooking)
           .filter((b) => {
@@ -5437,7 +5456,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     // Agent: comprehensive outstanding items summary for the dashboard
     agentOutstandingSummary: protectedProcedure.query(async ({ ctx }) => {
       const scope = await formalRequestScope(ctx);
-      const agentId = scope.ownerUserId;
+      const ownerIds = scope.managed ? [scope.ownerUserId] : await getOwnAgentOwnerIds(ctx.user);
       const { getDb } = await import("./db");
       const db = await getDb();
       if (!db) return { reimbursements: [], amendments: [], refunds: [], flightRequests: [], cancellations: [] };
@@ -5454,7 +5473,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           ptsRef: bookings.ptsRef,
         })
         .from(bookings)
-        .where(and(eq(bookings.agentId, agentId), scope.managed ? eq(bookings.isPersonalBooking, false) : undefined));
+        .where(and(inArray(bookings.agentId, ownerIds), scope.managed ? eq(bookings.isPersonalBooking, false) : undefined));
       const agentBookingIds = agentBookingRows.map((b) => b.id);
       const bookingNameMap = new Map(agentBookingRows.map((b) => [b.id, b.clientName]));
       const bookingReferenceMap = new Map(agentBookingRows.map((b) => [b.id, b.ptsRef ?? b.topdogRef ?? null]));
@@ -5465,7 +5484,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
             .from(reimbursementItems)
             .where(and(
               inArray(reimbursementItems.bookingId, agentBookingIds),
-              eq(reimbursementItems.agentId, agentId),
+              inArray(reimbursementItems.agentId, ownerIds),
               ne(reimbursementItems.status, "paid")
             ))
         : [];
@@ -5477,7 +5496,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
             .from(amendments)
             .where(and(
               inArray(amendments.bookingId, agentBookingIds),
-              eq(amendments.agentId, agentId),
+              inArray(amendments.agentId, ownerIds),
               ne(amendments.pipelineStage, "Actioned"),
               ne(amendments.status, "actioned"),
               ne(amendments.status, "rejected"),
@@ -5491,7 +5510,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
             .from(refunds)
             .where(and(
               inArray(refunds.bookingId, agentBookingIds),
-              eq(refunds.agentId, agentId),
+              inArray(refunds.agentId, ownerIds),
               ne(refunds.pipelineStage, "Refund Processed")
             ))
         : [];
@@ -5511,8 +5530,8 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         .from(flightRequests)
         .innerJoin(bookings, eq(flightRequests.bookingId, bookings.id))
         .where(and(
-          eq(flightRequests.agentId, agentId),
-          eq(bookings.agentId, agentId),
+          inArray(flightRequests.agentId, ownerIds),
+          inArray(bookings.agentId, ownerIds),
           scope.managed ? eq(bookings.isPersonalBooking, false) : undefined,
           ne(flightRequests.status, "ticketed"),
           ne(flightRequests.status, "cancelled")
@@ -5529,7 +5548,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         })
         .from(cancellations)
         .innerJoin(bookings, eq(cancellations.bookingId, bookings.id))
-        .where(and(eq(cancellations.agentId, agentId), eq(bookings.agentId, agentId), scope.managed ? eq(bookings.isPersonalBooking, false) : undefined, eq(cancellations.status, "pending")))
+        .where(and(inArray(cancellations.agentId, ownerIds), inArray(bookings.agentId, ownerIds), scope.managed ? eq(bookings.isPersonalBooking, false) : undefined, eq(cancellations.status, "pending")))
         .orderBy(desc(cancellations.confirmedAt));
 
       return {
@@ -5586,7 +5605,9 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     myBookingsWithMissingDocs: protectedProcedure.query(async ({ ctx }) => {
       const { getReimbItemsWithMissingDocsByAgent } = await import("./db");
       const scope = await formalRequestScope(ctx);
-      return getReimbItemsWithMissingDocsByAgent(scope.ownerUserId, scope.managed);
+      return scope.managed
+        ? getReimbItemsWithMissingDocsByAgent(scope.ownerUserId, scope.managed)
+        : readOwnAgentRows(ctx.user, ownerId => getReimbItemsWithMissingDocsByAgent(ownerId, false));
     }),
 
     // Admin: count of outstanding reimbursements (pending, not yet scheduled)

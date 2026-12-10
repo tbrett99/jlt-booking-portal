@@ -21,6 +21,7 @@ export const systemRouter = router({
       academyWrittenAssessmentAutosave: 1,
       agentEngagementOneToOneRequired: 1,
       remittanceEmailRecipientControls: 1,
+      ownAgentFinancialIdentity: 1,
       termsReviewCaa10aDraft: 1,
       agentSupportConversationalPilot: 1,
       agentSupportTopicRetrieval: 1,

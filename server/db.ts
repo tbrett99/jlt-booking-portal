@@ -1578,7 +1578,8 @@ export async function markCommissionPaid(claimIds: number[], paidById: number) {
   }
 }
 
-export async function markCommissionAgentPaid(claimIds: number[], movedById: number) {
+// Receiving owners are server-verified separately from the authenticated audit actor.
+export async function markCommissionAgentPaid(claimIds: number[], movedById: number, receivingAgentIds: readonly number[] = [movedById]) {
   const db = await getDb();
   if (!db) throw new Error("DB unavailable");
   const ids = Array.from(new Set(claimIds)).sort((a, b) => a - b);
@@ -1605,7 +1606,7 @@ export async function markCommissionAgentPaid(claimIds: number[], movedById: num
         .where(eq(commissionClaims.id, id)).limit(1).for("update");
       if (!claim) throw new TRPCError({ code: "NOT_FOUND", message: "Commission claim not found." });
       if (claim.bookingId !== claimRows.find(row => row.id === id)?.bookingId
-        || claim.agentId !== movedById
+        || !receivingAgentIds.includes(claim.agentId)
         || claim.status !== "awaiting_payment"
         || claim.agentPaymentReceivedAt != null
         || claim.agentPaymentReceivedById != null) {

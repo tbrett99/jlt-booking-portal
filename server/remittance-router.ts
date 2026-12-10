@@ -1,6 +1,7 @@
 import { buildRemittanceBookingList, readRemittanceOrbitReferences } from "./remittance-email-reference";
 import { canReceiveRemittanceEmail } from "./remittance-email-recipient";
 import { renderRemittanceAgentEmail } from "./remittance-agent-email";
+import { getOwnAgentOwnerIds } from "./own-agent-identity";
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure, router } from "./_core/trpc";
 import { z } from "zod";
@@ -855,13 +856,14 @@ export const remittanceRouter = router({
   getMyRemittances: protectedProcedure.query(async ({ ctx }) => {
     const db = await getDb();
     if (!db) return [];
+    const ownerIds = await getOwnAgentOwnerIds(ctx.user);
 
     const lines = await db
       .select()
       .from(remittanceLines)
       .where(
         and(
-          eq(remittanceLines.agentId, ctx.user.id),
+          inArray(remittanceLines.agentId, ownerIds),
           eq(remittanceLines.pushedToAgent, true)
         )
       );
