@@ -1409,6 +1409,8 @@ export class StaffCallsProvider {
         expectedBookingUid?: string;
         /** Server-derived category only; never attendee identity or private notes. */
         bookingTitle?: string;
+        /** Internal service-owned, explicitly confirmed administrator override. */
+        allowConflicts?: boolean;
       },
     guard?: StaffCallWriteGuard
   ): Promise<StaffProviderResult<StaffCallBooking>> {
@@ -1417,6 +1419,10 @@ export class StaffCallsProvider {
       !target(input) ||
       !identity(input) ||
       !start ||
+      (input.allowConflicts !== undefined &&
+        typeof input.allowConflicts !== "boolean") ||
+      (input.allowConflicts === true &&
+        (input.kind !== "oneToOne" || !input.appointmentType)) ||
       (input.expectedBookingUid !== undefined &&
         (input.kind !== "group" || !uid(input.expectedBookingUid)))
     )
@@ -1494,6 +1500,7 @@ export class StaffCallsProvider {
         eventTypeId: ready.value.event.eventTypeId,
         start,
         attendee: { ...person, timeZone: "UTC", language: "en" },
+        ...(input.allowConflicts === true ? { allowConflicts: true } : {}),
         ...(supportBooking
           ? { bookingFieldsResponses: { title: bookingTitle } }
           : {}),

@@ -10,6 +10,7 @@ import {
   staffCallAgentsInput,
   staffCallGetInput,
   staffCallAvailabilityInput,
+  staffCallAdHocCheckInput,
   staffCallBookInput,
   staffCallRescheduleInput,
   staffCallCancelInput,
@@ -22,8 +23,14 @@ import {
 } from "../shared/staff-calls";
 import { staffCallsService } from "./staff-calls-service";
 import { getStaffCallReport } from "./staff-calls-reporting";
-import { staffCallOutcomeDetailInput, staffCallOutcomesInput } from "../shared/staff-call-outcomes";
-import { getStaffCallOutcomeDetail, getStaffCallOutcomes } from "./staff-call-outcomes";
+import {
+  staffCallOutcomeDetailInput,
+  staffCallOutcomesInput,
+} from "../shared/staff-call-outcomes";
+import {
+  getStaffCallOutcomeDetail,
+  getStaffCallOutcomes,
+} from "./staff-call-outcomes";
 import {
   getStaffCallParticipantBriefing,
   staffCallParticipantBriefingInput,
@@ -113,6 +120,11 @@ export const staffCallsRouter = router({
     .input(staffCallAvailabilityInput)
     .query(({ ctx, input }) =>
       staffCallsService.availability(ctx.user.id, input)
+    ),
+  checkAdHoc: procedure
+    .input(staffCallAdHocCheckInput)
+    .query(({ ctx, input }) =>
+      staffCallsService.checkAdHoc(ctx.user.id, input)
     ),
   book: procedure
     .input(staffCallBookInput)

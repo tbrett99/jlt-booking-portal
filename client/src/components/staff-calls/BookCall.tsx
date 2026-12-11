@@ -1,9 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/_core/hooks/useAuth";
+import { usePortalSessionLock } from "@/contexts/PortalSessionContext";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import AgentPicker from "./AgentPicker";
 import SlotPicker, { type Slot } from "./SlotPicker";
+import AdHocCallTime, {
+  freshAdHocCheck,
+  utcOffset,
+  type AdHocVerification,
+} from "./AdHocCallTime";
 import {
   control,
   Field,
@@ -38,7 +44,8 @@ export default function BookCall({
   onBooked: (id: number) => void;
   close: () => void;
 }) {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+  const sessionLock = usePortalSessionLock();
   const [hostId, setHostId] = useState(
     initialHostId && hosts.some(host => host.id === initialHostId)
       ? initialHostId
@@ -60,6 +67,10 @@ export default function BookCall({
   const [day, setDay] = useState(() => localDay());
   const [slot, setSlot] = useState<Slot | null>(null);
   const [verified, setVerified] = useState(false);
+  const [adHocMode, setAdHocMode] = useState(false);
+  const [adHocVerification, setAdHocVerification] = useState<
+    (AdHocVerification & { ownerKey: string }) | null
+  >(null);
   const [reviewedKey, setReviewedKey] = useState<string | null>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const agentIds = useMemo(() => selected.map(agent => agent.id), [selected]);
@@ -69,7 +80,49 @@ export default function BookCall({
     input => book.mutateAsync(input),
     result => onBooked(result.callId)
   );
-  const locked = operation.pending || !!operation.frozen;
+  const locked = operation.pending || !!operation.frozen || sessionLock.locked;
+  const mayUseAdHoc =
+    context.canManage &&
+    context.canViewTeam &&
+    !!user &&
+    user.id === context.actorId &&
+    ["admin", "super_admin"].includes(user.role) &&
+    user.isActive &&
+    !user.mustChangePassword &&
+    !user.readOnly &&
+    !loading &&
+    !locked &&
+    format === "one_to_one";
+  const adHocOwnerKey = JSON.stringify({
+    actorId: user?.id,
+    role: user?.role,
+    readOnly: user?.readOnly,
+    mayUseAdHoc,
+    locked,
+    route: window.location.pathname + window.location.search,
+    hostId,
+    agentIds,
+    appointmentType,
+    format,
+    reason,
+    explanation,
+    adHocMode,
+  });
+  const verifiedAdHoc =
+    mayUseAdHoc &&
+    adHocVerification?.ownerKey === adHocOwnerKey &&
+    freshAdHocCheck(adHocVerification.checkedAt);
+  const selectAdHoc = useCallback(
+    (value: Slot | null, verification?: AdHocVerification) => {
+      setReviewedKey(null);
+      setSlot(value);
+      setVerified(!!value && !!verification);
+      setAdHocVerification(
+        verification ? { ...verification, ownerKey: adHocOwnerKey } : null
+      );
+    },
+    [adHocOwnerKey]
+  );
   const mayVerifyHost = context.canViewTeam || context.provider.connected;
   const valid =
     context.canManage &&
@@ -81,7 +134,8 @@ export default function BookCall({
     (format === "one_to_one" ? selected.length === 1 : selected.length >= 2) &&
     !!slot &&
     (format === "group" || fixedDuration(slot, appointmentType)) &&
-    verified;
+    verified &&
+    (!adHocMode || (verifiedAdHoc && +new Date(slot.startAt) > Date.now()));
   // A review authorises only these exact choices, never a later edit or stale slot.
   const selectionKey = JSON.stringify({
     actorId: user?.id ?? context.actorId,
@@ -94,6 +148,8 @@ export default function BookCall({
     endAt: slot?.endAt,
     reason,
     explanation,
+    adHocMode,
+    adHoc: adHocMode ? adHocVerification : undefined,
   });
   const reviewing = valid && reviewedKey === selectionKey;
   const hostName =
@@ -106,6 +162,15 @@ export default function BookCall({
     .join(", ");
   const reasonName = context.reasons.find(item => item.key === reason)?.label;
 
+  useEffect(() => {
+    if (adHocMode && !mayUseAdHoc) {
+      setAdHocMode(false);
+      setAdHocVerification(null);
+      setReviewedKey(null);
+      setSlot(null);
+      setVerified(false);
+    }
+  }, [adHocMode, mayUseAdHoc]);
   useEffect(() => {
     if (!verified) setReviewedKey(null);
   }, [verified]);
@@ -150,6 +215,14 @@ export default function BookCall({
         onSubmit={event => {
           event.preventDefault();
           if (!reviewing || !valid || locked || !slot || !reason) return;
+          if (
+            adHocMode &&
+            (!mayUseAdHoc ||
+              adHocVerification?.ownerKey !== adHocOwnerKey ||
+              !freshAdHocCheck(adHocVerification.checkedAt) ||
+              +new Date(slot.startAt) <= Date.now())
+          )
+            return;
           void operation.run({
             hostUserId: hostId,
             reasonKey: reason,
@@ -161,6 +234,9 @@ export default function BookCall({
             startAt: new Date(slot.startAt),
             endAt: new Date(slot.endAt),
             agentIds,
+            ...(adHocMode && adHocVerification
+              ? { adHoc: { overrideBusy: adHocVerification.overrideBusy } }
+              : {}),
           });
         }}
       >
@@ -258,35 +334,65 @@ export default function BookCall({
               title="Find an available time"
               description="Choose a date to see the selected host’s verified availability."
             >
-              <SlotPicker
-                hostUserId={hostId}
-                format={format}
-                appointmentType={
-                  format === "one_to_one" ? appointmentType : undefined
-                }
-                agentIds={agentIds}
-                day={day}
-                onDay={value => {
-                  setReviewedKey(null);
-                  setDay(value);
-                  setSlot(null);
-                  setVerified(false);
-                }}
-                selected={slot}
-                onSelect={value => {
-                  setReviewedKey(null);
-                  setSlot(value);
-                }}
-                onVerified={setVerified}
-                enabled={
-                  mayVerifyHost &&
-                  !!hostId &&
-                  (format === "one_to_one"
-                    ? selected.length === 1
-                    : selected.length >= 2)
-                }
-                disabled={locked}
-              />
+              {mayUseAdHoc && (
+                <label className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    checked={adHocMode}
+                    onChange={event => {
+                      setAdHocMode(event.target.checked);
+                      setAdHocVerification(null);
+                      setReviewedKey(null);
+                      setSlot(null);
+                      setVerified(false);
+                    }}
+                  />
+                  <span>Book an ad-hoc call</span>
+                </label>
+              )}
+              {adHocMode ? (
+                <AdHocCallTime
+                  actorId={user?.id ?? context.actorId}
+                  ownerKey={adHocOwnerKey}
+                  hostUserId={hostId}
+                  appointmentType={appointmentType}
+                  agentIds={agentIds}
+                  initialDay={day}
+                  enabled={mayUseAdHoc && !!hostId && selected.length === 1}
+                  disabled={locked}
+                  onSelect={selectAdHoc}
+                />
+              ) : (
+                <SlotPicker
+                  hostUserId={hostId}
+                  format={format}
+                  appointmentType={
+                    format === "one_to_one" ? appointmentType : undefined
+                  }
+                  agentIds={agentIds}
+                  day={day}
+                  onDay={value => {
+                    setReviewedKey(null);
+                    setDay(value);
+                    setSlot(null);
+                    setVerified(false);
+                  }}
+                  selected={slot}
+                  onSelect={value => {
+                    setReviewedKey(null);
+                    setSlot(value);
+                  }}
+                  onVerified={setVerified}
+                  enabled={
+                    mayVerifyHost &&
+                    !!hostId &&
+                    (format === "one_to_one"
+                      ? selected.length === 1
+                      : selected.length >= 2)
+                  }
+                  disabled={locked}
+                />
+              )}
               {!context.provider.connected && !context.canViewTeam && (
                 <p
                   role="status"
@@ -373,6 +479,13 @@ export default function BookCall({
                       Check the host, invited agents and time above. No
                       invitations have been sent yet.
                     </p>
+                    {adHocMode && slot && (
+                      <p className="mt-2 text-sm text-emerald-900">
+                        Ad-hoc time · {utcOffset(new Date(slot.startAt))}.
+                        {adHocVerification?.overrideBusy &&
+                          " You confirmed a possible overlap. The existing appointment will not be moved or cancelled."}
+                      </p>
+                    )}
                   </div>
                   <dl className="text-sm">
                     <dt className="text-emerald-900">Call reason</dt>
@@ -390,7 +503,9 @@ export default function BookCall({
                     className="w-full"
                     disabled={!valid || locked}
                   >
-                    Confirm booking
+                    {adHocMode && adHocVerification?.overrideBusy
+                      ? "Book anyway"
+                      : "Confirm booking"}
                   </Button>
                   <Button
                     type="button"

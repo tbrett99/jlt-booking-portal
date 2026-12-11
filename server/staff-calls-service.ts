@@ -11,6 +11,7 @@ import {
   isNull,
   like,
   lt,
+  or,
   sql,
 } from "drizzle-orm";
 import { z } from "zod";
@@ -20,6 +21,7 @@ import {
   agentRecordMerges,
   businessStaffMemberships,
   staffRoleAssignments,
+  staffHolidayRequests,
   staffCalls,
   staffCallParticipants,
   staffCallHistory,
@@ -33,6 +35,8 @@ import {
   type StaffCallOperation,
 } from "../drizzle/schema";
 import { getDb } from "./db";
+import { isReadOnlyPortalAccount } from "./read-only-identity";
+import { holidayDate } from "../shared/staff-holidays";
 import {
   STAFF_CALL_REASONS,
   staffCallAppointmentType,
@@ -42,6 +46,8 @@ import {
   type StaffCallSummary,
   type StaffCallParticipantDto,
   type StaffCallOperationResult,
+  type StaffCallAdHocCheckResult,
+  staffCallAdHocCheckInput,
   staffCallBookInput,
   staffCallRescheduleInput,
   staffCallCancelInput,
@@ -163,6 +169,199 @@ export async function requireStaffCallActor(
     fail("FORBIDDEN", "Agent Engagement staff access required");
   return { id: row.id, name: row.name, role: row.role, isAdmin, engagement };
 }
+/** Ad-hoc scope only: do not broaden or rewrite legacy staff/self-service authority. */
+async function requireAdHocHuman(
+  db: StaffCallDb,
+  userId: number,
+  options: { admin?: boolean; manage?: boolean } = {}
+) {
+  const actor = await requireStaffCallActor(db, userId, options);
+  const [fresh] = await db
+    .select({
+      email: users.email,
+      role: users.role,
+      isActive: users.isActive,
+      portalStatus: users.portalStatus,
+      mustChangePassword: users.mustChangePassword,
+    })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (
+    !fresh ||
+    !fresh.isActive ||
+    fresh.mustChangePassword ||
+    fresh.portalStatus !== "active" ||
+    fresh.role !== actor.role ||
+    isReadOnlyPortalAccount(fresh)
+  )
+    fail("FORBIDDEN", "An active human authorised account is required");
+  return actor;
+}
+const londonDay = (value: Date) => {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/London",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(value);
+  const part = (type: string) => parts.find(p => p.type === type)!.value;
+  return `${part("year")}-${part("month")}-${part("day")}`;
+};
+/** Full-day Portal leave uses inclusive London dates; missing/corrupt reads fail closed only here. */
+async function adHocLeaveBlocked(
+  db: StaffCallDb,
+  hostUserId: number,
+  startAt: Date,
+  endAt: Date
+) {
+  try {
+    const first = londonDay(startAt),
+      last = londonDay(new Date(endAt.getTime() - 1));
+    // Match holidayDate's format, year bounds and calendar validity in SQL too:
+    // malformed approved rows must survive the date-window filter and fail closed.
+    const invalidDate = (
+      date:
+        | typeof staffHolidayRequests.startDate
+        | typeof staffHolidayRequests.endDate
+    ) => sql`NOT COALESCE(
+      ${date} REGEXP '^(20[0-9]{2}|2100)-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+      AND CAST(SUBSTRING(${date}, 9, 2) AS UNSIGNED) <= DAY(LAST_DAY(CONCAT(SUBSTRING(${date}, 1, 7), '-01'))),
+      FALSE
+    )`;
+    const rows = await db
+      .select({
+        requesterId: staffHolidayRequests.requesterId,
+        status: staffHolidayRequests.status,
+        startDate: staffHolidayRequests.startDate,
+        endDate: staffHolidayRequests.endDate,
+      })
+      .from(staffHolidayRequests)
+      .where(
+        and(
+          eq(staffHolidayRequests.requesterId, hostUserId),
+          eq(staffHolidayRequests.status, "approved"),
+          or(
+            and(
+              sql`${staffHolidayRequests.startDate} <= ${last}`,
+              sql`${staffHolidayRequests.endDate} >= ${first}`
+            ),
+            invalidDate(staffHolidayRequests.startDate),
+            invalidDate(staffHolidayRequests.endDate),
+            sql`${staffHolidayRequests.endDate} < ${staffHolidayRequests.startDate}`
+          )
+        )
+      )
+      .limit(1001);
+    if (
+      !Array.isArray(rows) ||
+      rows.length > 1000 ||
+      rows.some(
+        r =>
+          r.requesterId !== hostUserId ||
+          r.status !== "approved" ||
+          !holidayDate.safeParse(r.startDate).success ||
+          !holidayDate.safeParse(r.endDate).success ||
+          r.endDate < r.startDate
+      )
+    )
+      throw new Error("Unverifiable leave");
+    return rows.some(r => r.startDate <= last && r.endDate >= first);
+  } catch {
+    fail("PRECONDITION_FAILED", "Approved Portal leave could not be verified");
+  }
+}
+/**
+ * Unresolved/pending operation reservations must never be overridden: an uncertain
+ * booking may already exist remotely. Only confirmed existing BOOKED calls may
+ * overlap; pending, needs_recovery and reschedule intents remain protected.
+ */
+async function requireAdHocReservations(
+  db: StaffCallDb,
+  hostUserId: number,
+  startAt: Date,
+  endAt: Date,
+  excludeCallId?: number
+) {
+  const calls = await db
+    .select()
+    .from(staffCalls)
+    .where(
+      and(
+        eq(staffCalls.hostUserId, hostUserId),
+        excludeCallId ? sql`${staffCalls.id} <> ${excludeCallId}` : undefined,
+        or(
+          inArray(staffCalls.status, ["pending", "needs_recovery"]),
+          isNotNull(staffCalls.activeOperationId)
+        ),
+        or(
+          and(lt(staffCalls.startAt, endAt), gt(staffCalls.endAt, startAt)),
+          isNull(staffCalls.startAt),
+          isNull(staffCalls.endAt),
+          sql`${staffCalls.endAt} <= ${staffCalls.startAt}`
+        )
+      )
+    )
+    .limit(1001);
+  if (!Array.isArray(calls) || calls.length > 1000)
+    fail(
+      "PRECONDITION_FAILED",
+      "Unresolved diary reservations could not be verified"
+    );
+  // Query unresolved operations independently of the interval-filtered calls:
+  // a reschedule destination or uncertain book may protect a different interval.
+  const operations = await db
+    .select({
+      kind: staffCallOperations.kind,
+      payload: staffCallOperations.payload,
+      startAt: staffCalls.startAt,
+      endAt: staffCalls.endAt,
+    })
+    .from(staffCallOperations)
+    .innerJoin(staffCalls, eq(staffCallOperations.callId, staffCalls.id))
+    .where(
+      and(
+        eq(staffCalls.hostUserId, hostUserId),
+        excludeCallId ? sql`${staffCalls.id} <> ${excludeCallId}` : undefined,
+        inArray(staffCallOperations.state, ["pending", "needs_recovery"])
+      )
+    )
+    .limit(1001);
+  if (!Array.isArray(operations) || operations.length > 1000)
+    fail(
+      "PRECONDITION_FAILED",
+      "Unresolved diary reservations could not be verified"
+    );
+  const overlaps = (start: unknown, end: unknown) => {
+    const a = new Date(start as string),
+      b = new Date(end as string);
+    if (
+      start == null ||
+      end == null ||
+      !Number.isFinite(a.getTime()) ||
+      !Number.isFinite(b.getTime()) ||
+      b <= a
+    )
+      fail(
+        "PRECONDITION_FAILED",
+        "Unresolved diary reservations could not be verified"
+      );
+    return a < endAt && b > startAt;
+  };
+  const blocked =
+    calls.some(c => overlaps(c.startAt, c.endAt)) ||
+    operations.some(o => {
+      if (overlaps(o.startAt, o.endAt)) return true;
+      if (o.kind !== "reschedule" && o.kind !== "book") return false;
+      const payload = o.payload as { startAt?: string; endAt?: string } | null;
+      return overlaps(payload?.startAt, payload?.endAt);
+    });
+  if (blocked)
+    fail(
+      "PRECONDITION_FAILED",
+      "An unresolved diary request protects this interval; reconcile it first"
+    );
+}
 /** Server-only provenance, stored in the immutable ledger, never accepted from RPC input. */
 const isSelfOperation = (op: StaffCallOperation) =>
   (op.payload as any)?.selfService === true;
@@ -202,6 +401,27 @@ async function requireOriginalAuthority(
   call: StaffCall,
   ps: StaffCallParticipant[]
 ) {
+  if ((original.payload as any)?.adHoc !== undefined) {
+    await requireAdHocHuman(db, original.actorId, { admin: true });
+    await requireAdHocHuman(db, call.hostUserId, { manage: true });
+    if (
+      isSelfOperation(original) ||
+      call.format !== "one_to_one" ||
+      !z
+        .object({ overrideBusy: z.boolean() })
+        .strict()
+        .safeParse((original.payload as any).adHoc).success ||
+      !appointmentProfile(original).appointmentType ||
+      ps.length !== 1 ||
+      (original.payload as any).agentIds?.length !== 1 ||
+      (original.payload as any).agentIds[0] !== ps[0]!.agentId ||
+      (original.payload as any).hostUserId !== call.hostUserId
+    )
+      fail("FORBIDDEN", "The original ad-hoc booking scope changed");
+    const agent = await requireAdHocHuman(db, ps[0]!.agentId);
+    if (agent.role !== "agent")
+      fail("FORBIDDEN", "An active agent is required");
+  }
   if (isSelfOperation(original)) {
     const actor = await requireSelfActor(db, original.actorId);
     await requireSelfHost(db, call.hostUserId);
@@ -740,6 +960,113 @@ export function createStaffCallsService(
     checkedSlots: (db, actor, input) => checkedSlots(db, actor, input, true),
   });
   return {
+    async checkAdHoc(
+      actorId: number,
+      raw: z.infer<typeof staffCallAdHocCheckInput>
+    ): Promise<StaffCallAdHocCheckResult> {
+      const input = staffCallAdHocCheckInput.parse(raw);
+      const db = await database();
+      const authority = async () => {
+        const actor = await requireAdHocHuman(db, actorId, { admin: true });
+        await requireAdHocHuman(db, input.hostUserId, { manage: true });
+        const agent = await requireAdHocHuman(db, input.agentIds[0]!);
+        if (agent.role !== "agent")
+          fail("FORBIDDEN", "An active agent is required");
+        await exactAgents(db, input.agentIds, true);
+        return actor;
+      };
+      const actor = await authority();
+      const result = (
+        status: StaffCallAdHocCheckResult["status"],
+        message: string
+      ) => ({
+        ...input,
+        agentIds: [...input.agentIds],
+        actorId,
+        checkedAt: now(),
+        status,
+        message,
+      });
+      if (input.startAt <= now())
+        fail("BAD_REQUEST", "Choose a future interval");
+      let outcome: StaffCallAdHocCheckResult;
+      try {
+        if (
+          await adHocLeaveBlocked(
+            db,
+            input.hostUserId,
+            input.startAt,
+            input.endAt
+          )
+        )
+          outcome = result(
+            "leave_blocked",
+            "Approved Portal leave protects this interval and cannot be overridden"
+          );
+        else {
+          await requireAdHocReservations(
+            db,
+            input.hostUserId,
+            input.startAt,
+            input.endAt
+          );
+          const available = await checkedSlots(db, actor, {
+            hostUserId: input.hostUserId,
+            appointmentType: input.appointmentType,
+            format: "one_to_one",
+            agentIds: input.agentIds,
+            from: input.startAt,
+            to: input.endAt,
+          });
+          await requireAdHocReservations(
+            db,
+            input.hostUserId,
+            input.startAt,
+            input.endAt
+          );
+          if (
+            await adHocLeaveBlocked(
+              db,
+              input.hostUserId,
+              input.startAt,
+              input.endAt
+            )
+          )
+            outcome = result(
+              "leave_blocked",
+              "Approved Portal leave protects this interval and cannot be overridden"
+            );
+          else if (!available.connected)
+            outcome = result(
+              "unavailable",
+              "The selected calendar interval could not be verified"
+            );
+          else if (
+            available.slots.some(
+              s =>
+                s.startAt.getTime() === input.startAt.getTime() &&
+                s.endAt.getTime() === input.endAt.getTime()
+            )
+          )
+            outcome = result(
+              "available",
+              "The exact interval is available; availability is rechecked when booking"
+            );
+          else
+            outcome = result(
+              "confirmation_required",
+              "This interval is not a free bookable slot. Booking anyway may overlap an existing appointment; explicit confirmation is required"
+            );
+        }
+      } catch {
+        outcome = result(
+          "unavailable",
+          "The selected interval, approved leave or unresolved diary requests could not be verified"
+        );
+      }
+      await authority();
+      return outcome;
+    },
     async checkConnection(
       actorId: number,
       raw: z.infer<typeof staffCallConnectionInput>
@@ -1434,6 +1761,13 @@ function createProviderOperations(d: OperationDependencies) {
     ownOperation(op);
     const call = await d.callFor(db, actor, op.callId);
     await d.hostAuthority(db, actor, call.hostUserId);
+    if ((op.payload as any)?.adHoc !== undefined)
+      await requireOriginalAuthority(
+        db,
+        op,
+        call,
+        await d.participantsFor(db, call.id)
+      );
     await d.scopeParticipants(db, actor, await d.participantsFor(db, call.id));
     if (d.selfService)
       await d.callFor(db, await requireActor(db, actor.id), call.id);
@@ -1485,7 +1819,8 @@ function createProviderOperations(d: OperationDependencies) {
     hostUserId: number,
     startAt: Date,
     endAt: Date,
-    excludeCallId?: number
+    excludeCallId?: number,
+    overrideBusy = false
   ) => {
     const reservations = await db
       .select({ id: staffCalls.id })
@@ -1493,7 +1828,12 @@ function createProviderOperations(d: OperationDependencies) {
       .where(
         and(
           eq(staffCalls.hostUserId, hostUserId),
-          inArray(staffCalls.status, ["pending", "booked", "needs_recovery"]),
+          inArray(
+            staffCalls.status,
+            overrideBusy
+              ? ["pending", "needs_recovery"]
+              : ["pending", "booked", "needs_recovery"]
+          ),
           lt(staffCalls.startAt, endAt),
           gt(staffCalls.endAt, startAt),
           excludeCallId ? sql`${staffCalls.id} <> ${excludeCallId}` : undefined
@@ -1540,6 +1880,8 @@ function createProviderOperations(d: OperationDependencies) {
         fail("CONFLICT", "A different operation is active");
       const ps = await d.participantsFor(tx, call.id);
       await d.scopeParticipants(tx, actor, ps);
+      if ((operation.payload as any)?.adHoc !== undefined)
+        await requireOriginalAuthority(tx, operation, call, ps);
       if (
         d.selfService &&
         (ps.length !== 1 ||
@@ -1811,6 +2153,41 @@ function createProviderOperations(d: OperationDependencies) {
         active.some(p => !payload.agentIds.includes(p.agentId))
       )
         fail("CONFLICT", "Booking identities changed");
+      if (payload.adHoc !== undefined) {
+        await requireOriginalAuthority(db, op, call, ps);
+        const startAt = new Date(payload.startAt),
+          endAt = new Date(payload.endAt);
+        if (
+          startAt <= d.now() ||
+          !validProfileInterval(appointmentProfile(op), startAt, endAt) ||
+          call.startAt.getTime() !== startAt.getTime() ||
+          call.endAt.getTime() !== endAt.getTime()
+        )
+          fail(
+            "PRECONDITION_FAILED",
+            "The original ad-hoc interval changed or is no longer future"
+          );
+        await requireAdHocReservations(
+          db,
+          call.hostUserId,
+          startAt,
+          endAt,
+          call.id
+        );
+        await localAvailability(
+          db,
+          call.hostUserId,
+          startAt,
+          endAt,
+          call.id,
+          payload.adHoc.overrideBusy
+        );
+        if (await adHocLeaveBlocked(db, call.hostUserId, startAt, endAt))
+          fail(
+            "PRECONDITION_FAILED",
+            "Approved Portal leave protects this interval and cannot be overridden"
+          );
+      }
     } else {
       const current = await bookingIdentity(db, call, p);
       const retained =
@@ -2577,6 +2954,7 @@ function createProviderOperations(d: OperationDependencies) {
       if (
         d.selfService &&
         (input.format !== "one_to_one" ||
+          input.adHoc !== undefined ||
           !input.appointmentType ||
           input.agentIds.length !== 1 ||
           input.agentIds[0] !== actorId)
@@ -2587,6 +2965,32 @@ function createProviderOperations(d: OperationDependencies) {
         );
       const db = await d.database();
       const actor = await requireActor(db, actorId);
+      const adHocAuthority = async (scope: StaffCallDb) => {
+        await requireAdHocHuman(scope, actorId, { admin: true });
+        await requireAdHocHuman(scope, input.hostUserId, { manage: true });
+        const agent = await requireAdHocHuman(scope, input.agentIds[0]!);
+        if (agent.role !== "agent")
+          fail("FORBIDDEN", "An active agent is required");
+        await requireAdHocReservations(
+          scope,
+          input.hostUserId,
+          input.startAt,
+          input.endAt
+        );
+        if (
+          await adHocLeaveBlocked(
+            scope,
+            input.hostUserId,
+            input.startAt,
+            input.endAt
+          )
+        )
+          fail(
+            "PRECONDITION_FAILED",
+            "Approved Portal leave protects this interval and cannot be overridden"
+          );
+      };
+      if (input.adHoc) await requireAdHocHuman(db, actorId, { admin: true });
       const hash = staffCallPayloadHash({
         ...(d.selfService ? { selfService: true } : {}),
         kind: "book",
@@ -2599,6 +3003,7 @@ function createProviderOperations(d: OperationDependencies) {
       await d.exactAgents(db, input.agentIds, true);
 
       if (input.startAt <= d.now()) fail("BAD_REQUEST", "Choose a future slot");
+      if (input.adHoc) await adHocAuthority(db);
       const available = await d.checkedSlots(db, actor, {
         hostUserId: input.hostUserId,
         format: input.format,
@@ -2611,11 +3016,12 @@ function createProviderOperations(d: OperationDependencies) {
       });
       if (
         !available.connected ||
-        !available.slots.some(
-          s =>
-            s.startAt.getTime() === input.startAt.getTime() &&
-            s.endAt.getTime() === input.endAt.getTime()
-        )
+        (!input.adHoc?.overrideBusy &&
+          !available.slots.some(
+            s =>
+              s.startAt.getTime() === input.startAt.getTime() &&
+              s.endAt.getTime() === input.endAt.getTime()
+          ))
       )
         fail(
           "PRECONDITION_FAILED",
@@ -2647,11 +3053,18 @@ function createProviderOperations(d: OperationDependencies) {
             );
             if (again) return { replay: again };
             await d.exactAgents(tx, input.agentIds, true);
+            if (input.adHoc) {
+              if (input.startAt <= d.now())
+                fail("BAD_REQUEST", "Choose a future slot");
+              await adHocAuthority(tx);
+            }
             await localAvailability(
               tx,
               input.hostUserId,
               input.startAt,
-              input.endAt
+              input.endAt,
+              undefined,
+              input.adHoc?.overrideBusy
             );
             const timestamp = d.now();
             const [createdCall] = await tx
@@ -2762,6 +3175,7 @@ function createProviderOperations(d: OperationDependencies) {
               participantId,
               operationId: input.requestId,
               start: input.startAt.toISOString(),
+              ...(input.adHoc?.overrideBusy ? { allowConflicts: true } : {}),
             },
             guard
           ),
@@ -2797,6 +3211,8 @@ function createProviderOperations(d: OperationDependencies) {
       const ps = await d.participantsFor(db, call.id);
       await d.scopeParticipants(db, actor, ps);
       await d.hostAuthority(db, actor, call.hostUserId);
+      if ((operation.payload as any)?.adHoc !== undefined)
+        await requireOriginalAuthority(db, operation, call, ps);
       if (operation.state === "succeeded" || operation.state === "failed")
         return resultFor(operation, call);
       if (call.activeOperationId !== operation.id)

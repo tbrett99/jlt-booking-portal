@@ -127,6 +127,28 @@ export const staffCallAvailabilityInput = z
     v => !v.appointmentType || v.format === "one_to_one",
     "Appointment profiles require a one-to-one call"
   );
+export const staffCallAdHocCheckInput = z
+  .object({
+    hostUserId: id,
+    appointmentType: staffCallAppointmentType,
+    startAt: z.date(),
+    endAt: z.date(),
+    agentIds: z.array(id).length(1),
+  })
+  .strict()
+  .refine(validAppointmentInterval, "Choose the exact appointment duration");
+export type StaffCallAdHocCheckResult = z.infer<
+  typeof staffCallAdHocCheckInput
+> & {
+  actorId: number;
+  checkedAt: Date;
+  status:
+    | "available"
+    | "confirmation_required"
+    | "leave_blocked"
+    | "unavailable";
+  message: string;
+};
 export const staffCallBookInput = z
   .object({
     requestId: z.string().uuid(),
@@ -138,6 +160,7 @@ export const staffCallBookInput = z
     startAt: z.date(),
     endAt: z.date(),
     agentIds,
+    adHoc: z.object({ overrideBusy: z.boolean() }).strict().optional(),
   })
   .strict()
   .refine(
@@ -157,6 +180,10 @@ export const staffCallBookInput = z
   .refine(
     v => !v.appointmentType || v.format === "one_to_one",
     "Appointment profiles require a one-to-one call"
+  )
+  .refine(
+    v => !v.adHoc || (v.format === "one_to_one" && !!v.appointmentType),
+    "Ad-hoc booking requires a typed one-to-one call"
   )
   .refine(validAppointmentInterval, "Choose the exact appointment duration");
 export const staffCallSelfAvailabilityInput = z
