@@ -30,6 +30,25 @@ function verifiedAvailability(
     !fresh(dto.checkedAt) ||
     typeof dto.truncated !== "boolean" ||
     !Array.isArray(dto.items) ||
+    dto.items.length > 200 ||
+    !Array.isArray(dto.legacyItems) ||
+    dto.legacyItems.length > 200 ||
+    !dto.legacyItems.every(
+      item =>
+        item &&
+        positiveId(item.eventId) &&
+        (item.staffId === null || positiveId(item.staffId)) &&
+        (item.staffName === null || typeof item.staffName === "string") &&
+        typeof item.title === "string" &&
+        item.title.length <= 255 &&
+        typeof item.startDate === "string" &&
+        typeof item.endDate === "string" &&
+        validHolidayDate(item.startDate) &&
+        validHolidayDate(item.endDate) &&
+        item.startDate <= item.endDate &&
+        item.startDate <= to &&
+        item.endDate >= from
+    ) ||
     !dto.items.every(
       item =>
         item &&
@@ -54,6 +73,14 @@ function verifiedAvailability(
     items: dto.items.map(item => ({
       staffId: item.staffId,
       staffName: item.staffName,
+      startDate: item.startDate,
+      endDate: item.endDate,
+    })),
+    legacyItems: dto.legacyItems.map(item => ({
+      eventId: item.eventId,
+      staffId: item.staffId,
+      staffName: item.staffName,
+      title: item.title,
       startDate: item.startDate,
       endDate: item.endDate,
     })),
@@ -172,33 +199,38 @@ export function TeamLeaveAvailability({
         )}
       </div>
       <p className="text-xs text-slate-600">
-        Approved leave only. Pending requests are not confirmed. This is
-        advisory context, not a staffing calculation or an approval rule.
+        Approved leave and existing legacy calendar holidays. Pending requests
+        are not confirmed. This is advisory context, not a staffing calculation
+        or an approval rule.
       </p>
       {validation ? (
         <p>
           {!from || !to
-            ? "Choose both dates to see who has approved leave during your selected days."
+            ? "Choose both dates to see leave and calendar holidays during your selected days."
             : validation}
         </p>
       ) : !authorized ? (
         <p role="alert">
-          Approved leave is unavailable until access is verified and the session
-          is unlocked. This is not confirmation that nobody is off.
+          Leave visibility is unavailable until access is verified and the
+          session is unlocked. This is not confirmation that nobody is off.
         </p>
       ) : query.isFetching ? (
-        <p role="status">Checking approved leave for these dates…</p>
+        <p role="status">
+          Checking approved leave and calendar holidays for these dates…
+        </p>
       ) : !visible ? (
         <p role="alert">
-          Approved leave could not be checked or is out of date. This is not
-          confirmation that nobody is off. Refresh to try again.
+          Leave and calendar holidays could not be checked or are out of date.
+          This is not confirmation that nobody is off. Refresh to try again.
         </p>
       ) : (
         <>
           {visible.truncated && (
             <p role="alert" className="font-medium text-amber-900">
-              Partial results only: more approved leave may overlap. This is not
-              a complete team view; refresh or check with Max before deciding.
+              Partial results only: more leave or calendar holidays may overlap,
+              including older recurring entries beyond the calendar’s expansion
+              limit. This is not a complete team view; check the calendar or
+              with Max before deciding.
             </p>
           )}
           {visible.items.length ? (
@@ -230,16 +262,65 @@ export function TeamLeaveAvailability({
                 ))}
               </ul>
             </>
-          ) : visible.truncated ? (
-            <p>
-              No entries are shown in this partial result. Absences may be
-              missing.
-            </p>
-          ) : (
-            <p className="font-medium">
-              No approved leave overlaps these selected dates.
-            </p>
+          ) : null}
+          {visible.legacyItems.length > 0 && (
+            <>
+              <p className="font-medium">
+                {visible.truncated ? "At least " : ""}
+                {visible.legacyItems.length} legacy calendar{" "}
+                {visible.legacyItems.length === 1
+                  ? "entry overlaps"
+                  : "entries overlap"}{" "}
+                the selected dates.
+              </p>
+              <ul
+                className="max-h-64 space-y-3 overflow-y-auto"
+                aria-label="Legacy calendar holidays"
+              >
+                {visible.legacyItems.map((item, index) => (
+                  <li key={`legacy:${item.eventId}:${item.startDate}:${index}`}>
+                    <p className="font-medium">
+                      {item.staffName ||
+                        item.title.trim() ||
+                        "Unassigned holiday"}
+                    </p>
+                    <p className="text-xs font-medium text-amber-900">
+                      Legacy calendar holiday · not an approved request
+                    </p>
+                    {!item.staffId && (
+                      <p className="text-xs text-slate-600">
+                        No staff account linked; calendar title shown.
+                      </p>
+                    )}
+                    <p>
+                      Calendar dates:{" "}
+                      {holidayDates(item.startDate, item.endDate)}
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      Overlap:{" "}
+                      {holidayDates(
+                        item.startDate > from ? item.startDate : from,
+                        item.endDate < to ? item.endDate : to
+                      )}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
+          {!visible.items.length &&
+            !visible.legacyItems.length &&
+            (visible.truncated ? (
+              <p>
+                No entries are shown in this partial result. Absences may be
+                missing.
+              </p>
+            ) : (
+              <p className="font-medium">
+                No approved leave or legacy calendar holidays overlap these
+                selected dates.
+              </p>
+            ))}
           <p className="text-xs text-slate-500">
             Checked{" "}
             {visible.checkedAt.toLocaleTimeString("en-GB", {

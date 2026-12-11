@@ -89,7 +89,7 @@ function addYearsUtc(date: Date, years: number) {
  * occurrences which overlap the supplied window. Keeping this shared prevents
  * the dashboard from drifting from the source calendar's recurrence view.
  */
-export function expandCalendarOccurrences<T extends CalendarEventForOccurrence>(event: T, rangeFrom: Date, rangeTo: Date): CalendarOccurrence<T>[] {
+export function expandCalendarOccurrences<T extends CalendarEventForOccurrence>(event: T, rangeFrom: Date, rangeTo: Date, onIncomplete?: () => void): CalendarOccurrence<T>[] {
   const start = new Date(event.startDate);
   const end = new Date(event.endDate);
   const recurrence = (event.recurrenceRule ?? "none") as CalendarRecurrenceRule;
@@ -131,5 +131,6 @@ export function expandCalendarOccurrences<T extends CalendarEventForOccurrence>(
     }
   }
 
+  if (cursor <= rangeTo && cursor <= recurrenceEnd) onIncomplete?.();
   return occurrences;
 }

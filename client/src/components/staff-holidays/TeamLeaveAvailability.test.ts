@@ -42,6 +42,17 @@ function leave(extra: Record<string, any> = {}) {
     ...extra,
   };
 }
+function legacy(extra: Record<string, any> = {}) {
+  return {
+    eventId: 101,
+    staffId: 21,
+    staffName: "Legacy Colleague",
+    title: "Historical calendar holiday",
+    startDate: "2026-12-09",
+    endDate: "2026-12-15",
+    ...extra,
+  };
+}
 function request(extra: Record<string, any> = {}) {
   return {
     id: 61,
@@ -66,6 +77,7 @@ function reply(input: any, extra: Record<string, any> = {}) {
     actorId: t.actor.id,
     checkedAt: new Date(Date.now()),
     items: [leave()],
+    legacyItems: [],
     truncated: false,
     ...extra,
   };
@@ -344,16 +356,24 @@ describe("approved leave inline public context", () => {
     await render();
     await until(() => reads().length === 1);
     expect(text()).toContain("Checking approved leave");
-    expect(text()).not.toContain("No approved leave overlaps");
+    expect(text()).not.toContain(
+      "No approved leave or legacy calendar holidays overlap"
+    );
     await flush(() => late.resolve(reply(reads()[0].input, { items: [] })));
-    expect(text()).toContain("No approved leave overlaps these selected dates");
+    expect(text()).toContain(
+      "No approved leave or legacy calendar holidays overlap these selected dates."
+    );
     const retry = deferred();
     t.availability = () => retry.promise;
     await click("Refresh who’s off");
-    expect(text()).not.toContain("No approved leave overlaps");
+    expect(text()).not.toContain(
+      "No approved leave or legacy calendar holidays overlap"
+    );
     await flush(() => retry.reject(new Error("Read denied")));
     expect(text()).toContain("not confirmation that nobody is off");
-    expect(text()).not.toContain("No approved leave overlaps");
+    expect(text()).not.toContain(
+      "No approved leave or legacy calendar holidays overlap"
+    );
     expect(reads()).toHaveLength(2);
   });
   it.each([true, false])(
@@ -363,7 +383,9 @@ describe("approved leave inline public context", () => {
         reply(input, { truncated: true, items: withItems ? [leave()] : [] });
       await render();
       await until(() => text().includes("Partial results only"));
-      expect(text()).not.toContain("No approved leave overlaps");
+      expect(text()).not.toContain(
+        "No approved leave or legacy calendar holidays overlap"
+      );
       expect(text()).toContain(
         withItems ? "At least 1 colleague has" : "Absences may be missing"
       );
@@ -465,9 +487,388 @@ describe("approved leave inline public context", () => {
       await render();
       await until(() => text().includes("not confirmation that nobody is off"));
       expect(text()).not.toMatch(
-        /Approved Colleague|SECRET|No approved leave overlaps/
+        /Approved Colleague|SECRET|No approved leave or legacy calendar holidays overlap/
       );
       expect(reads()).toHaveLength(1);
+    }
+  );
+});
+
+describe("legacy calendar holiday public context", () => {
+  it("shows the reported 15–21 February 2027 legacy holiday even with no approved requests, with full dates and clipped overlap", async () => {
+    props = { ...props, from: "2027-02-17", to: "2027-02-19" };
+    t.availability = input =>
+      reply(input, {
+        items: [],
+        legacyItems: [
+          legacy({ startDate: "2027-02-15", endDate: "2027-02-21" }),
+        ],
+      });
+    await render();
+    await until(() => text().includes("Legacy Colleague"));
+    const list = host.querySelector(
+      'ul[aria-label="Legacy calendar holidays"]'
+    )!;
+    expect(list).toBeTruthy();
+    expect(list.querySelectorAll("li")).toHaveLength(1);
+    expect(list.textContent).toContain(
+      "Calendar dates: 15 Feb 2027 – 21 Feb 2027 (inclusive)"
+    );
+    expect(list.textContent).toContain(
+      "Overlap: 17 Feb 2027 – 19 Feb 2027 (inclusive)"
+    );
+    expect(list.textContent).toContain(
+      "Legacy calendar holiday · not an approved request"
+    );
+    expect(list.textContent).not.toContain("No staff account linked");
+    expect(text()).toContain("1 legacy calendar entry overlaps");
+    expect(text()).not.toMatch(
+      /colleague has approved|No approved leave or legacy/
+    );
+    expect(reads()).toHaveLength(1);
+    expect(reads()[0].input).toEqual({ from: props.from, to: props.to });
+    expect(writes()).toEqual([]);
+  });
+  it("keeps approved colleague counts separate from legacy entry counts without converting either source", async () => {
+    t.availability = input =>
+      reply(input, {
+        items: [leave(), leave({ startDate: "2026-12-12" })],
+        legacyItems: [
+          legacy(),
+          legacy({ eventId: 102 }),
+          legacy({ eventId: 103, staffId: 22, staffName: "Calendar Only" }),
+        ],
+      });
+    await render();
+    await until(() => text().includes("3 legacy calendar entries overlap"));
+    const lists = host.querySelectorAll("ul");
+    expect(lists).toHaveLength(2);
+    expect(lists[0].querySelectorAll("li")).toHaveLength(2);
+    expect(lists[1].querySelectorAll("li")).toHaveLength(3);
+    expect(lists[0].textContent).toContain("Approved Colleague");
+    expect(lists[0].textContent).not.toMatch(
+      /Legacy Colleague|Calendar Only|Calendar dates/
+    );
+    expect(lists[1].textContent).not.toMatch(/Approved Colleague|Approved:/);
+    expect(text()).toContain("1 colleague has approved leave");
+    expect(text()).not.toContain("2 colleagues have");
+    expect(
+      lists[1].textContent?.match(
+        /Legacy calendar holiday · not an approved request/g
+      )
+    ).toHaveLength(3);
+    expect(writes()).toEqual([]);
+  });
+  it("renders unassigned titles as plain escaped text without guessing staff identity, and falls back for blank titles", async () => {
+    const title = '<img src=x onerror="alert(1)"> Approved Colleague holiday';
+    t.availability = input =>
+      reply(input, {
+        legacyItems: [
+          legacy({ eventId: 102, staffId: null, staffName: null, title }),
+          legacy({ eventId: 103, staffId: null, staffName: null, title: "  " }),
+        ],
+      });
+    await render();
+    await until(() => text().includes("Unassigned holiday"));
+    const rows = host.querySelectorAll(
+      'ul[aria-label="Legacy calendar holidays"] li'
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0].querySelector("p")?.textContent).toBe(title);
+    expect(rows[0].innerHTML).toContain("&lt;img");
+    expect(rows[0].querySelector("img,script")).toBeNull();
+    expect(rows[1].querySelector("p")?.textContent).toBe("Unassigned holiday");
+    for (const row of rows) {
+      expect(row.textContent).toContain(
+        "No staff account linked; calendar title shown."
+      );
+      expect(row.textContent).not.toContain("Approved:");
+    }
+    expect(text()).toContain("1 colleague has approved leave");
+    expect(text()).toContain("2 legacy calendar entries overlap");
+    expect(writes()).toEqual([]);
+  });
+  it("uses an escaped linked staff name ahead of the title and never leaks unknown fields from either source", async () => {
+    const name = "<script>linked-name</script>";
+    t.availability = input =>
+      reply(input, {
+        note: "DTO PRIVATE",
+        pendingRequests: [{ staffName: "PENDING PRIVATE" }],
+        items: [
+          leave({
+            email: "APPROVED PRIVATE",
+            decisionNote: "DECISION PRIVATE",
+          }),
+        ],
+        legacyItems: [
+          legacy({
+            staffName: name,
+            title: "UNUSED CALENDAR TITLE",
+            email: "LEGACY PRIVATE",
+            note: "NOTE PRIVATE",
+            description: "DESCRIPTION PRIVATE",
+            requesterName: "GUESSED PRIVATE",
+            status: "STATUS PRIVATE",
+            account: { name: "ACCOUNT PRIVATE" },
+          }),
+        ],
+      });
+    await render();
+    await until(() => text().includes(name));
+    const row = host.querySelector(
+      'ul[aria-label="Legacy calendar holidays"] li'
+    )!;
+    expect(row.querySelector("p")?.textContent).toBe(name);
+    expect(row.querySelector("script")).toBeNull();
+    expect(row.innerHTML).toContain("&lt;script&gt;");
+    expect(row.textContent).not.toContain("No staff account linked");
+    expect(text()).not.toMatch(/PRIVATE|UNUSED CALENDAR TITLE/);
+    expect(
+      query
+        .getQueryCache()
+        .getAll()
+        .some(entry =>
+          JSON.stringify(entry.queryKey).includes("teamAvailability")
+        )
+    ).toBe(false);
+    expect(writes()).toEqual([]);
+  });
+  it.each([false, true])(
+    "rejects an absent required legacy array even when approved items are empty and truncated is %s",
+    async truncated => {
+      t.availability = input => {
+        const dto: any = reply(input, { items: [], truncated });
+        delete dto.legacyItems;
+        return dto;
+      };
+      await render();
+      await until(() => text().includes("not confirmation that nobody is off"));
+      expect(host.querySelector('[role="alert"]')).toBeTruthy();
+      expect(text()).not.toMatch(
+        /No approved leave or legacy|No entries are shown|Checked/
+      );
+      expect(writes()).toEqual([]);
+    }
+  );
+  it.each([
+    ["undefined array", () => undefined],
+    ["null array", () => null],
+    ["object array", () => ({})],
+    [
+      "201 entries",
+      () =>
+        Array.from({ length: 201 }, (_, index) =>
+          legacy({ eventId: index + 1 })
+        ),
+    ],
+    ["null entry", () => [legacy(), null]],
+    ["missing event ID", () => [legacy(), legacy({ eventId: undefined })]],
+    ["zero event ID", () => [legacy(), legacy({ eventId: 0 })]],
+    ["negative event ID", () => [legacy(), legacy({ eventId: -1 })]],
+    ["fractional event ID", () => [legacy(), legacy({ eventId: 1.5 })]],
+    [
+      "unsafe event ID",
+      () => [legacy(), legacy({ eventId: Number.MAX_SAFE_INTEGER + 1 })],
+    ],
+    ["string event ID", () => [legacy(), legacy({ eventId: "102" })]],
+    ["missing staff ID", () => [legacy(), legacy({ staffId: undefined })]],
+    ["zero staff ID", () => [legacy(), legacy({ staffId: 0 })]],
+    ["negative staff ID", () => [legacy(), legacy({ staffId: -1 })]],
+    ["fractional staff ID", () => [legacy(), legacy({ staffId: 1.5 })]],
+    [
+      "unsafe staff ID",
+      () => [legacy(), legacy({ staffId: Number.MAX_SAFE_INTEGER + 1 })],
+    ],
+    ["string staff ID", () => [legacy(), legacy({ staffId: "21" })]],
+    ["missing staff name", () => [legacy(), legacy({ staffName: undefined })]],
+    [
+      "object staff name",
+      () => [legacy(), legacy({ staffName: { note: "PRIVATE" } })],
+    ],
+    ["missing title", () => [legacy(), legacy({ title: undefined })]],
+    ["null title", () => [legacy(), legacy({ title: null })]],
+    ["object title", () => [legacy(), legacy({ title: { note: "PRIVATE" } })]],
+    ["overlong title", () => [legacy(), legacy({ title: "x".repeat(256) })]],
+    [
+      "impossible start date",
+      () => [legacy(), legacy({ startDate: "2026-02-30" })],
+    ],
+    [
+      "impossible end date",
+      () => [legacy(), legacy({ endDate: "2026-12-32" })],
+    ],
+    ["noncanonical date", () => [legacy(), legacy({ startDate: "2026-12-9" })]],
+    ["missing date", () => [legacy(), legacy({ endDate: undefined })]],
+    [
+      "reversed dates",
+      () => [
+        legacy(),
+        legacy({ startDate: "2026-12-12", endDate: "2026-12-11" }),
+      ],
+    ],
+    [
+      "before selection",
+      () => [
+        legacy(),
+        legacy({ startDate: "2026-12-01", endDate: "2026-12-09" }),
+      ],
+    ],
+    [
+      "after selection",
+      () => [
+        legacy(),
+        legacy({ startDate: "2026-12-13", endDate: "2026-12-15" }),
+      ],
+    ],
+  ] as const)(
+    "rejects the whole DTO for malformed legacy %s, hiding valid rows from both sources",
+    async (_bad, legacyItems) => {
+      t.availability = input => reply(input, { legacyItems: legacyItems() });
+      await render();
+      await until(() => text().includes("not confirmation that nobody is off"));
+      expect(text()).not.toMatch(
+        /Approved Colleague|Legacy Colleague|PRIVATE|No approved leave or legacy|Checked/
+      );
+      expect(host.querySelector("ul")).toBeNull();
+      expect(reads()).toHaveLength(1);
+      expect(writes()).toEqual([]);
+    }
+  );
+  it("accepts 200 legacy entries, 255-character titles, and inclusive boundary-day overlaps", async () => {
+    const title = "x".repeat(255);
+    t.availability = input =>
+      reply(input, {
+        items: [],
+        legacyItems: Array.from({ length: 200 }, (_, index) =>
+          legacy({
+            eventId: index + 1,
+            staffId: null,
+            staffName: null,
+            title,
+            startDate: index % 2 ? "2026-12-12" : "2026-12-09",
+            endDate: index % 2 ? "2026-12-15" : "2026-12-10",
+          })
+        ),
+      });
+    await render();
+    await until(() => text().includes("200 legacy calendar entries overlap"));
+    const rows = host.querySelectorAll(
+      'ul[aria-label="Legacy calendar holidays"] li'
+    );
+    expect(rows).toHaveLength(200);
+    expect(rows[0].querySelector("p")?.textContent).toBe(title);
+    expect(rows[0].textContent).toContain(
+      "Overlap: 10 Dec 2026 – 10 Dec 2026 (inclusive)"
+    );
+    expect(rows[1].textContent).toContain(
+      "Overlap: 12 Dec 2026 – 12 Dec 2026 (inclusive)"
+    );
+    expect(writes()).toEqual([]);
+  });
+  it.each([false, true])(
+    "distinguishes verified empty legacy results from partial absence when truncated is %s",
+    async truncated => {
+      t.availability = input =>
+        reply(input, { items: [], legacyItems: [], truncated });
+      await render();
+      await until(() => text().includes("Checked"));
+      if (truncated) {
+        expect(text()).toContain(
+          "Partial results only: more leave or calendar holidays may overlap"
+        );
+        expect(text()).toContain(
+          "No entries are shown in this partial result. Absences may be missing."
+        );
+        expect(text()).not.toContain(
+          "No approved leave or legacy calendar holidays overlap"
+        );
+      } else {
+        expect(text()).toContain(
+          "No approved leave or legacy calendar holidays overlap these selected dates."
+        );
+        expect(text()).not.toMatch(
+          /Partial results only|Absences may be missing/
+        );
+      }
+      expect(writes()).toEqual([]);
+    }
+  );
+  it("marks nonempty legacy-only partial results without inventing approved colleagues or confirming absence", async () => {
+    t.availability = input =>
+      reply(input, { items: [], legacyItems: [legacy()], truncated: true });
+    await render();
+    await until(() =>
+      text().includes("At least 1 legacy calendar entry overlaps")
+    );
+    expect(text()).toContain(
+      "Partial results only: more leave or calendar holidays may overlap"
+    );
+    expect(text()).not.toMatch(
+      /colleague has approved|No entries are shown|No approved leave or legacy/
+    );
+    expect(writes()).toEqual([]);
+  });
+  it.each(["dates", "actor"])(
+    "clears legacy rows immediately and prevents a late former-owner response replacing current results after %s changes",
+    async changed => {
+      t.availability = input =>
+        reply(input, { items: [], legacyItems: [legacy()] });
+      await render();
+      await until(() => text().includes("Legacy Colleague"));
+      const old = deferred();
+      t.availability = () => old.promise;
+      await click("Refresh who’s off");
+      const original = reads().at(-1)!.input;
+      const originalActorId = t.actor.id;
+      expect(text()).not.toContain("Legacy Colleague");
+      expect(text()).toContain("Checking approved leave");
+      const current = deferred();
+      t.availability = () => current.promise;
+      if (changed === "dates") {
+        props = { ...props, from: "2026-12-20", to: "2026-12-21" };
+      } else {
+        props = { ...props, actorId: 10 };
+        await identity({ ...initialActor, id: 10 });
+      }
+      await render();
+      await until(() => reads().length === 3);
+      expect(text()).not.toMatch(
+        /Legacy Colleague|No approved leave or legacy/
+      );
+      const currentInput = reads().at(-1)!.input;
+      await flush(() =>
+        current.resolve(
+          reply(currentInput, {
+            items: [],
+            legacyItems: [
+              legacy({
+                staffName: "CURRENT LEGACY",
+                startDate: currentInput.from,
+                endDate: currentInput.to,
+              }),
+            ],
+          })
+        )
+      );
+      await until(() => text().includes("CURRENT LEGACY"));
+      await flush(() =>
+        old.resolve(
+          reply(original, {
+            actorId: originalActorId,
+            items: [],
+            legacyItems: [legacy({ staffName: "LATE FORMER LEGACY" })],
+          })
+        )
+      );
+      expect(text()).toContain("CURRENT LEGACY");
+      expect(text()).not.toMatch(
+        /LATE FORMER LEGACY|Legacy Colleague|No approved leave or legacy/
+      );
+      expect(
+        host.querySelectorAll('ul[aria-label="Legacy calendar holidays"] li')
+      ).toHaveLength(1);
+      expect(reads()).toHaveLength(3);
+      expect(writes()).toEqual([]);
     }
   );
 });
@@ -483,7 +884,9 @@ describe("owned direct reads and bounded freshness", () => {
     expect(text()).toContain("Checking approved leave");
     await flush(() => late.reject(new Error("Offline")));
     expect(text()).toContain("not confirmation that nobody is off");
-    expect(text()).not.toContain("No approved leave overlaps");
+    expect(text()).not.toContain(
+      "No approved leave or legacy calendar holidays overlap"
+    );
   });
   it.each(["dates", "actor", "role", "lock", "route", "selection", "revision"])(
     "removes old data and ignores a late result after %s changes",
@@ -520,7 +923,7 @@ describe("owned direct reads and bounded freshness", () => {
         )
       );
       expect(text()).not.toMatch(
-        /LATE SECRET|Approved Colleague|No approved leave overlaps/
+        /LATE SECRET|Approved Colleague|No approved leave or legacy calendar holidays overlap/
       );
       expect(writes()).toEqual([]);
     }
@@ -537,7 +940,9 @@ describe("owned direct reads and bounded freshness", () => {
     t.availability = input => reply(input, { items: [] });
     locked = false;
     await render();
-    await until(() => text().includes("No approved leave overlaps"));
+    await until(() =>
+      text().includes("No approved leave or legacy calendar holidays overlap")
+    );
     await flush(() => old.resolve(reply(original)));
     expect(text()).not.toContain("Approved Colleague");
     expect(reads()).toHaveLength(2);
@@ -545,11 +950,15 @@ describe("owned direct reads and bounded freshness", () => {
   it("refreshes on window focus and rejects previously empty context when that read fails", async () => {
     t.availability = input => reply(input, { items: [] });
     await render();
-    await until(() => text().includes("No approved leave overlaps"));
+    await until(() =>
+      text().includes("No approved leave or legacy calendar holidays overlap")
+    );
     t.availability = () => Promise.reject(new Error("No access"));
     await flush(() => window.dispatchEvent(new Event("focus")));
     await until(() => text().includes("not confirmation that nobody is off"));
-    expect(text()).not.toContain("No approved leave overlaps");
+    expect(text()).not.toContain(
+      "No approved leave or legacy calendar holidays overlap"
+    );
     expect(reads()).toHaveLength(2);
   });
   it("expires after one minute while open, refreshes once and never loops on failure", async () => {
@@ -595,7 +1004,9 @@ describe("owned direct reads and bounded freshness", () => {
       late.resolve(reply(reads()[0].input));
       await Promise.resolve();
     });
-    expect(text()).not.toMatch(/Approved Colleague|No approved leave overlaps/);
+    expect(text()).not.toMatch(
+      /Approved Colleague|No approved leave or legacy calendar holidays overlap/
+    );
     expect(reads()).toHaveLength(2);
   });
   it.each(["inactive", "password", "business", "locked", "foreign"])(
@@ -614,6 +1025,73 @@ describe("owned direct reads and bounded freshness", () => {
 });
 
 describe("real holiday page request and Max selection integration", () => {
+  it("shows legacy-only holidays in the selected approval panel without converting them or changing the approval contract", async () => {
+    t.actor = { ...initialActor, id: 47, role: "super_admin" };
+    t.max = true;
+    t.records = [
+      request({ startDate: "2027-02-15", endDate: "2027-02-21" }),
+      request({
+        id: 62,
+        requesterId: 11,
+        startDate: "2027-02-22",
+        endDate: "2027-02-23",
+      }),
+    ];
+    t.availability = input =>
+      reply(input, {
+        items: [],
+        legacyItems: [
+          legacy({
+            staffId: null,
+            staffName: null,
+            title:
+              input.from === "2027-02-15"
+                ? "February calendar holiday"
+                : "Next calendar holiday",
+            startDate: input.from,
+            endDate: input.to,
+          }),
+        ],
+      });
+    page = true;
+    await render();
+    await until(() => text().includes("February calendar holiday"));
+    const cards = host.querySelectorAll("article");
+    expect(cards).toHaveLength(2);
+    const panel = cards[0].querySelector('section[aria-label="Who’s off"]')!;
+    expect(panel).toBeTruthy();
+    expect(panel.textContent).toContain(
+      "Calendar dates: 15 Feb 2027 – 21 Feb 2027 (inclusive)"
+    );
+    expect(panel.textContent).toContain("1 legacy calendar entry overlaps");
+    expect(panel.textContent).toContain(
+      "Legacy calendar holiday · not an approved request"
+    );
+    expect(panel.textContent).not.toMatch(
+      /colleague has approved|No approved leave or legacy/
+    );
+    expect(
+      cards[1].querySelector('section[aria-label="Who’s off"]')
+    ).toBeNull();
+    expect(button("Approve", cards[0]).disabled).toBe(false);
+    expect(reads()).toHaveLength(1);
+    expect(writes()).toEqual([]);
+    await click("Approve", cards[0]);
+    await until(() => text().includes("Next calendar holiday"));
+    expect(text()).not.toContain("February calendar holiday");
+    expect(reads()).toHaveLength(2);
+    expect(reads()[1].input).toEqual({ from: "2027-02-22", to: "2027-02-23" });
+    expect(
+      host.querySelectorAll('article section[aria-label="Who’s off"]')
+    ).toHaveLength(1);
+    expect(writes()).toEqual([
+      {
+        path: "staffHolidays.decide",
+        type: "mutation",
+        input: { id: 61, expectedVersion: 4, decision: "approved" },
+      },
+    ]);
+  });
   it("does not mount team reads for an ordinary agent whose internal staff access is denied", async () => {
     t.actor.role = "agent";
     t.context = () => Promise.reject(new Error("No internal staff assignment"));

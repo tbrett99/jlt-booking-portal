@@ -139,5 +139,13 @@ export type HolidayTeamAvailabilityDto = {
     startDate: string;
     endDate: string;
   }>;
+  legacyItems: Array<{
+    eventId: number;
+    staffId: number | null;
+    staffName: string | null;
+    title: string;
+    startDate: string;
+    endDate: string;
+  }>;
   truncated: boolean;
 };

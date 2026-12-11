@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq, gte, inArray, lt, lte, ne } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, lte, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import {
   users,
+  calendarEvents,
   agentCrmProfiles,
   agentRecordMerges,
   businessStaffMemberships,
@@ -33,6 +34,10 @@ import {
   type HolidayListDto,
 } from "../shared/staff-holidays";
 import { staffAccountEligible } from "../shared/staff-access";
+import {
+  calendarDayWindow,
+  expandCalendarOccurrences,
+} from "../shared/calendar-occurrences";
 import { getDb } from "./db";
 import { sendDirectEmail } from "./email";
 
@@ -77,6 +82,47 @@ const teamAvailabilityRows = z
       .refine(row => row.endDate >= row.startDate)
   )
   .max(201);
+const legacyAvailabilityRows = z
+  .array(
+    z
+      .object({
+        eventId: z.number().int().positive().safe(),
+        staffId: z.number().int().positive().safe().nullable(),
+        staffName: z.string().nullable(),
+        title: z.string().max(255),
+        startDate: z.date(),
+        endDate: z.date(),
+        recurrenceRule: z.enum([
+          "none",
+          "daily",
+          "weekly",
+          "monthly",
+          "yearly",
+        ]),
+        recurrenceEndDate: z.date().nullable(),
+      })
+      .strict()
+      .refine(
+        row =>
+          row.endDate >= row.startDate &&
+          (row.recurrenceRule === "none" ||
+            !row.recurrenceEndDate ||
+            row.recurrenceEndDate >= row.startDate)
+      )
+  )
+  .max(201);
+const londonDateFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/London",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+function legacyHolidayDate(date: Date): string {
+  const parts = londonDateFormat.formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find(p => p.type === type)?.value;
+  return holidayDate.parse(`${part("year")}-${part("month")}-${part("day")}`);
+}
 function fail(
   code:
     | "FORBIDDEN"
@@ -972,6 +1018,83 @@ export function createStaffHolidaysService(
             )
           )
             fail("INTERNAL_SERVER_ERROR", "Team leave could not be verified");
+          // Older holidays live in calendar_events, not approved requests. Read
+          // their minimal calendar context separately; never convert or approve
+          // them, infer a person from a title, or expose descriptions/notes.
+          const rangeStart = calendarDayWindow(
+            new Date(`${input.from}T12:00:00Z`)
+          ).start;
+          const rangeEnd = calendarDayWindow(
+            new Date(`${input.to}T12:00:00Z`)
+          ).end;
+          const legacyRows = await tx
+            .select({
+              eventId: calendarEvents.id,
+              staffId: calendarEvents.assigneeId,
+              staffName: users.name,
+              title: calendarEvents.title,
+              startDate: calendarEvents.startDate,
+              endDate: calendarEvents.endDate,
+              recurrenceRule: calendarEvents.recurrenceRule,
+              recurrenceEndDate: calendarEvents.recurrenceEndDate,
+            })
+            .from(calendarEvents)
+            .leftJoin(users, eq(users.id, calendarEvents.assigneeId))
+            .where(
+              and(
+                eq(calendarEvents.type, "holiday"),
+                or(
+                  and(
+                    eq(calendarEvents.recurrenceRule, "none"),
+                    lte(calendarEvents.startDate, rangeEnd),
+                    gte(calendarEvents.endDate, rangeStart)
+                  ),
+                  and(
+                    ne(calendarEvents.recurrenceRule, "none"),
+                    lte(calendarEvents.startDate, rangeEnd)
+                  )
+                )
+              )
+            )
+            .orderBy(desc(calendarEvents.id))
+            .limit(201);
+          const legacy = legacyAvailabilityRows.safeParse(legacyRows);
+          if (!legacy.success)
+            fail("INTERNAL_SERVER_ERROR", "Team leave could not be verified");
+          const legacyItems: HolidayTeamAvailabilityDto["legacyItems"] = [];
+          let incompleteRecurrence = false;
+          for (const row of legacy.data.slice(0, 200)) {
+            // The shared calendar helper has an existing three-year horizon
+            // for null-ended series and 500-iteration safety limit. Do not
+            // alter the calendar globally or claim complete absence past them.
+            const horizon = new Date(row.startDate);
+            horizon.setUTCFullYear(horizon.getUTCFullYear() + 3);
+            if (
+              row.recurrenceRule !== "none" &&
+              !row.recurrenceEndDate &&
+              rangeEnd > horizon
+            )
+              incompleteRecurrence = true;
+            for (const occurrence of expandCalendarOccurrences(
+              { ...row, id: row.eventId },
+              rangeStart,
+              rangeEnd,
+              () => {
+                incompleteRecurrence = true;
+              }
+            )) {
+              legacyItems.push({
+                eventId: row.eventId,
+                staffId: row.staffId,
+                staffName: row.staffName,
+                title: row.title,
+                startDate: legacyHolidayDate(occurrence.occurrenceStart),
+                endDate: legacyHolidayDate(occurrence.occurrenceEnd),
+              });
+              if (legacyItems.length > 200) break;
+            }
+            if (legacyItems.length > 200) break;
+          }
           const actor = await requireStaffHolidayActor(tx, actorId);
           const checkedAt = deps.now();
           if (!z.date().safeParse(checkedAt).success)
@@ -987,7 +1110,12 @@ export function createStaffHolidaysService(
               startDate: row.startDate,
               endDate: row.endDate,
             })),
-            truncated: parsed.data.length > 200,
+            legacyItems: legacyItems.slice(0, 200),
+            truncated:
+              parsed.data.length > 200 ||
+              legacy.data.length > 200 ||
+              legacyItems.length > 200 ||
+              incompleteRecurrence,
           };
         });
       }

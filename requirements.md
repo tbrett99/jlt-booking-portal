@@ -37,8 +37,12 @@ Validation and release evidence is recorded outside the repository under `/home/
 
 # Team leave visibility
 
-- [x] Show who already has approved leave during the chosen inclusive dates directly in the existing request form, with names, dates and a clear overlap summary. Keep private notes and unapproved requests private.
+- [x] Show approved leave and existing legacy calendar holidays during the chosen inclusive dates directly in the existing request form, with names/calendar labels, dates and a clear overlap summary. Label legacy entries separately: they are not approved requests and are never converted or approved automatically. Keep private notes and unapproved requests private.
 - [x] Give Max the same context alongside a selected pending request before approving or declining, without opening a separate calendar. Load one selected approval overlap view at a time rather than a request per card.
 - [x] Restrict the new minimal team read to freshly verified internal staff/admin authority; exclude ordinary agents and business-staff delegates. Keep existing calendar/own-history permissions and Max-only approval unchanged. Match the existing maximum 366-day request range and show incomplete/failed reads explicitly, never as nobody away.
-- [x] Reuse existing approved request records and date-only semantics, with bounded reads, exact actor/date ownership, refresh and stale-result protection. Changes to dates/account/route/lock remove old context. No migration, automatic decisions, leave balances, email changes or scheduling changes.
+- [x] Reuse existing approved request records and legacy holiday calendar records, with bounded reads, exact actor/date ownership, refresh and stale-result protection. Preserve inclusive request dates and the existing calendar recurrence semantics; translate legacy timestamps using Europe/London days. Unlinked holidays show their existing calendar title, never a guessed staff identity. Incomplete legacy reads/recurrence expansion cannot produce an all-clear. Changes to dates/account/route/lock remove old context. No migration, automatic decisions, leave balances, email changes or scheduling changes.
 - [x] Preserve the ad-hoc booking release, leave-protected calls, finance/prechecks/login/MFA/dependencies and the exact parked HQ patch. Test offline without real leave requests, approvals, bookings or emails; release through the usual non-force GitHub channel.
+
+## Legacy calendar visibility repair
+
+- [x] Include the pre-existing calendar holiday entries responsible for the false empty result, in both leave requests and Max’s selected approval context. Select only holiday labels, linked names and dates/recurrence metadata, never event descriptions, emails or private request notes. Empty results require successful checks of both sources; legacy items are counted as entries, not inferred people.
