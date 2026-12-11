@@ -33,6 +33,7 @@ import {
 import { emptyHqTargetPlan } from "@shared/management-hq-targets";
 import { emptyHqActionBoard } from "@shared/management-hq-actions";
 import { emptyHqCostPlan } from "@shared/management-hq-costs";
+import { buildPtsFileIncomeReport } from "@shared/pts-file-income";
 import ManagementHqPortalFirst from "./ManagementHqPortalFirst";
 
 (globalThis as any).React = React;
@@ -274,6 +275,14 @@ function transport() {
   async function value(path: string, input: any): Promise<any> {
     if (failures.has(path)) throw rejection(failures.get(path));
     if (path === "auth.me") return who;
+    if (path === "managementHq.ptsFileIncome")
+      return {
+        actorId: who?.id,
+        report: buildPtsFileIncomeReport(
+          { year: input.year, counts: Array(12).fill(0) },
+          new Date(clock)
+        ),
+      };
     if (path === "managementHq.portalAccess")
       return { actorId: who?.id, checkedAt: clock };
     if (path === "managementHq.businessOverview") return overview(input.year);

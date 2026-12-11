@@ -28,6 +28,12 @@ import {
 } from "../shared/management-hq-costs";
 import { readHqWeeklyScorecard } from "./management-hq-weekly";
 
+import { readPtsFileIncomeReport } from "./pts-file-income";
+import {
+  ptsFileIncomeReadSchema,
+  PtsFileIncomeError,
+} from "../shared/pts-file-income";
+
 const yearInput = z
   .object({ year: z.number().int().min(2000).max(2100) })
   .strict();
@@ -59,6 +65,11 @@ function safeFailure(error: unknown): never {
       message: "Active Super Admin access required.",
     });
   if (error instanceof HqCostsError && error.code === "AUTH_DENIED")
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Active Super Admin access required.",
+    });
+  if (error instanceof PtsFileIncomeError && error.code === "AUTH_DENIED")
     throw new TRPCError({
       code: "FORBIDDEN",
       message: "Active Super Admin access required.",
@@ -123,6 +134,27 @@ async function portalAction<T>(
 }
 
 export const managementHqPortalProcedures = {
+  ptsFileIncome: procedure
+    .input(ptsFileIncomeReadSchema)
+    .query(async ({ ctx, input }) => {
+      try {
+        return await portalAction(
+          ctx.portalHqBinding,
+          ctx.user,
+          async guard => {
+            const report = await readPtsFileIncomeReport(input, {
+              db: ctx.portalHqDb,
+              guard,
+            });
+            await guard();
+            return { actorId: ctx.user.id, report };
+          },
+          true
+        );
+      } catch (error) {
+        safeFailure(error);
+      }
+    }),
   costs: procedure.input(yearInput).query(async ({ ctx, input }) => {
     try {
       return await portalAction(

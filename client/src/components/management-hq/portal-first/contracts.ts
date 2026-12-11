@@ -143,6 +143,7 @@ export interface PortalFirstViewProps {
   onEditIncomeTarget?: () => void;
   costs?: ReadState<HqCostPlan>;
   onEditCosts?: () => void;
+  additionalIncome?: ReactNode;
   weekly?: ReadState<HqWeeklyScorecard>;
   onLoadWeekly?: () => void;
   commercial?: ReadState<HqCommercialView>;

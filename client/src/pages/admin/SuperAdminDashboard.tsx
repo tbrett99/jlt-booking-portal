@@ -3,6 +3,7 @@ import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
 import GoCardlessIncomeReport from "./GoCardlessIncomeReport";
 import FinancialsIncomeCard from "./FinancialsIncomeCard";
+import { PtsFileIncome } from "@/components/management-hq/portal-first/PtsFileIncome";
 import StaffWorkloadReport from "@/components/StaffWorkloadReport";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { initialSuperAdminView } from "@/lib/super-admin-view";
@@ -1082,6 +1083,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
           {/* Income after VAT — prominent top card spanning full width */}
           <div className="grid grid-cols-1 gap-4">
             <FinancialsIncomeCard income={financials.incomeAfterVat} periodLabel="This Month" />
+            <PtsFileIncome reportingFrom={monthStart} recordedIncomeMinor={financials.incomeAfterVat?.available ? financials.incomeAfterVat.incomeAfterVatMinor : null} compact />
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <StatCard title="JLT Revenue (Remittance)" value={fmtRecordedGbp(financials.jltRevenueThisMonth)} icon={PoundSterling} accent="green"
@@ -1918,6 +1920,7 @@ export default function SuperAdminDashboard() {
                   {/* Income after VAT — prominent top card spanning full width */}
                   <div className="grid grid-cols-1 gap-4">
                     <FinancialsIncomeCard income={data.financials.incomeAfterVat} periodLabel="This Week" />
+                    <PtsFileIncome reportingFrom={weekStartStr} weekly compact />
                   </div>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     <StatCard title="JLT Revenue (Remittance)" value={fmtRecordedGbp(data.financials.jltRevenueThisWeek)} icon={PoundSterling} accent="green"

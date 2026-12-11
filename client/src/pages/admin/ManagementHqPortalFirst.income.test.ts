@@ -26,6 +26,7 @@ import {
 } from "@shared/management-hq-targets";
 import { emptyHqActionBoard } from "@shared/management-hq-actions";
 import { emptyHqCostPlan } from "@shared/management-hq-costs";
+import { buildPtsFileIncomeReport } from "@shared/pts-file-income";
 import ManagementHqPortalFirst from "./ManagementHqPortalFirst";
 
 (globalThis as any).React = React;
@@ -150,6 +151,14 @@ function transport() {
   }
   async function value(path: string, input: any): Promise<unknown> {
     if (path === "auth.me") return who;
+    if (path === "managementHq.ptsFileIncome")
+      return {
+        actorId: who?.id,
+        report: buildPtsFileIncomeReport(
+          { year: input.year, counts: Array(12).fill(0) },
+          new Date(clock)
+        ),
+      };
     if (path === "managementHq.portalAccess")
       return { actorId: who?.id, checkedAt: clock };
     if (path === "managementHq.portalFinance")
@@ -399,6 +408,25 @@ async function edit(value = "480.0") {
 }
 
 describe("actual Portal-first page income target query/editor lifecycle", () => {
+  it("mounts the independent PTS panel without restarting current access or changing original income", async () => {
+    const t = transport(),
+      v = render(t);
+    await ready(t, v);
+    await until(
+      () =>
+        !!v.host
+          .querySelector('[aria-label="PTS file income"]')
+          ?.textContent?.includes("does not apply to")
+    );
+    expect(stat(v, "Target achieved")).toBe("80.00%");
+    expect(
+      t.calls.filter(row => row.path === "auth.me").length
+    ).toBeLessThanOrEqual(2);
+    expect(
+      t.calls.filter(row => row.path === "managementHq.ptsFileIncome")
+    ).toHaveLength(1);
+    expect(t.mutations()).toHaveLength(0);
+  });
   it("opens the existing target dialog at the selected month without creating a parallel form, autosave or source mutation", async () => {
     const t = transport(),
       v = render(t);

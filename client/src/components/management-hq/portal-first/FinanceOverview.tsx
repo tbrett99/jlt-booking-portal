@@ -43,6 +43,7 @@ type Props = Pick<
   | "onEditIncomeTarget"
   | "costs"
   | "onEditCosts"
+  | "additionalIncome"
   | "commercial"
   | "commercialBreakdown"
   | "onLoadCommercialBreakdown"
@@ -85,6 +86,7 @@ export function FinanceOverview({
   onEditIncomeTarget,
   costs,
   onEditCosts,
+  additionalIncome,
   commercial,
   commercialBreakdown,
   onLoadCommercialBreakdown,
@@ -205,6 +207,7 @@ export function FinanceOverview({
         targets={targets}
         onEditIncomeTarget={onEditIncomeTarget}
       />
+      {additionalIncome}
       {costs && (
         <CostsSummary
           period={period}

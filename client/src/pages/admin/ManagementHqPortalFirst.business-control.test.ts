@@ -19,6 +19,7 @@ import {
   type HqCostPlan,
 } from "@shared/management-hq-costs";
 import { hqWeeklyPeriods } from "@shared/management-hq-weekly";
+import { buildPtsFileIncomeReport } from "@shared/pts-file-income";
 import ManagementHqPortalFirst from "./ManagementHqPortalFirst";
 (globalThis as any).React = React;
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -128,6 +129,14 @@ function transport() {
   const get = (year: number) => structuredClone(plans.get(year) ?? plan(year));
   async function value(path: string, input: any): Promise<any> {
     if (path === "auth.me") return who;
+    if (path === "managementHq.ptsFileIncome")
+      return {
+        actorId: who?.id,
+        report: buildPtsFileIncomeReport(
+          { year: input.year, counts: Array(12).fill(0) },
+          new Date(clock)
+        ),
+      };
     if (path === "managementHq.portalAccess")
       return { actorId: who?.id, checkedAt: clock };
     if (path === "managementHq.portalFinance") {

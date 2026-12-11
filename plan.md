@@ -21,3 +21,22 @@ Add a dedicated admin-authorized, paginated `staffCalls.outcomes` query using ex
 ## Preservation
 
 No schema migration, dependency/framework changes, Cal.com changes, booking/scheduling mutations, emails, record writes, payments, login/MFA/session changes, or changes to My Agent View. Preserve the existing unrelated Management HQ working-tree patch exactly. Local Preview remains credential-free and disconnected from live backends. Release the tested change through the existing non-force GitHub channel; do not publish through a new hosting route.
+
+# PTS file income — 11 December 2026
+
+Max confirmed an effective date of **1 January 2027**, then clarified that staff already tell Portal when a file has been claimed in PTS and that **this confirmation date is the date to use**. Add a distinct PTS file-income figure to existing Business Intelligence and Super Admin reporting: **£5 gross and the user-specified £4.17 net per eligible file**, invoiced in the following calendar month. Count files, not remittance batches or repeated CSV rows. No manual monthly count or new save workflow is needed.
+
+Use the immutable system event written by the existing PTS-processing confirmation action, rather than `commissionClaims.claimedAt` (agent submission), mutable `paidAt` (later overwritten by remittance processing), or remittance upload dates. Each Portal booking has at most one commission claim; group its canonical PTS-confirmation events to the earliest date across retained history before filtering by reporting period. A repeated confirmation or reimport must not create another file fee or move its earning month. An original confirmation before January 2027 remains ineligible even if repeated after the start date. Current cancellation/payment status does not erase an already confirmed claim or invent a fee reversal.
+
+Show selected-month and direct year-to-date net income with the following calendar month's gross amount **to invoice**. Neither means an invoice has already been sent or cash received. Explicit successful empty reads mean zero recorded eligible files; failed or over-limit reads are unavailable. Future periods are not started. Preserve the existing recorded-income figures, comparisons and targets; show an additional clearly labelled combined JLT-income total only where both sources are available. Never infer a weekly fee from a monthly count.
+
+## Implementation and project structure
+
+Use the current compact emerald/slate reporting style and a small automatic PTS income panel inside the existing pages. Business Intelligence reuses its mounted, verified parent's auth observer so the additional panel cannot restart current-access checks. Actor-owned requests remove private figures on account/period changes, session lock, refresh and error, and ignore stale responses. Existing active Super Admin authority controls reads; the reviewed read-only bot can view this aggregate but gains no mutation permissions.
+
+- `shared/pts-file-income.ts`: strict reporting contract, London periods, exact 500/417-pence arithmetic and safe combined totals.
+- `server/pts-file-income.ts`: one bounded, guarded, read-only selector of canonical PTS-confirmation evidence; lifetime deduplication before month filtering; aggregate-only results without notes or agent details.
+- `server/management-hq-portal-router.ts`: narrow read procedure on the existing independent Portal-finance path, without Orbit or import-worker dependencies.
+- `client/src/components/management-hq/portal-first/PtsFileIncomePanel.tsx` and `PtsFileIncome.tsx`: reusable compact display and actor-owned RPC wrapper for Business Intelligence and Super Admin income views.
+
+Keep the exact unrelated Management HQ two-file patch, prior Staff Call Reports/My Agent View fixes, all manual 2026 figures, schema, dependencies, workers, schedules, booking, login/MFA and payment/commission workflows unchanged. No new record writes, invoices or notifications. Tests use synthetic isolated data only; release through the usual non-force GitHub channel, without Railway browser access or a new hosting route.

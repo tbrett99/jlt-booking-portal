@@ -44,6 +44,10 @@ import {
 } from "@shared/management-hq-weekly";
 import { CostEditor } from "@/components/management-hq/portal-first/Costs";
 import {
+  PtsFileIncomeForActor,
+  recordedIncomePence,
+} from "@/components/management-hq/portal-first/PtsFileIncome";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -273,15 +277,18 @@ export default function ManagementHqPortalFirst() {
     <VerifiedPortal
       key={actor.id}
       actorId={actor.id}
+      auth={auth}
       isCurrent={() => authority.current === actor.id}
     />
   );
 }
 function VerifiedPortal({
   actorId,
+  auth,
   isCurrent,
 }: {
   actorId: number;
+  auth: Pick<ReturnType<typeof useAuth>, "user" | "loading" | "error">;
   isCurrent: () => boolean;
 }) {
   const [period, setPeriod] = useState<PortalPeriod>(() => ({
@@ -310,6 +317,7 @@ function VerifiedPortal({
     <PeriodPortal
       key={`${actorId}:${period.year}:${period.month}`}
       actorId={actorId}
+      auth={auth}
       isCurrent={isCurrent}
       finance={finance}
       commercial={commercial}
@@ -320,6 +328,7 @@ function VerifiedPortal({
 }
 function PeriodPortal({
   actorId,
+  auth,
   isCurrent,
   finance,
   commercial,
@@ -327,6 +336,7 @@ function PeriodPortal({
   onPeriodChange,
 }: {
   actorId: number;
+  auth: Pick<ReturnType<typeof useAuth>, "user" | "loading" | "error">;
   isCurrent: () => boolean;
   finance: Query<HqPortalFinanceResult>;
   commercial: Query<HqBusinessOverview>;
@@ -640,6 +650,22 @@ function PeriodPortal({
           if (validPeriod(next)) onPeriodChange(next);
         }}
         finance={state(finance, adaptedFinance)}
+        additionalIncome={
+          <PtsFileIncomeForActor
+            auth={auth}
+            year={year}
+            month={month}
+            weekly={period.mode === "week"}
+            recordedIncomeMinor={recordedIncomePence(
+              adaptedFinance?.months.find(row => row.month === month)
+                ?.incomeAfterVat
+            )}
+            recordedYearToDateMinor={recordedIncomePence(
+              adaptedFinance?.months.find(row => row.month === month)
+                ?.yearToDate?.incomeAfterVat
+            )}
+          />
+        }
         people={state(people, adaptedPeople)}
         sections={{
           membership: section(membership, "membership"),

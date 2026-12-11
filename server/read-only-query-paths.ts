@@ -225,6 +225,7 @@ export const readonlyQueryPaths = new Set<string>([
   "managementHq.portalOverview",
   "managementHq.portalPeople",
   "managementHq.portalSummary",
+  "managementHq.ptsFileIncome",
   "managementHq.regularUpdatesStatus",
   "managementHq.report",
   "managementHq.status",

@@ -8,3 +8,12 @@
 - [x] Preserve all calendar/booking workflows, Cal.com configuration, login/MFA/session settings, financial data, schema, dependencies, My Agent View and the exact unrelated Management HQ patch. Use no live data writes or test emails.
 
 Validation and release evidence is recorded outside the repository under `/home/ubuntu/portal-call-outcomes-20261211*`. Only the intended tested change is released through the existing non-force GitHub channel.
+
+# PTS file income
+
+- [x] Add a separate PTS file-income figure to the existing Business Intelligence and Super Admin reports, using an effective date of 1 January 2027, £5 gross and the user-specified £4.17 net per eligible file. Preserve existing GoCardless and retained-commission calculations.
+- [x] Use the date staff tell Portal the file has been claimed in PTS. Use its original retained PTS-confirmation event, not agent submission, remittance upload date or a later overwritten payment-run date. Count each Portal claim file once across all retained history before filtering by month; reimports or repeated confirmations must not create another fee or move the original earning month. Do not add a manual monthly count/editor.
+- [x] Show selected-month and direct year-to-date PTS net income, plus the gross amount to invoice in the following calendar month including December-to-January year rollover. Label recorded claim confirmations and amounts earned/to invoice, not received cash. Keep future periods not started and original pre-2027 claims ineligible. Successful empty reads are zero; failed, malformed or over-limit reads are unavailable.
+- [x] Show a clearly labelled additional JLT-income total including the new net PTS component only where both original recorded income and PTS income are available. Preserve the original recorded-income figure and its existing comparisons/targets. Never add a monthly fee count to a weekly income total.
+- [x] Use bounded aggregate-only read procedures with fresh active Super Admin authority. Preserve reviewed read-only bot access without adding mutation permissions. Remove private figures on actor/period changes, session lock, refresh and error, and reject stale results.
+- [x] Preserve the exact unrelated Management HQ patch, manual 2026 figures, schema/dependencies, workers/schedules, booking/payment/commission workflows, login/MFA and prior reports/My Agent View. Use isolated synthetic tests, no production data writes/invoices/emails, and the usual GitHub release channel only.

@@ -10,6 +10,7 @@ import {
 } from "@shared/management-hq-history";
 import { createHqPortalFinanceResult } from "@shared/management-hq-portal-finance";
 import { emptyHqActionBoard } from "@shared/management-hq-actions";
+import { buildPtsFileIncomeReport } from "@shared/pts-file-income";
 import {
   testActor,
   testPlan,
@@ -84,6 +85,21 @@ vi.mock("@/lib/trpc", () => {
   return {
     trpc: {
       managementHq: queries,
+      useUtils: () => ({
+        client: {
+          managementHq: {
+            ptsFileIncome: {
+              query: async (input: { year: number }) => ({
+                actorId: mock.actor?.id,
+                report: buildPtsFileIncomeReport(
+                  { year: input.year, counts: Array(12).fill(0) },
+                  new Date("2026-12-04T12:00:00.000Z")
+                ),
+              }),
+            },
+          },
+        },
+      }),
       auth: {
         me: {
           useQuery: () => ({
