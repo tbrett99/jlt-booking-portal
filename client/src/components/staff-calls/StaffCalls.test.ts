@@ -33,6 +33,7 @@ vi.mock("@/lib/trpc", async () => {
             mock.hooks.push({ path, input, enabled: true });
             if (mock.reads[path]) return mock.reads[path]!(input);
             if (mock.errors[path]) throw new Error(mock.errors[path].message);
+            if (path === "staffCalls.outcomes") return { ...mock.data[path], selection: input };
             return mock.data[path];
           };
         if (property === "useQuery")
@@ -48,6 +49,7 @@ vi.mock("@/lib/trpc", async () => {
               error: mock.errors[path] ?? null,
               isLoading: false,
               isFetching: !!mock.fetching[path],
+              isFetchedAfterMount: true,
               refetch: vi.fn(async () => ({ data: mock.data[path] })),
             };
           };
@@ -119,7 +121,8 @@ import CallDetail from "./CallDetail";
 import CallScheduling from "./CallScheduling";
 import { safeMeetingUrl } from "./CallUI";
 import { STAFF_CALL_REASONS } from "@shared/staff-calls";
-import { calculateStaffCallReport } from "@shared/staff-call-reporting";
+import { staffCallOutcomesInput } from "@shared/staff-call-outcomes";
+import { createStaffWorkPeriod } from "@shared/staff-workload-periods";
 
 const newBookingProfiles = [
   ["support", 15, "Support quick questions 1:1 · 15 minutes"],
@@ -843,25 +846,32 @@ describe("admin reports", () => {
       "Administrator reporting access required"
     );
   });
-  it("labels session/invitation counts and attendance denominator; errors hide stale report", async () => {
-    mock.data["staffCalls.report"] = calculateStaffCallReport(
-      { rangeStart: "2026-11-01", rangeEnd: "2026-12-01", basis: "scheduled" },
-      [],
-      []
-    );
+  it("labels whole-selection participant outcomes; errors hide stale report", async () => {
+    const selection = staffCallOutcomesInput.parse({ ...createStaffWorkPeriod("week"), basis: "scheduled" });
+    mock.data["staffCalls.outcomes"] = {
+      actorId: mock.user.id, selection, asOf: new Date(), timezone: "Europe/London",
+      staffChoices: [{ id: 77, name: "Historical Host" }],
+      counts: { participants: 0, attended: 0, completed: 0, followUpRequired: 0, missingReports: 0, noShows: 0 },
+      total: 0, items: [], nextPage: null,
+    };
     await render(React.createElement(StaffCallReports));
-    expect(container.textContent).toContain("Participant invitations");
-    expect(container.textContent).toContain("Attended ÷ (attended + no-show)");
-    expect(container.textContent).toContain("Not measurable (denominator 0)");
+    expect(container.textContent).toContain("Call outcomes");
+    expect(container.textContent).toContain("Selection totals");
+    expect(container.textContent).toContain("Participants are not sessions or unique agents");
     expect(
-      mock.hooks.find(item => item.path === "staffCalls.report")?.input.rangeEnd
+      mock.hooks.find(item => item.path === "staffCalls.outcomes")?.input.rangeEnd
     ).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    mock.errors["staffCalls.report"] = { message: "Report permission revoked" };
-    await render(React.createElement(StaffCallReports));
+    expect(mock.hooks.some(item => item.path === "staffCalls.report")).toBe(false);
+    expect(enabledPaths()).toEqual(["staffCalls.outcomes"]);
+    expect(container.textContent).toContain("Historical Host");
+    expect(mock.hooks.some(item => item.path === "staffCalls.get")).toBe(false);
+    mock.errors["staffCalls.outcomes"] = { message: "Report permission revoked" };
+    await click("Refresh report");
     expect(container.textContent).toContain(
       "Previously loaded data is not shown"
     );
-    expect(container.textContent).not.toContain("Participant invitations");
+    expect(container.textContent).not.toContain("Selection totals");
+    expect(container.textContent).not.toContain("Historical Host");
   });
 });
 

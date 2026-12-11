@@ -314,6 +314,8 @@ export const readonlyQueryPaths = new Set<string>([
   "staffCalls.get",
   "staffCalls.hosts",
   "staffCalls.mine",
+  "staffCalls.outcomeDetail",
+  "staffCalls.outcomes",
   "staffCalls.participantBriefing",
   "staffCalls.report",
   "staffCalls.selfAvailability",

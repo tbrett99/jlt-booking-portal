@@ -1,449 +1,161 @@
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { STAFF_CALL_REASONS } from "@shared/staff-calls";
+import { addStaffWorkDays, createStaffWorkPeriod } from "@shared/staff-workload-periods";
 import {
-  addStaffWorkDays,
-  createStaffWorkPeriod,
-  staffWorkLondonDate,
-} from "@shared/staff-workload-periods";
-import {
-  staffCallReportRange,
-  type StaffCallReportCounts,
-  type StaffCallReportInput,
-} from "@shared/staff-call-reporting";
-import {
-  callTime,
-  control,
-  Field,
-  Notice,
-  panel,
-  QueryState,
-  reasonLabel,
-} from "@/components/staff-calls/CallUI";
+  staffCallOutcomesInput, staffCallOutcomeLabels, staffCallAttendanceLabels,
+  type StaffCallOutcomesInput, type StaffCallOutcomesResult, type StaffCallOutcomeRow,
+} from "@shared/staff-call-outcomes";
+import { control, Field, Notice, panel } from "@/components/staff-calls/CallUI";
+import OutcomeTable, { londonTime } from "@/components/staff-calls/reporting/OutcomeTable";
+import OutcomeDetail from "@/components/staff-calls/reporting/OutcomeDetail";
+import { useOwnedCallQuery } from "@/components/staff-calls/useOwnedCallQuery";
+
 export default function StaffCallReports() {
   const { user, loading } = useAuth();
   if (loading) return <p role="status">Checking reporting access…</p>;
-  if (
-    !user ||
-    !["admin", "super_admin"].includes(user.role) ||
-    !user.isActive ||
-    user.mustChangePassword
-  )
-    return (
-      <Notice title="Administrator reporting access required">
-        Engagement or instructor assignments do not grant team reporting.
-      </Notice>
-    );
-  return <AdminCallReports />;
+  if (!user || !["admin", "super_admin"].includes(user.role) || !user.isActive || user.mustChangePassword)
+    return <Notice title="Administrator reporting access required">Engagement or instructor assignments do not grant team reporting.</Notice>;
+  return <AdminCallReports key={`${user.id}:${user.role}`} actorId={user.id} actorRole={user.role} />;
 }
-function AdminCallReports() {
-  const [initial] = useState(() => createStaffWorkPeriod("month"));
+
+/** Compare normalized schema keys, including optional filters and defaulted pagination. */
+function sameSelection(expected: StaffCallOutcomesInput, received: unknown) {
+  const parsed = staffCallOutcomesInput.safeParse(received);
+  if (!parsed.success) return false;
+  const keys = new Set([...Object.keys(expected), ...Object.keys(parsed.data)]);
+  return Array.from(keys).every(key => expected[key as keyof StaffCallOutcomesInput] === parsed.data[key as keyof StaffCallOutcomesInput]);
+}
+
+function AdminCallReports({ actorId, actorRole }: { actorId: number; actorRole: string }) {
+  const [initial] = useState(() => createStaffWorkPeriod("week"));
   const [from, setFrom] = useState(initial.rangeStart);
-  const [through, setThrough] = useState(() =>
-    addStaffWorkDays(initial.rangeEnd, -1)
-  );
-  const [basis, setBasis] =
-    useState<StaffCallReportInput["basis"]>("scheduled");
-  const [hostId, setHostId] = useState("");
+  const [through, setThrough] = useState(() => addStaffWorkDays(initial.rangeEnd, -1));
+  const [period, setPeriod] = useState<"week" | "month" | "custom">("week");
+  const [host, setHost] = useState("");
+  const [search, setSearch] = useState("");
+  const [outcome, setOutcome] = useState("");
+  const [attendance, setAttendance] = useState("");
   const [reason, setReason] = useState("");
-  const [format, setFormat] = useState<"" | "one_to_one" | "group">("");
-  const prepared = useMemo(() => {
-    try {
-      const input: StaffCallReportInput = {
-        rangeStart: from,
-        rangeEnd: addStaffWorkDays(through, 1),
-        basis,
-        ...(hostId ? { hostUserId: Number(hostId) } : {}),
-        ...(reason ? { reasonKey: reason } : {}),
-        ...(format ? { format } : {}),
-      };
-      staffCallReportRange(input);
-      return { input, error: null };
-    } catch (error) {
-      return {
-        input: { ...initial, basis } as StaffCallReportInput,
-        error: error instanceof Error ? error.message : "Invalid date range",
-      };
-    }
-  }, [from, through, basis, hostId, reason, format, initial]);
-  const hosts = trpc.staffCalls.hosts.useQuery(undefined, { retry: false });
-  const report = trpc.staffCalls.report.useQuery(prepared.input, {
-    enabled: !prepared.error,
-    retry: false,
-    staleTime: 0,
-  });
-  const visible =
-    !prepared.error && !report.error && !report.isFetching
-      ? report.data
-      : undefined;
-  const maxDaily = Math.max(
-    1,
-    ...(visible?.daily.map(row => row.sessions) ?? [])
-  );
-  function preset(kind: "day" | "week" | "month" | "year") {
-    const range = createStaffWorkPeriod(kind);
-    setFrom(range.rangeStart);
-    setThrough(addStaffWorkDays(range.rangeEnd, -1));
+  const [focus, setFocus] = useState<StaffCallOutcomesInput["focus"]>("all");
+  const [page, setPage] = useState(0);
+  const [selected, setSelected] = useState<{ row: StaffCallOutcomeRow; snapshot: StaffCallOutcomesResult; trigger: HTMLButtonElement } | null>(null);
+  let input: StaffCallOutcomesInput;
+  let invalid = false;
+  try {
+    input = staffCallOutcomesInput.parse({
+      rangeStart: from, rangeEnd: addStaffWorkDays(through, 1), basis: "scheduled", focus, page, limit: 25,
+      ...(host ? { hostUserId: Number(host) } : {}), ...(search.trim() ? { search } : {}),
+      ...(outcome ? { outcome } : {}), ...(attendance ? { attendance } : {}), ...(reason ? { reasonKey: reason } : {}),
+    });
+  } catch {
+    invalid = true;
+    input = staffCallOutcomesInput.parse({ ...initial, basis: "scheduled" });
   }
+  const client = trpc.useUtils().client;
+  const report = useOwnedCallQuery<StaffCallOutcomesResult>(
+    `report:${actorId}:${actorRole}:${JSON.stringify(input)}`,
+    () => client.staffCalls.outcomes.query(input), !invalid,
+  );
+  const visible = !invalid && !report.error && !report.isLoading && !report.isFetching
+    && report.data?.actorId === actorId && sameSelection(input, report.data.selection) ? report.data : undefined;
+  const unverified = !invalid && !report.error && !report.isLoading && !report.isFetching && !visible;
+  const selectedRow = visible && selected?.snapshot === visible
+    ? visible.items.find(row => row.callId === selected.row.callId && row.participantId === selected.row.participantId && row.agentId === selected.row.agentId)
+    : undefined;
+  useEffect(() => {
+    if (selected && !selectedRow) setSelected(null);
+  }, [selected, selectedRow]);
+  function reset() { setPage(0); setSelected(null); }
+  function preset(kind: "week" | "month") {
+    const range = createStaffWorkPeriod(kind);
+    setFrom(range.rangeStart); setThrough(addStaffWorkDays(range.rangeEnd, -1)); setPeriod(kind); reset();
+  }
+  const hostItems = visible?.staffChoices;
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 text-slate-900">
       <header>
-        <Link
-          href="/admin/staff-calls"
-          className="text-sm font-semibold text-emerald-800 underline"
-        >
-          ← Staff call diaries
-        </Link>
-        <p className="mt-5 text-xs font-semibold uppercase tracking-widest text-emerald-700">
-          Administrator insights
-        </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-          Staff call reports
-        </h1>
-        <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          Booked sessions are not completed staff productivity. Manual
-          participant attendance and provider-confirmed invitations are measured
-          separately.
-        </p>
+        <Link href="/admin/staff-calls" className="text-sm font-semibold text-emerald-800 underline">← Staff call diaries</Link>
+        <h1 className="mt-4 text-3xl font-semibold tracking-tight">Call outcomes</h1>
+        <p className="mt-2 text-sm text-slate-600">See what happened, what was discussed and what needs attention.</p>
       </header>
-      <section className={panel}>
-        <div className="flex flex-wrap gap-2">
-          {(["day", "week", "month", "year"] as const).map(kind => (
-            <Button variant="outline" key={kind} onClick={() => preset(kind)}>
-              {kind === "day"
-                ? "Today"
-                : kind === "year"
-                  ? "Year to date"
-                  : `This ${kind}`}
-            </Button>
-          ))}
+      <section aria-label="Report filters" className={panel}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" aria-pressed={period === "week"} onClick={() => preset("week")}>This week</Button>
+          <Button size="sm" variant="outline" aria-pressed={period === "month"} onClick={() => preset("month")}>This month</Button>
+          <Button size="sm" variant="outline" aria-pressed={period === "custom"} onClick={() => { setPeriod("custom"); reset(); }}>Custom dates</Button>
+          <span className="text-xs text-slate-500">Scheduled dates · Europe/London</span>
         </div>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="From date (London, inclusive)">
-            <input
-              type="date"
-              className={control}
-              value={from}
-              onChange={event => setFrom(event.target.value)}
-            />
-          </Field>
-          <Field label="Through date (London, inclusive)">
-            <input
-              type="date"
-              className={control}
-              value={through}
-              onChange={event => setThrough(event.target.value)}
-            />
-          </Field>
-          <Field label="Period basis">
-            <select
-              className={control}
-              value={basis}
-              onChange={event => setBasis(event.target.value as typeof basis)}
-            >
-              <option value="booked">
-                Booked during · first provider confirmation
-              </option>
-              <option value="scheduled">
-                Scheduled in · current appointment time
-              </option>
-            </select>
-          </Field>
-          <Field label="Host filter">
-            <select
-              className={control}
-              value={hostId}
-              disabled={!!hosts.error}
-              onChange={event => setHostId(event.target.value)}
-            >
-              <option value="">All authorised hosts</option>
-              {!hosts.error &&
-                hosts.data?.map(host => (
-                  <option key={host.id} value={host.id}>
-                    {host.name || `Host #${host.id}`}
-                  </option>
-                ))}
-            </select>
-          </Field>
-          <Field label="Reason filter">
-            <select
-              className={control}
-              value={reason}
-              onChange={event => setReason(event.target.value)}
-            >
-              <option value="">All reasons</option>
-              {STAFF_CALL_REASONS.map(item => (
-                <option key={item.key} value={item.key}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Format filter">
-            <select
-              className={control}
-              value={format}
-              onChange={event => setFormat(event.target.value as typeof format)}
-            >
-              <option value="">All formats</option>
-              <option value="one_to_one">1:1</option>
-              <option value="group">Private group</option>
-            </select>
-          </Field>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <Field label="From (London)"><input type="date" className={control} value={from} onChange={e => { setFrom(e.target.value); setPeriod("custom"); reset(); }} /></Field>
+          <Field label="Through (London)"><input type="date" className={control} value={through} onChange={e => { setThrough(e.target.value); setPeriod("custom"); reset(); }} /></Field>
+          <Field label="Staff member"><select className={control} value={host} onChange={e => { setHost(e.target.value); reset(); }}>
+            <option value="">All staff</option>{hostItems?.map(item => <option key={item.id} value={item.id}>{item.name || `Staff #${item.id}`}</option>)}
+            {host && !hostItems?.some(item => String(item.id) === host) && <option value={host}>Selected staff #{host}</option>}
+          </select></Field>
+          <Field label="Agent name"><input type="search" maxLength={100} className={control} value={search} placeholder="Search agent names" onChange={e => { setSearch(e.target.value); reset(); }} /></Field>
+          <Field label="Recorded outcome"><select className={control} value={outcome} onChange={e => { setOutcome(e.target.value); reset(); }}>
+            <option value="">All outcomes</option>{Object.entries(staffCallOutcomeLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select></Field>
+          <Field label="Attendance"><select className={control} value={attendance} onChange={e => { setAttendance(e.target.value); reset(); }}>
+            <option value="">All attendance</option>{Object.entries(staffCallAttendanceLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select></Field>
+          <details className="sm:col-span-2"><summary className="cursor-pointer py-2 text-sm font-medium">More filters</summary>
+            <Field label="Call reason"><select className={control} value={reason} onChange={e => { setReason(e.target.value); reset(); }}>
+              <option value="">All reasons</option>{STAFF_CALL_REASONS.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+            </select></Field>
+          </details>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Date bounds are Europe/London midnight, including BST changes. The API
-          end is exclusive; the selected Through date is included. Today in
-          London: {staffWorkLondonDate()}.
-        </p>
-        {hosts.error && (
-          <p role="alert" className="text-sm text-red-800">
-            Host filters unavailable: {hosts.error.message}
-          </p>
-        )}
-        {prepared.error && (
-          <p role="alert" className="text-sm text-red-800">
-            {prepared.error}
-          </p>
-        )}
+        <p className="text-xs text-slate-500">Both dates are included. This week and this month run through today.</p>
+        {invalid && <p role="alert" className="text-sm text-red-800">Choose valid From and Through dates spanning 1–366 days.</p>}
       </section>
-      {!prepared.error && (
-        <QueryState query={report}>
-          {report.isFetching ? (
-            <p role="status">Refreshing report; previous totals are hidden…</p>
-          ) : (
-            visible && (
-              <>
-                <p className="text-xs text-muted-foreground">
-                  Snapshot as of {callTime(visible.asOf)} · report days
-                  Europe/London ·{" "}
-                  {visible.basis === "booked"
-                    ? "first provider confirmation"
-                    : "current scheduled start"}{" "}
-                  basis
-                </p>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <Metric
-                    label="Sessions in period"
-                    value={visible.counts.sessions}
-                    note="One private appointment, not attendee count"
-                  />
-                  <Metric
-                    label="Provider-confirmed sessions"
-                    value={visible.counts.bookedSessions}
-                    note="First accepted confirmation retained through cancellation"
-                  />
-                  <Metric
-                    label="Participant invitations"
-                    value={visible.counts.participantInvitations}
-                    note="Invitations, not unique agents"
-                  />
-                  <Metric
-                    label="Manually attended participants"
-                    value={visible.counts.attended}
-                    note="Not inferred from elapsed time or meeting access"
-                  />
-                </div>
-                <div className="grid gap-4 lg:grid-cols-2">
-                  <section className={panel}>
-                    <h2 className="font-semibold">
-                      Session status and recovery
-                    </h2>
-                    <dl className="grid grid-cols-2 gap-3 text-sm">
-                      <dt>Cancelled sessions</dt>
-                      <dd>{visible.counts.cancelledSessions}</dd>
-                      <dt>Pending sessions</dt>
-                      <dd>{visible.counts.pendingSessions}</dd>
-                      <dt>Needs recovery</dt>
-                      <dd>{visible.counts.recoverySessions}</dd>
-                      <dt>Rescheduled sessions</dt>
-                      <dd>{visible.counts.rescheduledSessions}</dd>
-                      <dt>Sessions with attendance</dt>
-                      <dd>{visible.counts.sessionsWithAttendance}</dd>
-                    </dl>
-                    <p className="text-xs text-muted-foreground">
-                      Sessions with attendance have at least one manually marked
-                      attended person. Status/history measures can overlap.
-                    </p>
-                  </section>
-                  <section className={panel}>
-                    <h2 className="font-semibold">Participant attendance</h2>
-                    <dl className="grid grid-cols-2 gap-3 text-sm">
-                      <dt>Confirmed invitations</dt>
-                      <dd>{visible.counts.bookedParticipants}</dd>
-                      <dt>Cancelled invitations</dt>
-                      <dd>{visible.counts.cancelledParticipants}</dd>
-                      <dt>No-show</dt>
-                      <dd>{visible.counts.noShow}</dd>
-                      <dt>Excused</dt>
-                      <dd>{visible.counts.excused}</dd>
-                      <dt>Not held</dt>
-                      <dd>{visible.counts.notHeld}</dd>
-                      <dt>Awaiting outcome after end</dt>
-                      <dd>{visible.counts.awaitingOutcome}</dd>
-                      <dt>Attendance rate</dt>
-                      <dd>{rate(visible.counts)}</dd>
-                    </dl>
-                    <p className="text-xs leading-5 text-muted-foreground">
-                      Attended ÷ (attended + no-show): {visible.counts.attended}{" "}
-                      / {visible.counts.attendanceDenominator}. Excludes
-                      unrecorded, future, cancelled-only, excused and not-held
-                      invitations. A cancellation does not erase earlier
-                      recorded attendance.
-                    </p>
-                  </section>
-                </div>
-                <section className={panel}>
-                  <h2 className="font-semibold">
-                    Sessions by London calendar day
-                  </h2>
-                  <p className="text-xs text-muted-foreground">
-                    Accessible horizontal count chart. Each row includes the
-                    exact session and invitation totals.
-                  </p>
-                  <div className="max-h-96 space-y-3 overflow-auto">
-                    {visible.daily.map(row => (
-                      <div
-                        key={row.date}
-                        className="grid items-center gap-2 sm:grid-cols-[105px_minmax(0,1fr)_170px]"
-                      >
-                        <span className="text-xs">{row.date}</span>
-                        <div
-                          className="h-4 rounded bg-muted"
-                          aria-hidden="true"
-                        >
-                          <div
-                            className="h-4 rounded bg-emerald-600"
-                            style={{
-                              width: `${(row.sessions / maxDaily) * 100}%`,
-                            }}
-                          />
-                        </div>
-                        <span className="text-xs">
-                          {row.sessions} sessions · {row.participantInvitations}{" "}
-                          invitations
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-                <Breakdown
-                  title="By host"
-                  rows={visible.byHost.map(row => ({
-                    ...row,
-                    label: row.hostName,
-                  }))}
-                />
-                <Breakdown
-                  title="By reason"
-                  rows={visible.byReason.map(row => ({
-                    ...row,
-                    label: reasonLabel(row.reasonKey, [...STAFF_CALL_REASONS]),
-                  }))}
-                />
-                <section className={panel}>
-                  <h2 className="font-semibold">Reporting boundaries</h2>
-                  <ul className="list-disc space-y-2 pl-5 text-sm leading-6 text-muted-foreground">
-                    {visible.warnings.map(warning => (
-                      <li key={warning}>{warning}</li>
-                    ))}
-                  </ul>
-                </section>
-              </>
-            )
-          )}
-        </QueryState>
-      )}
-    </div>
-  );
-}
-function rate(counts: StaffCallReportCounts) {
-  return counts.attendanceRate === null
-    ? "Not measurable (denominator 0)"
-    : `${(counts.attendanceRate * 100).toFixed(1)}%`;
-}
-function Metric({
-  label,
-  value,
-  note,
-}: {
-  label: string;
-  value: number;
-  note: string;
-}) {
-  return (
-    <article className={panel}>
-      <p className="text-sm text-muted-foreground">{label}</p>
-      <p className="text-3xl font-semibold">{value}</p>
-      <p className="text-xs leading-5 text-muted-foreground">{note}</p>
-    </article>
-  );
-}
-function Breakdown({
-  title,
-  rows,
-}: {
-  title: string;
-  rows: (StaffCallReportCounts & { label: string })[];
-}) {
-  return (
-    <section className={panel}>
-      <h2 className="font-semibold">{title}</h2>
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <caption className="sr-only">
-            {title}: sessions, invitations, manual attendance and denominator
-          </caption>
-          <thead>
-            <tr className="border-b">
-              {[
-                "Category",
-                "Sessions",
-                "Invitations",
-                "Attended",
-                "No-show",
-                "Denominator",
-                "Attendance rate",
-              ].map(label => (
-                <th className="px-2 py-3" scope="col" key={label}>
-                  {label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, index) => (
-              <tr key={`${row.label}-${index}`} className="border-b">
-                <th scope="row" className="px-2 py-3 font-medium">
-                  {row.label}
-                </th>
-                {[
-                  row.sessions,
-                  row.participantInvitations,
-                  row.attended,
-                  row.noShow,
-                  row.attendanceDenominator,
-                  rate(row),
-                ].map((value, i) => (
-                  <td key={i} className="px-2 py-3">
-                    {value}
-                  </td>
-                ))}
-              </tr>
-            ))}
-            {!rows.length && (
-              <tr>
-                <td colSpan={7} className="p-3 text-muted-foreground">
-                  No retained call sessions for this selection.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+      <div aria-label="Report views" className="flex flex-wrap gap-2">
+        {([ ["all", "All"], ["follow_up", "Follow-up required"], ["missing", "Missing reports"], ["no_show", "No-shows"] ] as const).map(([value, label]) => (
+          <Button key={value} size="sm" variant={focus === value ? "default" : "outline"} aria-pressed={focus === value} onClick={() => { setFocus(value); reset(); }}>{label}</Button>
+        ))}
       </div>
-    </section>
+      {!invalid && (report.error || unverified ? (
+        <Notice title={unverified ? "Call outcomes could not be verified" : "Call outcomes unavailable"}><p role="alert">{unverified ? "This report could not be verified for this account and selection. No private records are shown." : "We couldn’t load this report. Previously loaded data is not shown."}</p><Button className="mt-3" variant="outline" onClick={() => { setSelected(null); void report.refetch(); }}>Retry report</Button></Notice>
+      ) : !visible ? (
+        <p role="status" className="py-5 text-sm text-slate-600">Refreshing report… Previous records are hidden.</p>
+      ) : (
+        <>
+          <section aria-label="Whole-selection totals" className="space-y-2">
+            <h2 className="text-sm font-semibold">Selection totals</h2>
+            <p className="text-xs text-slate-500">All matching participant records across every page, before the quick-view filter. Participants are not sessions or unique agents.</p>
+            <dl className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+              {([ ["Participants", visible.counts.participants], ["Completed", visible.counts.completed], ["Follow-up required", visible.counts.followUpRequired], ["Missing reports", visible.counts.missingReports], ["No-shows", visible.counts.noShows] ] as const).map(([label, value]) => (
+                <div key={label} className="rounded-xl border border-slate-200 bg-white px-4 py-3"><dt className="text-xs text-slate-600">{label}</dt><dd className="mt-1 text-2xl font-semibold text-emerald-900">{value}</dd></div>
+              ))}
+            </dl>
+          </section>
+          <section className="overflow-hidden rounded-xl border bg-white" aria-label="Participant call outcomes">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+              <p className="text-sm font-medium">{visible.total} selected participant records</p>
+              <Button size="sm" variant="ghost" onClick={() => { setSelected(null); void report.refetch(); }}>Refresh report</Button>
+            </div>
+            {visible.items.length ? <OutcomeTable rows={visible.items} open={(row, trigger) => setSelected({ row, snapshot: visible, trigger })} /> : <p className="px-4 py-8 text-sm text-slate-600">No call outcomes match this selection. Try another date range or fewer filters.</p>}
+            <nav aria-label="Report pages" className="flex items-center justify-between gap-3 border-t px-4 py-3">
+              <Button size="sm" variant="outline" disabled={page === 0} onClick={() => { setPage(value => value - 1); setSelected(null); }}>Previous page</Button>
+              <span className="text-sm">Page {page + 1} · up to 25 records per page</span>
+              <Button size="sm" variant="outline" disabled={visible.nextPage === null} onClick={() => { if (visible.nextPage !== null) setPage(visible.nextPage); setSelected(null); }}>Next page</Button>
+            </nav>
+          </section>
+          <p className="text-xs text-slate-500">Report as of {londonTime(visible.asOf)} · Europe/London</p>
+        </>
+      ))}
+      <details className="rounded-xl border bg-white px-4 py-3 text-sm">
+        <summary className="cursor-pointer font-semibold">How to read this report</summary>
+        <div className="mt-3 space-y-2 text-slate-600">
+          <p>Each row is one participant’s call record. Group-call participants have separate attendance, outcomes, internal notes and follow-ups.</p>
+          <p>Outcomes and attendance are recorded manually, never inferred from scheduled time or a booking confirmation. Pending or cancelled bookings are shown separately from the recorded outcome.</p>
+          <p>Missing reports highlight records still needing a report; “Not recorded” is not evidence that a call took place. Draft plans are not assignments or completed work.</p>
+        </div>
+      </details>
+      {selectedRow && visible && selected && <OutcomeDetail key={`${actorId}:${actorRole}:${selectedRow.callId}:${selectedRow.participantId}:${selectedRow.agentId}`} actorId={actorId} actorRole={actorRole} row={selectedRow} asOf={visible.asOf} returnFocus={selected.trigger} close={() => setSelected(null)} />}
+    </div>
   );
 }

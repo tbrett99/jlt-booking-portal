@@ -22,6 +22,8 @@ import {
 } from "../shared/staff-calls";
 import { staffCallsService } from "./staff-calls-service";
 import { getStaffCallReport } from "./staff-calls-reporting";
+import { staffCallOutcomeDetailInput, staffCallOutcomesInput } from "../shared/staff-call-outcomes";
+import { getStaffCallOutcomeDetail, getStaffCallOutcomes } from "./staff-call-outcomes";
 import {
   getStaffCallParticipantBriefing,
   staffCallParticipantBriefingInput,
@@ -153,6 +155,12 @@ export const staffCallsRouter = router({
     .query(({ ctx, input }) =>
       staffCallsService.agentHistory(ctx.user.id, input)
     ),
+  outcomes: procedure
+    .input(staffCallOutcomesInput)
+    .query(({ ctx, input }) => getStaffCallOutcomes(ctx.user.id, input)),
+  outcomeDetail: procedure
+    .input(staffCallOutcomeDetailInput)
+    .query(({ ctx, input }) => getStaffCallOutcomeDetail(ctx.user.id, input)),
   report: procedure
     .input(
       z
