@@ -75,6 +75,7 @@ export const systemRouter = router({
       staffCallAdHocBooking: 1,
       staffHolidayRequestsAndApproval: 1,
       staffHolidayApprovalOnlyCalendar: 1,
+      staffHolidayTeamVisibility: 1,
       amendmentDepartureFilters: 1,
       staffHandbookSimpleSave: 1,
       staffHandbookFirstUse: 1,

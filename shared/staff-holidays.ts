@@ -76,6 +76,13 @@ export const holidayCalendarInput = z
     v => v.to >= v.from && days(v.from, v.to) <= 93,
     "The inclusive calendar window must be 1 to 93 days"
   );
+export const holidayTeamAvailabilityInput = z
+  .object({ from: holidayDate, to: holidayDate })
+  .strict()
+  .refine(
+    v => v.to >= v.from && days(v.from, v.to) <= 366,
+    "The inclusive date range must be 1 to 366 days"
+  );
 export const holidayRetryInput = z.object({ id: positiveId }).strict();
 
 export type HolidayContextDto = {
@@ -114,6 +121,19 @@ export type HolidayCalendarDto = {
   actorId: number;
   items: Array<{
     id: number;
+    staffId: number;
+    staffName: string | null;
+    startDate: string;
+    endDate: string;
+  }>;
+  truncated: boolean;
+};
+export type HolidayTeamAvailabilityDto = {
+  actorId: number;
+  from: string;
+  to: string;
+  checkedAt: Date;
+  items: Array<{
     staffId: number;
     staffName: string | null;
     startDate: string;

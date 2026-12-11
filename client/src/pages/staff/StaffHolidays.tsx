@@ -3,6 +3,7 @@ import { useSearch } from "wouter";
 import { Button } from "@/components/ui/button";
 import { trpc } from "@/lib/trpc";
 import { useOwnedCallQuery } from "@/components/staff-calls/useOwnedCallQuery";
+import { TeamLeaveAvailability } from "@/components/staff-holidays/TeamLeaveAvailability";
 import {
   clearHolidayDraftsExcept,
   draftPrefix,
@@ -130,6 +131,7 @@ function HolidayWorkspace({
   const [selection, setSelection] = useState<"mine" | "pending" | "all">(
     context.canApprove && !requestMode ? "pending" : "mine"
   );
+  const [selectedApprovalId, setSelectedApprovalId] = useState<number>();
   const [cursor, setCursor] = useState<number | undefined>();
   const listInput = {
     scope: selection === "mine" ? ("mine" as const) : ("approvals" as const),
@@ -150,6 +152,11 @@ function HolidayWorkspace({
       (selection !== "mine" && context.canApprove) ||
       item.requesterId === context.actorId
   );
+  const pendingItems = items?.filter(item => item.status === "pending");
+  const activeApprovalId =
+    pendingItems?.find(item => item.id === selectedApprovalId)?.id ??
+    pendingItems?.[0]?.id;
+  const availabilitySelection = `${selection}:${cursor ?? "first"}`;
   return (
     <div className="space-y-6">
       <header>
@@ -170,6 +177,8 @@ function HolidayWorkspace({
           focusOnOpen={requestMode}
           saved={() => void list.refetch()}
           checkAuthority={checkAuthority}
+          availabilitySelection={availabilitySelection}
+          availabilityRevision={list.revision}
         />
       )}
       <section className={holidayPanel}>
@@ -198,6 +207,7 @@ function HolidayWorkspace({
                 onClick={() => {
                   setSelection(value);
                   setCursor(undefined);
+                  setSelectedApprovalId(undefined);
                 }}
               >
                 {label}
@@ -230,6 +240,10 @@ function HolidayWorkspace({
                 context={context}
                 refresh={() => void list.refetch()}
                 checkAuthority={checkAuthority}
+                availabilitySelected={activeApprovalId === item.id}
+                selectAvailability={() => setSelectedApprovalId(item.id)}
+                availabilitySelection={availabilitySelection}
+                availabilityRevision={list.revision}
               />
             ))}
           </div>
@@ -255,6 +269,8 @@ function HolidayWorkspace({
           actorId={context.actorId}
           saved={() => void list.refetch()}
           checkAuthority={checkAuthority}
+          availabilitySelection={availabilitySelection}
+          availabilityRevision={list.revision}
         />
       )}
     </div>
@@ -266,11 +282,15 @@ function NewRequest({
   focusOnOpen = false,
   saved,
   checkAuthority,
+  availabilitySelection,
+  availabilityRevision,
 }: {
   actorId: number;
   focusOnOpen?: boolean;
   saved: () => void;
   checkAuthority: () => void;
+  availabilitySelection: string;
+  availabilityRevision: number;
 }) {
   const [draft, setDraft] = useState(() => readDraft(actorId));
   const [error, setError] = useState<string | null>(null);
@@ -434,6 +454,13 @@ function NewRequest({
               />
             </HolidayField>
           </div>
+          <TeamLeaveAvailability
+            actorId={actorId}
+            from={draft.startDate}
+            to={draft.endDate}
+            selectionKey={`request:${availabilitySelection}`}
+            revision={availabilityRevision}
+          />
           <HolidayField label="Private note (optional)">
             <textarea
               rows={3}
@@ -486,11 +513,19 @@ function RequestRow({
   context,
   refresh,
   checkAuthority,
+  availabilitySelected,
+  selectAvailability,
+  availabilitySelection,
+  availabilityRevision,
 }: {
   request: HolidayRequest;
   context: HolidayContext;
   refresh: () => void;
   checkAuthority: () => void;
+  availabilitySelected: boolean;
+  selectAvailability: () => void;
+  availabilitySelection: string;
+  availabilityRevision: number;
 }) {
   const [decisionNote, setDecisionNote] = useState("");
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -607,6 +642,21 @@ function RequestRow({
       <p className="text-xs text-muted-foreground">
         {notificationText(request.notificationStatus)}
       </p>
+      {context.canApprove &&
+        request.status === "pending" &&
+        (availabilitySelected ? (
+          <TeamLeaveAvailability
+            actorId={context.actorId}
+            from={request.startDate}
+            to={request.endDate}
+            selectionKey={`approval:${availabilitySelection}:${request.id}:${request.version}`}
+            revision={availabilityRevision}
+          />
+        ) : (
+          <Button type="button" variant="outline" onClick={selectAvailability}>
+            View who’s off
+          </Button>
+        ))}
       {context.canApprove && request.status === "pending" && (
         <fieldset disabled={busy} className="space-y-3">
           <HolidayField label="Decision note (optional)">

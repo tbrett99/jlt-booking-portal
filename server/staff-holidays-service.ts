@@ -21,12 +21,15 @@ import {
   holidayDecideInput,
   holidayCancelInput,
   holidayCalendarInput,
+  holidayDate,
+  holidayTeamAvailabilityInput,
   holidayRetryInput,
   type HolidayContextDto,
   type HolidayMutationResult,
   type HolidayRequestDto,
   type HolidayNotificationStatus,
   type HolidayCalendarDto,
+  type HolidayTeamAvailabilityDto,
   type HolidayListDto,
 } from "../shared/staff-holidays";
 import { staffAccountEligible } from "../shared/staff-access";
@@ -61,6 +64,19 @@ type FrozenEmail = {
 const MAX_ID = 47;
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 const PORTAL = "https://portal.thejltgroup.co.uk";
+const teamAvailabilityRows = z
+  .array(
+    z
+      .object({
+        staffId: z.number().int().positive().safe(),
+        staffName: z.string().nullable(),
+        startDate: holidayDate,
+        endDate: holidayDate,
+      })
+      .strict()
+      .refine(row => row.endDate >= row.startDate)
+  )
+  .max(201);
 function fail(
   code:
     | "FORBIDDEN"
@@ -915,6 +931,63 @@ export function createStaffHolidaysService(
               endDate: row.endDate,
             })),
             truncated: rows.length > 200,
+          };
+        });
+      }
+    ),
+    teamAvailability: safe(
+      async (
+        actorId: number,
+        value: z.input<typeof holidayTeamAvailabilityInput>
+      ): Promise<HolidayTeamAvailabilityDto> => {
+        const input = parse(holidayTeamAvailabilityInput, value);
+        return transaction(async tx => {
+          await requireStaffHolidayActor(tx, actorId);
+          const rows = await tx
+            .select({
+              staffId: requests.requesterId,
+              staffName: users.name,
+              startDate: requests.startDate,
+              endDate: requests.endDate,
+            })
+            .from(requests)
+            .leftJoin(users, eq(users.id, requests.requesterId))
+            .where(
+              and(
+                eq(requests.status, "approved"),
+                lte(requests.startDate, input.to),
+                gte(requests.endDate, input.from)
+              )
+            )
+            .orderBy(desc(requests.id))
+            .limit(201);
+          // Validate the look-ahead row too: malformed reads are unavailable,
+          // not a partial or deceptively empty team result. Stored spans need
+          // valid dates, but only the incoming window has the 366-day limit.
+          const parsed = teamAvailabilityRows.safeParse(rows);
+          if (
+            !parsed.success ||
+            parsed.data.some(
+              row => row.startDate > input.to || row.endDate < input.from
+            )
+          )
+            fail("INTERNAL_SERVER_ERROR", "Team leave could not be verified");
+          const actor = await requireStaffHolidayActor(tx, actorId);
+          const checkedAt = deps.now();
+          if (!z.date().safeParse(checkedAt).success)
+            fail("INTERNAL_SERVER_ERROR", "Team leave could not be verified");
+          return {
+            actorId: actor.id,
+            from: input.from,
+            to: input.to,
+            checkedAt,
+            items: parsed.data.slice(0, 200).map(row => ({
+              staffId: row.staffId,
+              staffName: row.staffName,
+              startDate: row.startDate,
+              endDate: row.endDate,
+            })),
+            truncated: parsed.data.length > 200,
           };
         });
       }

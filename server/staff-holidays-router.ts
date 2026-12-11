@@ -7,6 +7,7 @@ import {
   holidayCancelInput,
   holidayCalendarInput,
   holidayRetryInput,
+  holidayTeamAvailabilityInput,
 } from "../shared/staff-holidays";
 import { staffHolidaysService } from "./staff-holidays-service";
 
@@ -31,6 +32,11 @@ export const staffHolidaysRouter = router({
   context: procedure.query(({ ctx }) =>
     staffHolidaysService.context(ctx.user.id)
   ),
+  teamAvailability: procedure
+    .input(holidayTeamAvailabilityInput)
+    .query(({ ctx, input }) =>
+      staffHolidaysService.teamAvailability(ctx.user.id, input)
+    ),
   list: procedure
     .input(holidayListInput)
     .query(({ ctx, input }) => staffHolidaysService.list(ctx.user.id, input)),
