@@ -18,7 +18,11 @@ import ParticipantRecord, {
 } from "./ParticipantRecord";
 import CallScheduling from "./CallScheduling";
 import AgentCallBriefing from "./AgentCallBriefing";
-import { appointmentLabel, isAppointmentType } from "./appointmentTypes";
+import {
+  appointmentLabel,
+  callAppointmentOptions,
+  isAppointmentType,
+} from "./appointmentTypes";
 import { useOwnedCallQuery } from "./useOwnedCallQuery";
 
 type Props = {
@@ -145,7 +149,10 @@ function OwnedCallDetail({
                     </dt>
                     <dd className="mt-1 font-medium">
                       {isAppointmentType(record.call.appointmentType)
-                        ? appointmentLabel(record.call.appointmentType)
+                        ? appointmentLabel(
+                            record.call.appointmentType,
+                            callAppointmentOptions(record.call)
+                          )
                         : "Not recorded · legacy appointment"}
                     </dd>
                   </div>

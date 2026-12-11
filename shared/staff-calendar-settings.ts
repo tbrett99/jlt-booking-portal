@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  staffCallAppointmentCatalogue,
+  type StaffCallAppointmentDefinition,
+} from "./staff-call-appointment-types";
 
 export const STAFF_CALENDAR_SETTINGS_NAMESPACE = "staff-calendar-settings-v1";
 export const STAFF_CALENDAR_SETTINGS_MAX_BYTES = 64 * 1024;
@@ -17,13 +21,42 @@ export const staffCalendarSaveInput = z
       .regex(/^cal_[A-Za-z0-9_-]{8,252}$/)
       .optional(),
     mode: staffCalendarMode,
-    oneToOneEventTypeId: id,
-    oneToOneDurationMinutes: z.literal(15),
+    appointmentTypes: staffCallAppointmentCatalogue.optional(),
+    oneToOneEventTypeId: id.optional(),
+    oneToOneDurationMinutes: z.literal(15).optional(),
     developmentEventTypeId: id.nullable().optional(),
     accountabilityEventTypeId: id.nullable().optional(),
     orbitSupportEventTypeId: id.nullable().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    const legacyFields = [
+      "oneToOneEventTypeId",
+      "oneToOneDurationMinutes",
+      "developmentEventTypeId",
+      "accountabilityEventTypeId",
+      "orbitSupportEventTypeId",
+    ] as const;
+    if (value.appointmentTypes !== undefined) {
+      for (const field of legacyFields) {
+        if (Object.prototype.hasOwnProperty.call(value, field))
+          ctx.addIssue({
+            code: "custom",
+            path: [field],
+            message: "Submit appointment types without legacy profile fields.",
+          });
+      }
+    } else if (
+      value.oneToOneEventTypeId === undefined ||
+      value.oneToOneDurationMinutes === undefined
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["oneToOneEventTypeId"],
+        message: "Choose legacy support settings or an appointment catalogue.",
+      });
+    }
+  });
 export const staffCalendarRotateLinkInput = z
   .object({
     hostUserId: id,
@@ -74,6 +107,7 @@ export type StaffCalendarSettingsHost = {
   configured: boolean;
   hasApiKey: boolean;
   expectedCalUserId: number | null;
+  appointmentTypes?: StaffCallAppointmentDefinition[];
   oneToOneEventTypeId: number | null;
   oneToOneDurationMinutes: number;
   developmentEventTypeId: number | null;

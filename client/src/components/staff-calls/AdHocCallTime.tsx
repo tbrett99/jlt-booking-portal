@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
-import {
-  staffCallAppointmentDuration,
-  type StaffCallAdHocCheckResult,
-} from "@shared/staff-calls";
+import { type StaffCallAdHocCheckResult } from "@shared/staff-calls";
 import { control, Field, localDay, localZone, type CallInputs } from "./CallUI";
-import type { AppointmentType } from "./appointmentTypes";
+import {
+  appointmentDuration,
+  catalogueKey,
+  type AppointmentOption,
+  type AppointmentType,
+} from "./appointmentTypes";
 import type { Slot } from "./SlotPicker";
 
 const CHECK_FRESH_MS = 60_000;
@@ -92,6 +94,7 @@ export default function AdHocCallTime({
   ownerKey,
   hostUserId,
   appointmentType,
+  options,
   agentIds,
   initialDay,
   enabled,
@@ -102,6 +105,7 @@ export default function AdHocCallTime({
   ownerKey: string;
   hostUserId: number;
   appointmentType: AppointmentType;
+  options?: readonly AppointmentOption[];
   agentIds: number[];
   initialDay: string;
   enabled: boolean;
@@ -117,16 +121,17 @@ export default function AdHocCallTime({
   const [error, setError] = useState("");
   const parsed = useMemo(() => manualCallStart(day, time), [day, time]);
   const startAt = parsed.startAt;
-  const endAt = startAt
-    ? new Date(
-        +startAt + staffCallAppointmentDuration(appointmentType) * 60_000
-      )
-    : undefined;
+  const minutes = appointmentDuration(appointmentType, options);
+  const endAt =
+    startAt && minutes !== undefined
+      ? new Date(+startAt + minutes * 60_000)
+      : undefined;
   const identity = JSON.stringify([
     ownerKey,
     hostUserId,
     agentIds,
     appointmentType,
+    catalogueKey(options),
     day,
     time,
     enabled,
@@ -261,8 +266,8 @@ export default function AdHocCallTime({
       className="space-y-3 rounded-xl border bg-muted/20 p-3"
     >
       <p className="text-sm text-muted-foreground">
-        Manual 1:1 time · {staffCallAppointmentDuration(appointmentType)}{" "}
-        minutes · {localZone()}. Check this exact time before booking.
+        Manual 1:1 time · {minutes ?? "unavailable"} minutes · {localZone()}.
+        Check this exact time before booking.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={`Ad-hoc date (${localZone()})`}>
@@ -306,7 +311,7 @@ export default function AdHocCallTime({
         type="button"
         variant="outline"
         size="sm"
-        disabled={!enabled || disabled || pending || !startAt}
+        disabled={!enabled || disabled || pending || !startAt || !endAt}
         onClick={() => void check()}
       >
         {pending ? "Checking time…" : "Check time"}

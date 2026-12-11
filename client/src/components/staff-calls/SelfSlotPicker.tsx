@@ -3,7 +3,13 @@ import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { callTime, localRange, localZone } from "./CallUI";
 import { BookingDatePicker, shortTime } from "./BookingUI";
-import { fixedDuration, type AppointmentType } from "./appointmentTypes";
+import {
+  appointmentDuration,
+  catalogueKey,
+  fixedDuration,
+  type AppointmentOption,
+  type AppointmentType,
+} from "./appointmentTypes";
 import { useOwnedCallQuery } from "./useOwnedCallQuery";
 import type { Slot } from "./SlotPicker";
 export type OwnedSlot = Slot & { selectionKey: string };
@@ -11,6 +17,7 @@ export default function SelfSlotPicker({
   actorId,
   hostUserId,
   appointmentType,
+  options,
   day,
   onDay,
   selected,
@@ -25,6 +32,7 @@ export default function SelfSlotPicker({
   actorId: number;
   hostUserId: number;
   appointmentType: AppointmentType;
+  options?: readonly AppointmentOption[];
   day: string;
   onDay: (day: string) => void;
   selected: OwnedSlot | null;
@@ -47,21 +55,24 @@ export default function SelfSlotPicker({
     }),
     [hostUserId, appointmentType, day, bookingLinkToken, callId]
   );
-  const key = `${actorId}:${hostUserId}:${appointmentType}:${day}:${scope}:${bookingLinkToken ?? "public"}:${callId ?? "new"}`;
+  const hasType = appointmentDuration(appointmentType, options) !== undefined;
+  const key = `${actorId}:${hostUserId}:${appointmentType}:${day}:${scope}:${bookingLinkToken ?? "public"}:${callId ?? "new"}:${catalogueKey(options)}`;
   const slots = useOwnedCallQuery(
     key,
     () => client.staffCalls.selfAvailability.query(input),
-    enabled && !!day && !!hostUserId && !disabled
+    enabled && hasType && !!day && !!hostUserId && !disabled
   );
   const selectionKey = `${key}:${slots.revision}`;
   const available =
     !slots.error && !slots.isFetching && slots.data?.connected
       ? slots.data.slots.filter(
-          slot => fixedDuration(slot, appointmentType) && slot.capacity >= 1
+          slot =>
+            fixedDuration(slot, appointmentType, options) && slot.capacity >= 1
         )
       : [];
   const valid =
     enabled &&
+    hasType &&
     !disabled &&
     !!selected &&
     selected.selectionKey === selectionKey &&

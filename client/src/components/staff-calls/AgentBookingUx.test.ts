@@ -201,6 +201,55 @@ afterEach(async () => {
 });
 
 describe("agent booking workspace", () => {
+  it.each(["custom_wellness", "support"])(
+    "shows the original saved %s label and duration in own-call details",
+    async appointmentType => {
+      window.history.replaceState(null, "", "/my-calls");
+      const call = {
+        id: 77,
+        hostUserId: 9,
+        hostName: "Kirsty",
+        format: "one_to_one",
+        appointmentType,
+        appointmentLabel: "Original saved support name",
+        appointmentDurationMinutes: 15,
+        reasonKey: "onboarding",
+        status: "booked",
+        version: 1,
+        startAt: new Date("2026-12-12T10:00:00Z"),
+        endAt: new Date("2026-12-12T10:15:00Z"),
+        meetingUrl: null,
+        participantCount: 1,
+      };
+      mock.mine = { actorId: 3, items: [call], nextCursor: null };
+      mock.load["staffCalls.get"] = async () => ({
+        call,
+        participants: [
+          {
+            agentId: 3,
+            status: "active",
+            attendance: "not_recorded",
+            sharedAt: null,
+            sharedSummary: null,
+          },
+        ],
+      });
+      await render();
+      await click("Open call #77");
+      const header = container.querySelector("header");
+      expect(header?.textContent).toContain("Host: Kirsty");
+      expect(header?.textContent).toContain(
+        "Original saved support name · 15 minutes"
+      );
+      expect(header?.textContent).not.toContain("Call type unavailable");
+      expect(
+        mock.reads.some(
+          read => read.path === "staffCalls.get" && read.input.callId === 77
+        )
+      ).toBe(true);
+      expect(mock.mutations).toEqual([]);
+    }
+  );
   it.each(["admin", "super_admin"])(
     "explains the %s Agent View preview without mounting own-call RPCs",
     async role => {

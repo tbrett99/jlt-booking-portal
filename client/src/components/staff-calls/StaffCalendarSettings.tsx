@@ -10,6 +10,11 @@ import type {
   StaffCalendarMode,
   StaffCalendarSaveInput,
 } from "@shared/staff-calendar-settings";
+import {
+  staffCallAppointmentCatalogue,
+  legacyAppointmentDuration,
+  type StaffCallTypeKey,
+} from "@shared/staff-call-appointment-types";
 import { control, Field, Notice, panel } from "./CallUI";
 import { useOwnedCallQuery } from "./useOwnedCallQuery";
 
@@ -209,9 +214,9 @@ function CalendarSettingsWorkspace({
     setMessage("");
     try {
       await action();
+      onChanged?.();
       if (!alive.current) return;
       setMessage(success);
-      onChanged?.();
       await settings.refetch();
     } catch (error) {
       if (!alive.current) return;
@@ -297,7 +302,7 @@ function CalendarSettingsWorkspace({
                     <td className="p-2">
                       {item.configured
                         ? "Configured · checked at booking"
-                        : `Not connected / missing: ${[!item.hasApiKey && "API key", !item.expectedCalUserId && "Cal.com user ID", !item.oneToOneEventTypeId && "15-minute support event"].filter(Boolean).join(", ") || "valid host configuration"}`}
+                        : `Not connected / missing: ${[!item.hasApiKey && "API key", !item.expectedCalUserId && "Cal.com user ID", item.appointmentTypes === undefined ? !item.oneToOneEventTypeId && "15-minute support event" : !item.appointmentTypes.length && "call types"].filter(Boolean).join(", ") || "valid host configuration"}`}
                     </td>
                   </tr>
                 ))}
@@ -375,6 +380,29 @@ function CalendarSettingsWorkspace({
   );
 }
 
+type CallTypeDraft = {
+  key: StaffCallTypeKey;
+  label: string;
+  durationMinutes: string;
+  eventTypeId: string;
+  description: string;
+};
+function newCallType(label = "", minutes = 15): CallTypeDraft {
+  return {
+    key: `custom_${crypto.randomUUID().toLowerCase()}`,
+    label,
+    durationMinutes: String(minutes),
+    eventTypeId: "",
+    description: "",
+  };
+}
+const KIRSTY_CALL_TYPES = [
+  ["SEN support Chat 1:1", 15],
+  ["Confidential Wellness Support Call 1:1", 30],
+  ["Support quick questions 1:1", 15],
+  ["Training Academy - Mandatory Sign Off Face to Face Meeting 1:1", 30],
+] as const;
+
 function HostEditor({
   actorId,
   hostUserId,
@@ -409,6 +437,61 @@ function HostEditor({
   const [orbit, setOrbit] = useState(
     String(host?.orbitSupportEventTypeId ?? "")
   );
+  const [types, setTypes] = useState<CallTypeDraft[] | null>(() =>
+    host?.appointmentTypes !== undefined
+      ? host.appointmentTypes.map(type => ({
+          ...type,
+          durationMinutes: String(type.durationMinutes),
+          eventTypeId: String(type.eventTypeId),
+          description: type.description ?? "",
+        }))
+      : host?.configured
+        ? null
+        : [newCallType()]
+  );
+  function updateType(index: number, patch: Partial<CallTypeDraft>) {
+    setTypes(current =>
+      current!.map((type, at) => (at === index ? { ...type, ...patch } : type))
+    );
+  }
+  function customise() {
+    const configured: CallTypeDraft[] = [];
+    for (const [key, label, minutes, eventTypeId] of [
+      ["support", "Support quick questions 1:1", 15, support],
+      [
+        "accountability",
+        "Accountability & motivational support",
+        15,
+        accountability,
+      ],
+      ["orbit_support", "Orbit support & enquiry/booking help", 30, orbit],
+      ["development", "Development / coaching", 30, development],
+    ] as const) {
+      if (eventTypeId)
+        configured.push({
+          key,
+          label,
+          durationMinutes: String(minutes),
+          eventTypeId,
+          description: "",
+        });
+    }
+    setTypes(configured.length ? configured : [newCallType()]);
+  }
+  const definitions = types?.map(type => ({
+    key: type.key,
+    label: type.label.trim(),
+    durationMinutes: Number(type.durationMinutes),
+    eventTypeId: Number(type.eventTypeId),
+    ...(type.description.trim()
+      ? { description: type.description.trim() }
+      : {}),
+  }));
+  const checkedTypes = staffCallAppointmentCatalogue.safeParse(definitions);
+  const uniqueNames =
+    !types ||
+    new Set(types.map(type => type.label.trim().toLowerCase())).size ===
+      types.length;
   const [confirmRotate, setConfirmRotate] = useState(false);
   useEffect(() => {
     const input = secret.current;
@@ -421,10 +504,12 @@ function HostEditor({
   }, [disabled]);
   const valid =
     positiveId(calId) &&
-    positiveId(support) &&
-    [development, accountability, orbit].every(
-      value => !value || positiveId(value)
-    );
+    (types !== null
+      ? checkedTypes.success && uniqueNames
+      : positiveId(support) &&
+        [development, accountability, orbit].every(
+          value => !value || positiveId(value)
+        ));
   return (
     <div
       className="space-y-4 rounded-xl border bg-muted/20 p-4"
@@ -452,13 +537,19 @@ function HostEditor({
             expectedRevision: revision,
             expectedCalUserId: Number(calId),
             mode,
-            oneToOneEventTypeId: Number(support),
-            oneToOneDurationMinutes: 15,
-            developmentEventTypeId: development ? Number(development) : null,
-            accountabilityEventTypeId: accountability
-              ? Number(accountability)
-              : null,
-            orbitSupportEventTypeId: orbit ? Number(orbit) : null,
+            ...(types !== null && checkedTypes.success
+              ? { appointmentTypes: checkedTypes.data }
+              : {
+                  oneToOneEventTypeId: Number(support),
+                  oneToOneDurationMinutes: 15 as const,
+                  developmentEventTypeId: development
+                    ? Number(development)
+                    : null,
+                  accountabilityEventTypeId: accountability
+                    ? Number(accountability)
+                    : null,
+                  orbitSupportEventTypeId: orbit ? Number(orbit) : null,
+                }),
             ...(apiKey ? { apiKey } : {}),
           });
         }}
@@ -505,40 +596,176 @@ function HostEditor({
                 }
               />
             </Field>
-            <Field label="Support event type ID · 15 minutes (required)">
-              <input
-                className={control}
-                inputMode="numeric"
-                required
-                value={support}
-                onChange={event => setSupport(event.target.value)}
-              />
-            </Field>
-            <Field label="Development event type ID · 30 minutes (optional)">
-              <input
-                className={control}
-                inputMode="numeric"
-                value={development}
-                onChange={event => setDevelopment(event.target.value)}
-              />
-            </Field>
-            <Field label="Accountability event type ID · 15 minutes (optional)">
-              <input
-                className={control}
-                inputMode="numeric"
-                value={accountability}
-                onChange={event => setAccountability(event.target.value)}
-              />
-            </Field>
-            <Field label="Orbit support event type ID · 30 minutes (optional)">
-              <input
-                className={control}
-                inputMode="numeric"
-                value={orbit}
-                onChange={event => setOrbit(event.target.value)}
-              />
-            </Field>
+            {types === null && (
+              <>
+                <Field label="Support event type ID · 15 minutes (required)">
+                  <input
+                    className={control}
+                    inputMode="numeric"
+                    required
+                    value={support}
+                    onChange={event => setSupport(event.target.value)}
+                  />
+                </Field>
+                <Field label="Development event type ID · 30 minutes (optional)">
+                  <input
+                    className={control}
+                    inputMode="numeric"
+                    value={development}
+                    onChange={event => setDevelopment(event.target.value)}
+                  />
+                </Field>
+                <Field label="Accountability event type ID · 15 minutes (optional)">
+                  <input
+                    className={control}
+                    inputMode="numeric"
+                    value={accountability}
+                    onChange={event => setAccountability(event.target.value)}
+                  />
+                </Field>
+                <Field label="Orbit support event type ID · 30 minutes (optional)">
+                  <input
+                    className={control}
+                    inputMode="numeric"
+                    value={orbit}
+                    onChange={event => setOrbit(event.target.value)}
+                  />
+                </Field>
+              </>
+            )}
           </div>
+          {types === null ? (
+            <div className="space-y-2 text-sm">
+              <p>
+                Existing call profiles are retained unless you explicitly
+                customise them.
+              </p>
+              <Button type="button" variant="outline" onClick={customise}>
+                Customise call types
+              </Button>
+            </div>
+          ) : (
+            <section aria-label="Host call types" className="space-y-4">
+              <div className="space-y-2">
+                <h4 className="text-sm font-semibold">
+                  Call types · {types.length} of 12
+                </h4>
+                <p className="text-xs text-muted-foreground">
+                  Use the exact duration shown in Cal.com, not a duration in the
+                  event URL. Saving verifies every event’s owner and duration.
+                  Retained calls keep their original names and durations.
+                </p>
+                {!host?.configured && hostUserId === 660 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      setTypes(
+                        KIRSTY_CALL_TYPES.map(([label, minutes]) =>
+                          newCallType(label, minutes)
+                        )
+                      )
+                    }
+                  >
+                    Use Kirsty’s call types
+                  </Button>
+                )}
+              </div>
+              {types.map((type, index) => (
+                <fieldset
+                  key={type.key}
+                  aria-label={`Call type ${index + 1}`}
+                  className="space-y-3 rounded-lg border bg-background p-3"
+                >
+                  <legend className="px-1 text-sm font-medium">
+                    Call type {index + 1}
+                  </legend>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label={`Call type ${index + 1} name`}>
+                      <input
+                        className={control}
+                        required
+                        maxLength={120}
+                        value={type.label}
+                        onChange={event =>
+                          updateType(index, { label: event.target.value })
+                        }
+                      />
+                    </Field>
+                    <Field label={`Call type ${index + 1} duration (minutes)`}>
+                      <input
+                        className={control}
+                        type="number"
+                        min={1}
+                        max={480}
+                        step={1}
+                        required
+                        disabled={
+                          legacyAppointmentDuration(type.key) !== undefined
+                        }
+                        value={type.durationMinutes}
+                        onChange={event =>
+                          updateType(index, {
+                            durationMinutes: event.target.value,
+                          })
+                        }
+                      />
+                    </Field>
+                    <Field label={`Call type ${index + 1} Cal.com event ID`}>
+                      <input
+                        className={control}
+                        inputMode="numeric"
+                        required
+                        value={type.eventTypeId}
+                        onChange={event =>
+                          updateType(index, { eventTypeId: event.target.value })
+                        }
+                      />
+                    </Field>
+                    <Field
+                      label={`Call type ${index + 1} description (optional)`}
+                    >
+                      <input
+                        className={control}
+                        maxLength={400}
+                        value={type.description}
+                        onChange={event =>
+                          updateType(index, { description: event.target.value })
+                        }
+                      />
+                    </Field>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() =>
+                      setTypes(current =>
+                        current!.filter((_, at) => at !== index)
+                      )
+                    }
+                  >
+                    Remove call type {index + 1}
+                  </Button>
+                </fieldset>
+              ))}
+              <Button
+                type="button"
+                variant="outline"
+                disabled={types.length >= 12}
+                onClick={() =>
+                  setTypes(current => [...current!, newCallType()])
+                }
+              >
+                Add call type
+              </Button>
+              {(!checkedTypes.success || !uniqueNames) && (
+                <p role="status" className="text-sm text-amber-800">
+                  Add 1–12 named call types with valid durations and distinct
+                  numeric event IDs and names before saving.
+                </p>
+              )}
+            </section>
+          )}
           <p className="text-xs text-muted-foreground">
             API keys are never read back or saved in browser storage. Blank
             keeps an existing key. A host is not connected until real

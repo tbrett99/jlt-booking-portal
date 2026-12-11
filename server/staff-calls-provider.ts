@@ -1,5 +1,13 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import {
+  staffCallTypeKey,
+  staffCallAppointmentCatalogue,
+  publicAppointmentOption,
+  type StaffCallTypeKey,
+  type StaffCallAppointmentDefinition,
+  type StaffCallAppointmentOption,
+} from "../shared/staff-call-appointment-types";
+import {
   staffCallErrorDiagnostic,
   type StaffCallErrorDiagnostic,
   type StaffCallRejectionCode,
@@ -144,11 +152,7 @@ export type StaffCallConnectionDiagnostic = {
     code: Code;
   } & (typeof STAFF_CALL_CONNECTION_DIAGNOSTICS)[Code];
 }[StaffCallConnectionDiagnosticCode];
-export type StaffCallAppointmentType =
-  | "support"
-  | "development"
-  | "accountability"
-  | "orbit_support";
+export type StaffCallAppointmentType = StaffCallTypeKey;
 /** Core-owned fresh authorization for one POST; never caller input or cached readiness. */
 export type StaffCallWriteGuard = () => Promise<void>;
 export type StaffProviderErrorCode =
@@ -217,6 +221,10 @@ export interface StaffCallConnectionStatus {
   development?: { ready: boolean; durationMinutes?: 30 };
   accountability?: { ready: boolean; durationMinutes?: 15 };
   orbit_support?: { ready: boolean; durationMinutes?: 30 };
+  appointmentTypes?: Record<
+    string,
+    { ready: boolean; durationMinutes?: number }
+  >;
   busyTimes: "UNAVAILABLE";
 }
 export interface StaffParticipantIdentity {
@@ -245,7 +253,8 @@ interface EventConfig {
 interface HostConfig {
   apiKey: string;
   expectedCalUserId: number;
-  oneToOne: EventConfig;
+  oneToOne?: EventConfig;
+  appointmentTypes?: StaffCallAppointmentDefinition[];
   development?: EventConfig;
   accountability?: EventConfig;
   orbitSupport?: EventConfig;
@@ -347,14 +356,12 @@ function interval(
 }
 function target(value: StaffCallTarget): boolean {
   return (
+    object(value) &&
     positive(value.hostUserId) &&
     (value.kind === "oneToOne" || value.kind === "group") &&
     (value.appointmentType === undefined ||
       (value.kind === "oneToOne" &&
-        (value.appointmentType === "support" ||
-          value.appointmentType === "development" ||
-          value.appointmentType === "accountability" ||
-          value.appointmentType === "orbit_support")))
+        staffCallTypeKey.safeParse(value.appointmentType).success))
   );
 }
 function identity(value: StaffCallIdentity): boolean {
@@ -573,6 +580,10 @@ function parseConfigs(
       events = new Set<number>();
     for (const [key, h] of Object.entries(all)) {
       const hostId = Number(key);
+      const catalogue =
+        object(h) && h.appointmentTypes !== undefined
+          ? staffCallAppointmentCatalogue.safeParse(h.appointmentTypes)
+          : undefined;
       if (
         !/^[1-9]\d*$/.test(key) ||
         !positive(hostId) ||
@@ -582,6 +593,7 @@ function parseConfigs(
           "apiKey",
           "expectedCalUserId",
           "oneToOne",
+          "appointmentTypes",
           "development",
           "accountability",
           "orbitSupport",
@@ -591,7 +603,10 @@ function parseConfigs(
         typeof h.apiKey !== "string" ||
         !/^cal_[A-Za-z0-9_-]{8,252}$/.test(h.apiKey) ||
         !positive(h.expectedCalUserId) ||
-        !eventConfig(h.oneToOne, false) ||
+        (catalogue !== undefined && !catalogue.success) ||
+        (h.oneToOne === undefined
+          ? catalogue === undefined
+          : !eventConfig(h.oneToOne, false)) ||
         (h.development !== undefined &&
           (!eventConfig(h.development, false) ||
             h.development.durationMinutes !== 30)) ||
@@ -609,7 +624,8 @@ function parseConfigs(
       if (ids.has(h.expectedCalUserId) || keys.has(h.apiKey)) return null;
       ids.add(h.expectedCalUserId);
       keys.add(h.apiKey);
-      const one = h.oneToOne as unknown as EventConfig,
+      const appointmentTypes = catalogue?.success ? catalogue.data : undefined;
+      const one = h.oneToOne as EventConfig | undefined,
         development = h.development as EventConfig | undefined,
         accountability = h.accountability as EventConfig | undefined,
         orbitSupport = h.orbitSupport as EventConfig | undefined,
@@ -620,6 +636,7 @@ function parseConfigs(
         accountability,
         orbitSupport,
         group,
+        ...(appointmentTypes ?? []),
       ].filter((e): e is EventConfig => !!e)) {
         if (events.has(e.eventTypeId)) return null;
         events.add(e.eventTypeId);
@@ -627,7 +644,8 @@ function parseConfigs(
       empty.set(hostId, {
         apiKey: h.apiKey,
         expectedCalUserId: h.expectedCalUserId,
-        oneToOne: one,
+        ...(one ? { oneToOne: one } : {}),
+        ...(appointmentTypes ? { appointmentTypes } : {}),
         ...(development ? { development } : {}),
         ...(accountability ? { accountability } : {}),
         ...(orbitSupport ? { orbitSupport } : {}),
@@ -645,6 +663,31 @@ function parseConfigs(
 function configs(): Map<number, HostConfig> {
   return parseConfigs() ?? new Map();
 }
+/** Only explicitly configured public choices; never expose event IDs or credentials. */
+export function configuredStaffCallAppointmentTypes(
+  hostUserId: number
+): StaffCallAppointmentOption[] | undefined {
+  if (!positive(hostUserId)) return undefined;
+  return configs()
+    .get(hostUserId)
+    ?.appointmentTypes?.map(publicAppointmentOption);
+}
+/** Exact configured mapping, including the unchanged legacy profile restrictions. */
+export function configuredStaffCallDuration(
+  hostUserId: number,
+  key: StaffCallAppointmentType
+): number | undefined {
+  if (!positive(hostUserId) || !staffCallTypeKey.safeParse(key).success)
+    return undefined;
+  const host = configs().get(hostUserId);
+  return host
+    ? configuredEvent(host, {
+        hostUserId,
+        kind: "oneToOne",
+        appointmentType: key,
+      })?.durationMinutes
+    : undefined;
+}
 /** Explicit opt-in only; no provider reads, credentials, URLs or implicit host directory. */
 export function configuredSelfServiceHostIds(): number[] {
   return Array.from(configs())
@@ -660,12 +703,18 @@ function configuredEvent(
   host: HostConfig,
   input: StaffCallTarget
 ): EventConfig | undefined {
+  if (input.kind === "group")
+    return input.appointmentType === undefined ? host.group : undefined;
+  // An explicit catalogue is authoritative. Untyped calls cannot choose a custom
+  // event implicitly, and old profile fields never provide a fallback.
+  if (host.appointmentTypes)
+    return host.appointmentTypes.find(e => e.key === input.appointmentType);
   if (input.appointmentType === "support")
-    return host.oneToOne.durationMinutes === 15 ? host.oneToOne : undefined;
+    return host.oneToOne?.durationMinutes === 15 ? host.oneToOne : undefined;
   if (input.appointmentType === "development") return host.development;
   if (input.appointmentType === "accountability") return host.accountability;
   if (input.appointmentType === "orbit_support") return host.orbitSupport;
-  return host[input.kind];
+  return input.appointmentType === undefined ? host.oneToOne : undefined;
 }
 function eventVerified(
   value: unknown,
@@ -1237,7 +1286,14 @@ export class StaffCallsProvider {
       busyTimes: "UNAVAILABLE",
     };
     if (!positive(hostUserId)) return status;
-    const one = await this._ready({ hostUserId, kind: "oneToOne" });
+    const host = configs().get(hostUserId);
+    const one = await this._ready({
+      hostUserId,
+      kind: "oneToOne",
+      ...(host?.appointmentTypes
+        ? { appointmentType: host.appointmentTypes[0].key }
+        : {}),
+    });
     if (one.ok) {
       status.oneToOne = {
         ready: true,
@@ -1245,45 +1301,63 @@ export class StaffCallsProvider {
       };
       status.state = "READY";
     }
-    const host = configs().get(hostUserId);
-    // Reuse the verified legacy event only when its configured duration is exactly 15.
-    // A legacy 30-minute one-to-one is never advertised as a support profile.
-    if (host?.oneToOne.durationMinutes === 15)
-      status.support = one.ok
-        ? { ready: true, durationMinutes: 15 }
-        : { ready: false };
-    if (host?.development) {
-      const development = await this._ready({
-        hostUserId,
-        kind: "oneToOne",
-        appointmentType: "development",
-      });
-      status.development = development.ok
-        ? { ready: true, durationMinutes: 30 }
-        : { ready: false };
-      if (development.ok) status.state = "READY";
-    }
-    if (host?.accountability) {
-      const accountability = await this._ready({
-        hostUserId,
-        kind: "oneToOne",
-        appointmentType: "accountability",
-      });
-      status.accountability = accountability.ok
-        ? { ready: true, durationMinutes: 15 }
-        : { ready: false };
-      if (accountability.ok) status.state = "READY";
-    }
-    if (host?.orbitSupport) {
-      const orbitSupport = await this._ready({
-        hostUserId,
-        kind: "oneToOne",
-        appointmentType: "orbit_support",
-      });
-      status.orbit_support = orbitSupport.ok
-        ? { ready: true, durationMinutes: 30 }
-        : { ready: false };
-      if (orbitSupport.ok) status.state = "READY";
+    if (host?.appointmentTypes) {
+      status.appointmentTypes = {};
+      for (let index = 0; index < host.appointmentTypes.length; index++) {
+        const definition = host.appointmentTypes[index];
+        const ready =
+          index === 0
+            ? one
+            : await this._ready({
+                hostUserId,
+                kind: "oneToOne",
+                appointmentType: definition.key,
+              });
+        status.appointmentTypes[definition.key] = ready.ok
+          ? { ready: true, durationMinutes: definition.durationMinutes }
+          : { ready: false };
+        if (ready.ok) status.state = "READY";
+      }
+    } else {
+      // Reuse the verified legacy event only when its configured duration is exactly 15.
+      // A legacy 30-minute one-to-one is never advertised as a support profile.
+      if (host?.oneToOne?.durationMinutes === 15)
+        status.support = one.ok
+          ? { ready: true, durationMinutes: 15 }
+          : { ready: false };
+      if (host?.development) {
+        const development = await this._ready({
+          hostUserId,
+          kind: "oneToOne",
+          appointmentType: "development",
+        });
+        status.development = development.ok
+          ? { ready: true, durationMinutes: 30 }
+          : { ready: false };
+        if (development.ok) status.state = "READY";
+      }
+      if (host?.accountability) {
+        const accountability = await this._ready({
+          hostUserId,
+          kind: "oneToOne",
+          appointmentType: "accountability",
+        });
+        status.accountability = accountability.ok
+          ? { ready: true, durationMinutes: 15 }
+          : { ready: false };
+        if (accountability.ok) status.state = "READY";
+      }
+      if (host?.orbitSupport) {
+        const orbitSupport = await this._ready({
+          hostUserId,
+          kind: "oneToOne",
+          appointmentType: "orbit_support",
+        });
+        status.orbit_support = orbitSupport.ok
+          ? { ready: true, durationMinutes: 30 }
+          : { ready: false };
+        if (orbitSupport.ok) status.state = "READY";
+      }
     }
     const group = await this._ready({ hostUserId, kind: "group" }, true);
     if (group.ok) {
@@ -1954,32 +2028,35 @@ export function verifyStaffCallWebhook(
   )
     return ignored;
   const isGroup = host.group?.eventTypeId === payload.eventTypeId;
-  const event = isGroup
+  const catalogueEvent = host.appointmentTypes?.find(
+    e => e.eventTypeId === payload.eventTypeId
+  );
+  const event: EventConfig | undefined | null = isGroup
     ? host.group!
-    : host.oneToOne.eventTypeId === payload.eventTypeId
-      ? host.oneToOne
-      : host.development?.eventTypeId === payload.eventTypeId
-        ? host.development
-        : host.accountability?.eventTypeId === payload.eventTypeId
-          ? host.accountability
-          : host.orbitSupport?.eventTypeId === payload.eventTypeId
-            ? host.orbitSupport
-            : null;
+    : host.appointmentTypes
+      ? catalogueEvent
+      : host.oneToOne?.eventTypeId === payload.eventTypeId
+        ? host.oneToOne
+        : host.development?.eventTypeId === payload.eventTypeId
+          ? host.development
+          : host.accountability?.eventTypeId === payload.eventTypeId
+            ? host.accountability
+            : host.orbitSupport?.eventTypeId === payload.eventTypeId
+              ? host.orbitSupport
+              : null;
   if (!event) return ignored;
   // Select by the exact configured event ID first. Metadata may narrow that profile,
   // never redirect to another event or turn an old 30-minute event into support.
   const appointmentType = m.jltAppointmentType;
   if (
+    (catalogueEvent !== undefined && appointmentType !== catalogueEvent.key) ||
     (appointmentType !== undefined &&
       (isGroup ||
-        (appointmentType !== "support" &&
-          appointmentType !== "development" &&
-          appointmentType !== "accountability" &&
-          appointmentType !== "orbit_support") ||
+        !staffCallTypeKey.safeParse(appointmentType).success ||
         configuredEvent(host, {
           hostUserId,
           kind: "oneToOne",
-          appointmentType,
+          appointmentType: appointmentType as StaffCallAppointmentType,
         }) !== event)) ||
     (event === host.development && appointmentType !== "development") ||
     (event === host.accountability && appointmentType !== "accountability") ||

@@ -22,6 +22,8 @@ vi.mock("./business-staff-access", () => ({
   assertBusinessStaffRouteAllowed: vi.fn(async () => undefined),
 }));
 vi.mock("./staff-calls-provider", () => ({
+  configuredStaffCallAppointmentTypes: () => undefined,
+  configuredStaffCallDuration: () => undefined,
   StaffCallsProvider: class {
     getConnectionStatus = mocks.status;
     getBookableSlots = mocks.slots;

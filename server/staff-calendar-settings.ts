@@ -27,6 +27,7 @@ import {
   type StaffCalendarMode,
   type StaffCalendarShareLinkResult,
 } from "../shared/staff-calendar-settings";
+import { staffCallAppointmentCatalogue } from "../shared/staff-call-appointment-types";
 import { getDb } from "./db";
 import { isReadOnlyPortalAccount } from "./read-only-identity";
 import {
@@ -45,11 +46,12 @@ const id = z.number().int().positive().safe();
 const event = z
   .object({ eventTypeId: id, durationMinutes: id.max(480) })
   .strict();
-const hostSchema = z
+const hostFields = z
   .object({
     apiKey: z.string().regex(/^cal_[A-Za-z0-9_-]{8,252}$/),
     expectedCalUserId: id,
-    oneToOne: event,
+    oneToOne: event.optional(),
+    appointmentTypes: staffCallAppointmentCatalogue.optional(),
     development: event.extend({ durationMinutes: z.literal(30) }).optional(),
     accountability: event.extend({ durationMinutes: z.literal(15) }).optional(),
     orbitSupport: event.extend({ durationMinutes: z.literal(30) }).optional(),
@@ -62,13 +64,22 @@ const hostSchema = z
       .optional(),
   })
   .strict();
+const hasOneToOne = (host: {
+  oneToOne?: unknown;
+  appointmentTypes?: unknown;
+}) => host.oneToOne !== undefined || host.appointmentTypes !== undefined;
+const hostSchema = hostFields.refine(
+  hasOneToOne,
+  "A call profile is required."
+);
 type Host = z.infer<typeof hostSchema>;
-const encryptedHostSchema = hostSchema
+const encryptedHostSchema = hostFields
   .omit({ apiKey: true })
   .extend({
     encryptedApiKey: z.string().min(1).max(1024),
   })
-  .strict();
+  .strict()
+  .refine(hasOneToOne, "A call profile is required.");
 const discoverySchema = staffCalendarSaveDiscoveryInput.omit({
   expectedRevision: true,
 });
@@ -166,6 +177,7 @@ function validateRegistry(hosts: Record<string, Host>) {
       host.accountability,
       host.orbitSupport,
       host.group,
+      ...(host.appointmentTypes ?? []),
     ]) {
       if (!profile) continue;
       if (events.has(profile.eventTypeId)) invalid();
@@ -185,6 +197,7 @@ function validateDiscoveryIsolation(
       host.accountability,
       host.orbitSupport,
       host.group,
+      ...(host.appointmentTypes ?? []),
     ]) {
       if (profile && discoveryIds.has(profile.eventTypeId))
         fail(
@@ -402,15 +415,27 @@ async function noLiveCalls(db: Db, hostUserId: number, now: Date) {
 }
 function profileIdentity(host: Host | undefined): string {
   if (!host) return "";
-  // Canonical ordering avoids falsely treating a same-account credential rotation as a profile change.
-  const identity = (profile: Host["oneToOne"] | undefined) =>
-    profile ? [profile.eventTypeId, profile.durationMinutes] : null;
+  // Presentation and order are not provider identity. Retained calls keep their own labels.
+  const profiles: [string, number, number][] = (
+    host.appointmentTypes ?? []
+  ).map(profile => [profile.key, profile.eventTypeId, profile.durationMinutes]);
+  const legacyProfiles: [string, Host["oneToOne"]][] = [
+    ["support", host.oneToOne],
+    ["development", host.development],
+    ["accountability", host.accountability],
+    ["orbit_support", host.orbitSupport],
+  ];
+  for (const [key, profile] of legacyProfiles) {
+    if (profile)
+      profiles.push([key, profile.eventTypeId, profile.durationMinutes]);
+  }
+  profiles.sort(
+    (a, b) => a[0].localeCompare(b[0]) || a[1] - b[1] || a[2] - b[2]
+  );
   return JSON.stringify([
     host.expectedCalUserId,
-    identity(host.oneToOne),
-    identity(host.development),
-    identity(host.accountability),
-    identity(host.orbitSupport),
+    host.appointmentTypes === undefined ? "legacy" : "catalogue",
+    profiles,
     host.group
       ? [
           host.group.eventTypeId,
@@ -512,8 +537,11 @@ export function createStaffCalendarSettingsService(
           configured: !!host,
           hasApiKey: !!host?.apiKey,
           expectedCalUserId: host?.expectedCalUserId ?? null,
-          oneToOneEventTypeId: host?.oneToOne.eventTypeId ?? null,
-          oneToOneDurationMinutes: host?.oneToOne.durationMinutes ?? 15,
+          ...(host?.appointmentTypes
+            ? { appointmentTypes: host.appointmentTypes }
+            : {}),
+          oneToOneEventTypeId: host?.oneToOne?.eventTypeId ?? null,
+          oneToOneDurationMinutes: host?.oneToOne?.durationMinutes ?? 15,
           developmentEventTypeId: host?.development?.eventTypeId ?? null,
           accountabilityEventTypeId: host?.accountability?.eventTypeId ?? null,
           orbitSupportEventTypeId: host?.orbitSupport?.eventTypeId ?? null,
@@ -633,30 +661,44 @@ export function createStaffCalendarSettingsService(
             ...(old ?? {}),
             apiKey,
             expectedCalUserId: input.expectedCalUserId,
-            oneToOne: {
-              eventTypeId: input.oneToOneEventTypeId,
-              durationMinutes: 15,
-            },
             selfServiceEnabled: input.mode !== "staff_only",
           };
-          const optional = [
-            ["developmentEventTypeId", "development", 30],
-            ["accountabilityEventTypeId", "accountability", 15],
-            ["orbitSupportEventTypeId", "orbitSupport", 30],
-          ] as const;
-          for (const [field, profile, durationMinutes] of optional) {
-            if (input[field] === null) delete host[profile];
-            else if (input[field] !== undefined) {
-              if (profile === "accountability")
-                host.accountability = {
-                  eventTypeId: input[field]!,
-                  durationMinutes: 15,
-                };
-              else
-                host[profile] = {
-                  eventTypeId: input[field]!,
-                  durationMinutes: 30,
-                };
+          if (input.appointmentTypes !== undefined) {
+            host.appointmentTypes = input.appointmentTypes;
+            // An explicit catalogue replaces every old one-to-one mapping, never group.
+            delete host.oneToOne;
+            delete host.development;
+            delete host.accountability;
+            delete host.orbitSupport;
+          } else {
+            if (old?.appointmentTypes)
+              fail(
+                "BAD_REQUEST",
+                "Submit the existing appointment catalogue when editing this calendar."
+              );
+            host.oneToOne = {
+              eventTypeId: input.oneToOneEventTypeId!,
+              durationMinutes: 15,
+            };
+            const optional = [
+              ["developmentEventTypeId", "development"],
+              ["accountabilityEventTypeId", "accountability"],
+              ["orbitSupportEventTypeId", "orbitSupport"],
+            ] as const;
+            for (const [field, profile] of optional) {
+              if (input[field] === null) delete host[profile];
+              else if (input[field] !== undefined) {
+                if (profile === "accountability")
+                  host.accountability = {
+                    eventTypeId: input[field]!,
+                    durationMinutes: 15,
+                  };
+                else
+                  host[profile] = {
+                    eventTypeId: input[field]!,
+                    durationMinutes: 30,
+                  };
+              }
             }
           }
           validateRegistry({ ...loaded.hosts, [input.hostUserId]: host });
@@ -685,31 +727,39 @@ export function createStaffCalendarSettingsService(
             new (await import("./staff-calls-provider")).StaffCallsProvider({
               resolveParticipant: async () => null,
             });
-          const targets: StaffCallTarget[] = [
-            {
-              hostUserId: input.hostUserId,
-              kind: "oneToOne",
-              appointmentType: "support",
-            },
-          ];
-          if (host.development)
-            targets.push({
-              hostUserId: input.hostUserId,
-              kind: "oneToOne",
-              appointmentType: "development",
-            });
-          if (host.accountability)
-            targets.push({
-              hostUserId: input.hostUserId,
-              kind: "oneToOne",
-              appointmentType: "accountability",
-            });
-          if (host.orbitSupport)
-            targets.push({
-              hostUserId: input.hostUserId,
-              kind: "oneToOne",
-              appointmentType: "orbit_support",
-            });
+          const targets: StaffCallTarget[] = host.appointmentTypes
+            ? host.appointmentTypes.map(profile => ({
+                hostUserId: input.hostUserId,
+                kind: "oneToOne" as const,
+                appointmentType: profile.key,
+              }))
+            : [];
+          if (!host.appointmentTypes) {
+            if (host.oneToOne)
+              targets.push({
+                hostUserId: input.hostUserId,
+                kind: "oneToOne",
+                appointmentType: "support",
+              });
+            if (host.development)
+              targets.push({
+                hostUserId: input.hostUserId,
+                kind: "oneToOne",
+                appointmentType: "development",
+              });
+            if (host.accountability)
+              targets.push({
+                hostUserId: input.hostUserId,
+                kind: "oneToOne",
+                appointmentType: "accountability",
+              });
+            if (host.orbitSupport)
+              targets.push({
+                hostUserId: input.hostUserId,
+                kind: "oneToOne",
+                appointmentType: "orbit_support",
+              });
+          }
           if (host.group)
             targets.push({ hostUserId: input.hostUserId, kind: "group" });
           await runWithStaffCalendarConfiguration(snapshot, async () => {

@@ -497,4 +497,147 @@ describe("calendar settings in the real DOM with transport-only stubs", () => {
     expect(container.querySelector("table")).toBeNull();
     expect(container.querySelector("form")).toBeNull();
   });
+
+  it("preserves Matt's legacy profiles on a mode-only save and converts only after explicit customisation", async () => {
+    await render();
+    await selectHost();
+    expect(
+      container.querySelector('[aria-label="Host call types"]')
+    ).toBeNull();
+    await change("Agent booking visibility", "staff_only");
+    await click("Save host calendar");
+    expect(writes()[0].input).toMatchObject({
+      mode: "staff_only",
+      oneToOneEventTypeId: 901,
+      developmentEventTypeId: 902,
+      accountabilityEventTypeId: 903,
+      orbitSupportEventTypeId: 904,
+    });
+    expect(writes()[0].input).not.toHaveProperty("appointmentTypes");
+    await until(() => !button("Save host calendar").disabled);
+    await click("Customise call types");
+    expect(writes()).toHaveLength(1);
+    expect(field("Call type 1 name").value).toBe("Support quick questions 1:1");
+    expect(field("Call type 1 duration (minutes)").disabled).toBe(true);
+    await change("Call type 1 name", "Renamed support");
+    await click("Save host calendar");
+    expect(writes()[1].input.appointmentTypes).toEqual([
+      {
+        key: "support",
+        label: "Renamed support",
+        durationMinutes: 15,
+        eventTypeId: 901,
+      },
+      {
+        key: "accountability",
+        label: "Accountability & motivational support",
+        durationMinutes: 15,
+        eventTypeId: 903,
+      },
+      {
+        key: "orbit_support",
+        label: "Orbit support & enquiry/booking help",
+        durationMinutes: 30,
+        eventTypeId: 904,
+      },
+      {
+        key: "development",
+        label: "Development / coaching",
+        durationMinutes: 30,
+        eventTypeId: 902,
+      },
+    ]);
+    expect(writes()[1].input).not.toHaveProperty("oneToOneEventTypeId");
+  });
+
+  it("offers Kirsty's exact four choices only as an explicit unsaved draft, with no inferred IDs", async () => {
+    handlers["staffCalls.hosts"] = () => [{ id: 660, name: "Kirsty" }];
+    await render();
+    await selectHost("660");
+    expect(field("Call type 1 name").value).toBe("");
+    expect(
+      container.querySelectorAll('[aria-label^="Call type "]')
+    ).toHaveLength(1);
+    await click("Use Kirsty’s call types");
+    expect(
+      container.querySelectorAll('[aria-label^="Call type "]')
+    ).toHaveLength(4);
+    const names = [
+      "SEN support Chat 1:1",
+      "Confidential Wellness Support Call 1:1",
+      "Support quick questions 1:1",
+      "Training Academy - Mandatory Sign Off Face to Face Meeting 1:1",
+    ];
+    for (let i = 0; i < 4; i++) {
+      expect(field(`Call type ${i + 1} name`).value).toBe(names[i]);
+      expect(field(`Call type ${i + 1} duration (minutes)`).value).toBe(
+        String([15, 30, 15, 30][i])
+      );
+      expect(field(`Call type ${i + 1} Cal.com event ID`).value).toBe("");
+    }
+    expect(writes()).toEqual([]);
+    expect(button("Save host calendar").disabled).toBe(true);
+    await change("Expected Cal.com user ID", "66000");
+    typeSecret();
+    for (let i = 0; i < 4; i++)
+      await change(`Call type ${i + 1} Cal.com event ID`, String(66001 + i));
+    await change("Call type 2 Cal.com event ID", "66001");
+    expect(button("Save host calendar").disabled).toBe(true);
+    await change("Call type 2 Cal.com event ID", "66002");
+    await click("Save host calendar");
+    expect(writes()).toHaveLength(1);
+    const saved = writes()[0].input;
+    expect(saved).not.toHaveProperty("oneToOneEventTypeId");
+    expect(saved.appointmentTypes.map((type: any) => type.label)).toEqual(
+      names
+    );
+    expect(
+      saved.appointmentTypes.map((type: any) => type.durationMinutes)
+    ).toEqual([15, 30, 15, 30]);
+    expect(
+      saved.appointmentTypes.every((type: any) =>
+        /^custom_[a-z0-9_-]{1,40}$/.test(type.key)
+      )
+    ).toBe(true);
+    expect(
+      new Set(saved.appointmentTypes.map((type: any) => type.key)).size
+    ).toBe(4);
+    expect(secretInput().value).toBe("");
+    expect(container.textContent).not.toContain(SECRET);
+    expect(JSON.stringify(localStorage)).not.toContain(SECRET);
+    expect(JSON.stringify(sessionStorage)).not.toContain(SECRET);
+  });
+
+  it("edits an existing arbitrary-duration catalogue without changing keys and rejects an empty list", async () => {
+    dto.hosts[0].appointmentTypes = [
+      {
+        key: "custom_retained",
+        label: "Existing session",
+        durationMinutes: 45,
+        eventTypeId: 990,
+      },
+    ];
+    await render();
+    await selectHost();
+    expect(field("Call type 1 duration (minutes)").value).toBe("45");
+    await change("Call type 1 name", "Renamed session");
+    await change("Call type 1 description (optional)", "Helpful context");
+    await click("Save host calendar");
+    expect(writes()[0].input.appointmentTypes).toEqual([
+      {
+        key: "custom_retained",
+        label: "Renamed session",
+        durationMinutes: 45,
+        eventTypeId: 990,
+        description: "Helpful context",
+      },
+    ]);
+    await until(() => !button("Save host calendar").disabled);
+    await click("Remove call type 1");
+    expect(button("Save host calendar").disabled).toBe(true);
+    await click("Add call type");
+    expect(field("Call type 1 name").value).toBe("");
+    expect(button("Save host calendar").disabled).toBe(true);
+    expect(writes()).toHaveLength(1);
+  });
 });

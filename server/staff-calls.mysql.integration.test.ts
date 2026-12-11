@@ -28,6 +28,8 @@ vi.mock("./db", () => ({
 }));
 // No real provider constructor/config/secret lookup/network implementation is loaded.
 vi.mock("./staff-calls-provider", () => ({
+  configuredStaffCallAppointmentTypes: () => undefined,
+  configuredStaffCallDuration: () => undefined,
   StaffCallsProvider: class {
     constructor() {}
     getConnectionStatus() {

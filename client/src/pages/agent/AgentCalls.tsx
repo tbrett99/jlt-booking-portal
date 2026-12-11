@@ -9,6 +9,7 @@ import SelfCallScheduling from "@/components/staff-calls/SelfCallScheduling";
 import { useOwnedCallQuery } from "@/components/staff-calls/useOwnedCallQuery";
 import {
   appointmentLabel,
+  callAppointmentOptions,
   isAppointmentType,
 } from "@/components/staff-calls/appointmentTypes";
 import {
@@ -321,7 +322,10 @@ function OwnCall({
                 {query.data.call.format === "group"
                   ? "Private group call"
                   : isAppointmentType(query.data.call.appointmentType)
-                    ? appointmentLabel(query.data.call.appointmentType)
+                    ? appointmentLabel(
+                        query.data.call.appointmentType,
+                        callAppointmentOptions(query.data.call)
+                      )
                     : "1:1 call"}
               </p>
               <p className="text-sm">

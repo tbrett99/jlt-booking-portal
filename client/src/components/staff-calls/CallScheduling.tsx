@@ -13,7 +13,12 @@ import {
   type CallInputs,
 } from "./CallUI";
 import { OperationStatus, useCallOperation } from "./useCallOperation";
-import { isAppointmentType } from "./appointmentTypes";
+import {
+  appointmentDuration,
+  callAppointmentOptions,
+  fixedDuration,
+  isAppointmentType,
+} from "./appointmentTypes";
 type CancelPayload = CallInputs["cancel"] | CallInputs["cancelParticipant"];
 export default function CallScheduling({
   detail,
@@ -27,6 +32,7 @@ export default function CallScheduling({
   refresh: () => void;
 }) {
   const { call, participants } = detail;
+  const options = callAppointmentOptions(call);
   const appointmentType = isAppointmentType(call.appointmentType)
     ? call.appointmentType
     : undefined;
@@ -231,6 +237,8 @@ export default function CallScheduling({
               hostUserId={call.hostUserId}
               format={call.format}
               appointmentType={appointmentType}
+              options={options}
+              scope={`move:${call.id}:${call.version}`}
               agentIds={active}
               day={day}
               onDay={setDay}
@@ -240,7 +248,12 @@ export default function CallScheduling({
                 setRescheduleConfirm(false);
               }}
               onVerified={setVerified}
-              enabled={canChange && active.length > 0}
+              enabled={
+                canChange &&
+                active.length > 0 &&
+                (!appointmentType ||
+                  appointmentDuration(appointmentType, options) !== undefined)
+              }
             />
             {rescheduleConfirm && slot ? (
               <div className="space-y-2">
@@ -251,7 +264,14 @@ export default function CallScheduling({
                 <Button
                   disabled={!verified}
                   onClick={() => {
-                    if (!canChange || !slot || !verified) return;
+                    if (
+                      !canChange ||
+                      !slot ||
+                      !verified ||
+                      (appointmentType &&
+                        !fixedDuration(slot, appointmentType, options))
+                    )
+                      return;
                     void rescheduleOperation.run({
                       callId: call.id,
                       expectedVersion: version,

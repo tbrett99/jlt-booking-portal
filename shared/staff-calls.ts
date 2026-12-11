@@ -1,5 +1,9 @@
 import { z } from "zod";
 import type { StaffCallErrorDiagnostic } from "./staff-call-errors";
+import {
+  staffCallTypeKey,
+  legacyAppointmentDuration,
+} from "./staff-call-appointment-types";
 
 export const STAFF_CALL_REASONS = [
   { key: "onboarding", label: "Onboarding" },
@@ -29,23 +33,20 @@ export const staffCallReason = z.enum([
   "technical_support",
   "other",
 ]);
-export const staffCallAppointmentType = z.enum([
-  "support",
-  "development",
-  "accountability",
-  "orbit_support",
-]);
+export const staffCallAppointmentType = staffCallTypeKey;
 export type StaffCallAppointmentType = z.infer<typeof staffCallAppointmentType>;
-export const staffCallAppointmentDuration = (type: StaffCallAppointmentType) =>
-  type === "support" || type === "accountability" ? 15 : 30;
+export const staffCallAppointmentDuration = legacyAppointmentDuration;
 const validAppointmentInterval = (v: {
   appointmentType?: StaffCallAppointmentType;
   startAt: Date;
   endAt: Date;
 }) =>
   !v.appointmentType ||
-  v.endAt.getTime() - v.startAt.getTime() ===
-    staffCallAppointmentDuration(v.appointmentType) * 60_000;
+  (staffCallAppointmentDuration(v.appointmentType) === undefined
+    ? v.endAt > v.startAt &&
+      v.endAt.getTime() - v.startAt.getTime() <= 8 * 3_600_000
+    : v.endAt.getTime() - v.startAt.getTime() ===
+      staffCallAppointmentDuration(v.appointmentType)! * 60_000);
 export const staffCallFormat = z.enum(["one_to_one", "group"]);
 export const staffCallAttendance = z.enum([
   "awaiting",
@@ -320,6 +321,9 @@ export type StaffCallSummary = {
   reasonExplanation: string | null;
   format: StaffCallFormat;
   appointmentType?: StaffCallAppointmentType;
+  /** Server-owned original-booking presentation, never caller input. */
+  appointmentLabel?: string;
+  appointmentDurationMinutes?: number;
   startAt: Date;
   endAt: Date;
   status: z.infer<typeof staffCallStatus>;

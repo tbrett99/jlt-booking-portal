@@ -80,6 +80,7 @@ export const systemRouter = router({
       staffCalendarSettings: 1,
       staffCallLinkOnlyBooking: 1,
       discoveryCalendarEventIsolation: 1,
+      staffCallCustomTypes: 1,
       amendmentDepartureFilters: 1,
       staffHandbookSimpleSave: 1,
       staffHandbookFirstUse: 1,

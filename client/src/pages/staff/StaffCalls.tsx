@@ -89,6 +89,16 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
   const { user } = useAuth();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shareRevision, setShareRevision] = useState(0);
+  const [configurationEpoch, setConfigurationEpoch] = useState(0);
+  const [hostsRefreshed, setHostsRefreshed] = useState(true);
+  const hostsRefresh = useRef({ mounted: true, generation: 0 });
+  useEffect(() => {
+    hostsRefresh.current.mounted = true;
+    return () => {
+      hostsRefresh.current.mounted = false;
+      hostsRefresh.current.generation++;
+    };
+  }, []);
   const [day, setDay] = useState(() => localDay());
   const [view, setView] = useState<"day" | "week">("day");
   const [selectedHosts, setSelectedHosts] = useState<number[]>(
@@ -102,8 +112,32 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
   const [booking, setBooking] = useState(() => !!positiveQueryId("agentId"));
   const [focus, setFocus] = useState<"all" | "notes" | "rebooking">("all");
   const hosts = trpc.staffCalls.hosts.useQuery(undefined, { retry: false });
+  const hostsReady =
+    hostsRefreshed && !!hosts.data && !hosts.error && !hosts.isFetching;
+  async function refreshBookingHosts() {
+    const generation = ++hostsRefresh.current.generation;
+    setHostsRefreshed(false);
+    try {
+      const result = await hosts.refetch();
+      if (
+        hostsRefresh.current.mounted &&
+        hostsRefresh.current.generation === generation &&
+        !result.error &&
+        result.data
+      )
+        setHostsRefreshed(true);
+    } catch {
+      // A failed refresh cannot authorise a new review; the retry remains available.
+    }
+  }
+  function settingsChanged() {
+    if (!hostsRefresh.current.mounted) return;
+    setShareRevision(value => value + 1);
+    setConfigurationEpoch(value => value + 1);
+    void refreshBookingHosts();
+  }
   const shareHost =
-    !hosts.error && !hosts.isFetching && selectedHosts.length === 1
+    hostsReady && selectedHosts.length === 1
       ? hosts.data?.find(host => host.id === selectedHosts[0])
       : undefined;
   const range = useMemo(
@@ -192,9 +226,7 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
         </div>
       </header>
       {settingsOpen && user?.role === "super_admin" && !user.readOnly && (
-        <StaffCalendarSettings
-          onChanged={() => setShareRevision(value => value + 1)}
-        />
+        <StaffCalendarSettings onChanged={settingsChanged} />
       )}
       {!context.provider.connected && !context.canViewTeam && !booking && (
         <Notice title="Your booking calendar is not ready">
@@ -209,22 +241,31 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
         </Notice>
       )}
       {booking && (
-        <QueryState query={hosts}>
-          <BookCall
-            context={context}
-            hosts={hosts.data ?? []}
-            initialAgentId={initialAgentId}
-            initialHostId={
-              selectedHosts.length === 1 ? selectedHosts[0] : undefined
-            }
-            onBooked={id => {
-              refresh();
-              setBooking(false);
-              setCallId(id);
-            }}
-            close={() => setBooking(false)}
-          />
-        </QueryState>
+        <>
+          {(hosts.isLoading || hosts.error) && (
+            <QueryState query={{ ...hosts, refetch: refreshBookingHosts }}>
+              {null}
+            </QueryState>
+          )}
+          {hosts.data && (
+            <BookCall
+              context={context}
+              hosts={hosts.data}
+              configurationEpoch={configurationEpoch}
+              hostsReady={hostsReady}
+              initialAgentId={initialAgentId}
+              initialHostId={
+                selectedHosts.length === 1 ? selectedHosts[0] : undefined
+              }
+              onBooked={id => {
+                refresh();
+                setBooking(false);
+                setCallId(id);
+              }}
+              close={() => setBooking(false)}
+            />
+          )}
+        </>
       )}
       {!booking && (
         <>

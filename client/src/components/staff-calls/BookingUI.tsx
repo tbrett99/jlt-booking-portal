@@ -9,8 +9,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-  APPOINTMENT_TYPES,
+  appointmentOptions,
   appointmentLabel,
+  type AppointmentOption,
   type AppointmentType,
 } from "./appointmentTypes";
 import {
@@ -36,10 +37,12 @@ const descriptions = {
 export function AppointmentTypeCards({
   value,
   onChange,
+  options,
   disabled = false,
 }: {
   value: AppointmentType;
   onChange: (value: AppointmentType) => void;
+  options?: readonly AppointmentOption[];
   disabled?: boolean;
 }) {
   return (
@@ -49,13 +52,18 @@ export function AppointmentTypeCards({
       aria-label="Call type"
     >
       <legend className="mb-2 text-sm font-medium">Call type</legend>
-      {APPOINTMENT_TYPES.map(type => (
+      {!appointmentOptions(options).length && (
+        <p role="status" className="text-sm text-muted-foreground">
+          No call types are available for this host.
+        </p>
+      )}
+      {appointmentOptions(options).map(type => (
         <label key={type.key} className="group relative block cursor-pointer">
           <input
             type="radio"
             name="appointmentType"
             value={type.key}
-            aria-label={type.label}
+            aria-label={appointmentLabel(type.key, options)}
             checked={value === type.key}
             onChange={() => onChange(type.key)}
             className="peer sr-only"
@@ -69,10 +77,13 @@ export function AppointmentTypeCards({
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-semibold leading-5">
-                {type.label}
+                {appointmentLabel(type.key, options)}
               </span>
               <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-                {descriptions[type.key]}
+                {type.description ??
+                  (options === undefined
+                    ? descriptions[type.key as keyof typeof descriptions]
+                    : undefined)}
               </span>
             </span>
           </span>
@@ -119,6 +130,7 @@ export function BookingStep({
 export function BookingSummary({
   hostName,
   appointmentType,
+  options,
   slot,
   attendee,
   children,
@@ -126,6 +138,7 @@ export function BookingSummary({
 }: {
   hostName?: string;
   appointmentType: AppointmentType;
+  options?: readonly AppointmentOption[];
   slot: { startAt: Date | string; endAt: Date | string } | null;
   attendee?: string;
   children?: ReactNode;
@@ -144,7 +157,9 @@ export function BookingSummary({
           {hostName || "Choose a call host"}
         </h3>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          {group ? "Private group call" : appointmentLabel(appointmentType)}
+          {group
+            ? "Private group call"
+            : appointmentLabel(appointmentType, options)}
         </p>
       </div>
       <dl className="space-y-4 border-y py-5 text-sm">
@@ -239,6 +254,9 @@ export function BookingDatePicker({
               className={control}
               value={day}
               disabled={disabled}
+              onInput={event => {
+                if (event.currentTarget.value === day) onDay(day);
+              }}
               onChange={event => onDay(event.target.value)}
             />
           </Field>

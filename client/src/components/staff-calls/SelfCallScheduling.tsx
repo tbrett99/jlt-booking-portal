@@ -12,6 +12,8 @@ import {
 } from "./CallUI";
 import {
   appointmentLabel,
+  appointmentDuration,
+  callAppointmentOptions,
   fixedDuration,
   isAppointmentType,
 } from "./appointmentTypes";
@@ -61,9 +63,12 @@ export default function SelfCallScheduling({
   const [review, setReview] = useState(false);
   // Only the server's original booking profile identifies the matching slots.
   // A legacy duration must never be treated as evidence of a profile.
-  const type = isAppointmentType(call.appointmentType)
-    ? call.appointmentType
-    : null;
+  const options = callAppointmentOptions(call);
+  const type =
+    isAppointmentType(call.appointmentType) &&
+    appointmentDuration(call.appointmentType, options) !== undefined
+      ? call.appointmentType
+      : null;
   const locked =
     cancelOp.pending || moveOp.pending || !!cancelOp.frozen || !!moveOp.frozen;
   const changed = version !== call.version;
@@ -171,13 +176,14 @@ export default function SelfCallScheduling({
         {mode === "move" && type && (
           <div className="space-y-4">
             <p className="text-sm">
-              {appointmentLabel(type)}. Your existing time stays booked until
-              the change is confirmed.
+              {appointmentLabel(type, options)}. Your existing time stays booked
+              until the change is confirmed.
             </p>
             <SelfSlotPicker
               actorId={actorId}
               hostUserId={call.hostUserId}
               appointmentType={type}
+              options={options}
               callId={call.id}
               day={day}
               onDay={value => {
@@ -206,7 +212,7 @@ export default function SelfCallScheduling({
                       !canChange ||
                       !slot ||
                       !verified ||
-                      !fixedDuration(slot, type)
+                      !fixedDuration(slot, type, options)
                     )
                       return;
                     void moveOp.run({

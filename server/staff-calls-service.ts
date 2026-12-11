@@ -38,6 +38,10 @@ import { getDb } from "./db";
 import { isReadOnlyPortalAccount } from "./read-only-identity";
 import { holidayDate } from "../shared/staff-holidays";
 import {
+  staffCallAppointmentOption,
+  type StaffCallAppointmentOption,
+} from "../shared/staff-call-appointment-types";
+import {
   STAFF_CALL_REASONS,
   staffCallAppointmentType,
   staffCallAppointmentDuration,
@@ -70,6 +74,8 @@ import {
   StaffCallsProvider,
   STAFF_CALL_CONNECTION_DIAGNOSTICS,
   configuredSelfServiceHostIds,
+  configuredStaffCallAppointmentTypes,
+  configuredStaffCallDuration,
   verifyStaffCallWebhook,
   type StaffCallConnectionDiagnostic,
   type StaffCallBooking,
@@ -380,17 +386,64 @@ function appointmentProfile(op: StaffCallOperation) {
   const parsed = staffCallAppointmentType.safeParse(value);
   if (!parsed.success)
     fail("PRECONDITION_FAILED", "Original appointment profile is invalid");
+  const snapshot = (op.payload as any)?.appointmentSnapshot;
+  if (snapshot !== undefined) {
+    const checked = staffCallAppointmentOption.safeParse(snapshot);
+    if (!checked.success || checked.data.key !== parsed.data)
+      fail(
+        "PRECONDITION_FAILED",
+        "Original appointment presentation is invalid"
+      );
+    return {
+      appointmentType: parsed.data,
+      appointmentLabel: checked.data.label,
+      appointmentDurationMinutes: checked.data.durationMinutes,
+    };
+  }
   return { appointmentType: parsed.data };
 }
+function hostChoice(
+  id: number,
+  name: string | null
+): {
+  id: number;
+  name: string | null;
+  appointmentTypes?: StaffCallAppointmentOption[];
+} {
+  const appointmentTypes = configuredStaffCallAppointmentTypes(id);
+  return {
+    id,
+    name,
+    ...(appointmentTypes !== undefined ? { appointmentTypes } : {}),
+  };
+}
 function validProfileInterval(
-  profile: { appointmentType?: z.infer<typeof staffCallAppointmentType> },
+  profile: {
+    appointmentType?: z.infer<typeof staffCallAppointmentType>;
+    hostUserId?: number;
+    appointmentDurationMinutes?: number;
+  },
   start: Date,
-  end: Date
+  end: Date,
+  hostUserId = profile.hostUserId
 ) {
+  if (!profile.appointmentType) return true;
+  const catalogue = hostUserId
+    ? configuredStaffCallAppointmentTypes(hostUserId)
+    : undefined;
+  const minutes =
+    profile.appointmentDurationMinutes ??
+    (catalogue !== undefined
+      ? catalogue.find(value => value.key === profile.appointmentType)
+          ?.durationMinutes
+      : ((hostUserId
+          ? configuredStaffCallDuration(hostUserId, profile.appointmentType)
+          : undefined) ??
+        staffCallAppointmentDuration(profile.appointmentType)));
   return (
-    !profile.appointmentType ||
-    end.getTime() - start.getTime() ===
-      staffCallAppointmentDuration(profile.appointmentType) * 60_000
+    minutes !== undefined &&
+    Number.isFinite(start.getTime()) &&
+    end.getTime() - start.getTime() === minutes * 60_000
   );
 }
 async function requireSelfActor(db: StaffCallDb, actorId: number) {
@@ -917,7 +970,18 @@ export function createStaffCallsService(
     await exactAgents(db, input.agentIds, true);
     const status = await provider.getConnectionStatus(input.hostUserId);
     await authority();
-    if (input.appointmentType && !status[input.appointmentType]?.ready)
+    const typeReady =
+      input.appointmentType &&
+      (status.appointmentTypes !== undefined
+        ? status.appointmentTypes[input.appointmentType]?.ready
+        : status[
+            input.appointmentType as
+              | "support"
+              | "development"
+              | "accountability"
+              | "orbit_support"
+          ]?.ready);
+    if (input.appointmentType && !typeReady)
       return {
         connected: false,
         message: "The selected appointment profile is not ready",
@@ -1038,6 +1102,8 @@ export function createStaffCallsService(
         status,
         message,
       });
+      if (!validProfileInterval(input, input.startAt, input.endAt))
+        fail("BAD_REQUEST", "Choose the exact configured appointment duration");
       if (input.startAt <= now())
         fail("BAD_REQUEST", "Choose a future interval");
       let outcome: StaffCallAdHocCheckResult;
@@ -1203,11 +1269,11 @@ export function createStaffCallsService(
       const input = staffCallSelfHostsInput.parse(raw);
       const db = await database();
       const actor = await requireSelfActor(db, actorId);
-      const hosts: { id: number; name: string | null }[] = [];
+      const hosts: ReturnType<typeof hostChoice>[] = [];
       for (const id of configuredSelfServiceHostIds()) {
         try {
           const host = await requireSelfHost(db, id, false, "");
-          hosts.push({ id: host.id, name: host.name });
+          hosts.push(hostChoice(host.id, host.name));
         } catch (error) {
           if (!(error instanceof TRPCError) || error.code !== "FORBIDDEN")
             throw error;
@@ -1219,7 +1285,7 @@ export function createStaffCallsService(
           fail("FORBIDDEN", "The existing appointment belongs to another host");
         const host = await requireSelfHost(db, call.hostUserId, true);
         if (!hosts.some(h => h.id === host.id))
-          hosts.push({ id: host.id, name: host.name });
+          hosts.push(hostChoice(host.id, host.name));
       } else if (input?.hostUserId) {
         const host = await requireSelfHost(
           db,
@@ -1228,7 +1294,7 @@ export function createStaffCallsService(
           input.bookingLinkToken
         );
         if (!hosts.some(h => h.id === host.id))
-          hosts.push({ id: host.id, name: host.name });
+          hosts.push(hostChoice(host.id, host.name));
       }
       await requireSelfActor(db, actorId);
       return hosts;
@@ -1287,7 +1353,7 @@ export function createStaffCallsService(
     async hosts(actorId: number) {
       const db = await database();
       const actor = await requireStaffCallActor(db, actorId, { manage: true });
-      if (!actor.isAdmin) return [{ id: actor.id, name: actor.name }];
+      if (!actor.isAdmin) return [hostChoice(actor.id, actor.name)];
       const rows = await db
         .select({ id: users.id, name: users.name })
         .from(users)
@@ -1301,7 +1367,7 @@ export function createStaffCallsService(
         )
         .orderBy(asc(users.id))
         .limit(500);
-      return rows;
+      return rows.map(row => hostChoice(row.id, row.name));
     },
     async agents(actorId: number, input: z.infer<typeof staffCallAgentsInput>) {
       const db = await database();
@@ -2004,7 +2070,8 @@ function createProviderOperations(d: OperationDependencies) {
           !validProfileInterval(
             profile,
             new Date(booking.start),
-            new Date(booking.end)
+            new Date(booking.end),
+            call.hostUserId
           ) ||
           !booking.bookingUid ||
           (call.format === "group" && !booking.seatUid))
@@ -2237,13 +2304,30 @@ function createProviderOperations(d: OperationDependencies) {
         active.some(p => !payload.agentIds.includes(p.agentId))
       )
         fail("CONFLICT", "Booking identities changed");
+      if (
+        !validProfileInterval(
+          appointmentProfile(op),
+          new Date(payload.startAt),
+          new Date(payload.endAt),
+          call.hostUserId
+        )
+      )
+        fail(
+          "PRECONDITION_FAILED",
+          "The original appointment duration changed"
+        );
       if (payload.adHoc !== undefined) {
         await requireOriginalAuthority(db, op, call, ps);
         const startAt = new Date(payload.startAt),
           endAt = new Date(payload.endAt);
         if (
           startAt <= d.now() ||
-          !validProfileInterval(appointmentProfile(op), startAt, endAt) ||
+          !validProfileInterval(
+            appointmentProfile(op),
+            startAt,
+            endAt,
+            call.hostUserId
+          ) ||
           call.startAt.getTime() !== startAt.getTime() ||
           call.endAt.getTime() !== endAt.getTime()
         )
@@ -2913,7 +2997,14 @@ function createProviderOperations(d: OperationDependencies) {
     const link = await bookingIdentity(db, call, p);
     if (kind === "reschedule") {
       const moving = input as z.infer<typeof staffCallRescheduleInput>;
-      if (!validProfileInterval(link, moving.startAt, moving.endAt))
+      if (
+        !validProfileInterval(
+          link,
+          moving.startAt,
+          moving.endAt,
+          call.hostUserId
+        )
+      )
         fail("BAD_REQUEST", "Choose the exact original appointment duration");
       if (moving.startAt <= d.now())
         fail("BAD_REQUEST", "Choose a future provider-confirmed slot");
@@ -3090,6 +3181,8 @@ function createProviderOperations(d: OperationDependencies) {
       if (previous) return previous;
       await d.hostAuthority(db, actor, input.hostUserId);
       await d.exactAgents(db, input.agentIds, true);
+      if (!validProfileInterval(input, input.startAt, input.endAt))
+        fail("BAD_REQUEST", "Choose the exact configured appointment duration");
 
       if (input.startAt <= d.now()) fail("BAD_REQUEST", "Choose a future slot");
       if (input.adHoc) await adHocAuthority(db);
@@ -3142,6 +3235,16 @@ function createProviderOperations(d: OperationDependencies) {
             );
             if (again) return { replay: again };
             await d.exactAgents(tx, input.agentIds, true);
+            if (!validProfileInterval(input, input.startAt, input.endAt))
+              fail(
+                "BAD_REQUEST",
+                "Choose the exact configured appointment duration"
+              );
+            const appointmentSnapshot = input.appointmentType
+              ? configuredStaffCallAppointmentTypes(input.hostUserId)?.find(
+                  type => type.key === input.appointmentType
+                )
+              : undefined;
             if (input.adHoc) {
               if (input.startAt <= d.now())
                 fail("BAD_REQUEST", "Choose a future slot");
@@ -3224,7 +3327,11 @@ function createProviderOperations(d: OperationDependencies) {
               call!,
               input.requestId,
               "book",
-              { ...input, ...(d.selfService ? { selfService: true } : {}) },
+              {
+                ...input,
+                ...(appointmentSnapshot ? { appointmentSnapshot } : {}),
+                ...(d.selfService ? { selfService: true } : {}),
+              },
               hash
             );
             return { callId: call!.id, participantId: p!.id };
@@ -3514,7 +3621,8 @@ async function refreshKnownStaffCall(
         !validProfileInterval(
           profile,
           new Date(reading.value.start),
-          new Date(reading.value.end)
+          new Date(reading.value.end),
+          call.hostUserId
         ) ||
         reading.value.eventTypeId !== Number(call.providerEventTypeId) ||
         reading.value.bookingUid !== call.providerBookingUid ||
@@ -3810,7 +3918,8 @@ async function refreshKnownStaffCallWithinTransaction(
     !validProfileInterval(
       profile,
       new Date(read.value.start),
-      new Date(read.value.end)
+      new Date(read.value.end),
+      call.hostUserId
     ) ||
     String(read.value.eventTypeId) !== call.providerEventTypeId
   )

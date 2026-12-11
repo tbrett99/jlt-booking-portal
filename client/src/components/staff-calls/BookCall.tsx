@@ -27,11 +27,18 @@ import {
   bookingSurface,
 } from "./BookingUI";
 import { OperationStatus, useCallOperation } from "./useCallOperation";
-import { fixedDuration, type AppointmentType } from "./appointmentTypes";
+import {
+  appointmentOptions,
+  catalogueKey,
+  fixedDuration,
+  type AppointmentType,
+} from "./appointmentTypes";
 
 export default function BookCall({
   context,
   hosts,
+  configurationEpoch = 0,
+  hostsReady = true,
   initialAgentId,
   initialHostId,
   onBooked,
@@ -39,6 +46,8 @@ export default function BookCall({
 }: {
   context: CallOutputs["context"];
   hosts: Host[];
+  configurationEpoch?: number;
+  hostsReady?: boolean;
   initialAgentId?: number;
   initialHostId?: number;
   onBooked: (id: number) => void;
@@ -63,10 +72,21 @@ export default function BookCall({
     useState<CallInputs["book"]["format"]>("one_to_one");
   const [appointmentType, setAppointmentType] =
     useState<AppointmentType>("support");
+  const options = hosts.find(host => host.id === hostId)?.appointmentTypes;
+  const catalogue = `${configurationEpoch}:${hostId}:${catalogueKey(options)}`;
+  const hasType = appointmentOptions(options).some(
+    option => option.key === appointmentType
+  );
   const [selected, setSelected] = useState<Agent[]>([]);
   const [day, setDay] = useState(() => localDay());
   const [slot, setSlot] = useState<Slot | null>(null);
-  const [verified, setVerified] = useState(false);
+  const verificationKey = `${catalogue}:${hostsReady}`;
+  const [verifiedKey, setVerifiedKey] = useState<string | null>(null);
+  const verified = hostsReady && verifiedKey === verificationKey;
+  const setVerified = useCallback(
+    (value: boolean) => setVerifiedKey(value ? verificationKey : null),
+    [verificationKey]
+  );
   const [adHocMode, setAdHocMode] = useState(false);
   const [adHocVerification, setAdHocVerification] = useState<
     (AdHocVerification & { ownerKey: string }) | null
@@ -96,6 +116,8 @@ export default function BookCall({
   const adHocOwnerKey = JSON.stringify({
     actorId: user?.id,
     role: user?.role,
+    configurationEpoch,
+    hostsReady,
     readOnly: user?.readOnly,
     mayUseAdHoc,
     locked,
@@ -103,6 +125,7 @@ export default function BookCall({
     hostId,
     agentIds,
     appointmentType,
+    catalogue,
     format,
     reason,
     explanation,
@@ -126,6 +149,7 @@ export default function BookCall({
   const mayVerifyHost = context.canViewTeam || context.provider.connected;
   const valid =
     context.canManage &&
+    hostsReady &&
     mayVerifyHost &&
     hosts.some(host => host.id === hostId) &&
     !!reason &&
@@ -133,15 +157,19 @@ export default function BookCall({
     explanation.length <= 1000 &&
     (format === "one_to_one" ? selected.length === 1 : selected.length >= 2) &&
     !!slot &&
-    (format === "group" || fixedDuration(slot, appointmentType)) &&
+    (format === "group" ||
+      (hasType && fixedDuration(slot, appointmentType, options))) &&
     verified &&
     (!adHocMode || (verifiedAdHoc && +new Date(slot.startAt) > Date.now()));
   // A review authorises only these exact choices, never a later edit or stale slot.
   const selectionKey = JSON.stringify({
     actorId: user?.id ?? context.actorId,
+    configurationEpoch,
+    hostsReady,
     hostId,
     agentIds,
     appointmentType,
+    catalogue,
     format,
     day,
     startAt: slot?.startAt,
@@ -162,6 +190,13 @@ export default function BookCall({
     .join(", ");
   const reasonName = context.reasons.find(item => item.key === reason)?.label;
 
+  useEffect(() => {
+    setAppointmentType(appointmentOptions(options)[0]?.key ?? "");
+    setSlot(null);
+    setVerified(false);
+    setAdHocVerification(null);
+    setReviewedKey(null);
+  }, [catalogue]);
   useEffect(() => {
     if (adHocMode && !mayUseAdHoc) {
       setAdHocMode(false);
@@ -211,6 +246,12 @@ export default function BookCall({
       <div className="empty:hidden [&:has(>section)]:border-b [&:has(>section)]:p-5">
         <OperationStatus operation={operation} />
       </div>
+      {!hostsReady && (
+        <p role="status" className="border-b p-5 text-sm text-muted-foreground">
+          Booking configuration needs a fresh read. Review is disabled until the
+          host calendars have refreshed successfully.
+        </p>
+      )}
       <form
         onSubmit={event => {
           event.preventDefault();
@@ -310,6 +351,7 @@ export default function BookCall({
               {format === "one_to_one" && (
                 <AppointmentTypeCards
                   value={appointmentType}
+                  options={options}
                   onChange={type => {
                     setReviewedKey(null);
                     setAppointmentType(type);
@@ -356,19 +398,28 @@ export default function BookCall({
                   ownerKey={adHocOwnerKey}
                   hostUserId={hostId}
                   appointmentType={appointmentType}
+                  options={options}
                   agentIds={agentIds}
                   initialDay={day}
-                  enabled={mayUseAdHoc && !!hostId && selected.length === 1}
+                  enabled={
+                    hostsReady &&
+                    mayUseAdHoc &&
+                    hasType &&
+                    !!hostId &&
+                    selected.length === 1
+                  }
                   disabled={locked}
                   onSelect={selectAdHoc}
                 />
               ) : (
                 <SlotPicker
                   hostUserId={hostId}
+                  scope={`book:${configurationEpoch}:${hostsReady}`}
                   format={format}
                   appointmentType={
                     format === "one_to_one" ? appointmentType : undefined
                   }
+                  options={options}
                   agentIds={agentIds}
                   day={day}
                   onDay={value => {
@@ -384,7 +435,9 @@ export default function BookCall({
                   }}
                   onVerified={setVerified}
                   enabled={
+                    hostsReady &&
                     mayVerifyHost &&
+                    (format === "group" || hasType) &&
                     !!hostId &&
                     (format === "one_to_one"
                       ? selected.length === 1
@@ -458,6 +511,7 @@ export default function BookCall({
               <BookingSummary
                 hostName={hostName}
                 appointmentType={appointmentType}
+                options={options}
                 group={format === "group"}
                 slot={verified ? slot : null}
                 attendee={attendeeNames || undefined}

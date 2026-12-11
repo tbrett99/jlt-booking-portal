@@ -14,6 +14,8 @@ import {
 } from "./CallUI";
 import {
   appointmentLabel,
+  appointmentOptions,
+  catalogueKey,
   fixedDuration,
   type AppointmentType,
 } from "./appointmentTypes";
@@ -51,6 +53,11 @@ export default function SelfBookCall({
         : 0
   );
   const [appointmentType, setType] = useState<AppointmentType>("support");
+  const options = hosts.find(host => host.id === hostId)?.appointmentTypes;
+  const catalogue = `${hostId}:${catalogueKey(options)}`;
+  const hasType = appointmentOptions(options).some(
+    option => option.key === appointmentType
+  );
   const [day, setDay] = useState(() => localDay());
   const [slot, setSlot] = useState<OwnedSlot | null>(null);
   const [verified, setVerified] = useState(false);
@@ -84,13 +91,15 @@ export default function SelfBookCall({
     (reason !== "other" || agenda.trim().length >= 3) &&
     agenda.length <= 1000 &&
     !!slot &&
-    fixedDuration(slot, appointmentType) &&
+    hasType &&
+    fixedDuration(slot, appointmentType, options) &&
     verified;
   const selectionKey = JSON.stringify({
     actorId,
     hostId,
     bookingLinkToken,
     appointmentType,
+    catalogue,
     day,
     startAt: slot?.startAt,
     endAt: slot?.endAt,
@@ -100,6 +109,10 @@ export default function SelfBookCall({
     agenda,
   });
   const review = valid && reviewedKey === selectionKey;
+  useEffect(() => {
+    setType(appointmentOptions(options)[0]?.key ?? "");
+    reset();
+  }, [catalogue, hostRevision]);
   useEffect(() => {
     if (!verified) setReviewedKey(null);
   }, [verified]);
@@ -182,6 +195,7 @@ export default function SelfBookCall({
                 </div>
                 <AppointmentTypeCards
                   value={appointmentType}
+                  options={options}
                   disabled={locked}
                   onChange={value => {
                     setType(value);
@@ -199,6 +213,7 @@ export default function SelfBookCall({
                 actorId={actorId}
                 hostUserId={hostId}
                 appointmentType={appointmentType}
+                options={options}
                 bookingLinkToken={bookingLinkToken}
                 day={day}
                 onDay={value => {
@@ -211,7 +226,7 @@ export default function SelfBookCall({
                   setReviewedKey(null);
                 }}
                 onVerified={setVerified}
-                enabled={hosts.some(host => host.id === hostId)}
+                enabled={hasType && hosts.some(host => host.id === hostId)}
                 disabled={locked}
                 scope={`book:${hostRevision}`}
               />
@@ -276,6 +291,7 @@ export default function SelfBookCall({
               <BookingSummary
                 hostName={hostName}
                 appointmentType={appointmentType}
+                options={options}
                 slot={verified ? slot : null}
                 attendee="You · signed-in Portal account"
               />
@@ -289,7 +305,8 @@ export default function SelfBookCall({
                     >
                       <h3 className="font-semibold">Review your booking</h3>
                       <p className="text-sm">
-                        {appointmentLabel(appointmentType)} with {hostName}
+                        {appointmentLabel(appointmentType, options)} with{" "}
+                        {hostName}
                       </p>
                       <p className="text-sm">
                         {callTime(slot.startAt)} – {callTime(slot.endAt)} (

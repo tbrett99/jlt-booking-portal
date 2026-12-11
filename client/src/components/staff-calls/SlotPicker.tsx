@@ -3,7 +3,13 @@ import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useOwnedCallQuery } from "./useOwnedCallQuery";
-import { fixedDuration, type AppointmentType } from "./appointmentTypes";
+import {
+  appointmentDuration,
+  catalogueKey,
+  fixedDuration,
+  type AppointmentOption,
+  type AppointmentType,
+} from "./appointmentTypes";
 import { BookingDatePicker, shortTime } from "./BookingUI";
 import {
   callTime,
@@ -16,7 +22,9 @@ export type Slot = CallOutputs["availability"]["slots"][number];
 export default function SlotPicker({
   hostUserId,
   format,
+  scope = "book",
   appointmentType,
+  options,
   agentIds,
   day,
   onDay,
@@ -29,6 +37,8 @@ export default function SlotPicker({
   hostUserId: number;
   format: CallInputs["book"]["format"];
   appointmentType?: AppointmentType;
+  options?: readonly AppointmentOption[];
+  scope?: string;
   agentIds: number[];
   day: string;
   onDay: (day: string) => void;
@@ -50,20 +60,30 @@ export default function SlotPicker({
     }),
     [hostUserId, format, agentIds, appointmentType, day]
   );
-  const selectionKey = `${user?.id}:${hostUserId}:${format}:${appointmentType ?? "legacy"}:${agentIds.join(",")}:${day}`;
+  const hasType =
+    !appointmentType ||
+    appointmentDuration(appointmentType, options) !== undefined;
+  const selectionKey = `${user?.id}:${hostUserId}:${format}:${appointmentType ?? "legacy"}:${agentIds.join(",")}:${day}:${scope}:${catalogueKey(options)}`;
   const slots = useOwnedCallQuery(
     selectionKey,
     () => client.staffCalls.availability.query(input),
-    enabled && !!hostUserId && !!agentIds.length && !!day && !disabled
+    enabled &&
+      hasType &&
+      !!hostUserId &&
+      !!agentIds.length &&
+      !!day &&
+      !disabled
   );
   const validSlots =
     !slots.error && !slots.isFetching && slots.data?.connected
       ? slots.data.slots.filter(
-          slot => !appointmentType || fixedDuration(slot, appointmentType)
+          slot =>
+            !appointmentType || fixedDuration(slot, appointmentType, options)
         )
       : [];
   const verified =
     enabled &&
+    hasType &&
     !disabled &&
     !!day &&
     !!selected &&

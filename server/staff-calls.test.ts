@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   scan: vi.fn(),
   verify: vi.fn(),
   selfHosts: vi.fn(),
+  appointmentTypes: vi.fn(),
+  duration: vi.fn(),
 }));
 vi.mock("./db", () => ({ getDb: mocks.db }));
 vi.mock("./business-staff-access", () => ({
@@ -21,6 +23,8 @@ vi.mock("./business-staff-access", () => ({
   assertBusinessStaffRouteAllowed: vi.fn(async () => undefined),
 }));
 vi.mock("./staff-calls-provider", () => ({
+  configuredStaffCallAppointmentTypes: mocks.appointmentTypes,
+  configuredStaffCallDuration: mocks.duration,
   StaffCallsProvider: class {
     getConnectionStatus = mocks.status;
     getBookableSlots = mocks.slots;
@@ -428,6 +432,8 @@ beforeEach(() => {
     return fakeDb();
   });
   mocks.selfHosts.mockReturnValue([]);
+  mocks.appointmentTypes.mockReturnValue(undefined);
+  mocks.duration.mockReturnValue(undefined);
   mocks.status.mockResolvedValue({
     state: "READY",
     oneToOne: { ready: true },
@@ -2584,6 +2590,8 @@ describe("self-service booking uses the existing bounded ledger (offline)", () =
     });
     it("adds only the exact linked host after a valid token, not arbitrary guessed hosts", async () => {
       mocks.selfHosts.mockReturnValue([]);
+      mocks.appointmentTypes.mockReturnValue(undefined);
+      mocks.duration.mockReturnValue(undefined);
       await configured(
         async token => {
           expect(
@@ -2879,6 +2887,8 @@ describe("self-service booking uses the existing bounded ledger (offline)", () =
     ]);
     expect(mocks.status).not.toHaveBeenCalled();
     mocks.selfHosts.mockReturnValue([]);
+    mocks.appointmentTypes.mockReturnValue(undefined);
+    mocks.duration.mockReturnValue(undefined);
     expect(await caller(12).selfBookingHosts()).toEqual([]);
   });
   it.each([
@@ -4896,4 +4906,385 @@ describe("provider slot-window projection (real service and adapter, offline)", 
       }
     }
   );
+});
+
+describe("per-host custom call types through the actual router and ledger", () => {
+  const options = () => [
+    { key: "custom_sen", label: "SEN support Chat 1:1", durationMinutes: 15 },
+    {
+      key: "custom_wellness",
+      label: "Confidential Wellness Support Call 1:1",
+      durationMinutes: 30,
+    },
+    {
+      key: "custom_quick",
+      label: "Support quick questions 1:1",
+      durationMinutes: 15,
+    },
+    {
+      key: "custom_academy",
+      label: "Training Academy - Mandatory Sign Off Face to Face Meeting 1:1",
+      durationMinutes: 30,
+    },
+  ];
+  function configure(values = options()) {
+    mocks.appointmentTypes.mockImplementation((id: number) =>
+      id === 7 ? clone(values) : undefined
+    );
+    mocks.duration.mockImplementation((id: number, key: string) =>
+      id === 7 ? values.find(v => v.key === key)?.durationMinutes : undefined
+    );
+    mocks.status.mockResolvedValue({
+      state: "READY",
+      oneToOne: { ready: true },
+      group: { ready: false },
+      appointmentTypes: Object.fromEntries(
+        values.map(v => [
+          v.key,
+          { ready: true, durationMinutes: v.durationMinutes },
+        ])
+      ),
+    });
+    mocks.selfHosts.mockReturnValue([7]);
+    mocks.slots.mockImplementation(async (input: any) => {
+      const option = values.find(v => v.key === input.appointmentType);
+      return {
+        ok: true,
+        value: option
+          ? [
+              {
+                start: input.start,
+                end: new Date(
+                  +new Date(input.start) + option.durationMinutes * 60_000
+                ).toISOString(),
+              },
+            ]
+          : [],
+      };
+    });
+    mocks.create.mockImplementation(
+      async (input: any, guard: () => Promise<void>) => {
+        await guard();
+        const option = values.find(v => v.key === input.appointmentType)!;
+        return {
+          ok: true,
+          value: {
+            ...input,
+            bookingUid: "custom-booking",
+            providerBookingId: 99,
+            eventTypeId: 42,
+            providerHostUserId: 7,
+            provider: "cal.com",
+            meetingUrl: "https://meet.example.test/custom",
+            end: new Date(
+              +new Date(input.start) + option.durationMinutes * 60_000
+            ).toISOString(),
+            status: "accepted",
+          },
+        };
+      }
+    );
+    return values;
+  }
+  const customInput = (key = "custom_wellness", duration = 30) => ({
+    ...bookingInput(),
+    appointmentType: key,
+    endAt: new Date(+start + duration * 60_000),
+  });
+  it("returns only the selected host's public catalogue without provider IDs or credentials", async () => {
+    const values = configure();
+    // The actual granted support-host path avoids this old harness's SQL-OR limitation.
+    const staff = await caller(7).hosts();
+    expect(staff).toEqual([
+      { id: 7, name: "Person 7", appointmentTypes: values },
+    ]);
+    expect(staff.some(host => host.id === 20)).toBe(false);
+    const agent = await caller(12).selfBookingHosts();
+    expect(agent).toEqual([
+      { id: 7, name: "Person 7", appointmentTypes: values },
+    ]);
+    expect(JSON.stringify(agent)).not.toMatch(
+      /apiKey|eventTypeId|expectedCalUserId/
+    );
+  });
+  it.each(options())(
+    "books $label at its exact configured duration and persists a server snapshot",
+    async option => {
+      configure();
+      const result = await caller(20, "admin").book(
+        customInput(option.key, option.durationMinutes)
+      );
+      expect(result.state).toBe("succeeded");
+      expect(mocks.create).toHaveBeenCalledTimes(1);
+      expect(mocks.create.mock.calls[0][0].appointmentType).toBe(option.key);
+      expect(
+        tables.staff_call_operations[0].payload.appointmentSnapshot
+      ).toEqual(option);
+      const record = await caller(20, "admin").get({ callId: result.callId });
+      expect(record.call.appointmentLabel).toBe(option.label);
+      expect(record.call.appointmentDurationMinutes).toBe(
+        option.durationMinutes
+      );
+    }
+  );
+  it("does not let an agent book a different duration or another host's custom key", async () => {
+    configure();
+    for (const input of [
+      customInput("custom_sen", 30),
+      customInput("custom_missing", 15),
+    ]) {
+      await expect(
+        caller(12).selfBook({
+          requestId: input.requestId,
+          hostUserId: input.hostUserId,
+          appointmentType: input.appointmentType,
+          reasonKey: input.reasonKey,
+          startAt: input.startAt,
+          endAt: input.endAt,
+        })
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    }
+    expect(writes).toHaveLength(0);
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+  it("does not expose a legacy type when the host has an authoritative custom catalogue", async () => {
+    configure();
+    await expect(
+      caller(20, "admin").book(customInput("support", 15))
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(writes).toHaveLength(0);
+  });
+  it("filters provider slots that do not match a custom profile's duration", async () => {
+    configure();
+    mocks.slots.mockResolvedValue({
+      ok: true,
+      value: [{ start: start.toISOString(), end: end.toISOString() }],
+    });
+    const result = await caller(12).selfAvailability({
+      hostUserId: 7,
+      appointmentType: "custom_sen",
+      from: start,
+      to: new Date(+start + 3_600_000),
+    });
+    expect(result.connected).toBe(true);
+    expect(result.slots).toHaveLength(0);
+    expect(writes).toHaveLength(0);
+  });
+  it("supports a custom 45-minute profile without treating it as legacy development", async () => {
+    configure([
+      {
+        key: "custom_planning",
+        label: "Planning session",
+        durationMinutes: 45,
+      },
+    ]);
+    const result = await caller(20, "admin").book(
+      customInput("custom_planning", 45)
+    );
+    expect(result.state).toBe("succeeded");
+    expect(
+      tables.staff_calls[0].endAt.getTime() -
+        tables.staff_calls[0].startAt.getTime()
+    ).toBe(45 * 60_000);
+  });
+  it("retains the original label when a host renames a call type, including replay", async () => {
+    const values = configure();
+    const input = customInput();
+    const result = await caller(20, "admin").book(input);
+    values[1].label = "New display name";
+    const record = await caller(20, "admin").get({ callId: result.callId });
+    expect(record.call.appointmentLabel).toBe(
+      "Confidential Wellness Support Call 1:1"
+    );
+    expect(await caller(20, "admin").book(input)).toMatchObject({
+      callId: result.callId,
+      state: "succeeded",
+    });
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+  });
+  it("rejects browser-supplied presentation snapshots before creating an operation", async () => {
+    configure();
+    await expect(
+      caller(20, "admin").book({
+        ...customInput(),
+        appointmentSnapshot: {
+          key: "custom_wellness",
+          label: "spoofed",
+          durationMinutes: 30,
+        },
+      } as any)
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(writes).toHaveLength(0);
+  });
+  it("requires the custom duration even for an admin's explicit busy override", async () => {
+    configure();
+    await expect(
+      caller(20, "admin").book({
+        ...customInput("custom_sen", 30),
+        adHoc: { overrideBusy: true },
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(writes).toHaveLength(0);
+  });
+  it("rechecks active host authority before dispatching a custom appointment", async () => {
+    configure();
+    afterCommit = () => {
+      tables.users.find(u => u.id === 7).isActive = false;
+    };
+    await expect(caller(20, "admin").book(customInput())).rejects.toMatchObject(
+      { code: "FORBIDDEN" }
+    );
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+  it("retains the custom identity and duration through owned reschedule and cancellation", async () => {
+    configure([
+      {
+        key: "custom_planning",
+        label: "Planning session",
+        durationMinutes: 45,
+      },
+    ]);
+    const input = customInput("custom_planning", 45);
+    const booked = await caller(12).selfBook({
+      requestId,
+      hostUserId: 7,
+      appointmentType: input.appointmentType,
+      reasonKey: input.reasonKey,
+      startAt: input.startAt,
+      endAt: input.endAt,
+    });
+    const next = new Date(+start + 86_400_000);
+    mocks.reschedule.mockImplementation(
+      async (link: any, destination: string, guard: () => Promise<void>) => {
+        await guard();
+        return {
+          ok: true,
+          value: {
+            ...link,
+            provider: "cal.com",
+            providerBookingId: 99,
+            providerHostUserId: 7,
+            eventTypeId: 42,
+            start: destination,
+            end: new Date(+new Date(destination) + 45 * 60_000).toISOString(),
+            meetingUrl: null,
+            status: "accepted",
+          },
+        };
+      }
+    );
+    const moved = await caller(12).selfReschedule({
+      requestId: "22222222-2222-4222-8222-222222222222",
+      callId: booked.callId,
+      expectedVersion: tables.staff_calls[0].version,
+      startAt: next,
+      endAt: new Date(+next + 45 * 60_000),
+    });
+    expect(moved.state).toBe("succeeded");
+    expect(mocks.reschedule.mock.calls[0][0].appointmentType).toBe(
+      "custom_planning"
+    );
+    mocks.cancel.mockImplementation(
+      async (link: any, _scope: string, guard: () => Promise<void>) => {
+        await guard();
+        return {
+          ok: true,
+          value: {
+            ...link,
+            provider: "cal.com",
+            providerBookingId: 99,
+            providerHostUserId: 7,
+            eventTypeId: 42,
+            start: next.toISOString(),
+            end: new Date(+next + 45 * 60_000).toISOString(),
+            meetingUrl: null,
+            status: "cancelled",
+          },
+        };
+      }
+    );
+    const cancelled = await caller(12).selfCancel({
+      requestId: "33333333-3333-4333-8333-333333333333",
+      callId: booked.callId,
+      expectedVersion: tables.staff_calls[0].version,
+      reason: "No longer needed",
+    });
+    expect(cancelled.state).toBe("succeeded");
+    expect(cancelled.status).toBe("cancelled");
+    expect(mocks.cancel.mock.calls[0][0].appointmentType).toBe(
+      "custom_planning"
+    );
+    expect(
+      tables.staff_call_operations[0].payload.appointmentSnapshot.label
+    ).toBe("Planning session");
+  });
+  it("recovers a custom booking by exact original metadata without another create", async () => {
+    configure();
+    mocks.create.mockResolvedValueOnce({
+      ok: false,
+      code: "UNCERTAIN",
+      message: "Check the saved request",
+      uncertain: true,
+    });
+    const booked = await caller(20, "admin").book(customInput());
+    expect(booked.state).toBe("needs_recovery");
+    mocks.scan.mockImplementation(async (metadata: any) => ({
+      ok: true,
+      value: {
+        complete: true,
+        bookings: [
+          {
+            ...metadata,
+            provider: "cal.com",
+            providerBookingId: 99,
+            providerHostUserId: 7,
+            eventTypeId: 42,
+            bookingUid: "recovered-custom",
+            meetingUrl: null,
+            status: "accepted",
+          },
+        ],
+      },
+    }));
+    const recovered = await caller(20, "admin").reconcile({ requestId });
+    expect(recovered.state).toBe("succeeded");
+    expect(mocks.scan.mock.calls[0][0].appointmentType).toBe("custom_wellness");
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+  });
+  it("does not let a custom busy override bypass approved Portal leave", async () => {
+    configure();
+    tables.staff_holiday_requests = [
+      {
+        id: 1,
+        requesterId: 7,
+        status: "approved",
+        startDate: "2090-01-02",
+        endDate: "2090-01-02",
+      },
+    ];
+    await expect(
+      caller(20, "admin").book({
+        ...customInput(),
+        adHoc: { overrideBusy: true },
+      })
+    ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(writes).toHaveLength(0);
+  });
+  it("books an agent's own custom call without accepting a substituted participant", async () => {
+    configure();
+    const input = customInput("custom_quick", 15);
+    const result = await caller(12).selfBook({
+      requestId: input.requestId,
+      hostUserId: input.hostUserId,
+      appointmentType: input.appointmentType,
+      reasonKey: input.reasonKey,
+      startAt: input.startAt,
+      endAt: input.endAt,
+    });
+    expect(result.state).toBe("succeeded");
+    expect(tables.staff_call_participants.map(p => p.agentId)).toEqual([12]);
+    expect(tables.staff_call_operations[0].payload.selfService).toBe(true);
+  });
 });

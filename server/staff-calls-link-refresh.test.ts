@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("./db", () => ({ getDb: mocks.db }));
 vi.mock("./staff-calls-provider", () => ({
+  configuredStaffCallAppointmentTypes: () => undefined,
+  configuredStaffCallDuration: () => undefined,
   StaffCallsProvider: class {
     getBooking = mocks.get;
     createBooking = mocks.create;

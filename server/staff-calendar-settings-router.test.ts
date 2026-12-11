@@ -109,4 +109,64 @@ describe("staff calendar settings protected router", () => {
         "Calendar settings could not be verified. Reload or contact Max Kelly.",
     });
   });
+  it("forwards a catalogue-only host with exact four type durations and no fabricated legacy profile", async () => {
+    const input = {
+      hostUserId: 649,
+      expectedRevision: 4,
+      expectedCalUserId: 901,
+      mode: "public",
+      appointmentTypes: [
+        {
+          key: "custom_sen",
+          label: "SEN support Chat 1:1",
+          durationMinutes: 15,
+          eventTypeId: 2301,
+        },
+        {
+          key: "custom_wellness",
+          label: "Confidential Wellness Support Call 1:1",
+          durationMinutes: 30,
+          eventTypeId: 2302,
+        },
+        {
+          key: "custom_quick",
+          label: "Support quick questions 1:1",
+          durationMinutes: 15,
+          eventTypeId: 2303,
+        },
+        {
+          key: "custom_training",
+          label:
+            "Training Academy – Mandatory Sign Off Face to Face Meeting 1:1",
+          durationMinutes: 30,
+          eventTypeId: 2304,
+        },
+      ],
+    } as const;
+    mocks.save.mockResolvedValue({ actorId: 47, revision: 5 });
+    const result = await caller({ id: 47, role: "super_admin" }).save(
+      input as any
+    );
+    expect(result).toEqual({ actorId: 47, revision: 5 });
+    expect(mocks.save).toHaveBeenCalledWith(47, input);
+    expect(mocks.save.mock.calls[0][1]).not.toHaveProperty(
+      "oneToOneEventTypeId"
+    );
+  });
+  it("rejects a mixed legacy/catalogue payload at the route before entering settings storage", async () => {
+    await expect(
+      caller({ id: 47, role: "super_admin" }).save({
+        ...save,
+        appointmentTypes: [
+          {
+            key: "custom_sen",
+            label: "SEN support Chat 1:1",
+            durationMinutes: 15,
+            eventTypeId: 2301,
+          },
+        ],
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
 });

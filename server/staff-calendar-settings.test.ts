@@ -44,6 +44,43 @@ const input = (overrides = {}) => ({
   oneToOneDurationMinutes: 15,
   ...overrides,
 });
+// Synthetic event IDs only: the supplied screenshots contain no IDs or credentials.
+const kirstyTypes = () => [
+  {
+    key: "custom_sen",
+    label: "SEN support Chat 1:1",
+    durationMinutes: 15,
+    eventTypeId: 101,
+  },
+  {
+    key: "custom_wellness",
+    label: "Confidential Wellness Support Call 1:1",
+    durationMinutes: 30,
+    eventTypeId: 102,
+  },
+  {
+    key: "custom_quick",
+    label: "Support quick questions 1:1",
+    durationMinutes: 15,
+    eventTypeId: 103,
+    description: "Synthetic 30min URL slug is not duration evidence.",
+  },
+  {
+    key: "custom_training",
+    label: "Training Academy – Mandatory Sign Off Face to Face Meeting 1:1",
+    durationMinutes: 30,
+    eventTypeId: 104,
+  },
+];
+const catalogueInput = (overrides = {}) => ({
+  hostUserId: 2,
+  expectedRevision: 0,
+  expectedCalUserId: 20,
+  apiKey: KEY,
+  mode: "public",
+  appointmentTypes: kirstyTypes(),
+  ...overrides,
+});
 function fixture() {
   const accounts = new Map<number, any>([
     [
@@ -362,6 +399,9 @@ describe("staff calendar settings with real staff-call actor guard and synthetic
       mode: "public",
       bookingPath: "/my-calls?hostId=2&book=1",
     });
+    expect(listed.hosts.find(h => h.hostUserId === 2)).not.toHaveProperty(
+      "appointmentTypes"
+    );
     expect(t.row).toBeNull();
     expect(t.stats.writes).toBe(0);
     const saved = await t.service.save(1, input({ apiKey: undefined }));
@@ -749,5 +789,449 @@ describe("staff calendar settings with real staff-call actor guard and synthetic
         code: "CONFLICT",
       });
     });
+  });
+  it("round-trips Kirsty's four authoritative 15/30/15/30 choices with no added legacy profiles or returned secret", async () => {
+    const t = fixture();
+    t.accounts.get(2).name = "Kirsty";
+    const saved = await t.service.save(1, catalogueInput());
+    expect(saved).toMatchObject({ actorId: 1, revision: 1 });
+    const returned = saved.hosts.find(h => h.hostUserId === 2)!;
+    expect(returned).toMatchObject({
+      name: "Kirsty",
+      configured: true,
+      mode: "public",
+      appointmentTypes: kirstyTypes(),
+      oneToOneEventTypeId: null,
+    });
+    expect(
+      returned.appointmentTypes?.map(type => type.durationMinutes)
+    ).toEqual([15, 30, 15, 30]);
+    const stored = t.row.state.hosts[2].configuration;
+    for (const name of [
+      "oneToOne",
+      "development",
+      "accountability",
+      "orbitSupport",
+    ])
+      expect(stored).not.toHaveProperty(name);
+    expect(stored.appointmentTypes).toEqual(kirstyTypes());
+    expect(stored.encryptedApiKey).toMatch(/^v1\./);
+    expect(JSON.stringify(t.row)).not.toContain(KEY);
+    expect(JSON.stringify(saved)).not.toMatch(/encryptedApiKey|cal_Secret/);
+    expect(
+      t.provider.checkConnection.mock.calls.map(([target]) => target)
+    ).toEqual(
+      kirstyTypes().map(type => ({
+        hostUserId: 2,
+        kind: "oneToOne",
+        appointmentType: type.key,
+      }))
+    );
+    expect(
+      (await t.service.list(1)).hosts.find(h => h.hostUserId === 2)
+        ?.appointmentTypes
+    ).toEqual(kirstyTypes());
+    vi.stubEnv("DATABASE_URL", "synthetic://not-a-real-connection");
+    const snapshot = await loadStaffCalendarConfiguration();
+    expect(JSON.parse(snapshot.raw!)[2]).toMatchObject({
+      apiKey: KEY,
+      appointmentTypes: kirstyTypes(),
+    });
+    expect(JSON.parse(snapshot.raw!)[2]).not.toHaveProperty("oneToOne");
+  });
+  it("supports catalogue-only environment hosts without writes and rejects malformed absent/bad catalogue profiles", async () => {
+    const t = fixture();
+    const only = {
+      apiKey: KEY,
+      expectedCalUserId: 20,
+      appointmentTypes: kirstyTypes(),
+      selfServiceEnabled: true,
+    };
+    vi.stubEnv("JLT_STAFF_CAL_HOSTS_JSON", JSON.stringify({ 2: only }));
+    expect(
+      (await t.service.list(1)).hosts.find(h => h.hostUserId === 2)
+    ).toMatchObject({
+      source: "environment",
+      appointmentTypes: kirstyTypes(),
+      oneToOneEventTypeId: null,
+    });
+    expect(t.row).toBeNull();
+    for (const appointmentTypes of [
+      undefined,
+      [],
+      [{ ...kirstyTypes()[0], extra: true }],
+      [{ ...kirstyTypes()[0], durationMinutes: 481 }],
+    ]) {
+      vi.stubEnv(
+        "JLT_STAFF_CAL_HOSTS_JSON",
+        JSON.stringify({ 2: { ...only, appointmentTypes } })
+      );
+      await expect(t.service.list(1)).rejects.toMatchObject({
+        code: "PRECONDITION_FAILED",
+      });
+    }
+    expect(t.stats.writes).toBe(0);
+  });
+  it("replaces retained legacy profiles only explicitly, preserves groups and unrelated hosts, and retains safe full DTO returns", async () => {
+    const t = fixture();
+    const group = { eventTypeId: 35, durationMinutes: 60, capacity: 8 };
+    vi.stubEnv(
+      "JLT_STAFF_CAL_HOSTS_JSON",
+      JSON.stringify({
+        2: host({
+          group,
+          development: { eventTypeId: 31, durationMinutes: 30 },
+          accountability: { eventTypeId: 32, durationMinutes: 15 },
+          orbitSupport: { eventTypeId: 33, durationMinutes: 30 },
+        }),
+        3: host({
+          apiKey: "cal_OtherSafeCredential12345",
+          expectedCalUserId: 21,
+          oneToOne: { eventTypeId: 40, durationMinutes: 15 },
+        }),
+      })
+    );
+    t.stats.activeCalls.push({ id: 99 });
+    await expect(t.service.save(1, catalogueInput())).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(t.row).toBeNull();
+    t.stats.activeCalls.length = 0;
+    const saved = await t.service.save(
+      1,
+      catalogueInput({ apiKey: undefined })
+    );
+    expect(saved.hosts.find(h => h.hostUserId === 3)).toMatchObject({
+      source: "environment",
+      oneToOneEventTypeId: 40,
+    });
+    expect(saved.hosts.find(h => h.hostUserId === 3)).not.toHaveProperty(
+      "appointmentTypes"
+    );
+    expect(t.row.state.hosts[2].configuration.group).toEqual(group);
+    expect(Object.keys(t.row.state.hosts)).toEqual(["2"]);
+    for (const name of [
+      "oneToOne",
+      "development",
+      "accountability",
+      "orbitSupport",
+    ])
+      expect(t.row.state.hosts[2].configuration).not.toHaveProperty(name);
+    expect(t.provider.checkConnection).toHaveBeenCalledTimes(5);
+    expect(t.provider.checkConnection.mock.calls.at(-1)?.[0]).toEqual({
+      hostUserId: 2,
+      kind: "group",
+    });
+    await expect(
+      t.service.save(1, input({ expectedRevision: 1, apiKey: undefined }))
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(t.row.stateVersion).toBe(1);
+  });
+  it("rejects mixed submitted legacy fields, duplicates and invalid catalogues before provider verification", async () => {
+    const t = fixture();
+    for (const extra of [
+      { oneToOneEventTypeId: 30 },
+      { oneToOneDurationMinutes: 15 },
+      { developmentEventTypeId: 31 },
+      { accountabilityEventTypeId: null },
+      { orbitSupportEventTypeId: undefined },
+      { appointmentTypes: [] },
+      {
+        appointmentTypes: [
+          kirstyTypes()[0],
+          { ...kirstyTypes()[1], key: "custom_sen" },
+        ],
+      },
+      {
+        appointmentTypes: [
+          kirstyTypes()[0],
+          { ...kirstyTypes()[1], eventTypeId: 101 },
+        ],
+      },
+    ])
+      await expect(
+        t.service.save(1, catalogueInput(extra))
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(t.provider.checkConnection).not.toHaveBeenCalled();
+    expect(t.stats.writes).toBe(0);
+  });
+  it("enforces global custom-event uniqueness across catalogues, legacy profiles and groups", async () => {
+    const t = fixture();
+    await t.service.save(1, catalogueInput());
+    await expect(
+      t.service.save(
+        1,
+        catalogueInput({
+          hostUserId: 3,
+          expectedRevision: 1,
+          expectedCalUserId: 21,
+          apiKey: "cal_OtherSafeCredential12345",
+        })
+      )
+    ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await expect(
+      t.service.save(
+        1,
+        input({
+          hostUserId: 3,
+          expectedRevision: 1,
+          expectedCalUserId: 21,
+          apiKey: "cal_OtherSafeCredential12345",
+          oneToOneEventTypeId: 103,
+        })
+      )
+    ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    expect(t.row.stateVersion).toBe(1);
+    const u = fixture();
+    vi.stubEnv(
+      "JLT_STAFF_CAL_HOSTS_JSON",
+      JSON.stringify({
+        2: host({
+          group: { eventTypeId: 104, durationMinutes: 60, capacity: 8 },
+        }),
+      })
+    );
+    await expect(u.service.save(1, catalogueInput())).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+    });
+    expect(u.row).toBeNull();
+  });
+  it("isolates custom event IDs from discovery in either save direction and on registry reads", async () => {
+    const t = fixture();
+    await t.service.save(1, catalogueInput());
+    await expect(
+      t.service.saveDiscovery(1, {
+        expectedRevision: 1,
+        eventTypeIds: [103],
+        eventSlugs: ["jlt-discovery"],
+      })
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    await t.service.saveDiscovery(1, {
+      expectedRevision: 1,
+      eventTypeIds: [90],
+      eventSlugs: ["jlt-discovery"],
+    });
+    await expect(
+      t.service.save(
+        1,
+        catalogueInput({
+          expectedRevision: 2,
+          appointmentTypes: [{ ...kirstyTypes()[0], eventTypeId: 90 }],
+        })
+      )
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(t.row.stateVersion).toBe(2);
+    t.row.state.discovery.eventTypeIds = [104];
+    await expect(t.service.list(1)).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+  it("requires every catalogue entry to pass read-only verification and does not trust a 30min slug over 15-minute configuration", async () => {
+    const t = fixture();
+    t.provider.checkConnection.mockImplementation(async (target, guard) => {
+      await guard();
+      const configured = JSON.parse(staffCalendarConfigRaw()!)[2];
+      expect(configured).not.toHaveProperty("oneToOne");
+      const profile = configured.appointmentTypes.find(
+        (value: any) => value.key === target.appointmentType
+      );
+      expect(profile).toBeDefined();
+      if (target.appointmentType === "custom_quick") {
+        expect(profile.durationMinutes).toBe(15);
+        expect(profile.description).toContain("30min");
+      }
+      if (target.appointmentType === "custom_training")
+        return {
+          connected: false,
+          code: "DURATION_MISMATCH",
+          stage: "event_type",
+          message: "Synthetic duration differs",
+        } as any;
+      return {
+        connected: true,
+        code: "READY",
+        stage: "ready",
+        message: "Ready",
+      };
+    });
+    await expect(t.service.save(1, catalogueInput())).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+    });
+    expect(t.provider.checkConnection).toHaveBeenCalledTimes(4);
+    expect(t.row).toBeNull();
+  });
+  it("blocks catalogue identity changes before and after awaited verification, including retained legacy-profile removal", async () => {
+    const t = fixture();
+    await t.service.save(1, catalogueInput());
+    t.stats.activeCalls.push({ id: 99 });
+    for (const appointmentTypes of [
+      kirstyTypes().slice(1),
+      kirstyTypes().map((type, index) =>
+        index ? type : { ...type, key: "custom_new_identity" }
+      ),
+      kirstyTypes().map((type, index) =>
+        index ? type : { ...type, eventTypeId: 199 }
+      ),
+      kirstyTypes().map((type, index) =>
+        index ? type : { ...type, durationMinutes: 45 }
+      ),
+    ])
+      await expect(
+        t.service.save(
+          1,
+          catalogueInput({ expectedRevision: 1, appointmentTypes })
+        )
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(t.provider.checkConnection).toHaveBeenCalledTimes(4);
+    t.stats.activeCalls.length = 0;
+    t.provider.checkConnection.mockImplementationOnce(
+      async (_target, guard) => {
+        await guard();
+        t.stats.operations.push({ id: 51 });
+        return {
+          connected: true,
+          code: "READY",
+          stage: "ready",
+          message: "Ready",
+        };
+      }
+    );
+    await expect(
+      t.service.save(
+        1,
+        catalogueInput({
+          expectedRevision: 1,
+          appointmentTypes: [{ ...kirstyTypes()[0], durationMinutes: 45 }],
+        })
+      )
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(t.row.stateVersion).toBe(1);
+    expect(t.row.state.hosts[2].configuration.appointmentTypes).toEqual(
+      kirstyTypes()
+    );
+  });
+  it.each(["activeCalls", "operations"] as const)(
+    "blocks identical legacy-to-catalogue conversion with untyped %s before provider verification",
+    async collection => {
+      const t = fixture();
+      await t.service.save(1, input());
+      const original = structuredClone(t.row);
+      t.stats[collection].push({ id: 99, appointmentType: null });
+      await expect(
+        t.service.save(
+          1,
+          catalogueInput({
+            expectedRevision: 1,
+            appointmentTypes: [
+              {
+                key: "support",
+                label: "Support",
+                eventTypeId: 30,
+                durationMinutes: 15,
+              },
+            ],
+          })
+        )
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(t.provider.checkConnection).toHaveBeenCalledTimes(1);
+      expect(t.row).toEqual(original);
+      expect(t.stats.writes).toBe(1);
+    }
+  );
+  it.each(["activeCalls", "operations"] as const)(
+    "rechecks identical legacy-to-catalogue conversion when untyped %s appears during verification",
+    async collection => {
+      const t = fixture();
+      await t.service.save(1, input());
+      const original = structuredClone(t.row);
+      t.provider.checkConnection.mockImplementationOnce(
+        async (_target, guard) => {
+          await guard();
+          t.stats[collection].push({ id: 99, appointmentType: null });
+          return {
+            connected: true,
+            code: "READY",
+            stage: "ready",
+            message: "Ready",
+          };
+        }
+      );
+      await expect(
+        t.service.save(
+          1,
+          catalogueInput({
+            expectedRevision: 1,
+            appointmentTypes: [
+              {
+                key: "support",
+                label: "Support",
+                eventTypeId: 30,
+                durationMinutes: 15,
+              },
+            ],
+          })
+        )
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(t.provider.checkConnection).toHaveBeenCalledTimes(2);
+      expect(t.row).toEqual(original);
+      expect(t.stats.writes).toBe(1);
+    }
+  );
+  it("allows label/description-only edits, reorder and same-account secret rotation with live calls without remapping identity", async () => {
+    const t = fixture();
+    await t.service.save(1, catalogueInput());
+    t.stats.activeCalls.push({ id: 99 });
+    t.stats.operations.push({ id: 51 });
+    const appointmentTypes = kirstyTypes()
+      .reverse()
+      .map(type => ({
+        ...type,
+        label: `${type.label} renamed`,
+        description: "New description only",
+      }));
+    const updated = await t.service.save(
+      1,
+      catalogueInput({
+        expectedRevision: 1,
+        apiKey: "cal_RotatedCredential12345",
+        appointmentTypes,
+      })
+    );
+    expect(updated.revision).toBe(2);
+    expect(
+      updated.hosts.find(h => h.hostUserId === 2)?.appointmentTypes
+    ).toEqual(appointmentTypes);
+    expect(JSON.stringify(updated)).not.toContain("cal_Rotated");
+    expect(JSON.stringify(t.row)).not.toContain("cal_Rotated");
+    expect(t.stats.writes).toBe(2);
+  });
+  it("reads retained mixed profiles safely but guards their explicit removal even when catalogue identity is unchanged", async () => {
+    const t = fixture();
+    vi.stubEnv(
+      "JLT_STAFF_CAL_HOSTS_JSON",
+      JSON.stringify({ 2: host({ appointmentTypes: kirstyTypes() }) })
+    );
+    const listed = await t.service.list(1);
+    expect(listed.hosts.find(h => h.hostUserId === 2)).toMatchObject({
+      oneToOneEventTypeId: 30,
+      appointmentTypes: kirstyTypes(),
+    });
+    t.stats.activeCalls.push({ id: 99 });
+    await expect(t.service.save(1, catalogueInput())).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(t.provider.checkConnection).not.toHaveBeenCalled();
+    expect(t.row).toBeNull();
+    t.stats.activeCalls.length = 0;
+    await t.service.save(1, catalogueInput());
+    expect(t.row.state.hosts[2].configuration).not.toHaveProperty("oneToOne");
+  });
+  it("rejects malformed encrypted saved catalogues rather than falling back to environment profiles", async () => {
+    const t = fixture();
+    await t.service.save(1, catalogueInput());
+    t.row.state.hosts[2].configuration.appointmentTypes = [];
+    vi.stubEnv("JLT_STAFF_CAL_HOSTS_JSON", JSON.stringify({ 2: host() }));
+    await expect(t.service.list(1)).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+    });
+    expect(t.row.stateVersion).toBe(1);
   });
 });
