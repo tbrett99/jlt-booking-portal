@@ -796,6 +796,13 @@ describe("verified host booking links", () => {
       "/admin/staff-calls?hostId=999&providerKey=never-copy"
     );
     const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    mock.reads["staffCalendarSettings.shareLink"] = async input => ({
+      actorId: mock.user.id,
+      hostUserId: input.hostUserId,
+      bookingPath: `/my-calls?hostId=${input.hostUserId}&book=1`,
+      revision: 1,
+      mode: "public",
+    });
     await render(React.createElement(StaffCalls));
     expect(container.querySelector('a[href^="/my-calls?hostId="]')).toBeNull();
     const hostChoice = [...container.querySelectorAll("label")]
@@ -812,6 +819,8 @@ describe("verified host booking links", () => {
     expect(copy).toHaveBeenCalledTimes(1);
     expect(copy).toHaveBeenCalledWith(expected);
     expect(container.textContent).toContain("Booking link copied.");
+    expect(mock.hooks.filter(item => item.path === "staffCalendarSettings.shareLink")
+      .map(item => item.input)).toEqual([{ hostUserId: 10 }]);
     expect(mock.mutations).toEqual([]);
     const secondChoice = [...container.querySelectorAll("label")]
       .find(label => label.textContent?.trim() === "Host Nine")!

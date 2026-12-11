@@ -198,6 +198,7 @@ import { agentDevelopmentRouter } from "./agent-development-router";
 import { libraryRouter } from "./library-router";
 import { staffHandbookRouter } from "./staff-handbook-router";
 import { staffCallsRouter } from "./staff-calls-router";
+import { staffCalendarSettingsRouter } from "./staff-calendar-settings-router";
 import { staffHolidaysRouter } from "./staff-holidays-router";
 import { assertCalendarNonHoliday, calendarWriteId, requireLegacyHolidayCleanup } from "./calendar-leave-policy";
 import { managementHqRouter } from "./management-hq-router";
@@ -492,6 +493,7 @@ export const appRouter = router({
   managementHq: managementHqRouter,
   staffHandbook: staffHandbookRouter,
   staffCalls: staffCallsRouter,
+  staffCalendarSettings: staffCalendarSettingsRouter,
   staffHolidays: staffHolidaysRouter,
   agentSupport: agentSupportRouter,
   membershipPayments: membershipPaymentsRouter,

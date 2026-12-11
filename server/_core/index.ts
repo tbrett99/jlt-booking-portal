@@ -13,6 +13,7 @@ import { registerStaffHandbookDownloadRoutes } from "../staff-handbook-download-
 import { registerMembershipPaymentRoutes } from "../membership-payment-routes";
 import { registerPaymentFollowupDigestRoutes } from "../payment-followup-digest-routes";
 import { handleStaffCallsWebhook } from "../staff-calls-service";
+import { createDiscoveryWebhookHandler } from "../calcom-discovery-webhook";
 import { registerStaffCallsSyncRoute } from "../staff-calls-sync-route";
 import { registerManagementHqSyncRoute } from "../management-hq-sync-route";
 import { appRouter } from "../routers";
@@ -2047,116 +2048,9 @@ async function startServer() {
     }
   });
 
-  // ── Cal.com Webhook ──────────────────────────────────────────────────────
-  // Cal.com POSTs booking events here. We use it to advance the recruitment
-  // pipeline stage when a discovery call is booked or completed.
-  app.post("/api/calcom/webhook", async (req, res) => {
-    try {
-      const payload = req.body as Record<string, any>;
-      const triggerEvent: string = payload?.triggerEvent ?? "";
-      const attendees: Array<{ email?: string; name?: string }> = payload?.payload?.attendees ?? [];
-      const calEventId: string | undefined = payload?.payload?.uid ?? payload?.payload?.id?.toString();
-      const startTime: string | undefined = payload?.payload?.startTime;
-
-      console.log(`[Cal.com Webhook] ${triggerEvent}`, { calEventId, attendees: attendees.map((a) => a.email) });
-
-      if (!attendees.length) {
-        return res.status(200).json({ ok: true, skipped: "no attendees" });
-      }
-
-      const { getAllRecruitmentProspects, updateRecruitmentProspect, moveRecruitmentProspectStage } = await import("../recruitment-db");
-
-      for (const attendee of attendees) {
-        if (!attendee.email) continue;
-        const email = attendee.email.toLowerCase().trim();
-
-        // Find matching prospect
-        const prospects = await getAllRecruitmentProspects({ limit: 5000 });
-        const prospect = prospects.find((p) => p.email.toLowerCase() === email);
-        if (!prospect) {
-          console.log(`[Cal.com Webhook] No recruitment prospect found for ${email}`);
-          continue;
-        }
-
-        if (triggerEvent === "BOOKING_CREATED" || triggerEvent === "BOOKING_RESCHEDULED") {
-          // Advance to discovery_call_booked
-          if (prospect.pipelineStage !== "discovery_call_booked") {
-            await moveRecruitmentProspectStage({
-              prospectId: prospect.id,
-              toStage: "discovery_call_booked",
-              changedByName: "Cal.com (auto)",
-              note: `Discovery call booked via Cal.com${calEventId ? ` (event: ${calEventId})` : ""}`,
-            });
-          }
-          if (calEventId || startTime) {
-            await updateRecruitmentProspect(prospect.id, {
-              calComEventId: calEventId ?? null,
-              discoveryCallAt: startTime ? new Date(startTime) : null,
-            });
-          }
-          // Notify support@ that a discovery call has been booked
-          try {
-            const { sendSupportEmail: notifySupport } = await import("../email");
-            const callDateStr = startTime ? new Date(startTime).toLocaleString("en-GB", { dateStyle: "full", timeStyle: "short", timeZone: "Europe/London" }) : "TBC";
-            await notifySupport({
-              subject: `Discovery Call Booked \u2014 ${prospect.firstName} ${prospect.lastName}`,
-              html: `
-                <div style="font-family:'Poppins',Arial,sans-serif;max-width:600px;margin:0 auto;background:#FFF6ED;padding:32px;border-radius:16px;">
-                  <h2 style="color:#414141;margin:0 0 16px;">Discovery Call Booked</h2>
-                  <table style="width:100%;border-collapse:collapse;">
-                    <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Name</td><td style="padding:6px 0;color:#414141;font-weight:600;">${prospect.firstName} ${prospect.lastName}</td></tr>
-                    <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Email</td><td style="padding:6px 0;color:#414141;">${prospect.email}</td></tr>
-                    <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Phone</td><td style="padding:6px 0;color:#414141;">${prospect.phone ?? '\u2014'}</td></tr>
-                    <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Call Date &amp; Time</td><td style="padding:6px 0;color:#414141;font-weight:600;">${callDateStr}</td></tr>
-                    <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Tier Interest</td><td style="padding:6px 0;color:#414141;">${prospect.tierInterest ?? '\u2014'}</td></tr>
-                    <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Pipeline Stage</td><td style="padding:6px 0;color:#414141;">Discovery Call Booked</td></tr>
-                  </table>
-                  <p style="margin:20px 0 0;"><a href="https://portal.thejltgroup.co.uk/crm/recruitment" style="display:inline-block;background:#02E6D2;color:#1a1a1a;font-weight:600;padding:12px 28px;border-radius:8px;text-decoration:none;">View in Agent Recruitment</a></p>
-                  <p style="margin:8px 0 0;color:#9ca3af;font-size:.8rem;">JLT Group Booking Portal \u2014 automated notification</p>
-                </div>
-              `,
-            });
-          } catch (adminEmailErr) {
-            console.error("[Cal.com Webhook] Failed to send admin discovery call notification:", adminEmailErr);
-          }
-          // The configurable branded workflow owns the prospect confirmation.
-          try {
-            const { enrollProspectInWorkflow } = await import("../recruitment-workflow-db");
-            const { processWorkflowEmailsInternal } = await import("../recruitment-workflow-router");
-            await enrollProspectInWorkflow(prospect.id, "discovery_call_booked");
-            await processWorkflowEmailsInternal({ prospectId: prospect.id });
-          } catch {}
-          console.log(`[Cal.com Webhook] Prospect ${prospect.id} advanced to discovery_call_booked`);
-        }
-
-        if (triggerEvent === "BOOKING_CANCELLED") {
-          // Prospect proactively cancelled → Rebook Required (they're still engaged)
-          // Did Not Turn Up is reserved for no-shows only (set manually by admin)
-          if (prospect.pipelineStage === "discovery_call_booked") {
-            await moveRecruitmentProspectStage({
-              prospectId: prospect.id,
-              toStage: "rebook_required",
-              changedByName: "Cal.com (auto)",
-              note: "Prospect cancelled their discovery call via Cal.com — rebook required",
-            });
-            // The configurable branded workflow owns the prospect rebooking email.
-            try {
-              const { enrollProspectInWorkflow } = await import("../recruitment-workflow-db");
-              const { processWorkflowEmailsInternal } = await import("../recruitment-workflow-router");
-              await enrollProspectInWorkflow(prospect.id, "rebook_required");
-              await processWorkflowEmailsInternal({ prospectId: prospect.id });
-            } catch {}
-            console.log(`[Cal.com Webhook] Prospect ${prospect.id} moved to rebook_required`);
-          }
-        }
-      }
-
-      res.status(200).json({ ok: true });
-    } catch (err: any) {
-      console.error("[Cal.com Webhook] Error:", err?.message);
-      res.status(500).json({ error: "Internal error" });
-    }
-  });
+  // ── Cal.com discovery webhook ────────────────────────────────────────────
+  // Only explicitly scoped discovery events may touch recruitment or send mail.
+  app.post("/api/calcom/webhook", createDiscoveryWebhookHandler());
 
   // Allow /apply/embed to be embedded in iframes on external websites
   // All other routes keep the default (no X-Frame-Options set, which browsers treat as SAMEORIGIN in some cases)

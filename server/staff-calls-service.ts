@@ -43,6 +43,7 @@ import {
   staffCallAppointmentDuration,
   staffCallSelfAvailabilityInput,
   staffCallSelfBookInput,
+  staffCallSelfHostsInput,
   type StaffCallSummary,
   type StaffCallParticipantDto,
   type StaffCallOperationResult,
@@ -78,6 +79,14 @@ import {
   type StaffCallLifecycleEvent,
   type StaffCallWriteGuard,
 } from "./staff-calls-provider";
+
+import {
+  assertStaffCalendarSettingsCurrent,
+  canSelfBookCalendar,
+  currentStaffCalendarBookingToken,
+  staffCalendarConfigRaw,
+  withStaffCalendarRuntime,
+} from "./staff-calendar-runtime";
 
 type Database = NonNullable<Awaited<ReturnType<typeof getDb>>>;
 export type StaffCallDb = Pick<Database, "select" | "insert" | "update">;
@@ -390,8 +399,16 @@ async function requireSelfActor(db: StaffCallDb, actorId: number) {
     fail("FORBIDDEN", "An active agent account is required");
   return actor;
 }
-async function requireSelfHost(db: StaffCallDb, hostUserId: number) {
-  if (!configuredSelfServiceHostIds().includes(hostUserId))
+async function requireSelfHost(
+  db: StaffCallDb,
+  hostUserId: number,
+  existingBooking = false,
+  token = currentStaffCalendarBookingToken()
+) {
+  const allowed =
+    canSelfBookCalendar(hostUserId, token, existingBooking) ??
+    configuredSelfServiceHostIds().includes(hostUserId);
+  if (!allowed)
     fail("FORBIDDEN", "This host is not available for self-service booking");
   return requireStaffCallActor(db, hostUserId, { manage: true });
 }
@@ -424,7 +441,6 @@ async function requireOriginalAuthority(
   }
   if (isSelfOperation(original)) {
     const actor = await requireSelfActor(db, original.actorId);
-    await requireSelfHost(db, call.hostUserId);
     if (
       call.format !== "one_to_one" ||
       ps.length !== 1 ||
@@ -435,6 +451,7 @@ async function requireOriginalAuthority(
       !appointmentProfile(original).appointmentType
     )
       fail("FORBIDDEN", "The original self-service booking scope changed");
+    await requireSelfHost(db, call.hostUserId, true);
   } else {
     const actor = await requireStaffCallActor(db, original.actorId, {
       manage: true,
@@ -683,7 +700,7 @@ export function createStaffCallsService(
       ps[0]!.agentId !== actor.id
     )
       fail("FORBIDDEN", "Only your own one-to-one call is available");
-    await requireSelfHost(db, call.hostUserId);
+    await requireSelfHost(db, call.hostUserId, true);
     return call;
   };
   const scopeParticipants = async (
@@ -841,7 +858,8 @@ export function createStaffCallsService(
     db: StaffCallDb,
     actor: StaffCallActor,
     input: z.infer<typeof staffCallAvailabilityInput>,
-    selfService = false
+    selfService = false,
+    existingCallId?: number
   ) => {
     const authority = async () => {
       if (selfService) {
@@ -856,7 +874,38 @@ export function createStaffCallsService(
             "FORBIDDEN",
             "Only your own typed one-to-one booking is available"
           );
-        await requireSelfHost(db, input.hostUserId);
+        if (existingCallId) {
+          // A call ID is not a capability: prove the single participant, host,
+          // confirmed state and original profile before allowing owned changes.
+          const call = await selfCallFor(db, actor, existingCallId);
+          const ps = await participantsFor(db, call.id, true);
+          if (
+            call.hostUserId !== input.hostUserId ||
+            call.status !== "booked" ||
+            call.activeOperationId ||
+            ps.length !== 1 ||
+            ps[0]!.agentId !== actor.id
+          )
+            fail("FORBIDDEN", "The existing appointment scope changed");
+          const [original] = await db
+            .select()
+            .from(staffCallOperations)
+            .where(
+              and(
+                eq(staffCallOperations.callId, call.id),
+                eq(staffCallOperations.kind, "book")
+              )
+            )
+            .orderBy(asc(staffCallOperations.id))
+            .limit(1);
+          if (
+            !original ||
+            appointmentProfile(original).appointmentType !==
+              input.appointmentType
+          )
+            fail("FORBIDDEN", "Use the original appointment type");
+        }
+        await requireSelfHost(db, input.hostUserId, !!existingCallId);
       } else {
         const fresh = await requireStaffCallActor(db, actor.id, {
           manage: true,
@@ -955,7 +1004,9 @@ export function createStaffCallsService(
   const selfOperations = createProviderOperations({
     ...operationDeps,
     selfService: true,
-    hostAuthority: (db, _actor, hostId) => requireSelfHost(db, hostId),
+    // Existing-call paths prove ownership through selfCallFor. New books also
+    // pass the stricter checkedSlots and final book dispatch capability checks.
+    hostAuthority: (db, _actor, hostId) => requireSelfHost(db, hostId, true),
     callFor: selfCallFor,
     checkedSlots: (db, actor, input) => checkedSlots(db, actor, input, true),
   });
@@ -1075,14 +1126,16 @@ export function createStaffCallsService(
       // Bind this one read-only diagnostic to the original private settings and
       // database. Once any guard fails, restoring settings or authority cannot
       // revive this request, even if a provider catches the callback rejection.
-      const settings = process.env.JLT_STAFF_CAL_HOSTS_JSON;
+      const settings = staffCalendarConfigRaw();
+      const environmentSettings = process.env.JLT_STAFF_CAL_HOSTS_JSON;
       const databaseBinding = process.env.DATABASE_URL;
       let denied = false;
       let denial: unknown;
       const binding = () => {
         if (denied) throw denial;
         if (
-          process.env.JLT_STAFF_CAL_HOSTS_JSON !== settings ||
+          staffCalendarConfigRaw() !== settings ||
+          process.env.JLT_STAFF_CAL_HOSTS_JSON !== environmentSettings ||
           process.env.DATABASE_URL !== databaseBinding
         ) {
           denied = true;
@@ -1104,6 +1157,7 @@ export function createStaffCallsService(
           });
           binding();
           await hostAuthority(db, actor, input.hostUserId);
+          await assertStaffCalendarSettingsCurrent();
           binding();
         } catch (error) {
           if (!denied) {
@@ -1142,18 +1196,39 @@ export function createStaffCallsService(
         message: fixed.message,
       } as StaffCallConnectionDiagnostic;
     },
-    async selfBookingHosts(actorId: number) {
+    async selfBookingHosts(
+      actorId: number,
+      raw?: z.infer<typeof staffCallSelfHostsInput>
+    ) {
+      const input = staffCallSelfHostsInput.parse(raw);
       const db = await database();
-      await requireSelfActor(db, actorId);
+      const actor = await requireSelfActor(db, actorId);
       const hosts: { id: number; name: string | null }[] = [];
       for (const id of configuredSelfServiceHostIds()) {
         try {
-          const host = await requireSelfHost(db, id);
+          const host = await requireSelfHost(db, id, false, "");
           hosts.push({ id: host.id, name: host.name });
         } catch (error) {
           if (!(error instanceof TRPCError) || error.code !== "FORBIDDEN")
             throw error;
         }
+      }
+      if (input?.callId) {
+        const call = await selfCallFor(db, actor, input.callId);
+        if (input.hostUserId && input.hostUserId !== call.hostUserId)
+          fail("FORBIDDEN", "The existing appointment belongs to another host");
+        const host = await requireSelfHost(db, call.hostUserId, true);
+        if (!hosts.some(h => h.id === host.id))
+          hosts.push({ id: host.id, name: host.name });
+      } else if (input?.hostUserId) {
+        const host = await requireSelfHost(
+          db,
+          input.hostUserId,
+          false,
+          input.bookingLinkToken
+        );
+        if (!hosts.some(h => h.id === host.id))
+          hosts.push({ id: host.id, name: host.name });
       }
       await requireSelfActor(db, actorId);
       return hosts;
@@ -1162,18 +1237,27 @@ export function createStaffCallsService(
       actorId: number,
       raw: z.infer<typeof staffCallSelfAvailabilityInput>
     ) {
-      const input = staffCallSelfAvailabilityInput.parse(raw);
+      const { bookingLinkToken, callId, ...input } =
+        staffCallSelfAvailabilityInput.parse(raw);
       const db = await database();
       const actor = await requireSelfActor(db, actorId);
       return checkedSlots(
         db,
         actor,
         { ...input, format: "one_to_one", agentIds: [actor.id] },
-        true
+        true,
+        callId
       );
     },
-    selfBook(actorId: number, raw: z.infer<typeof staffCallSelfBookInput>) {
-      const input = staffCallSelfBookInput.parse(raw);
+    async selfBook(
+      actorId: number,
+      raw: z.infer<typeof staffCallSelfBookInput>
+    ) {
+      // The capability is transport-only; never hash or persist it in the ledger.
+      const { bookingLinkToken, ...input } = staffCallSelfBookInput.parse(raw);
+      const db = await database();
+      await requireSelfActor(db, actorId);
+      await requireSelfHost(db, input.hostUserId, false, bookingLinkToken);
       return selfOperations.book(actorId, {
         ...input,
         format: "one_to_one",
@@ -2209,6 +2293,11 @@ function createProviderOperations(d: OperationDependencies) {
       if (!same(retained) || (expectedLink && !same(expectedLink)))
         fail("CONFLICT", "The exact provider linkage changed");
     }
+    if (d.selfService && op.kind === "book")
+      await requireSelfHost(db, call.hostUserId);
+    // Last asynchronous guard before the provider may send a write. A rotated
+    // link/account/profile cannot reuse this request's earlier verified snapshot.
+    await assertStaffCalendarSettingsCurrent();
     return { op, call, p, ps };
   };
   const dispatch = async (
@@ -3295,7 +3384,26 @@ function createProviderOperations(d: OperationDependencies) {
   };
 }
 
-export const staffCallsService = createStaffCallsService();
+export const staffCallsService = new Proxy(createStaffCallsService(), {
+  get(target, key, receiver) {
+    const method = Reflect.get(target, key, receiver);
+    if (typeof method !== "function") return method;
+    return (...args: unknown[]) => {
+      const input = args[1] as
+        | { hostUserId?: number; bookingLinkToken?: string }
+        | undefined;
+      return withStaffCalendarRuntime(
+        () => Reflect.apply(method, target, args),
+        input && typeof input === "object"
+          ? {
+              hostUserId: input.hostUserId,
+              bookingLinkToken: input.bookingLinkToken,
+            }
+          : undefined
+      );
+    };
+  },
+});
 
 /** Re-reads exact provider linkage under ORM locks; never infers attendance or touches notes. */
 async function refreshKnownStaffCall(
@@ -3827,6 +3935,24 @@ export async function handleStaffCallsWebhook(
   rawBody: Buffer,
   headers: Record<string, string | string[] | undefined>
 ): Promise<{ status: number; body: { accepted: boolean; message?: string } }> {
+  try {
+    return await withStaffCalendarRuntime(() =>
+      handleConfiguredStaffCallsWebhook(rawBody, headers)
+    );
+  } catch {
+    return {
+      status: 503,
+      body: {
+        accepted: false,
+        message: "Staff-call configuration is unavailable",
+      },
+    };
+  }
+}
+async function handleConfiguredStaffCallsWebhook(
+  rawBody: Buffer,
+  headers: Record<string, string | string[] | undefined>
+): Promise<{ status: number; body: { accepted: boolean; message?: string } }> {
   const signature = headers["x-cal-signature-256"];
   const verified = verifyStaffCallWebhook(
     rawBody,
@@ -3886,7 +4012,14 @@ export async function handleStaffCallsWebhook(
 }
 
 /** Finite externally invoked recovery; no timers/cron registration, no blind provider writes. */
-export async function reconcileStaffCallsBatch(
+export function reconcileStaffCallsBatch(
+  options: { limit?: number; deadlineMs?: number } = {}
+) {
+  return withStaffCalendarRuntime(() =>
+    reconcileConfiguredStaffCallsBatch(options)
+  );
+}
+async function reconcileConfiguredStaffCallsBatch(
   options: { limit?: number; deadlineMs?: number } = {}
 ): Promise<{
   checked: number;

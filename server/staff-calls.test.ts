@@ -34,6 +34,12 @@ vi.mock("./staff-calls-provider", () => ({
   configuredSelfServiceHostIds: mocks.selfHosts,
 }));
 import { staffCallsRouter } from "./staff-calls-router";
+import { createHmac } from "node:crypto";
+import {
+  runWithStaffCalendarConfiguration,
+  staffCalendarPurposeKey,
+} from "./staff-calendar-runtime";
+
 import {
   createStaffCallsService,
   handleStaffCallsWebhook,
@@ -2530,6 +2536,335 @@ describe("self-service booking uses the existing bounded ledger (offline)", () =
     mocks.create.mockImplementation(async (input: any, guard: any) => {
       await guard();
       return { ok: true, value: successfulBooking(input) };
+    });
+  });
+  describe("link-only calendar access through the actual router and ledger", () => {
+    const root =
+      "synthetic-calendar-root-ABCDEFGHIJKLMNOPQRSTUVWXYZ-0123456789";
+    const snapshot = (
+      version = 1,
+      mode: "link_only" | "staff_only" = "link_only"
+    ) => ({
+      raw: undefined,
+      revision: version,
+      modes: { 7: mode, 20: "public" as const },
+      linkVersions: { 7: version, 20: 1 },
+    });
+    const tokenFor = (hostId = 7, version = 1) =>
+      createHmac("sha256", staffCalendarPurposeKey("booking-link"))
+        .update(`${hostId}:${version}`)
+        .digest("base64url");
+    async function configured<T>(
+      fn: (token: string) => Promise<T>,
+      version = 1,
+      mode: "link_only" | "staff_only" = "link_only",
+      bindToken = true
+    ) {
+      vi.stubEnv("JWT_SECRET", root);
+      try {
+        const token = tokenFor(7, version);
+        return await runWithStaffCalendarConfiguration(
+          snapshot(version, mode),
+          () => fn(token),
+          bindToken ? { hostUserId: 7, bookingLinkToken: token } : undefined
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+    it("never lists a link-only host in the ordinary public directory, even in a valid link scope", async () => {
+      mocks.selfHosts.mockReturnValue([7, 20]);
+      await configured(async () => {
+        expect(await caller(12).selfBookingHosts()).toEqual([
+          { id: 20, name: "Person 20" },
+        ]);
+        expect(mocks.status).not.toHaveBeenCalled();
+        expect(mocks.slots).not.toHaveBeenCalled();
+      });
+    });
+    it("adds only the exact linked host after a valid token, not arbitrary guessed hosts", async () => {
+      mocks.selfHosts.mockReturnValue([]);
+      await configured(
+        async token => {
+          expect(
+            await caller(12).selfBookingHosts({
+              hostUserId: 7,
+              bookingLinkToken: token,
+            })
+          ).toEqual([{ id: 7, name: "Person 7" }]);
+          await expect(
+            caller(12).selfBookingHosts({
+              hostUserId: 7,
+              bookingLinkToken: tokenFor(20),
+            })
+          ).rejects.toMatchObject({ code: "FORBIDDEN" });
+          expect(mocks.status).not.toHaveBeenCalled();
+        },
+        1,
+        "link_only",
+        false
+      );
+    });
+    it.each(["missing", "wrong", "rotated", "staff_only"] as const)(
+      "denies %s capability before slot reads, ledger writes or provider creation",
+      async kind => {
+        await configured(
+          async token => {
+            const bookingLinkToken =
+              kind === "missing"
+                ? undefined
+                : kind === "wrong"
+                  ? "A".repeat(43)
+                  : token;
+            const input = {
+              ...selfInput(),
+              ...(bookingLinkToken ? { bookingLinkToken } : {}),
+            };
+            if (kind === "rotated") input.bookingLinkToken = tokenFor(7, 1);
+            await expect(caller(12).selfBook(input)).rejects.toMatchObject({
+              code: "FORBIDDEN",
+            });
+            await expect(
+              caller(12).selfAvailability({
+                hostUserId: 7,
+                appointmentType: "support",
+                from: start,
+                to: supportEnd,
+                ...(input.bookingLinkToken
+                  ? { bookingLinkToken: input.bookingLinkToken }
+                  : {}),
+              })
+            ).rejects.toMatchObject({ code: "FORBIDDEN" });
+            expect(mocks.status).not.toHaveBeenCalled();
+            expect(mocks.slots).not.toHaveBeenCalled();
+            expect(mocks.create).not.toHaveBeenCalled();
+            expect(writes).toEqual([]);
+          },
+          kind === "rotated" ? 2 : 1,
+          kind === "staff_only" ? "staff_only" : "link_only",
+          false
+        );
+      }
+    );
+    it.each([
+      "support",
+      "development",
+      "accountability",
+      "orbit_support",
+    ] as const)(
+      "books linked %s with the existing ledger but never persists the capability",
+      async type => {
+        await configured(async token => {
+          expect(
+            await caller(12).selfBook({
+              ...selfInput(type),
+              bookingLinkToken: token,
+            })
+          ).toMatchObject({ state: "succeeded", status: "booked" });
+          expect(mocks.create).toHaveBeenCalledTimes(1);
+          expect(tables.staff_call_operations).toHaveLength(1);
+          expect(tables.staff_call_operations[0].payload).toMatchObject({
+            selfService: true,
+            agentIds: [12],
+            appointmentType: type,
+          });
+          const persisted = JSON.stringify([
+            tables.staff_call_operations,
+            tables.staff_call_history,
+            tables.staff_calls,
+            tables.staff_call_participants,
+          ]);
+          expect(persisted).not.toContain(token);
+          expect(persisted).not.toContain("bookingLinkToken");
+        });
+      }
+    );
+    it("retains exact own-call host and reschedule-slot access after rotation without granting new booking access", async () => {
+      const booked = await configured(token =>
+        caller(12).selfBook({ ...selfInput(), bookingLinkToken: token })
+      );
+      mocks.status.mockClear();
+      mocks.slots.mockClear();
+      mocks.create.mockClear();
+      await configured(
+        async () => {
+          expect(
+            await caller(12).selfBookingHosts({ callId: booked.callId })
+          ).toEqual([{ id: 7, name: "Person 7" }]);
+          expect(
+            await caller(12).selfAvailability({
+              callId: booked.callId,
+              hostUserId: 7,
+              appointmentType: "support",
+              from: start,
+              to: supportEnd,
+            })
+          ).toMatchObject({ connected: true });
+          await expect(
+            caller(12).selfAvailability({
+              callId: booked.callId,
+              hostUserId: 20,
+              appointmentType: "support",
+              from: start,
+              to: supportEnd,
+            })
+          ).rejects.toMatchObject({ code: "FORBIDDEN" });
+          await expect(
+            caller(12).selfAvailability({
+              callId: booked.callId,
+              hostUserId: 7,
+              appointmentType: "development",
+              from: start,
+              to: end,
+            })
+          ).rejects.toMatchObject({ code: "FORBIDDEN" });
+          await expect(
+            caller(12).selfBook({ ...selfInput(), requestId: mutationId })
+          ).rejects.toMatchObject({ code: "FORBIDDEN" });
+          expect(mocks.create).not.toHaveBeenCalled();
+        },
+        2,
+        "link_only",
+        false
+      );
+    });
+    it.each(["reschedule", "cancel"] as const)(
+      "allows an owned %s after rotation without the original link",
+      async kind => {
+        const booked = await configured(token =>
+          caller(12).selfBook({ ...selfInput(), bookingLinkToken: token })
+        );
+        const c = tables.staff_calls[0];
+        const nextStart = new Date("2090-01-03T12:00:00Z"),
+          nextEnd = new Date("2090-01-03T12:15:00Z");
+        const fn = kind === "reschedule" ? mocks.reschedule : mocks.cancel;
+        fn.mockImplementationOnce(
+          async (link: any, _input: any, guard: any) => {
+            await guard();
+            return {
+              ok: true,
+              value: successfulBooking(
+                link,
+                kind === "cancel"
+                  ? { status: "cancelled" }
+                  : {
+                      start: nextStart.toISOString(),
+                      end: nextEnd.toISOString(),
+                    }
+              ),
+            };
+          }
+        );
+        await configured(
+          async () => {
+            const result =
+              kind === "reschedule"
+                ? await caller(12).selfReschedule({
+                    requestId: mutationId,
+                    callId: booked.callId,
+                    expectedVersion: c.version,
+                    startAt: nextStart,
+                    endAt: nextEnd,
+                  })
+                : await caller(12).selfCancel({
+                    requestId: mutationId,
+                    callId: booked.callId,
+                    expectedVersion: c.version,
+                    reason: "Unavailable",
+                  });
+            expect(result).toMatchObject({
+              state: "succeeded",
+              status: kind === "cancel" ? "cancelled" : "booked",
+            });
+            expect(fn).toHaveBeenCalledTimes(1);
+            expect(
+              tables.staff_call_operations.every(
+                op => !JSON.stringify(op).includes("bookingLinkToken")
+              )
+            ).toBe(true);
+          },
+          2,
+          "link_only",
+          false
+        );
+      }
+    );
+    it("reconciles an uncertain owned booking after rotation without starting another appointment", async () => {
+      mocks.create.mockResolvedValueOnce({
+        ok: false,
+        code: "UNCERTAIN",
+        message: "Timeout",
+        uncertain: true,
+      });
+      await configured(async token => {
+        expect(
+          await caller(12).selfBook({ ...selfInput(), bookingLinkToken: token })
+        ).toMatchObject({ state: "needs_recovery" });
+      });
+      const identity = mocks.create.mock.calls[0]![0];
+      mocks.scan.mockResolvedValueOnce({
+        ok: true,
+        value: { complete: true, bookings: [successfulBooking(identity)] },
+      });
+      await configured(
+        async () => {
+          expect(await caller(12).selfReconcile({ requestId })).toMatchObject({
+            state: "succeeded",
+            status: "booked",
+          });
+          expect(mocks.create).toHaveBeenCalledTimes(1);
+          expect(tables.staff_calls).toHaveLength(1);
+        },
+        2,
+        "link_only",
+        false
+      );
+    });
+    it("does not turn another agent's existing call ID into availability access", async () => {
+      const booked = await configured(token =>
+        caller(12).selfBook({ ...selfInput(), bookingLinkToken: token })
+      );
+      tables.users.push(eligible(13));
+      mocks.status.mockClear();
+      mocks.slots.mockClear();
+      await configured(
+        async () => {
+          await expect(
+            caller(13).selfBookingHosts({ callId: booked.callId })
+          ).rejects.toMatchObject({ code: "FORBIDDEN" });
+          await expect(
+            caller(13).selfAvailability({
+              callId: booked.callId,
+              hostUserId: 7,
+              appointmentType: "support",
+              from: start,
+              to: supportEnd,
+            })
+          ).rejects.toMatchObject({ code: "FORBIDDEN" });
+          expect(mocks.status).not.toHaveBeenCalled();
+          expect(mocks.slots).not.toHaveBeenCalled();
+        },
+        2,
+        "link_only",
+        false
+      );
+    });
+    it("still permits an ordinary public host without a bearer", async () => {
+      await configured(
+        async () => {
+          expect(
+            await caller(12).selfAvailability({
+              hostUserId: 20,
+              appointmentType: "support",
+              from: start,
+              to: supportEnd,
+            })
+          ).toMatchObject({ connected: true });
+        },
+        1,
+        "link_only",
+        false
+      );
     });
   });
   it("returns only opted-in currently authorised minimal hosts, not a directory", async () => {

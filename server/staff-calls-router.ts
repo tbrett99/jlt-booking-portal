@@ -5,6 +5,7 @@ import {
   staffCallAppointmentType,
   staffCallSelfAvailabilityInput,
   staffCallSelfBookInput,
+  staffCallSelfHostsInput,
   staffCallDiaryInput,
   staffCallWindowInput,
   staffCallAgentsInput,
@@ -67,9 +68,13 @@ export const staffCallsRouter = router({
     .query(({ ctx, input }) =>
       staffCallsService.checkConnection(ctx.user.id, input)
     ),
-  selfBookingHosts: procedure.query(({ ctx }) =>
-    staffCallsService.selfBookingHosts(ctx.user.id)
-  ),
+  selfBookingHosts: procedure
+    .input(staffCallSelfHostsInput)
+    .query(({ ctx, input }) =>
+      input === undefined
+        ? staffCallsService.selfBookingHosts(ctx.user.id)
+        : staffCallsService.selfBookingHosts(ctx.user.id, input)
+    ),
   selfAvailability: procedure
     .input(staffCallSelfAvailabilityInput)
     .query(({ ctx, input }) =>

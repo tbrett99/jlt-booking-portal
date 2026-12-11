@@ -19,6 +19,8 @@ export default function SelfSlotPicker({
   enabled,
   disabled = false,
   scope = "book",
+  bookingLinkToken,
+  callId,
 }: {
   actorId: number;
   hostUserId: number;
@@ -31,13 +33,21 @@ export default function SelfSlotPicker({
   enabled: boolean;
   disabled?: boolean;
   scope?: string;
+  bookingLinkToken?: string;
+  callId?: number;
 }) {
   const client = trpc.useUtils().client;
   const input = useMemo(
-    () => ({ hostUserId, appointmentType, ...localRange(day) }),
-    [hostUserId, appointmentType, day]
+    () => ({
+      hostUserId,
+      appointmentType,
+      ...localRange(day),
+      ...(bookingLinkToken ? { bookingLinkToken } : {}),
+      ...(callId ? { callId } : {}),
+    }),
+    [hostUserId, appointmentType, day, bookingLinkToken, callId]
   );
-  const key = `${actorId}:${hostUserId}:${appointmentType}:${day}:${scope}`;
+  const key = `${actorId}:${hostUserId}:${appointmentType}:${day}:${scope}:${bookingLinkToken ?? "public"}:${callId ?? "new"}`;
   const slots = useOwnedCallQuery(
     key,
     () => client.staffCalls.selfAvailability.query(input),

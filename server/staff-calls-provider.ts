@@ -5,6 +5,10 @@ import {
   type StaffCallRejectionCode,
 } from "../shared/staff-call-errors";
 import { inspectStaffCallRejection } from "./staff-calls-rejection";
+import {
+  canSelfBookCalendar,
+  staffCalendarConfigRaw,
+} from "./staff-calendar-runtime";
 
 // Server-only pilot. No request, timer, secret lookup or connection at import time.
 const ORIGIN = "https://api.cal.com";
@@ -557,7 +561,7 @@ function eventConfig(value: unknown, group: boolean): value is EventConfig {
   );
 }
 function parseConfigs(
-  raw = process.env.JLT_STAFF_CAL_HOSTS_JSON
+  raw = staffCalendarConfigRaw()
 ): Map<number, HostConfig> | null {
   const empty = new Map<number, HostConfig>();
   try {
@@ -644,7 +648,11 @@ function configs(): Map<number, HostConfig> {
 /** Explicit opt-in only; no provider reads, credentials, URLs or implicit host directory. */
 export function configuredSelfServiceHostIds(): number[] {
   return Array.from(configs())
-    .filter(([, host]) => host.selfServiceEnabled === true)
+    .filter(
+      ([id, host]) =>
+        host.selfServiceEnabled === true &&
+        (canSelfBookCalendar(id, "", false) ?? true)
+    )
     .map(([hostUserId]) => hostUserId)
     .sort((a, b) => a - b);
 }
@@ -1188,7 +1196,7 @@ export class StaffCallsProvider {
       } as StaffCallConnectionDiagnostic;
     };
     if (!object(input) || !target(input)) return finish("INVALID_REQUEST");
-    const raw = process.env.JLT_STAFF_CAL_HOSTS_JSON;
+    const raw = staffCalendarConfigRaw();
     if (!raw) return finish("SETTINGS_MISSING");
     const configured = parseConfigs(raw);
     if (!configured) return finish("SETTINGS_INVALID");

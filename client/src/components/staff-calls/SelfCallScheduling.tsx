@@ -30,7 +30,7 @@ export default function SelfCallScheduling({
   const client = trpc.useUtils().client;
   const hosts = useOwnedCallQuery(
     `own-change-hosts:${actorId}:${call.id}`,
-    () => client.staffCalls.selfBookingHosts.query()
+    () => client.staffCalls.selfBookingHosts.query({ callId: call.id })
   );
   const cancel = trpc.staffCalls.selfCancel.useMutation();
   const reschedule = trpc.staffCalls.selfReschedule.useMutation();
@@ -178,6 +178,7 @@ export default function SelfCallScheduling({
               actorId={actorId}
               hostUserId={call.hostUserId}
               appointmentType={type}
+              callId={call.id}
               day={day}
               onDay={value => {
                 setDay(value);

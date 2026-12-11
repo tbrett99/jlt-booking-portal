@@ -61,10 +61,28 @@ function OwnAppointments({ actorId }: { actorId: number }) {
     Number.isSafeInteger(Number(hostValue))
       ? Number(hostValue)
       : undefined;
+  const tokenValue = params.get("token");
+  const bookingLinkToken =
+    queryHost &&
+    params.getAll("token").length === 1 &&
+    params.getAll("hostId").length === 1 &&
+    /^[A-Za-z0-9_-]{43}$/.test(tokenValue ?? "")
+      ? tokenValue!
+      : undefined;
+  // Public host hints do not grant authority or replace an already-open draft.
+  // A real private capability change must own a new query and booking form.
+  const linkScope = bookingLinkToken
+    ? `${queryHost}:${bookingLinkToken}`
+    : "public";
   const [booking, setBooking] = useState(() => params.get("book") === "1");
   const client = trpc.useUtils().client;
-  const hosts = useOwnedCallQuery(`self-hosts:${actorId}`, () =>
-    client.staffCalls.selfBookingHosts.query()
+  const hosts = useOwnedCallQuery(`self-hosts:${actorId}:${linkScope}`, () =>
+    bookingLinkToken
+      ? client.staffCalls.selfBookingHosts.query({
+          hostUserId: queryHost!,
+          bookingLinkToken,
+        })
+      : client.staffCalls.selfBookingHosts.query()
   );
   const [day, setDay] = useState(() => localDay());
   const [cursor, setCursor] = useState<number | undefined>();
@@ -146,10 +164,11 @@ function OwnAppointments({ actorId }: { actorId: number }) {
               </Notice>
             )}
             <SelfBookCall
-              key={`book:${actorId}`}
+              key={`book:${actorId}:${linkScope}`}
               actorId={actorId}
               hosts={hosts.data ?? []}
               initialHostId={queryHost}
+              bookingLinkToken={bookingLinkToken}
               hostRevision={hosts.revision}
               close={() => setBooking(false)}
               onBooked={() => {

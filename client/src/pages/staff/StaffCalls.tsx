@@ -5,6 +5,9 @@ import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { CalendarDays } from "lucide-react";
 import BookCall from "@/components/staff-calls/BookCall";
+import StaffCalendarSettings, {
+  SecureBookingLink,
+} from "@/components/staff-calls/StaffCalendarSettings";
 import CallDetail from "@/components/staff-calls/CallDetail";
 import { useOwnedCallQuery } from "@/components/staff-calls/useOwnedCallQuery";
 import { ApprovedLeaveBanner } from "@/components/staff-holidays/ApprovedHolidays";
@@ -83,6 +86,9 @@ export default function StaffCalls() {
   );
 }
 function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
+  const { user } = useAuth();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shareRevision, setShareRevision] = useState(0);
   const [day, setDay] = useState(() => localDay());
   const [view, setView] = useState<"day" | "week">("day");
   const [selectedHosts, setSelectedHosts] = useState<number[]>(
@@ -96,20 +102,10 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
   const [booking, setBooking] = useState(() => !!positiveQueryId("agentId"));
   const [focus, setFocus] = useState<"all" | "notes" | "rebooking">("all");
   const hosts = trpc.staffCalls.hosts.useQuery(undefined, { retry: false });
-  const [copyResult, setCopyResult] = useState<{
-    link: string;
-    message: string;
-  } | null>(null);
   const shareHost =
     !hosts.error && !hosts.isFetching && selectedHosts.length === 1
       ? hosts.data?.find(host => host.id === selectedHosts[0])
       : undefined;
-  const sharePath = shareHost
-    ? `/my-calls?hostId=${shareHost.id}&book=1`
-    : null;
-  const shareLink = sharePath
-    ? new URL(sharePath, window.location.origin).href
-    : null;
   const range = useMemo(
     () => localRange(day, view === "week" ? 7 : 1),
     [day, view]
@@ -165,9 +161,25 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Link href={context.canViewTeam ? "/admin/staff-holidays" : "/staff/holidays"} className="text-sm font-semibold text-emerald-800 underline">Holidays</Link>
+          <Link
+            href={
+              context.canViewTeam ? "/admin/staff-holidays" : "/staff/holidays"
+            }
+            className="text-sm font-semibold text-emerald-800 underline"
+          >
+            Holidays
+          </Link>
           {!booking && (
             <Button onClick={() => setBooking(true)}>Book a call</Button>
+          )}
+          {user?.role === "super_admin" && !user.readOnly && (
+            <Button
+              variant="outline"
+              aria-expanded={settingsOpen}
+              onClick={() => setSettingsOpen(value => !value)}
+            >
+              Calendar settings
+            </Button>
           )}
           {context.canViewTeam && !booking && (
             <Link
@@ -179,6 +191,11 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
           )}
         </div>
       </header>
+      {settingsOpen && user?.role === "super_admin" && !user.readOnly && (
+        <StaffCalendarSettings
+          onChanged={() => setShareRevision(value => value + 1)}
+        />
+      )}
       {!context.provider.connected && !context.canViewTeam && !booking && (
         <Notice title="Your booking calendar is not ready">
           <p>
@@ -316,40 +333,12 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
                 </fieldset>
               </QueryState>
             )}
-            {sharePath && shareLink && (
-              <div className="space-y-2 text-sm">
-                <p>
-                  Share this host’s booking link. Agents must sign in and be
-                  eligible.
-                </p>
-                <a className="break-all underline" href={sharePath}>
-                  {shareLink}
-                </a>
-                <Button
-                  className="ml-3"
-                  variant="outline"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(shareLink);
-                      setCopyResult({
-                        link: shareLink,
-                        message: "Booking link copied.",
-                      });
-                    } catch {
-                      setCopyResult({
-                        link: shareLink,
-                        message:
-                          "Could not copy automatically. Copy the link above.",
-                      });
-                    }
-                  }}
-                >
-                  Copy booking link
-                </Button>
-                {copyResult?.link === shareLink && (
-                  <p role="status">{copyResult.message}</p>
-                )}
-              </div>
+            {shareHost && (
+              <SecureBookingLink
+                key={`${context.actorId}:${shareHost.id}:${shareRevision}`}
+                actorId={context.actorId}
+                hostUserId={shareHost.id}
+              />
             )}
             <p className="text-xs leading-5 text-muted-foreground">
               This diary shows Portal calls, not a full Google Calendar.
@@ -357,7 +346,18 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
               booking times. Use the booking form to check available slots.
             </p>
           </section>
-          <ApprovedLeaveBanner actorId={context.actorId} from={day} to={view === "week" ? shiftLocalDay(day, 6) : day} staffIds={context.canViewTeam ? (selectedHosts.length ? selectedHosts : undefined) : [context.actorId]} />
+          <ApprovedLeaveBanner
+            actorId={context.actorId}
+            from={day}
+            to={view === "week" ? shiftLocalDay(day, 6) : day}
+            staffIds={
+              context.canViewTeam
+                ? selectedHosts.length
+                  ? selectedHosts
+                  : undefined
+                : [context.actorId]
+            }
+          />
           <QueryState query={diary} empty={!diary.data?.items.length}>
             <QueryState query={hosts}>
               <div

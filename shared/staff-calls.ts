@@ -186,11 +186,28 @@ export const staffCallBookInput = z
     "Ad-hoc booking requires a typed one-to-one call"
   )
   .refine(validAppointmentInterval, "Choose the exact appointment duration");
+export const staffCallBookingLinkToken = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{43}$/);
+export const staffCallSelfHostsInput = z
+  .object({
+    hostUserId: id.optional(),
+    bookingLinkToken: staffCallBookingLinkToken.optional(),
+    callId: id.optional(),
+  })
+  .strict()
+  .refine(
+    v => !v.bookingLinkToken || !!v.hostUserId,
+    "A booking link must identify its host"
+  )
+  .optional();
 export const staffCallSelfAvailabilityInput = z
   .object({
     ...dates,
     hostUserId: id,
     appointmentType: staffCallAppointmentType,
+    bookingLinkToken: staffCallBookingLinkToken.optional(),
+    callId: id.optional(),
   })
   .strict()
   .refine(validWindow(31), "Choose a date window of at most 31 days");
@@ -203,6 +220,7 @@ export const staffCallSelfBookInput = z
     reasonExplanation: z.string().trim().max(1000).optional(),
     startAt: z.date(),
     endAt: z.date(),
+    bookingLinkToken: staffCallBookingLinkToken.optional(),
   })
   .strict()
   .refine(

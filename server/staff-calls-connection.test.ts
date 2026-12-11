@@ -5,6 +5,7 @@ import type { TrpcContext } from "./_core/context";
 
 const mocks = vi.hoisted(() => ({
   db: vi.fn(),
+  configuration: vi.fn(),
   check: vi.fn(),
   providerGet: vi.fn(),
   status: vi.fn(),
@@ -14,6 +15,11 @@ const mocks = vi.hoisted(() => ({
   businessBoundary: vi.fn(async () => undefined),
 }));
 vi.mock("./db", () => ({ getDb: mocks.db }));
+// External registry storage seam: these tests intentionally use opaque fake
+// binding strings, not real provider keys or a live generic dataset table.
+vi.mock("./staff-calendar-settings", () => ({
+  loadStaffCalendarConfiguration: mocks.configuration,
+}));
 vi.mock("./business-staff-access", () => ({
   getBusinessStaffAuthority: mocks.businessAuthority,
   assertBusinessStaffRouteAllowed: mocks.businessBoundary,
@@ -137,6 +143,12 @@ beforeEach(() => {
   // All database URLs are unset at process launch. This is a fake binding only;
   // getDb is mocked before any real module can attempt a connection.
   vi.stubEnv("DATABASE_URL", "test-only-original-database-binding");
+  mocks.configuration.mockImplementation(async () => ({
+    raw: process.env.JLT_STAFF_CAL_HOSTS_JSON,
+    revision: 0,
+    modes: {},
+    linkVersions: {},
+  }));
   network = vi.fn(() => {
     throw new Error("Real network is forbidden in diagnostic service tests");
   });
@@ -411,6 +423,23 @@ describe("staffCalls.checkConnection actual router", () => {
     expect(mocks.check).not.toHaveBeenCalled();
   });
 
+  it("rejects a saved calendar revision change after the provider read", async () => {
+    let revision = 0;
+    mocks.configuration.mockImplementation(async () => ({
+      raw: process.env.JLT_STAFF_CAL_HOSTS_JSON,
+      revision,
+      modes: {},
+      linkVersions: {},
+    }));
+    mocks.check.mockImplementationOnce(async () => {
+      revision = 1;
+      return dto("READY");
+    });
+    await expect(caller().checkConnection(input)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
   it("rechecks fresh actor authority after the provider's final await", async () => {
     mocks.check.mockImplementationOnce(async () => {
       actors.get(7)!.isActive = false;

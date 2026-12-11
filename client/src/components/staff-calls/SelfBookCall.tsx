@@ -31,6 +31,7 @@ export default function SelfBookCall({
   hosts,
   initialHostId,
   hostRevision,
+  bookingLinkToken,
   close,
   onBooked,
 }: {
@@ -38,6 +39,7 @@ export default function SelfBookCall({
   hosts: Host[];
   initialHostId?: number;
   hostRevision: number;
+  bookingLinkToken?: string;
   close: () => void;
   onBooked: () => void;
 }) {
@@ -59,9 +61,15 @@ export default function SelfBookCall({
   const [reviewedKey, setReviewedKey] = useState<string | null>(null);
   const book = trpc.staffCalls.selfBook.useMutation();
   const reconcile = trpc.staffCalls.selfReconcile.useMutation();
-  const operation = useCallOperation<CallInputs["selfBook"]>(
+  const operation = useCallOperation<
+    Omit<CallInputs["selfBook"], "bookingLinkToken">
+  >(
     `jlt-self-call-book:${actorId}`,
-    input => book.mutateAsync(input),
+    input =>
+      book.mutateAsync({
+        ...input,
+        ...(bookingLinkToken ? { bookingLinkToken } : {}),
+      }),
     onBooked,
     {
       reconcile: input => reconcile.mutateAsync(input),
@@ -81,6 +89,7 @@ export default function SelfBookCall({
   const selectionKey = JSON.stringify({
     actorId,
     hostId,
+    bookingLinkToken,
     appointmentType,
     day,
     startAt: slot?.startAt,
@@ -190,6 +199,7 @@ export default function SelfBookCall({
                 actorId={actorId}
                 hostUserId={hostId}
                 appointmentType={appointmentType}
+                bookingLinkToken={bookingLinkToken}
                 day={day}
                 onDay={value => {
                   setDay(value);
