@@ -1,4 +1,5 @@
 import { sharedReimbursementAttachmentUrl } from "./booking-document-download-routes";
+import { commissionPrecheckProcedures } from "./commission-precheck-router";
 import { normaliseBookingReference, staffBookingReferenceError } from "./booking-reference-guard";
 import { bookingOrbitReference, orbitReferenceEmailParagraph, normaliseBookingReferenceTemplate } from "../shared/booking-email-reference";
 import { getOwnAgentIdentity, getOwnAgentOwnerIds } from "./own-agent-identity";
@@ -3290,6 +3291,7 @@ export const appRouter = router({
   }),
   // ── Commission Due ────────────────────────────────────────────────────────
   commissionDue: router({
+    ...commissionPrecheckProcedures,
     forecast: adminProcedure
       .input(z.object({
         startDate: z.string().refine((value) => Boolean(parseForecastCalendarDate(value)), "Choose a valid start date"),

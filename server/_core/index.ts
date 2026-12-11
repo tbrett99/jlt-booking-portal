@@ -44,6 +44,7 @@ import {
 } from "../gocardless-db";
 import { notifyOwner } from "./notification";
 import { externalApiRouter } from "../external-api";
+import { commissionPrecheckHttpRouter } from "../commission-precheck-http";
 import { oauth2Router } from "../oauth2-server";
 import { supplierApiRouter } from "../supplier-api";
 import { joinSessions, agentCrmProfiles, publicAgentProfiles, publicHolidayShowcases, teamInvites, users as usersTable } from "../../drizzle/schema";
@@ -250,6 +251,7 @@ async function startServer() {
   // Configure body parser with larger size limit for file uploads
   // HQ callback owns its strict raw-byte bound and ignores body fields.
   registerManagementHqSyncRoute(app);
+  app.use("/api/commission-due/precheck", commissionPrecheckHttpRouter);
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
   // Production responses are currently served directly by Railway. Compress API

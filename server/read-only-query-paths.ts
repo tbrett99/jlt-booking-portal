@@ -85,6 +85,7 @@ export const readonlyQueryPaths = new Set<string>([
   "commissionDue.agentReadyUnclaimed",
   "commissionDue.forecast",
   "commissionDue.list",
+  "commissionDue.prechecks",
   "community.complianceReport",
   "community.confirmationStatus",
   "community.dashboardPosts",

@@ -14,6 +14,7 @@ import { AlertCircle, Calendar, CheckCircle2, User, Square, CheckSquare, Calenda
 import { format, formatDistanceToNow, isPast } from "date-fns";
 import CopyableRef from "@/components/CopyableRef";
 import { getSelectableCommissionRows, sortRowsByDate } from "@/lib/commission-list-utils";
+import { CommissionPrecheck, CommissionPrecheckFilters, useCommissionPrechecks, precheckMatchesFilter, type PrecheckFilter } from "@/components/commission-precheck/CommissionPrecheck";
 
 type OrbitFinancialSnapshot = {
   grossBookingValue: number | string | null;
@@ -151,6 +152,8 @@ function MoveDatePopover({ bookingId, currentDate, onSuccess }: {
 export default function CommissionDue() {
   const utils = trpc.useUtils();
   const { data: bookings, isLoading } = trpc.commissionDue.list.useQuery();
+  const prechecks = useCommissionPrechecks((bookings ?? []).map(booking => booking.id));
+  const [precheckFilter, setPrecheckFilter] = useState<PrecheckFilter>("all");
   const [search, setSearch] = useState("");
   const [pastDepartureOnly, setPastDepartureOnly] = useState(false);
   const [sortOrder, setSortOrder] = useState<"oldest" | "newest">("oldest");
@@ -235,7 +238,7 @@ export default function CommissionDue() {
     onSettled: () => { utils.commissionDue.list.invalidate(); },
   });
 
-  const filtered = useMemo(() => {
+  const originalFiltered = useMemo(() => {
     let list = bookings ?? [];
     if (pastDepartureOnly) {
       list = list.filter((b) => b.departureDate && isPast(new Date(b.departureDate)));
@@ -252,6 +255,9 @@ export default function CommissionDue() {
     }
     return sortRowsByDate(list, (booking) => booking.finalSupplierPaymentDate ?? booking.createdAt, sortOrder);
   }, [bookings, pastDepartureOnly, search, sortOrder]);
+
+  // Advice filters apply only after the existing search/date/sort pipeline.
+  const filtered = originalFiltered.filter(booking => precheckMatchesFilter(prechecks.byId.get(booking.id), precheckFilter));
 
   const selectableBookings = getSelectableCommissionRows(filtered);
   const allSelected = selectableBookings.length > 0 && selectableBookings.every((b) => selectedIds.has(b.id));
@@ -360,6 +366,7 @@ export default function CommissionDue() {
           </button>
         )}
       </div>
+      <CommissionPrecheckFilters checks={prechecks} bookingIds={originalFiltered.map(booking => booking.id)} value={precheckFilter} onChange={setPrecheckFilter} />
 
       {/* Bulk action bar */}
       {someSelected && (
@@ -389,7 +396,7 @@ export default function CommissionDue() {
             <CheckCircle2 className="w-12 h-12 text-emerald-500 mb-3" />
             <h3 className="font-semibold text-lg">All clear</h3>
             <p className="text-muted-foreground text-sm mt-1">
-              {search || pastDepartureOnly
+              {search || pastDepartureOnly || precheckFilter !== "all"
                 ? "No bookings match your filters."
                 : "No bookings are currently overdue for commission review."}
             </p>
@@ -535,6 +542,7 @@ export default function CommissionDue() {
                           );
                         })()}
                       </div>
+                      <CommissionPrecheck checks={prechecks} bookingId={booking.id} />
                     </div>
 
                     {/* Action buttons */}
