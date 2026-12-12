@@ -103,6 +103,7 @@ export async function assertPortalMfaSession(
   if (!mfaFeatureEnabled()) return;
   const state = await readMfaState(userId);
   if (
+    state.recoveryRequired === true ||
     (session.mfaVersion ?? 0) !== state.version ||
     (state.enabled &&
       (session.mfaVerified !== true || session.impersonatedBy !== undefined))

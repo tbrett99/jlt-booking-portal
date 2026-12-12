@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader2, ShieldCheck } from "lucide-react";
 import { safeReturnPath } from "@/lib/safeReturnPath";
+import MfaRecoverySetup from "@/components/mfa-support/MfaRecoverySetup";
 
 export interface MfaLoginChallengeProps {
   returnTo?: string;
@@ -32,6 +33,7 @@ export default function MfaLoginChallenge({
   const [message, setMessage] = useState("");
   const [uncertain, setUncertain] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [recoveryChallengeExpiry, setRecoveryChallengeExpiry] = useState<number | null>(null);
   const owner = useRef(0);
   const alive = useRef(true);
   const locked = useRef(false);
@@ -48,6 +50,15 @@ export default function MfaLoginChallenge({
     ? new Date(challenge.data.expiresAt).getTime()
     : 0;
   const pending = Boolean(challenge.data?.pending && expires > now);
+  const recoveryRequired = Boolean(challenge.data && "recoveryRequired" in challenge.data && challenge.data.recoveryRequired === true);
+  useEffect(() => {
+    if (!pending || !recoveryRequired || challenge.error || recoveryChallengeExpiry !== null) return;
+    owner.current += 1;
+    locked.current = false;
+    setBusy(false);
+    setCode("");
+    setRecoveryChallengeExpiry(expires);
+  }, [pending, recoveryRequired, challenge.error, recoveryChallengeExpiry, expires]);
   useEffect(() => {
     if (!pending) setCode("");
   }, [pending]);
@@ -64,6 +75,7 @@ export default function MfaLoginChallenge({
     if (
       locked.current ||
       !pending ||
+      recoveryRequired ||
       uncertain ||
       challenge.error ||
       challenge.isFetching
@@ -129,7 +141,7 @@ export default function MfaLoginChallenge({
     }
   }
 
-  async function cancel() {
+  async function cancel(propagateFailure = false) {
     if (locked.current) return;
     const id = ++owner.current;
     locked.current = true;
@@ -139,17 +151,30 @@ export default function MfaLoginChallenge({
     try {
       await utils.client.mfa.cancelLogin.mutate();
       if (current(id)) onCancel();
-    } catch {
+    } catch (failure) {
       if (current(id))
         setMessage(
           "We could not cancel this sign-in. Please try Back to sign in again."
         );
+      if (propagateFailure) throw failure;
     } finally {
       if (current(id)) {
         locked.current = false;
         setBusy(false);
       }
     }
+  }
+
+  // Latch the recovery owner until explicit cancellation/Continue. A consumed
+  // cookie or expiry refresh must not discard once-only codes after success.
+  if (recoveryChallengeExpiry !== null) {
+    return <MfaRecoverySetup
+      challengeValid={pending && recoveryRequired && !challenge.error && expires === recoveryChallengeExpiry}
+      challengeExpiresAt={recoveryChallengeExpiry}
+      onCancel={() => cancel(true)}
+      onSuccess={go}
+      onConfirmed={() => { setCode(""); setMessage(""); }}
+    />;
   }
 
   return (
@@ -249,7 +274,7 @@ export default function MfaLoginChallenge({
         <Button
           type="button"
           variant="outline"
-          onClick={cancel}
+          onClick={() => void cancel()}
           disabled={busy}
         >
           Back to sign in

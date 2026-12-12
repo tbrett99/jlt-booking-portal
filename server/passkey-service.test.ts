@@ -730,13 +730,15 @@ describe("passkey management owning-session and first-enrolment epoch blockers",
     const f = memoryPasskeyStore({ sessionControlsEnabled: () => false });
     f.state.factor.version = 4;
     f.state.factor.enabled = true;
+    // An enrolled factor has an active encrypted seed; enabled/null is restricted recovery.
+    f.state.factor.encryptedSeed = "synthetic-enrolled-seed-not-decrypted-by-passkeys";
     const service = createPasskeyService({
       store: f.store,
       env: () => TEST_ENV,
     });
     // Deliberately exercise an untyped/legacy caller's runtime omission.
-    // @ts-expect-error session is mandatory for management
     await expect(
+      // @ts-expect-error session is mandatory for management
       service.beginRegistration(47, f.proof(), TEST_BINDING, "device")
     ).rejects.toThrow();
     await expect(

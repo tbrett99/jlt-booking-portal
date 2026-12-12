@@ -1,0 +1,67 @@
+import { parse } from "cookie";
+import { TRPCError } from "@trpc/server";
+import { COOKIE_NAME } from "../shared/const";
+import {
+  mfaSupportStatusInput,
+  mfaSupportResetInput,
+} from "../shared/mfa-support";
+import { router, publicProcedure } from "./_core/trpc";
+import type { TrpcContext } from "./_core/context";
+import { sdk } from "./_core/sdk";
+import { assertMfaMutationOrigin, freshMfaUser } from "./mfa-login";
+import { assertPortalMfaSession } from "./mfa-session";
+import { portalSessionService } from "./portal-session-service";
+import { isReadOnlyPortalAccount } from "./read-only-identity";
+import { mfaSupportService } from "./mfa-support-service";
+
+const denied = () =>
+  new TRPCError({
+    code: "FORBIDDEN",
+    message:
+      "Sign in to your own active administrator account to manage authenticator recovery.",
+  });
+const procedure = publicProcedure.use(({ ctx, next }) => {
+  // Set before input validation; no private security state may be cached.
+  ctx.res.setHeader("Cache-Control", "no-store");
+  ctx.res.setHeader("Pragma", "no-cache");
+  return next();
+});
+async function ownAdministrator(ctx: TrpcContext) {
+  if (!ctx.user || isReadOnlyPortalAccount(ctx.user)) throw denied();
+  const session = await sdk.verifySession(
+    parse(ctx.req.headers.cookie ?? "")[COOKIE_NAME]
+  );
+  if (
+    !session ||
+    session.openId !== ctx.user.openId ||
+    session.impersonatedBy !== undefined
+  )
+    throw denied();
+  const user = await freshMfaUser(ctx.user.id);
+  if (
+    !["admin", "super_admin"].includes(user.role) ||
+    user.portalStatus !== "active" ||
+    user.mustChangePassword !== false ||
+    user.openId !== session.openId ||
+    isReadOnlyPortalAccount(user)
+  )
+    throw denied();
+  await assertPortalMfaSession(user.id, session);
+  await portalSessionService.assertAuthenticated(user, session);
+  return { user, session };
+}
+export const mfaSupportRouter = router({
+  status: procedure
+    .input(mfaSupportStatusInput)
+    .query(async ({ ctx, input }) => {
+      const { user, session } = await ownAdministrator(ctx);
+      return mfaSupportService.status(user.id, input.targetId, session);
+    }),
+  reset: procedure
+    .input(mfaSupportResetInput)
+    .mutation(async ({ ctx, input }) => {
+      assertMfaMutationOrigin(ctx.req);
+      const { user, session } = await ownAdministrator(ctx);
+      return mfaSupportService.reset(user.id, input, session);
+    }),
+});

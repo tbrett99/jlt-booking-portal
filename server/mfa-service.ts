@@ -46,7 +46,7 @@ const MAX_CHALLENGE_ISSUES = 10;
 const neutral = () => ({
   enabled: false,
   version: 0,
-  enabledAt: null,
+  enabledAt: null as Date | null,
   recoveryCodesRemaining: 0,
 });
 const invalid = (): Failure => ({ ok: false, kind: "invalid" });
@@ -95,6 +95,97 @@ function accountAllowed(user: MfaEligibilityUser | null | undefined): boolean {
 }
 function freshAllowed(account: MfaAccount | null): account is MfaAccount {
   return accountAllowed(account) && account?.merged === false;
+}
+
+/** The seed-less enabled marker is restricted even without support metadata. */
+export function isMfaRecoveryRequired(
+  factor: { enabled: boolean; encryptedSeed: string | null } | null | undefined
+): boolean {
+  return !!factor?.enabled && !factor.encryptedSeed;
+}
+
+const blocked = (tx: MfaTransaction, at: Date) =>
+  !!tx.factor.blockedUntil && tx.factor.blockedUntil.getTime() > at.getTime();
+const failed = async (
+  tx: MfaTransaction,
+  at: Date,
+  event: string
+): Promise<Failure> => {
+  const factor = tx.factor;
+  if (
+    !factor.failureWindowStartedAt ||
+    at.getTime() >= factor.failureWindowStartedAt.getTime() + WINDOW
+  ) {
+    factor.failureWindowStartedAt = at;
+    factor.failureCount = 0;
+    factor.blockedUntil = null;
+  }
+  factor.failureCount += 1;
+  if (factor.failureCount >= MAX_FAILURES)
+    factor.blockedUntil = new Date(at.getTime() + WINDOW);
+  await tx.saveFactor();
+  await tx.audit(event, at);
+  return factor.failureCount >= MAX_FAILURES
+    ? { ok: false, kind: "limited" }
+    : invalid();
+};
+
+const checkActiveCode = async (
+  tx: MfaTransaction,
+  crypto: MfaCrypto,
+  code: string,
+  at: Date,
+  allowRecovery: boolean
+) => {
+  if (!tx.factor.encryptedSeed)
+    throw new Error("MFA cryptography unavailable.");
+  const seed = crypto.decrypt(
+    tx.factor.encryptedSeed,
+    tx.factor.userId,
+    "active"
+  );
+  const step = crypto.acceptedStep(seed, code, at, tx.factor.lastAcceptedStep);
+  if (step !== null) {
+    tx.factor.lastAcceptedStep = step;
+    return "totp" as const;
+  }
+  const hash = allowRecovery ? crypto.recoveryHash(code) : null;
+  return hash && (await tx.consumeRecovery(hash, at))
+    ? ("recovery" as const)
+    : null;
+};
+
+/** Fresh proof is verified and consumed under the caller's locked actor transaction. */
+export async function verifyMfaActorProof(
+  tx: MfaTransaction,
+  crypto: MfaCrypto,
+  password: string,
+  code: string,
+  at: Date
+): Promise<Outcome<void>> {
+  if (
+    !freshAllowed(tx.account) ||
+    !tx.factor.enabled ||
+    !tx.factor.encryptedSeed
+  )
+    return { ok: false, kind: "ineligible" };
+  if (blocked(tx, at)) return { ok: false, kind: "limited" };
+  const account = tx.account;
+  if (
+    account.loginMethod !== "password" ||
+    !account.passwordHash ||
+    typeof password !== "string" ||
+    password.length === 0 ||
+    Buffer.byteLength(password, "utf8") > 72 ||
+    !/^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(account.passwordHash) ||
+    !(await compare(password, account.passwordHash))
+  )
+    return failed(tx, at, "support_password_failed");
+  if (!(await checkActiveCode(tx, crypto, code, at, true)))
+    return failed(tx, at, "support_factor_failed");
+  await tx.saveFactor();
+  await tx.audit("support_reauthenticated", at);
+  return { ok: true, value: undefined };
 }
 
 /** Injectable clock/store/cryptography enable offline tests without providers or real storage. */
@@ -157,31 +248,6 @@ export function createMfaService(options: {
       throw safeError(error);
     }
   };
-  const blocked = (tx: MfaTransaction, at: Date) =>
-    !!tx.factor.blockedUntil && tx.factor.blockedUntil.getTime() > at.getTime();
-  const failed = async (
-    tx: MfaTransaction,
-    at: Date,
-    event: string
-  ): Promise<Failure> => {
-    const factor = tx.factor;
-    if (
-      !factor.failureWindowStartedAt ||
-      at.getTime() >= factor.failureWindowStartedAt.getTime() + WINDOW
-    ) {
-      factor.failureWindowStartedAt = at;
-      factor.failureCount = 0;
-      factor.blockedUntil = null;
-    }
-    factor.failureCount += 1;
-    if (factor.failureCount >= MAX_FAILURES)
-      factor.blockedUntil = new Date(at.getTime() + WINDOW);
-    await tx.saveFactor();
-    await tx.audit(event, at);
-    return factor.failureCount >= MAX_FAILURES
-      ? { ok: false, kind: "limited" }
-      : invalid();
-  };
   const clearPending = (tx: MfaTransaction) => {
     tx.factor.pendingIdHash = null;
     tx.factor.pendingEncryptedSeed = null;
@@ -217,35 +283,6 @@ export function createMfaService(options: {
       throw new Error("MFA cryptography unavailable.");
     await tx.replaceRecoveryHashes(hashes as string[]);
     return recoveryCodes;
-  };
-  const checkActiveCode = async (
-    tx: MfaTransaction,
-    crypto: MfaCrypto,
-    code: string,
-    at: Date,
-    allowRecovery: boolean
-  ) => {
-    if (!tx.factor.encryptedSeed)
-      throw new Error("MFA cryptography unavailable.");
-    const seed = crypto.decrypt(
-      tx.factor.encryptedSeed,
-      tx.factor.userId,
-      "active"
-    );
-    const step = crypto.acceptedStep(
-      seed,
-      code,
-      at,
-      tx.factor.lastAcceptedStep
-    );
-    if (step !== null) {
-      tx.factor.lastAcceptedStep = step;
-      return "totp" as const;
-    }
-    const hash = allowRecovery ? crypto.recoveryHash(code) : null;
-    return hash && (await tx.consumeRecovery(hash, at))
-      ? ("recovery" as const)
-      : null;
   };
   return {
     mfaFeatureEnabled: featureEnabled,
@@ -347,7 +384,9 @@ export function createMfaService(options: {
         };
       });
     },
-    async readMfaState(userId: number) {
+    async readMfaState(
+      userId: number
+    ): Promise<ReturnType<typeof neutral> & { recoveryRequired?: true }> {
       if (!featureEnabled()) return neutral();
       try {
         cryptography();
@@ -356,6 +395,9 @@ export function createMfaService(options: {
         return state.factor
           ? {
               enabled: state.factor.enabled,
+              ...(isMfaRecoveryRequired(state.factor)
+                ? { recoveryRequired: true as const }
+                : {}),
               version: state.factor.version,
               enabledAt: state.factor.enabledAt,
               recoveryCodesRemaining: state.factor.enabled
@@ -574,6 +616,9 @@ export function createMfaService(options: {
             value: {
               pending,
               expiresAt: pending ? challenge!.expiresAt : null,
+              ...(pending && isMfaRecoveryRequired(tx.factor)
+                ? { recoveryRequired: true as const }
+                : {}),
             },
           };
         });
@@ -596,6 +641,7 @@ export function createMfaService(options: {
               !freshAllowed(tx.account) ||
               tx.account.openId !== challenge.openId ||
               !tx.factor.enabled ||
+              isMfaRecoveryRequired(tx.factor) ||
               tx.factor.version !== challenge.factorVersion ||
               challenge.expiresAt.getTime() <= at.getTime()
             ) {
@@ -647,6 +693,160 @@ export function createMfaService(options: {
         throw safeError(error);
       }
     },
+    async beginMfaRecovery(token: string) {
+      try {
+        const crypto = cryptography();
+        if (!validToken(token)) return throwFailure(invalid());
+        const found = await options.store.findChallenge(crypto.hash(token));
+        if (!found) return throwFailure(invalid());
+        return await transaction(
+          found.userId,
+          async (tx, currentCrypto, at) => {
+            const challenge = await tx.challenge(found.tokenHash);
+            if (
+              !challenge ||
+              challenge.consumedAt ||
+              !freshAllowed(tx.account) ||
+              tx.account.openId !== challenge.openId ||
+              !isMfaRecoveryRequired(tx.factor) ||
+              challenge.factorVersion !== tx.factor.version ||
+              challenge.expiresAt.getTime() <= at.getTime() ||
+              challenge.attempts >= MAX_FAILURES
+            )
+              return invalid();
+            if (blocked(tx, at)) return { ok: false, kind: "limited" };
+            // Share the durable challenge issuance window; reissuing setup cannot create unbounded seeds.
+            if (tx.factor.challengeCount >= MAX_CHALLENGE_ISSUES)
+              return { ok: false, kind: "limited" };
+            tx.factor.challengeCount += 1;
+            const enrolmentId = currentCrypto.randomToken();
+            const secret = currentCrypto.newSecret();
+            const expiresAt = new Date(
+              Math.min(
+                at.getTime() + ENROLMENT_LIFETIME,
+                challenge.expiresAt.getTime()
+              )
+            );
+            const passwordState = tx.account.passwordHash ?? "";
+            tx.factor.pendingIdHash = currentCrypto.hash(
+              `portal:mfa:recovery:v1:${challenge.tokenHash}:${passwordState}:${enrolmentId}`
+            );
+            tx.factor.pendingEncryptedSeed = currentCrypto.encrypt(
+              secret,
+              tx.account.id,
+              "pending"
+            );
+            tx.factor.pendingExpiresAt = expiresAt;
+            tx.factor.pendingVersion = tx.factor.version;
+            await tx.saveFactor();
+            await tx.audit("recovery_setup_started", at);
+            if (expiresAt.getTime() <= now().getTime())
+              throw new Error("Recovery expired");
+            return {
+              ok: true,
+              value: {
+                enrolmentId,
+                secret,
+                otpauthUri: currentCrypto.uri(
+                  secret,
+                  String(tx.account.email || "Portal")
+                ),
+                expiresAt,
+              },
+            };
+          }
+        );
+      } catch (error) {
+        throw safeError(error);
+      }
+    },
+    async confirmMfaRecovery(token: string, enrolmentId: string, code: string) {
+      try {
+        const crypto = cryptography();
+        if (!validToken(token)) return throwFailure(invalid());
+        const found = await options.store.findChallenge(crypto.hash(token));
+        if (!found) return throwFailure(invalid());
+        return await transaction(
+          found.userId,
+          async (tx, currentCrypto, at) => {
+            const challenge = await tx.challenge(found.tokenHash);
+            if (!challenge || challenge.consumedAt) return invalid();
+            if (
+              !freshAllowed(tx.account) ||
+              tx.account.openId !== challenge.openId ||
+              !isMfaRecoveryRequired(tx.factor) ||
+              challenge.factorVersion !== tx.factor.version ||
+              challenge.expiresAt.getTime() <= at.getTime()
+            ) {
+              challenge.consumedAt = at;
+              await tx.saveChallenge(challenge);
+              return invalid();
+            }
+            if (blocked(tx, at)) return { ok: false, kind: "limited" };
+            if (challenge.attempts >= MAX_FAILURES) return invalid();
+            const factor = tx.factor;
+            const expected = validToken(enrolmentId)
+              ? currentCrypto.hash(
+                  `portal:mfa:recovery:v1:${challenge.tokenHash}:${tx.account.passwordHash ?? ""}:${enrolmentId}`
+                )
+              : null;
+            const fail = async () => {
+              challenge.attempts += 1;
+              if (challenge.attempts >= MAX_FAILURES) challenge.consumedAt = at;
+              await tx.saveChallenge(challenge);
+              return failed(tx, at, "recovery_setup_failed");
+            };
+            if (
+              !expected ||
+              factor.pendingIdHash !== expected ||
+              !factor.pendingEncryptedSeed ||
+              !factor.pendingExpiresAt ||
+              factor.pendingExpiresAt.getTime() <= at.getTime() ||
+              factor.pendingVersion !== factor.version
+            )
+              return fail();
+            const expiresAt = Math.min(
+              challenge.expiresAt.getTime(),
+              factor.pendingExpiresAt.getTime()
+            );
+            const seed = currentCrypto.decrypt(
+              factor.pendingEncryptedSeed,
+              tx.account.id,
+              "pending"
+            );
+            const step = currentCrypto.acceptedStep(seed, code, at, null);
+            if (step === null) return fail();
+            factor.encryptedSeed = currentCrypto.encrypt(
+              seed,
+              tx.account.id,
+              "active"
+            );
+            factor.enabled = true;
+            factor.enabledAt = at;
+            factor.lastAcceptedStep = step;
+            clearPending(tx);
+            rotateVersion(tx);
+            const recoveryCodes = await makeRecovery(tx, currentCrypto);
+            await tx.invalidateChallenges(at);
+            await tx.saveFactor();
+            await tx.audit("recovery_setup_completed", at);
+            if (expiresAt <= now().getTime())
+              throw new Error("Recovery expired");
+            return {
+              ok: true,
+              value: {
+                userId: tx.account.id,
+                openId: tx.account.openId,
+                version: factor.version,
+                recoveryCodes,
+              },
+            };
+          }
+        );
+      } catch (error) {
+        throw safeError(error);
+      }
+    },
     async cancelMfaLoginChallenge(token: string): Promise<void> {
       if (!featureEnabled()) return;
       try {
@@ -688,4 +888,6 @@ export const {
   readMfaLoginChallenge,
   verifyMfaLoginChallenge,
   cancelMfaLoginChallenge,
+  beginMfaRecovery,
+  confirmMfaRecovery,
 } = service;

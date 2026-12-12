@@ -61,7 +61,9 @@ const allowed = (account: MfaAccount | null): account is MfaAccount =>
 const blocked = (tx: PasskeyTransaction, at: Date) =>
   !!tx.factor.blockedUntil && tx.factor.blockedUntil.getTime() > at.getTime();
 const fresh = (tx: PasskeyTransaction, at: Date) =>
-  allowed(tx.account) && !blocked(tx, at);
+  allowed(tx.account) &&
+  !(tx.factor.enabled && !tx.factor.encryptedSeed) &&
+  !blocked(tx, at);
 const proofMatches = (
   tx: PasskeyTransaction,
   userId: number,

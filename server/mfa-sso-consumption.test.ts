@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   state: vi.fn(),
   feature: vi.fn(),
   byId: vi.fn(),
+  byOpenId: vi.fn(),
   rawPool: vi.fn(),
 }));
 vi.mock("./_core/env", () => ({
@@ -19,6 +20,7 @@ vi.mock("./_core/env", () => ({
 vi.mock("./db", () => ({
   getDb: mocks.database,
   getUserById: mocks.byId,
+  getUserByOpenId: mocks.byOpenId,
   getRawDbPool: mocks.rawPool,
 }));
 vi.mock("./mfa-service", () => ({
@@ -234,6 +236,10 @@ function fixture(enabled = true, version = 2) {
   mocks.database.mockResolvedValue(database);
   mocks.byId.mockImplementation(async id =>
     structuredClone(stored.accounts.find(row => row.id === id))
+  );
+  // The direct SDK signer now checks the current account for pending recovery.
+  mocks.byOpenId.mockImplementation(async openId =>
+    structuredClone(stored.accounts.find(row => row.openId === openId))
   );
   mocks.rawPool.mockResolvedValue({
     execute: async (sql: string) => {

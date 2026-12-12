@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
+import MfaSupportPanel, { canManageMfaRecovery } from "@/components/mfa-support/MfaSupportPanel";
+import { usePortalSessionLock } from "@/contexts/PortalSessionContext";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -13,13 +15,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "sonner";
 import { Plus, Search, ChevronLeft, ChevronRight, Loader2, Trash2, UserCheck, LogIn, ExternalLink, UserX, UserPlus } from "lucide-react";
 import { format } from "date-fns";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 
 type PortalRole = "agent" | "admin" | "super_admin";
 
 export default function AdminUsers() {
-  const { user: me } = useAuth();
+  const { user: me, loading: authLoading, error: authError } = useAuth();
+  const session = usePortalSessionLock();
+  const [location] = useLocation();
+  const routeSearch = useSearch();
   const utils = trpc.useUtils();
+  const [securityTarget, setSecurityTarget] = useState<{ id: number; role: string } | null>(null);
   const [search, setSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [roleFilter, setRoleFilter] = useState<"all" | "super_admin" | "admin" | "agent">("all");
@@ -152,6 +158,13 @@ export default function AdminUsers() {
 
   const isAdmin = me?.role === "admin" || me?.role === "super_admin";
   const isSuperAdmin = me?.role === "super_admin"; // kept for role assignment UI only
+  const securityActor = !authLoading && !authError ? me : null;
+  useEffect(() => {
+    setSecurityTarget(null);
+  }, [me?.id, me?.role, me?.readOnly, session.locked, location, routeSearch, authLoading, authError]);
+  const selectedSecurityUser = securityTarget
+    ? users.find(user => user.id === securityTarget.id && user.role === securityTarget.role && user.isActive && user.portalStatus === "active")
+    : null;
 
   return (
     <div className="space-y-6">
@@ -295,6 +308,13 @@ export default function AdminUsers() {
         </DialogContent>
       </Dialog>
 
+      {selectedSecurityUser && <MfaSupportPanel
+        actor={securityActor}
+        targetId={selectedSecurityUser.id}
+        targetRole={selectedSecurityUser.role}
+        onClose={() => setSecurityTarget(null)}
+      />}
+
       <Card>
         <CardContent className="pt-0">
           {isLoading ? (
@@ -358,6 +378,17 @@ export default function AdminUsers() {
                         </td>
                         <td className="py-3">
                           <div className="flex gap-2">
+                            {u.isActive && u.portalStatus === "active" && canManageMfaRecovery(securityActor, u.id, u.role, session.locked) && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="text-xs h-7 text-emerald-800 border-emerald-200 hover:bg-emerald-50"
+                                aria-label={`Security / Reset authenticator for ${u.name ?? u.email ?? "this account"}`}
+                                onClick={() => setSecurityTarget({ id: u.id, role: u.role })}
+                              >
+                                Security
+                              </Button>
+                            )}
                             <Button
                               size="sm"
                               variant="outline"

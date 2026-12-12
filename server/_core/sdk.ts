@@ -205,8 +205,8 @@ class SDKServer {
     if (user) await assertAgentNotMerged(user.id);
     if (!user && mfaFeatureEnabled()) throw ForbiddenError("User not found");
     if (!user && portalSessionControlsEnabled() && !openId.startsWith(CRON_OPEN_ID_PREFIX)) throw ForbiddenError("User not found");
-    const state = user ? await readMfaState(user.id) : { enabled: false, version: 0 };
-    if ((options.mfaVersion ?? state.version) !== state.version || (state.enabled && (options.mfaVerified !== true || options.impersonatedBy !== undefined))) {
+    const state = user ? await readMfaState(user.id) : { enabled: false, version: 0, recoveryRequired: false };
+    if (state.recoveryRequired === true || (options.mfaVersion ?? state.version) !== state.version || (state.enabled && (options.mfaVerified !== true || options.impersonatedBy !== undefined))) {
       throw ForbiddenError("Two-factor authentication must be completed before creating a session.");
     }
     return this.signSession(
@@ -229,19 +229,31 @@ class SDKServer {
     const issuedAt = Date.now();
     const expiresInMs = options.expiresInMs ?? ONE_YEAR_MS;
     let persisted: Awaited<ReturnType<typeof portalSessionService.issue>> = null;
+    if (mfaFeatureEnabled() && !portalSessionControlsEnabled() && !payload.openId.startsWith(CRON_OPEN_ID_PREFIX)) {
+      const user = await db.getUserByOpenId(payload.openId);
+      if (user && (await readMfaState(user.id)).recoveryRequired === true) {
+        throw ForbiddenError("Complete authenticator recovery before creating a session.");
+      }
+      if (payload.impersonatedBy !== undefined) {
+        const administrator = await db.getUserById(payload.impersonatedBy);
+        if (administrator && (await readMfaState(administrator.id)).recoveryRequired === true) {
+          throw ForbiddenError("Please sign in again as the administrator.");
+        }
+      }
+    }
     if (portalSessionControlsEnabled() && !payload.openId.startsWith(CRON_OPEN_ID_PREFIX)) {
       const user = await db.getUserByOpenId(payload.openId);
       if (!user) throw ForbiddenError("User not found");
       if (!isReadOnlyPortalAccount(user)) {
         await assertAgentNotMerged(user.id);
         const state = await readMfaState(user.id);
-        if ((payload.mfaVersion ?? 0) !== state.version || (state.enabled && (payload.mfaVerified !== true || payload.impersonatedBy !== undefined))) throw ForbiddenError("Two-factor authentication must be completed before creating a session.");
+        if (state.recoveryRequired === true || (payload.mfaVersion ?? 0) !== state.version || (state.enabled && (payload.mfaVerified !== true || payload.impersonatedBy !== undefined))) throw ForbiddenError("Two-factor authentication must be completed before creating a session.");
         if (payload.impersonatedBy !== undefined) {
           const administrator = await db.getUserById(payload.impersonatedBy);
           if (!administrator || administrator.role !== "super_admin" || !administrator.isActive || ["cancelled", "paused", "suspended"].includes(administrator.portalStatus)) throw ForbiddenError("Impersonation administrator is unavailable.");
           await assertAgentNotMerged(administrator.id);
           const adminMfa = await readMfaState(administrator.id);
-          if (adminMfa.version !== payload.impersonatorMfaVersion) throw ForbiddenError("Please sign in again as the administrator.");
+          if (adminMfa.recoveryRequired === true || adminMfa.version !== payload.impersonatorMfaVersion) throw ForbiddenError("Please sign in again as the administrator.");
         }
         persisted = await portalSessionService.issue(user, state.version, options.expiresInMs);
       }
@@ -375,7 +387,7 @@ class SDKServer {
       if (!administrator || administrator.role !== "super_admin" || !administrator.isActive || ["cancelled", "paused", "suspended"].includes(administrator.portalStatus)) throw ForbiddenError("Impersonation administrator is unavailable.");
       await assertAgentNotMerged(administrator.id);
       const adminMfa = await readMfaState(administrator.id);
-      if (adminMfa.version !== session.impersonatorMfaVersion) throw ForbiddenError("Please sign in again as the administrator.");
+      if (adminMfa.recoveryRequired === true || adminMfa.version !== session.impersonatorMfaVersion) throw ForbiddenError("Please sign in again as the administrator.");
     }
     if (isReadOnlyPortalAccount(user)) {
       await updateReadOnlyLastSignIn(user.id, user.openId, signedInAt);

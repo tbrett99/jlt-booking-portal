@@ -20,7 +20,12 @@ export type MfaAccount = Pick<
   | "portalStatus"
   | "mustChangePassword"
   | "loginMethod"
-> & { merged: boolean; passwordHash: string | null; role?: unknown };
+> & {
+  merged: boolean;
+  passwordHash: string | null;
+  role?: unknown;
+  name?: string | null;
+};
 export interface MfaTransaction {
   factor: MfaFactor;
   account: MfaAccount | null;
@@ -66,6 +71,135 @@ export function emptyMfaFactor(userId: number): MfaFactor {
     blockedUntil: null,
     challengeCount: 0,
     challengeWindowStartedAt: null,
+  };
+}
+
+/** Internal SQL operations. Caller must first lock factor -> account/merge -> challenges. */
+export function createMfaTransaction(
+  dbtx: Pick<
+    MySql2Database<Record<string, unknown>>,
+    "select" | "insert" | "update" | "delete"
+  >,
+  userId: number,
+  factor: MfaFactor,
+  account: MfaAccount | null
+): MfaTransaction {
+  return {
+    factor,
+    account,
+    async saveFactor() {
+      const { userId: _, ...values } = factor;
+      await dbtx
+        .update(mfaFactors)
+        .set(values)
+        .where(eq(mfaFactors.userId, userId));
+    },
+    async writePassword(passwordHash, mustChangePassword) {
+      if (!account) throw new Error("MFA account unavailable.");
+      await dbtx
+        .update(users)
+        .set({ tempPassword: passwordHash, mustChangePassword })
+        .where(eq(users.id, userId));
+    },
+    async recoveryCount() {
+      const [count] = await dbtx
+        .select({ total: sql<number>`count(*)` })
+        .from(mfaRecoveryCodes)
+        .where(
+          and(
+            eq(mfaRecoveryCodes.userId, userId),
+            isNull(mfaRecoveryCodes.usedAt)
+          )
+        );
+      return Number(count?.total ?? 0);
+    },
+    async replaceRecoveryHashes(hashes) {
+      await dbtx
+        .delete(mfaRecoveryCodes)
+        .where(eq(mfaRecoveryCodes.userId, userId));
+      if (hashes.length)
+        await dbtx
+          .insert(mfaRecoveryCodes)
+          .values(hashes.map(codeHash => ({ userId, codeHash })));
+    },
+    async consumeRecovery(hash, now) {
+      const [code] = await dbtx
+        .select()
+        .from(mfaRecoveryCodes)
+        .where(
+          and(
+            eq(mfaRecoveryCodes.userId, userId),
+            eq(mfaRecoveryCodes.codeHash, hash)
+          )
+        )
+        .for("update");
+      if (!code || code.usedAt) return false;
+      await dbtx
+        .update(mfaRecoveryCodes)
+        .set({ usedAt: now })
+        .where(eq(mfaRecoveryCodes.id, code.id));
+      return true;
+    },
+    async challenge(hash) {
+      const [challenge] = await dbtx
+        .select()
+        .from(mfaLoginChallenges)
+        .where(
+          and(
+            eq(mfaLoginChallenges.userId, userId),
+            eq(mfaLoginChallenges.tokenHash, hash)
+          )
+        )
+        .for("update");
+      return challenge ?? null;
+    },
+    async challenges() {
+      return dbtx
+        .select()
+        .from(mfaLoginChallenges)
+        .where(eq(mfaLoginChallenges.userId, userId))
+        .orderBy(
+          asc(mfaLoginChallenges.createdAt),
+          asc(mfaLoginChallenges.tokenHash)
+        )
+        .for("update");
+    },
+    async insertChallenge(challenge) {
+      await dbtx.insert(mfaLoginChallenges).values(challenge);
+    },
+    async saveChallenge(challenge) {
+      await dbtx
+        .update(mfaLoginChallenges)
+        .set({
+          attempts: challenge.attempts,
+          consumedAt: challenge.consumedAt,
+        })
+        .where(
+          and(
+            eq(mfaLoginChallenges.userId, userId),
+            eq(mfaLoginChallenges.tokenHash, challenge.tokenHash)
+          )
+        );
+    },
+    async invalidateChallenges(now) {
+      await dbtx
+        .update(mfaLoginChallenges)
+        .set({ consumedAt: now })
+        .where(
+          and(
+            eq(mfaLoginChallenges.userId, userId),
+            isNull(mfaLoginChallenges.consumedAt)
+          )
+        );
+    },
+    async audit(event, now) {
+      await dbtx.insert(mfaAuditEvents).values({
+        userId,
+        event,
+        factorVersion: factor.version,
+        occurredAt: now,
+      });
+    },
   };
 }
 
@@ -165,125 +299,12 @@ export function createDrizzleMfaStore(
           .where(eq(mfaLoginChallenges.userId, userId))
           .orderBy(asc(mfaLoginChallenges.tokenHash))
           .for("update");
-        const tx: MfaTransaction = {
+        const tx = createMfaTransaction(
+          dbtx,
+          userId,
           factor,
-          account: user ? { ...user, merged: !!merged } : null,
-          async saveFactor() {
-            const { userId: _, ...values } = factor;
-            await dbtx
-              .update(mfaFactors)
-              .set(values)
-              .where(eq(mfaFactors.userId, userId));
-          },
-          async writePassword(passwordHash, mustChangePassword) {
-            if (!user) throw new Error("MFA account unavailable.");
-            await dbtx
-              .update(users)
-              .set({ tempPassword: passwordHash, mustChangePassword })
-              .where(eq(users.id, userId));
-          },
-          async recoveryCount() {
-            const [count] = await dbtx
-              .select({ total: sql<number>`count(*)` })
-              .from(mfaRecoveryCodes)
-              .where(
-                and(
-                  eq(mfaRecoveryCodes.userId, userId),
-                  isNull(mfaRecoveryCodes.usedAt)
-                )
-              );
-            return Number(count?.total ?? 0);
-          },
-          async replaceRecoveryHashes(hashes) {
-            await dbtx
-              .delete(mfaRecoveryCodes)
-              .where(eq(mfaRecoveryCodes.userId, userId));
-            if (hashes.length)
-              await dbtx
-                .insert(mfaRecoveryCodes)
-                .values(hashes.map(codeHash => ({ userId, codeHash })));
-          },
-          async consumeRecovery(hash, now) {
-            const [code] = await dbtx
-              .select()
-              .from(mfaRecoveryCodes)
-              .where(
-                and(
-                  eq(mfaRecoveryCodes.userId, userId),
-                  eq(mfaRecoveryCodes.codeHash, hash)
-                )
-              )
-              .for("update");
-            if (!code || code.usedAt) return false;
-            await dbtx
-              .update(mfaRecoveryCodes)
-              .set({ usedAt: now })
-              .where(eq(mfaRecoveryCodes.id, code.id));
-            return true;
-          },
-          async challenge(hash) {
-            const [challenge] = await dbtx
-              .select()
-              .from(mfaLoginChallenges)
-              .where(
-                and(
-                  eq(mfaLoginChallenges.userId, userId),
-                  eq(mfaLoginChallenges.tokenHash, hash)
-                )
-              )
-              .for("update");
-            return challenge ?? null;
-          },
-          async challenges() {
-            return dbtx
-              .select()
-              .from(mfaLoginChallenges)
-              .where(eq(mfaLoginChallenges.userId, userId))
-              .orderBy(
-                asc(mfaLoginChallenges.createdAt),
-                asc(mfaLoginChallenges.tokenHash)
-              )
-              .for("update");
-          },
-          async insertChallenge(challenge) {
-            await dbtx.insert(mfaLoginChallenges).values(challenge);
-          },
-          async saveChallenge(challenge) {
-            await dbtx
-              .update(mfaLoginChallenges)
-              .set({
-                attempts: challenge.attempts,
-                consumedAt: challenge.consumedAt,
-              })
-              .where(
-                and(
-                  eq(mfaLoginChallenges.userId, userId),
-                  eq(mfaLoginChallenges.tokenHash, challenge.tokenHash)
-                )
-              );
-          },
-          async invalidateChallenges(now) {
-            await dbtx
-              .update(mfaLoginChallenges)
-              .set({ consumedAt: now })
-              .where(
-                and(
-                  eq(mfaLoginChallenges.userId, userId),
-                  isNull(mfaLoginChallenges.consumedAt)
-                )
-              );
-          },
-          async audit(event, now) {
-            await dbtx
-              .insert(mfaAuditEvents)
-              .values({
-                userId,
-                event,
-                factorVersion: factor.version,
-                occurredAt: now,
-              });
-          },
-        };
+          user ? { ...user, merged: !!merged } : null
+        );
         return work(tx);
       });
     },

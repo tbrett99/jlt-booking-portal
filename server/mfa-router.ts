@@ -2,6 +2,10 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { parse } from "cookie";
 import { COOKIE_NAME } from "../shared/const";
+import {
+  mfaRecoveryBeginInput,
+  mfaRecoveryConfirmInput,
+} from "../shared/mfa-support";
 import { router, protectedProcedure, publicProcedure } from "./_core/trpc";
 import { sdk } from "./_core/sdk";
 import { isReadOnlyPortalAccount } from "./read-only-identity";
@@ -20,6 +24,8 @@ import {
   readMfaLoginChallenge,
   verifyMfaLoginChallenge,
   cancelMfaLoginChallenge,
+  beginMfaRecovery,
+  confirmMfaRecovery,
 } from "./mfa-service";
 import {
   assertMfaMutationOrigin,
@@ -183,4 +189,51 @@ export const mfaRouter = router({
     clearMfaLoginCookie(ctx.req, ctx.res);
     return { success: true as const };
   }),
+  beginRecovery: publicProcedure
+    .use(({ ctx, next }) => {
+      noStore(ctx);
+      return next();
+    })
+    .input(mfaRecoveryBeginInput.optional())
+    .mutation(async ({ ctx }) => {
+      assertMfaMutationOrigin(ctx.req);
+      const token = mfaCookieToken(ctx.req);
+      if (!token)
+        throw new TRPCError({
+          code: "UNAUTHORIZED",
+          message:
+            "Sign in again before setting up your replacement authenticator.",
+        });
+      return beginMfaRecovery(token);
+    }),
+  confirmRecovery: publicProcedure
+    .use(({ ctx, next }) => {
+      noStore(ctx);
+      return next();
+    })
+    .input(mfaRecoveryConfirmInput)
+    .mutation(async ({ ctx, input }) => {
+      assertMfaMutationOrigin(ctx.req);
+      const token = mfaCookieToken(ctx.req);
+      if (!token)
+        throw new TRPCError({
+          code: "UNAUTHORIZED",
+          message:
+            "Sign in again before confirming your replacement authenticator.",
+        });
+      const result = await confirmMfaRecovery(
+        token,
+        input.enrolmentId,
+        input.code
+      );
+      const user = await freshMfaUser(result.userId);
+      if (user.openId !== result.openId || isReadOnlyPortalAccount(user)) {
+        throw new TRPCError({
+          code: "UNAUTHORIZED",
+          message: "Account authentication unavailable.",
+        });
+      }
+      await issuePortalSession(user, ctx.req, ctx.res, result.version, true);
+      return { success: true as const, recoveryCodes: result.recoveryCodes };
+    }),
 });
