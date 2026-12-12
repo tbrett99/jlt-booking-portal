@@ -11,6 +11,7 @@ import { publicAuthIdentity } from "./public-auth-identity";
 import { isReadOnlyPortalAccount, READ_ONLY_MESSAGE } from "./read-only-account";
 import { assertSharedBookingAttachmentReferences, bookingDocumentDownloadUrl, canonicalBookingDocumentProvider, isEncryptedBookingDocument, isSharedMessageReceipt, sharedBookingNoteAttachments, SHARED_BOOKING_DOCUMENT_PREFIX, SHARED_BOOKING_MESSAGE_PREFIX } from "./booking-document-download-routes";
 import { mfaRouter } from "./mfa-router";
+import { passkeyRouter } from "./passkey-router";
 import { beginPortalLogin } from "./mfa-login";
 import { readMfaState } from "./mfa-service";
 import { createPortalHandoffToken } from "./mfa-handoff";
@@ -489,6 +490,7 @@ export const appRouter = router({
   agentDevelopment: agentDevelopmentRouter,
   library: libraryRouter,
   mfa: mfaRouter,
+  passkeys: passkeyRouter,
   portalSession: portalSessionRouter,
   managementHq: managementHqRouter,
   staffHandbook: staffHandbookRouter,

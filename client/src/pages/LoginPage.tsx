@@ -12,13 +12,24 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { useSearch } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import MfaLoginChallenge from "@/components/MfaLoginChallenge";
 import { requiresMfa, safeReturnPath } from "@/lib/safeReturnPath";
 import { Eye, EyeOff, Loader2, CheckCircle2 } from "lucide-react";
 import { passwordSignInErrorText } from "@/lib/passwordSignInError";
+import { startAuthentication } from "@simplewebauthn/browser";
+import { usePortalSessionLock } from "@/contexts/PortalSessionContext";
+import { authenticationResponseSchema } from "@shared/passkeys";
+import {
+  cancelNativePasskey,
+  isPasskeyCancellation,
+  passkeyAvailabilityMessage,
+  PASSKEY_FALLBACK,
+} from "@/components/passkeys/browser";
 
 export default function LoginPage() {
+  const session = usePortalSessionLock();
+  const [location] = useLocation();
   const search = useSearch();
   const params = new URLSearchParams(search);
   const ownCallsLink =
@@ -38,20 +49,32 @@ export default function LoginPage() {
   const alive = useRef(true);
   const locked = useRef(false);
   const owner = useRef(0);
+  const nativePending = useRef(false);
+  const [passkeyPending, setPasskeyPending] = useState(false);
+  const [passkeyMessage, setPasskeyMessage] = useState("");
+  const [passkeyNeedsCheck, setPasskeyNeedsCheck] = useState(false);
+  const [confirmedSession, setConfirmedSession] = useState(false);
+  const passkeyUnavailable = passkeyAvailabilityMessage();
   useEffect(() => {
-    alive.current = true;
+    alive.current = !session.locked;
     setPassword("");
     setShowPassword(false);
     setIsLoading(false);
     setLoginError("");
+    setPasskeyPending(false);
+    setPasskeyMessage("");
+    setPasskeyNeedsCheck(false);
+    setConfirmedSession(false);
     locked.current = false;
     if (params.get("mfa") === "1") setMfaRequired(true);
     return () => {
       alive.current = false;
       owner.current += 1;
       locked.current = false;
+      if (nativePending.current) cancelNativePasskey();
+      nativePending.current = false;
     };
-  }, [search]);
+  }, [search, location, session.locked, session.retainedUser?.id]);
 
   // Forgot password modal state
   const [forgotOpen, setForgotOpen] = useState(false);
@@ -70,7 +93,14 @@ export default function LoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (locked.current || mfaRequired) return;
+    if (
+      !alive.current ||
+      locked.current ||
+      mfaRequired ||
+      passkeyNeedsCheck ||
+      confirmedSession
+    )
+      return;
     if (!email || !password) {
       toast.error("Please enter your email and password");
       return;
@@ -109,6 +139,106 @@ export default function LoginPage() {
         setLoginError(text);
         toast.error(text);
       }
+    } finally {
+      if (alive.current && owner.current === id) {
+        locked.current = false;
+        setIsLoading(false);
+      }
+    }
+  };
+
+  const handlePasskey = async () => {
+    if (
+      !alive.current ||
+      locked.current ||
+      mfaRequired ||
+      passkeyNeedsCheck ||
+      confirmedSession ||
+      passkeyUnavailable
+    )
+      return;
+    locked.current = true;
+    const id = ++owner.current;
+    const current = () => alive.current && owner.current === id;
+    setPassword("");
+    setShowPassword(false);
+    setIsLoading(true);
+    setPasskeyPending(true);
+    setLoginError("");
+    setPasskeyMessage(
+      "Approve the device prompt with Touch ID, Face ID or your device PIN."
+    );
+    let finishing = false;
+    try {
+      // Challenge bindings and sessions stay in HttpOnly cookies. Neither the
+      // native response nor credentials enter QueryClient's mutation cache.
+      const begin = await utils.client.passkeys.beginAuthentication.mutate();
+      if (!current()) return;
+      if (new Date(begin.expiresAt).getTime() <= Date.now())
+        throw new Error("Expired passkey challenge");
+      nativePending.current = true;
+      const response = await startAuthentication({
+        optionsJSON: begin.options,
+      });
+      if (!current()) return;
+      nativePending.current = false;
+      finishing = true;
+      const result = await utils.client.passkeys.finishAuthentication.mutate({
+        response: authenticationResponseSchema.parse(response),
+      });
+      if (!current()) return;
+      if (result.success !== true || result.mustChangePassword !== false)
+        throw new Error("Unconfirmed passkey sign-in");
+      window.location.href = returnTo;
+    } catch (error) {
+      if (!current()) return;
+      if (finishing) {
+        setPasskeyNeedsCheck(true);
+        setPasskeyMessage(
+          "Sign-in was not confirmed. Check sign-in status before trying again. No new device prompt will start automatically."
+        );
+      } else {
+        setPasskeyMessage(
+          isPasskeyCancellation(error)
+            ? `Passkey sign-in cancelled or not approved. ${PASSKEY_FALLBACK}`
+            : `Passkey sign-in is not available or was not completed. ${PASSKEY_FALLBACK}`
+        );
+      }
+    } finally {
+      if (current()) {
+        nativePending.current = false;
+        locked.current = false;
+        setIsLoading(false);
+        setPasskeyPending(false);
+      }
+    }
+  };
+
+  const checkPasskeySignIn = async () => {
+    if (!alive.current || locked.current || !passkeyNeedsCheck) return;
+    const id = ++owner.current;
+    locked.current = true;
+    setIsLoading(true);
+    setPassword("");
+    try {
+      const identity = await utils.client.auth.me.query();
+      if (!alive.current || owner.current !== id) return;
+      if (identity) {
+        setConfirmedSession(true);
+        setPasskeyMessage(
+          "A signed-in session was confirmed. Continue to the Portal to check your account."
+        );
+      } else {
+        setPasskeyMessage(
+          `No signed-in session was confirmed. ${PASSKEY_FALLBACK}`
+        );
+      }
+      setPasskeyNeedsCheck(false);
+    } catch {
+      if (alive.current && owner.current === id)
+        setPasskeyMessage(
+          "Sign-in status could not be checked. Please retry the status check before signing in again."
+        );
     } finally {
       if (alive.current && owner.current === id) {
         locked.current = false;
@@ -249,7 +379,12 @@ export default function LoginPage() {
                   type="submit"
                   className="w-full font-semibold"
                   style={{ background: "#70FFE8", color: "#414141" }}
-                  disabled={isLoading}
+                  disabled={
+                    isLoading ||
+                    session.locked ||
+                    passkeyNeedsCheck ||
+                    confirmedSession
+                  }
                 >
                   {isLoading ? (
                     <>
@@ -260,6 +395,50 @@ export default function LoginPage() {
                     "Sign In"
                   )}
                 </Button>
+                <div className="space-y-2 border-t pt-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full text-sm"
+                    onClick={handlePasskey}
+                    disabled={
+                      isLoading ||
+                      session.locked ||
+                      !!passkeyUnavailable ||
+                      passkeyNeedsCheck ||
+                      confirmedSession
+                    }
+                  >
+                    {passkeyPending
+                      ? "Waiting for passkey…"
+                      : "Staff: sign in with a passkey"}
+                  </Button>
+                  {passkeyUnavailable && (
+                    <p role="status" className="text-xs text-muted-foreground">
+                      {passkeyUnavailable}
+                    </p>
+                  )}
+                  {passkeyMessage && (
+                    <p role="status" className="text-sm text-muted-foreground">
+                      {passkeyMessage}
+                    </p>
+                  )}
+                  {passkeyNeedsCheck && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isLoading || session.locked}
+                      onClick={checkPasskeySignIn}
+                    >
+                      Check sign-in status
+                    </Button>
+                  )}
+                  {confirmedSession && (
+                    <a className="block text-sm underline" href={returnTo}>
+                      Continue to Portal
+                    </a>
+                  )}
+                </div>
               </form>
             )}
           </CardContent>

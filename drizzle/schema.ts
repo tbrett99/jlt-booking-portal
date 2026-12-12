@@ -3560,3 +3560,6 @@ export const academyAssessmentDrafts = mysqlTable("academy_assessment_drafts", {
 ]);
 export type AcademyAssessmentDraftRow = typeof academyAssessmentDrafts.$inferSelect;
 export type InsertAcademyAssessmentDraft = typeof academyAssessmentDrafts.$inferInsert;
+
+// Optional admin passkey storage. Provisioned separately; no runtime DDL.
+export { passkeyCredentials, passkeyChallenges, passkeyRateLimits } from "./passkeys";

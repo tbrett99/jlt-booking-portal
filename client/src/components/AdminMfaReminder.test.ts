@@ -22,6 +22,7 @@ vi.mock("wouter", async () => {
   const { createElement } = await import("react");
   return {
     useLocation: () => [mock.location, vi.fn()],
+    useSearch: () => "",
     Link: ({ children, ...props }: any) => createElement("a", props, children),
   };
 });

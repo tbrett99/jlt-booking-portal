@@ -5,6 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import PasskeysPanel from "@/components/passkeys/PasskeysPanel";
+import { usePortalSessionLock } from "@/contexts/PortalSessionContext";
+import { useLocation, useSearch } from "wouter";
 import {
   Download,
   KeyRound,
@@ -32,6 +35,9 @@ type Enrolment = {
 type Action = "setup" | "regenerate" | "disable" | null;
 
 export default function SecurityPage() {
+  const session = usePortalSessionLock();
+  const [location] = useLocation();
+  const search = useSearch();
   // No credential state is tied to QueryClient. An account change remounts the
   // credential panel; logout removes it, invalidating all in-flight ownership.
   const account = trpc.auth.me.useQuery(undefined, {
@@ -57,10 +63,31 @@ export default function SecurityPage() {
         Sign in to manage your account security.
       </div>
     );
-  return <SecurityPanel key={account.data.id} />;
+  const user = account.data;
+  const passkeysEligible =
+    !session.locked &&
+    (user.role === "admin" || user.role === "super_admin") &&
+    user.isActive === true &&
+    user.portalStatus === "active" &&
+    user.mustChangePassword === false &&
+    user.loginMethod === "password" &&
+    !(user as { readOnly?: boolean }).readOnly;
+  return (
+    <SecurityPanel
+      key={user.id}
+      passkeysEligible={passkeysEligible}
+      passkeysScope={`${location}?${search}`}
+    />
+  );
 }
 
-function SecurityPanel() {
+function SecurityPanel({
+  passkeysEligible,
+  passkeysScope,
+}: {
+  passkeysEligible: boolean;
+  passkeysScope: string;
+}) {
   const utils = trpc.useUtils();
   const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState(true);
@@ -705,6 +732,7 @@ function SecurityPanel() {
           </p>
         </aside>
       </div>
+      {passkeysEligible && <PasskeysPanel key={passkeysScope} />}
     </div>
   );
 }

@@ -11,6 +11,7 @@ export const systemRouter = router({
     )
     .query(() => ({
       ok: true,
+      adminPasskeys: 1,
       manualJoiningFeeReceiptGuard: 1,
       accountRecoverySafetyGuard: 1,
       adminTaskIdentityConsolidationGuard: 1,

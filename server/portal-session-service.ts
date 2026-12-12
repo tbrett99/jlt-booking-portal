@@ -64,6 +64,42 @@ const active = (user: SessionUser) =>
   user.isActive === true &&
   !["cancelled", "paused", "suspended"].includes(user.portalStatus);
 
+/** Reuse identical expiry/revocation rules while a caller holds this session row locked. */
+export function assertPortalSessionRecord(
+  user: SessionUser,
+  session: PortalSession,
+  row: PortalSessionRecord | null,
+  serverNow: Date
+) {
+  if (
+    !active(user) ||
+    !validPortalSessionId(session.sessionId) ||
+    session.openId !== user.openId ||
+    !row ||
+    row.sessionIdHash !== portalSessionIdHash(session.sessionId) ||
+    row.userId !== user.id ||
+    row.mfaVersion !== (session.mfaVersion ?? 0) ||
+    row.revokedAt !== null
+  )
+    throw expired();
+  const issued = row.issuedAt.getTime();
+  const absolute = row.absoluteExpiresAt.getTime();
+  const activity = row.lastActivityAt.getTime();
+  const current = serverNow.getTime();
+  if (
+    ![issued, absolute, activity, current].every(Number.isFinite) ||
+    issued > current ||
+    absolute <= issued ||
+    absolute - issued > PORTAL_SESSION_MAX_MS ||
+    activity < issued ||
+    activity > current ||
+    current >= absolute ||
+    current >= activity + portalSessionIdleMinutes(user, session) * 60_000
+  )
+    throw expired();
+  return row;
+}
+
 /** Injectable clock/store for tests; production has no in-process session state. */
 export function createPortalSessionService(
   options: {
@@ -99,40 +135,7 @@ export function createPortalSessionService(
     idleExpiresAt: null,
     idleMinutes: null,
   });
-  const validate = (
-    user: SessionUser,
-    session: PortalSession,
-    row: PortalSessionRecord | null,
-    serverNow: Date
-  ) => {
-    if (
-      !active(user) ||
-      !validPortalSessionId(session.sessionId) ||
-      session.openId !== user.openId ||
-      !row ||
-      row.sessionIdHash !== portalSessionIdHash(session.sessionId) ||
-      row.userId !== user.id ||
-      row.mfaVersion !== (session.mfaVersion ?? 0) ||
-      row.revokedAt !== null
-    )
-      throw expired();
-    const issued = row.issuedAt.getTime();
-    const absolute = row.absoluteExpiresAt.getTime();
-    const activity = row.lastActivityAt.getTime();
-    const current = serverNow.getTime();
-    if (
-      ![issued, absolute, activity, current].every(Number.isFinite) ||
-      issued > current ||
-      absolute <= issued ||
-      absolute - issued > PORTAL_SESSION_MAX_MS ||
-      activity < issued ||
-      activity > current ||
-      current >= absolute ||
-      current >= activity + portalSessionIdleMinutes(user, session) * 60_000
-    )
-      throw expired();
-    return row;
-  };
+  const validate = assertPortalSessionRecord;
   const read = async (
     user: SessionUser,
     session: PortalSession,
