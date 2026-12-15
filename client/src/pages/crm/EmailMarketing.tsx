@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { normaliseMarketingEmailHtml } from "@shared/marketing-email-html";
+import type { CampaignDeliverySummary } from "@shared/campaign-delivery";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -46,11 +47,74 @@ const AGENT_STATUSES = ["active", "paused", "in_notice"];
 function statusBadge(status: string) {
   const map: Record<string, string> = {
     draft: "bg-muted text-muted-foreground",
+    queued: "bg-yellow-100 text-yellow-800",
     sending: "bg-yellow-100 text-yellow-800",
-    sent: "bg-green-100 text-green-800",
     failed: "bg-red-100 text-red-800",
+    partial_failure: "bg-red-100 text-red-800",
+    complete: "bg-blue-100 text-blue-800",
+    unavailable: "bg-muted text-muted-foreground",
   };
-  return <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${map[status] ?? "bg-muted"}`}>{status}</span>;
+  const labels: Record<string, string> = {
+    draft: "Draft", queued: "Queued", sending: "Sending", failed: "Failed",
+    partial_failure: "Partial failure", complete: "Processing complete", unavailable: "Delivery status unavailable",
+  };
+  return <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${map[status] ?? "bg-muted"}`}>{labels[status] ?? status}</span>;
+}
+
+function deliveryReasons(delivery: CampaignDeliverySummary) {
+  return delivery.failureReasons.slice(0, 3).map(({ reason, count }) => `${reason} (${count})`).join(" · ")
+    + (delivery.failureReasons.length > 3 ? ` · +${delivery.failureReasons.length - 3} more reasons` : "");
+}
+
+function DeliveryCounts({ delivery }: { delivery?: CampaignDeliverySummary }) {
+  if (!delivery || delivery.status === "unavailable") {
+    return <p className="mt-2 text-xs text-muted-foreground">Delivery counts unavailable. Refresh to check; no delivery outcome can be confirmed.</p>;
+  }
+  return (
+    <div className="mt-3 space-y-2">
+      <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-4 gap-y-2 text-xs">
+        {[
+          ["Queued", delivery.queued], ["Accepted by email provider", delivery.accepted],
+          ["Confirmed delivery", delivery.delivered], ["Failed", delivery.failed],
+          ["Bounced", delivery.bounced], ["Complaints", delivery.complained],
+        ].map(([label, count]) => (
+          <div key={label}>
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className={`font-semibold mt-0.5 ${["Failed", "Bounced", "Complaints"].includes(String(label)) && Number(count) > 0 ? "text-red-700" : ""}`}>{count}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-xs text-muted-foreground">Total attempts: {delivery.total} · Opened: {delivery.opened} · Clicked: {delivery.clicked}</p>
+      {delivery.failureReasons.length > 0 && <p className="text-xs text-red-700 break-words">Reasons: {deliveryReasons(delivery)}</p>}
+    </div>
+  );
+}
+
+type CampaignFailureAlert = {
+  inAppCreated: boolean;
+  emailState: "pending" | "accepted" | "failed" | "uncertain";
+  emailError?: string;
+  acceptedAt: string | null;
+};
+
+function FailureAlertHealth({ alert, unavailable }: { alert?: CampaignFailureAlert | null; unavailable?: boolean }) {
+  if (unavailable) return <p className="mt-2 text-xs text-muted-foreground">Alert status unavailable. The campaign failure counts above still need attention.</p>;
+  if (!alert) return <p className="mt-2 text-xs text-muted-foreground">Failure alert not yet recorded. Alert checks run every 5 minutes.</p>;
+  const inApp = alert.inAppCreated ? "In-app notification recorded." : "In-app notification not yet recorded.";
+  if (alert.emailState === "accepted") {
+    return <p className="mt-2 text-xs text-muted-foreground">{inApp} Alert email accepted by provider, not confirmed delivered.</p>;
+  }
+  if (alert.emailState === "failed" || alert.emailState === "uncertain") {
+    return <p role="status" className="mt-2 text-xs text-red-700 break-words">{inApp} {alert.emailState === "failed" ? "Alert email failed." : "Alert email outcome uncertain; provider acceptance cannot be confirmed."}{alert.emailError && ` ${alert.emailError}`}</p>;
+  }
+  return <p className="mt-2 text-xs text-muted-foreground">{inApp} Alert email pending. Alert checks run every 5 minutes; delivery is not confirmed.</p>;
+}
+
+function recipientStatus(status: string) {
+  if (status === "sent") return "Accepted by email provider";
+  if (status === "delivered") return "Confirmed delivered";
+  if (status === "complained") return "Complaint";
+  return status.charAt(0).toUpperCase() + status.slice(1);
 }
 
 // Map legacy human-readable stage names → current snake_case DB values
@@ -653,12 +717,16 @@ function CampaignRecipientsPanel({
   isResendingOne: boolean;
   isResendingAll: boolean;
 }) {
-  const { data: recipients = [], isLoading } = trpc.crm.campaigns.recipients.useQuery({ campaignId });
-  const [filter, setFilter] = useState<"all" | "opened" | "unopened">("all");
+  const { data: recipients = [], isLoading, isFetching, error, refetch } = trpc.crm.campaigns.recipients.useQuery(
+    { campaignId }, { refetchInterval: 30_000 }
+  );
+  const [filter, setFilter] = useState<"all" | "opened" | "unopened" | "failed" | "queued">("all");
 
   const filtered = recipients.filter((r: any) => {
     if (filter === "opened") return ["opened", "clicked"].includes(r.status);
     if (filter === "unopened") return !["opened", "clicked"].includes(r.status);
+    if (filter === "failed") return r.status === "failed";
+    if (filter === "queued") return r.status === "queued";
     return true;
   });
 
@@ -666,22 +734,25 @@ function CampaignRecipientsPanel({
   const unopenedCount = recipients.length - openedCount;
 
   return (
-    <div className="mt-4 border-t pt-4 space-y-3">
+    <div className="mt-4 border-t pt-4 space-y-3 min-w-0" aria-label="Campaign recipient attempts">
       {/* Summary bar */}
       <div className="flex items-center gap-4 flex-wrap">
         <div className="flex gap-3 text-sm">
           <span className="flex items-center gap-1 text-green-700">
             <MailOpen className="h-3.5 w-3.5" /> {openedCount} opened
           </span>
-          <span className="flex items-center gap-1 text-muted-foreground">
+          <span className="flex items-center gap-1 text-muted-foreground" title="Unopened means no recorded open. It includes failed and queued attempts, not only delivered emails.">
             <MailX className="h-3.5 w-3.5" /> {unopenedCount} unopened
           </span>
         </div>
-        <div className="flex gap-1 ml-auto">
-          {(["all", "opened", "unopened"] as const).map((f) => (
+        <div className="flex flex-wrap gap-1 ml-auto" role="group" aria-label="Filter recipient attempts">
+          {(["all", "opened", "unopened", "failed", "queued"] as const).map((f) => (
             <button
               key={f}
+              type="button"
               onClick={() => setFilter(f)}
+              aria-pressed={filter === f}
+              title={f === "unopened" ? "Includes failed and queued attempts; no recorded open does not mean delivery failed." : undefined}
               className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
                 filter === f ? "bg-primary text-primary-foreground border-primary" : "border-border hover:bg-muted"
               }`}
@@ -690,13 +761,17 @@ function CampaignRecipientsPanel({
             </button>
           ))}
         </div>
+        <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={isFetching} onClick={() => void refetch()}>
+          <RefreshCw className={`h-3 w-3 mr-1 ${isFetching ? "animate-spin" : ""}`} /> Refresh recipients
+        </Button>
         {unopenedCount > 0 && (
           <Button
             size="sm" variant="outline"
             className="text-xs h-7"
             disabled={isResendingAll}
+            title="Unopened includes failed and queued attempts, and emails that may already have been delivered. Resending may create duplicates."
             onClick={() => {
-              if (!window.confirm(`Resend to all ${unopenedCount} unopened recipients?`)) return;
+              if (!window.confirm(`Resend to all ${unopenedCount} unopened recipient attempts? Unopened includes failed and queued attempts, and emails that may already have been delivered. This may send duplicates.`)) return;
               onResendAll();
             }}
           >
@@ -705,19 +780,23 @@ function CampaignRecipientsPanel({
           </Button>
         )}
       </div>
+      <p className="text-xs text-muted-foreground">Each row is a send attempt, not a unique recipient. Unopened includes failed and queued attempts; it does not mean failed delivery.</p>
+      {error && <p role="alert" className="text-xs text-red-700">Could not refresh recipients: {error.message}. {recipients.length > 0 ? "Showing last loaded attempts." : "Recipient details are unavailable."}</p>}
+      {isFetching && !isLoading && <p role="status" className="text-xs text-muted-foreground">Refreshing recipients…</p>}
 
       {/* Recipient list */}
       {isLoading ? (
-        <p className="text-xs text-muted-foreground py-2">Loading recipients…</p>
-      ) : filtered.length === 0 ? (
+        <p role="status" className="text-xs text-muted-foreground py-2">Loading recipients…</p>
+      ) : error && recipients.length === 0 ? null : filtered.length === 0 ? (
         <p className="text-xs text-muted-foreground py-2">No recipients match this filter.</p>
       ) : (
-        <div className="rounded-lg border overflow-hidden">
-          <table className="w-full text-xs">
+        <div className="rounded-lg border overflow-x-auto max-w-full" role="region" aria-label="Recipient attempt details" tabIndex={0}>
+          <table className="w-full min-w-[700px] text-xs">
             <thead>
               <tr className="bg-muted/50 border-b">
                 <th className="text-left px-3 py-2 font-medium">Recipient</th>
                 <th className="text-left px-3 py-2 font-medium">Status</th>
+                <th className="text-left px-3 py-2 font-medium">Failure reason</th>
                 <th className="text-left px-3 py-2 font-medium">Opened</th>
                 <th className="text-right px-3 py-2 font-medium">Action</th>
               </tr>
@@ -736,11 +815,13 @@ function CampaignRecipientsPanel({
                         opened ? "bg-green-100 text-green-800" :
                         r.status === "bounced" ? "bg-red-100 text-red-800" :
                         r.status === "failed" ? "bg-red-100 text-red-800" :
+                        r.status === "complained" ? "bg-red-100 text-red-800" :
                         "bg-muted text-muted-foreground"
                       }`}>
-                        {r.status}
+                        {recipientStatus(r.status)}
                       </span>
                     </td>
+                    <td className="px-3 py-2 max-w-xs whitespace-normal break-words text-red-700">{r.failedReason || "—"}</td>
                     <td className="px-3 py-2 text-muted-foreground">
                       {r.openedAt
                         ? new Date(r.openedAt).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
@@ -771,9 +852,13 @@ function CampaignRecipientsPanel({
 // ─── Main Component ────────────────────────────────────────────────────────────
 export default function EmailMarketing() {
   const [tab, setTab] = useState("campaigns");
+  const utils = trpc.useUtils();
 
   // Campaigns
-  const { data: campaigns = [], refetch: refetchCampaigns } = trpc.crm.campaigns.list.useQuery();
+  const {
+    data: campaigns = [], refetch: refetchCampaigns, isLoading: campaignsLoading,
+    isFetching: campaignsRefreshing, error: campaignsError, dataUpdatedAt,
+  } = trpc.crm.campaigns.list.useQuery(undefined, { refetchInterval: 30_000 });
   const [campaignDialog, setCampaignDialog] = useState<"create" | "edit" | null>(null);
   const [editCampaign, setEditCampaign] = useState<any>(null);
   const [sendConfirm, setSendConfirm] = useState<any>(null);
@@ -792,6 +877,16 @@ export default function EmailMarketing() {
   const [createWorkflowDialog, setCreateWorkflowDialog] = useState(false);
   const [workflowForm, setWorkflowForm] = useState({ name: "", audienceType: "prospect" as "prospect" | "agent", triggerStage: "" });
 
+  function refreshDelivery() {
+    void refetchCampaigns();
+    void utils.crm.campaigns.recipients.invalidate();
+    void utils.crm.campaigns.stats.invalidate();
+  }
+
+  const campaignsWithIssues = campaigns.filter((c: any) => c.delivery && (
+    c.delivery.issues > 0 || ["failed", "partial_failure"].includes(c.delivery.status)
+  ));
+
   // Mutations — campaigns
   const createCampaign = trpc.crm.campaigns.create.useMutation({
     onSuccess: () => { refetchCampaigns(); setCampaignDialog(null); toast.success("Campaign created"); },
@@ -802,16 +897,30 @@ export default function EmailMarketing() {
     onError: (e) => toast.error(e.message),
   });
   const sendCampaign = trpc.crm.campaigns.send.useMutation({
-    onSuccess: (data) => { refetchCampaigns(); setSendConfirm(null); toast.success(`Sending to ${data.recipientCount} recipients…`); },
-    onError: (e) => toast.error(e.message),
+    onSuccess: (data) => { refreshDelivery(); setSendConfirm(null); toast.success(`Campaign queued: ${data.recipientCount} recipient${data.recipientCount !== 1 ? "s" : ""}. Provider acceptance and delivery are not yet confirmed.`); },
+    onError: (e) => { refreshDelivery(); toast.error(e.message); },
   });
   const resendOne = trpc.crm.campaigns.resendOne.useMutation({
-    onSuccess: () => toast.success("Email resent successfully"),
-    onError: (e) => toast.error(e.message),
+    onSuccess: (data) => {
+      refreshDelivery();
+      if (data.success) toast.success("Resend accepted by email provider. Delivery is not yet confirmed.");
+      else toast.error("Resend failed. Check recipient details for the failure reason.");
+    },
+    onError: (e) => { refreshDelivery(); toast.error(e.message); },
   });
   const resendUnopenedAll = trpc.crm.campaigns.resendUnopenedAll.useMutation({
-    onSuccess: (data) => toast.success(`Resent to ${data.count} unopened recipient${data.count !== 1 ? 's' : ''}`),
-    onError: (e) => toast.error(e.message),
+    onSuccess: (data) => {
+      refreshDelivery();
+      const failed = data.failed ?? 0;
+      if (!data.success || failed > 0) {
+        toast.warning(`Resend results: ${data.count} accepted by email provider; ${failed} failed. Check recipient details. Delivery is not confirmed.`);
+      } else if (data.count === 0) {
+        toast.info("No resend attempts were accepted by the email provider.");
+      } else {
+        toast.success(`${data.count} resend attempt${data.count !== 1 ? "s" : ""} accepted by email provider. Delivery is not yet confirmed.`);
+      }
+    },
+    onError: (e) => { refreshDelivery(); toast.error(e.message); },
   });
 
   // Mutations — templates
@@ -882,7 +991,7 @@ export default function EmailMarketing() {
       </div>
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
+        <TabsList className="h-auto min-h-9 max-w-full flex-wrap justify-start">
           <TabsTrigger value="campaigns" className="flex items-center gap-1.5">
             <Send className="h-4 w-4" /> Campaigns
           </TabsTrigger>
@@ -905,9 +1014,12 @@ export default function EmailMarketing() {
 
         {/* ── Campaigns ── */}
         <TabsContent value="campaigns" className="mt-4">
-          <div className="flex justify-between items-center mb-4">
+          <div className="flex flex-wrap gap-3 justify-between items-center mb-4">
             <p className="text-sm text-muted-foreground">{campaigns.length} campaign{campaigns.length !== 1 ? "s" : ""}</p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" disabled={campaignsRefreshing} onClick={refreshDelivery}>
+                <RefreshCw className={`h-4 w-4 mr-2 ${campaignsRefreshing ? "animate-spin" : ""}`} /> Refresh delivery
+              </Button>
               <Button variant="outline" onClick={() => setResendDialog(true)}>
                 <RefreshCw className="h-4 w-4 mr-2" /> Resend to Agents
               </Button>
@@ -916,8 +1028,32 @@ export default function EmailMarketing() {
               </Button>
             </div>
           </div>
+          <p className="text-xs text-muted-foreground mb-3">Delivery updates every 30 seconds while this page is open. Counts are send attempts, not unique recipients. Acceptance and delivery counts overlap. Provider acceptance does not confirm delivery.</p>
+          {campaignsLoading && <p role="status" className="text-sm text-muted-foreground mb-3">Loading campaign delivery…</p>}
+          {campaignsRefreshing && !campaignsLoading && <p role="status" className="text-xs text-muted-foreground mb-3">Refreshing campaign delivery…</p>}
+          {!!dataUpdatedAt && <p className="text-xs text-muted-foreground mb-3">Last loaded: {new Date(dataUpdatedAt).toLocaleTimeString("en-GB")}</p>}
+          {campaignsError && (
+            <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+              Could not refresh campaign delivery: {campaignsError.message}. {campaigns.length > 0 ? "Showing last loaded counts; they may be out of date." : "Delivery status is unavailable."} Use Refresh delivery to try again.
+            </div>
+          )}
+          {campaignsWithIssues.length > 0 && (
+            <div role="alert" aria-label="Campaign delivery failures" aria-live="polite" className="mb-4 rounded-lg border border-red-300 bg-red-50 p-4 text-red-900">
+              <h2 className="font-semibold flex items-center gap-2"><AlertCircle className="h-5 w-5 shrink-0" /> Campaign delivery needs attention</h2>
+              <p className="mt-1 text-sm">Failures, bounces or complaints were recorded. {campaignsError ? "These are the last loaded results." : "Review the affected campaigns below."} Nothing will be retried automatically.</p>
+              <ul className="mt-3 space-y-2 text-sm">
+                {campaignsWithIssues.map((c: any) => (
+                  <li key={c.id} className="break-words">
+                    <strong>{c.name}</strong>: {c.delivery.failed} failed · {c.delivery.bounced} bounced · {c.delivery.complained} complaints · {c.delivery.total} total attempts
+                    {c.delivery.failureReasons.length > 0 && <p className="mt-0.5 text-xs">{deliveryReasons(c.delivery)}</p>}
+                    <button type="button" className="mt-1 text-xs underline font-medium" onClick={() => setExpandedCampaignId(c.id)}>Inspect recipients for {c.name}</button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
-          {campaigns.length === 0 ? (
+          {!campaignsLoading && !campaignsError && campaigns.length === 0 ? (
             <div className="text-center py-16 text-muted-foreground">
               <Mail className="h-10 w-10 mx-auto mb-3 opacity-30" />
               <p className="font-medium">No campaigns yet</p>
@@ -941,30 +1077,25 @@ export default function EmailMarketing() {
                   : filters.stages?.length > 0
                     ? `Prospects: ${filters.stages.join(", ")}`
                     : "All Prospects";
+                const delivery: CampaignDeliverySummary | undefined = c.delivery;
                 const isExpanded = expandedCampaignId === c.id;
                 return (
-                  <Card key={c.id}>
+                  <Card key={c.id} aria-label={`Campaign ${c.name}`}>
                     <CardContent className="p-4">
-                      <div className="flex items-start justify-between gap-4">
+                      <div className="flex flex-wrap sm:flex-nowrap items-start justify-between gap-4">
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-medium">{c.name}</span>
-                            {statusBadge(c.status)}
+                            {statusBadge(delivery?.status ?? "unavailable")}
                             <Badge variant="outline" className="text-xs">
                               {c.audienceType === "agent" ? <Users className="h-3 w-3 mr-1 inline" /> : <Mail className="h-3 w-3 mr-1 inline" />}
                               {audience}
                             </Badge>
                           </div>
                           <p className="text-sm text-muted-foreground mt-0.5 truncate">{c.subject}</p>
-                          {c.totalRecipients > 0 && (
-                            <p className="text-xs text-muted-foreground mt-0.5">
-                              <CheckCircle className="h-3 w-3 inline mr-1 text-green-600" />
-                              Sent to {c.totalRecipients} recipients
-                              {c.sentByName && ` by ${c.sentByName}`}
-                            </p>
-                          )}
+                          {c.sentByName && <p className="text-xs text-muted-foreground mt-0.5">Requested by {c.sentByName}</p>}
                         </div>
-                        <div className="flex gap-1 flex-shrink-0">
+                        <div className="flex flex-wrap gap-1 flex-shrink-0">
                           <Button size="sm" variant="ghost" title="Preview" onClick={() => setPreviewCampaign(c)}>
                             <Eye className="h-4 w-4" />
                           </Button>
@@ -981,7 +1112,7 @@ export default function EmailMarketing() {
                               </Button>
                             </>
                           )}
-                          {c.status === "sent" && (
+                          {(c.status !== "draft" || (delivery?.total ?? 0) > 0) && (
                             <>
                               <Button
                                 size="sm" variant="ghost"
@@ -1002,6 +1133,7 @@ export default function EmailMarketing() {
                               <Button
                                 size="sm" variant="outline"
                                 onClick={() => setExpandedCampaignId(isExpanded ? null : c.id)}
+                                aria-expanded={isExpanded}
                                 className="text-xs"
                               >
                                 <BarChart2 className="h-3.5 w-3.5 mr-1" />
@@ -1012,10 +1144,15 @@ export default function EmailMarketing() {
                           )}
                         </div>
                       </div>
+                      <DeliveryCounts delivery={delivery} />
+                      {delivery && (delivery.issues > 0 || ["failed", "partial_failure"].includes(delivery.status)) && (
+                        <FailureAlertHealth alert={c.failureAlert} unavailable={c.failureAlertUnavailable} />
+                      )}
 
                       {/* Recipients panel — lazy loaded when expanded */}
                       {isExpanded && (
                         <CampaignRecipientsPanel
+                          key={c.id}
                           campaignId={c.id}
                           onResendOne={(sendId) => resendOne.mutate({ sendId })}
                           onResendAll={() => resendUnopenedAll.mutate({ campaignId: c.id })}
@@ -1315,16 +1452,17 @@ export default function EmailMarketing() {
 function EmailAnalyticsTab({ campaigns }: { campaigns: any[] }) {
   const [selectedCampaignId, setSelectedCampaignId] = useState<number | null>(null);
 
-  const { data: stats } = trpc.crm.campaigns.stats.useQuery(
+  const { data: stats, isLoading, isFetching, error, refetch } = trpc.crm.campaigns.stats.useQuery(
     { campaignId: selectedCampaignId! },
-    { enabled: !!selectedCampaignId }
+    { enabled: !!selectedCampaignId, refetchInterval: 30_000 }
   );
-  const { data: recipientsData } = trpc.crm.campaigns.recipients.useQuery(
+  const { data: recipientsData, isLoading: recipientsLoading, isFetching: recipientsFetching, error: recipientsError, refetch: refetchRecipients } = trpc.crm.campaigns.recipients.useQuery(
     { campaignId: selectedCampaignId! },
-    { enabled: !!selectedCampaignId }
+    { enabled: !!selectedCampaignId, refetchInterval: 30_000 }
   );
 
-  const sentCampaigns = campaigns.filter((c: any) => c.status === "sent");
+  const attemptedCampaigns = campaigns.filter((c: any) => c.status !== "draft" || (c.delivery?.total ?? 0) > 0);
+  const delivery: CampaignDeliverySummary | undefined = stats?.delivery;
 
   return (
     <div className="space-y-6">
@@ -1335,24 +1473,37 @@ function EmailAnalyticsTab({ campaigns }: { campaigns: any[] }) {
           onValueChange={(v) => setSelectedCampaignId(Number(v))}
         >
           <SelectTrigger className="mt-1 w-full max-w-sm">
-            <SelectValue placeholder="Choose a sent campaign…" />
+            <SelectValue placeholder="Choose a campaign with send attempts…" />
           </SelectTrigger>
           <SelectContent>
-            {sentCampaigns.map((c: any) => (
+            {attemptedCampaigns.map((c: any) => (
               <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
             ))}
           </SelectContent>
         </Select>
       </div>
+      {!!selectedCampaignId && (
+        <div className="space-y-2">
+          <Button size="sm" variant="outline" disabled={isFetching || recipientsFetching} onClick={() => { void refetch(); void refetchRecipients(); }}>
+            <RefreshCw className={`h-3.5 w-3.5 mr-1 ${isFetching || recipientsFetching ? "animate-spin" : ""}`} /> Refresh analytics
+          </Button>
+          <p className="text-xs text-muted-foreground">Counts are send attempts, not unique recipients. Acceptance and delivery counts overlap. Provider acceptance is not confirmed delivery. Updates every 30 seconds.</p>
+          {(isLoading || recipientsLoading) && <p role="status" className="text-sm text-muted-foreground">Loading campaign analytics…</p>}
+          {(isFetching || recipientsFetching) && !isLoading && !recipientsLoading && <p role="status" className="text-xs text-muted-foreground">Refreshing analytics…</p>}
+          {error && <p role="alert" className="text-sm text-red-700">Could not refresh analytics: {error.message}. {stats ? "Showing last loaded counts; they may be out of date." : "Delivery counts are unavailable."}</p>}
+          {recipientsError && <p role="alert" className="text-sm text-red-700">Could not refresh recipient details: {recipientsError.message}. {recipientsData ? "Showing last loaded attempts." : "Recipient details are unavailable."}</p>}
+          {!isLoading && (!delivery || delivery.status === "unavailable") && <p className="text-sm text-muted-foreground">Delivery summary unavailable. No delivery outcome can be confirmed.</p>}
+        </div>
+      )}
 
-      {selectedCampaignId && stats && (
+      {selectedCampaignId && delivery && delivery.status !== "unavailable" && (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             {[
-              { label: "Total Sent", value: stats.total, icon: Send, color: "text-blue-500" },
-              { label: "Delivered", value: stats.sent, icon: CheckCircle, color: "text-green-500" },
-              { label: "Opened", value: stats.opened, icon: Eye, color: "text-purple-500" },
-              { label: "Failed", value: stats.failed, icon: AlertCircle, color: "text-red-500" },
+              { label: "Total attempts", value: delivery.total, icon: Send, color: "text-blue-500" },
+              { label: "Accepted by provider", value: delivery.accepted, icon: Mail, color: "text-blue-500" },
+              { label: "Confirmed delivered", value: delivery.delivered, icon: CheckCircle, color: "text-green-500" },
+              { label: "Failed", value: delivery.failed, icon: AlertCircle, color: "text-red-500" },
             ].map(({ label, value, icon: Icon, color }) => (
               <Card key={label}>
                 <CardContent className="pt-4 pb-3">
@@ -1361,29 +1512,34 @@ function EmailAnalyticsTab({ campaigns }: { campaigns: any[] }) {
                     <span className="text-xs text-muted-foreground">{label}</span>
                   </div>
                   <p className="text-2xl font-bold">{value}</p>
-                  {stats.total > 0 && (
-                    <p className="text-xs text-muted-foreground">{Math.round((value / stats.total) * 100)}%</p>
+                  {delivery.total > 0 && (
+                    <p className="text-xs text-muted-foreground">{Math.round((value / delivery.total) * 100)}% of attempts</p>
                   )}
                 </CardContent>
               </Card>
             ))}
           </div>
+          <p className="text-sm text-muted-foreground">Queued: {delivery.queued} · Opened: {delivery.opened} · Clicked: {delivery.clicked} · Bounced: {delivery.bounced} · Complaints: {delivery.complained}</p>
+          {delivery.failureReasons.length > 0 && <p className="text-sm text-red-700 break-words">Reasons: {deliveryReasons(delivery)}</p>}
+        </>
+      )}
 
-          {recipientsData && recipientsData.length > 0 && (
+      {!!selectedCampaignId && recipientsData && recipientsData.length > 0 && (
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm">Recipients</CardTitle>
+                <CardTitle className="text-sm">Recipient attempts</CardTitle>
               </CardHeader>
-              <CardContent className="p-0">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs">
+              <CardContent className="p-0 min-w-0">
+                <div className="overflow-x-auto max-w-full" role="region" aria-label="Analytics recipient attempt details" tabIndex={0}>
+                  <table className="w-full min-w-[850px] text-xs">
                     <thead>
                       <tr className="border-b bg-muted/30">
                         <th className="text-left px-4 py-2 font-medium">Email</th>
                         <th className="text-left px-4 py-2 font-medium">Name</th>
                         <th className="text-left px-4 py-2 font-medium">Type</th>
                         <th className="text-left px-4 py-2 font-medium">Status</th>
-                        <th className="text-left px-4 py-2 font-medium">Sent At</th>
+                        <th className="text-left px-4 py-2 font-medium">Failure reason</th>
+                        <th className="text-left px-4 py-2 font-medium">Attempt recorded at</th>
                         <th className="text-left px-4 py-2 font-medium">Opened At</th>
                       </tr>
                     </thead>
@@ -1397,9 +1553,10 @@ function EmailAnalyticsTab({ campaigns }: { campaigns: any[] }) {
                             <Badge variant={
                               r.status === "opened" || r.status === "clicked" ? "default" :
                               r.status === "delivered" || r.status === "sent" ? "secondary" :
-                              r.status === "failed" ? "destructive" : "outline"
-                            } className="text-xs capitalize">{r.status}</Badge>
+                              ["failed", "bounced", "complained"].includes(r.status) ? "destructive" : "outline"
+                            } className="text-xs">{recipientStatus(r.status)}</Badge>
                           </td>
+                          <td className="px-4 py-2 max-w-xs whitespace-normal break-words text-red-700">{r.failedReason || "—"}</td>
                           <td className="px-4 py-2">{r.sentAt ? new Date(r.sentAt).toLocaleString() : "—"}</td>
                           <td className="px-4 py-2">{r.openedAt ? new Date(r.openedAt).toLocaleString() : "—"}</td>
                         </tr>
@@ -1409,15 +1566,13 @@ function EmailAnalyticsTab({ campaigns }: { campaigns: any[] }) {
                 </div>
               </CardContent>
             </Card>
-          )}
-        </>
       )}
 
       {!selectedCampaignId && (
         <div className="text-center py-16 text-muted-foreground">
           <BarChart2 className="h-10 w-10 mx-auto mb-3 opacity-30" />
           <p className="font-medium">Select a campaign to view analytics</p>
-          <p className="text-sm">Delivery, open, and click stats for each sent campaign</p>
+          <p className="text-sm">Provider acceptance, confirmed delivery, open, click and failure counts for campaign attempts</p>
         </div>
       )}
     </div>
@@ -1538,7 +1693,9 @@ function ResendAgentsModal({ onClose }: { onClose: () => void }) {
 
   const resendMutation = trpc.crm.agentEmailLog.resend.useMutation({
     onSuccess: (data) => {
-      toast.success(`Resent to ${data.sent} agent${data.sent !== 1 ? "s" : ""}${data.failed > 0 ? ` (${data.failed} failed)` : ""}`);
+      if (data.failed > 0) toast.warning(`Resend results: ${data.sent} accepted by email provider; ${data.failed} failed. Delivery is not confirmed.`);
+      else if (data.sent === 0) toast.info("No resend attempts were accepted by the email provider.");
+      else toast.success(`${data.sent} resend attempt${data.sent !== 1 ? "s" : ""} accepted by email provider. Delivery is not yet confirmed.`);
       onClose();
     },
     onError: (e) => toast.error(e.message),

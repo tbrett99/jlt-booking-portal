@@ -21,8 +21,13 @@ import {
   type ProspectArForm,
   type InsertProspectArForm,
 } from "../drizzle/schema";
-import { eq, desc, and, or, like, isNull } from "drizzle-orm";
+import { eq, desc, and, or, like, isNull, inArray, sql } from "drizzle-orm";
 import { encryptPassword, decryptPassword } from "./imap";
+import {
+  buildCampaignDeliverySummary,
+  type CampaignDeliveryGroup,
+  type CampaignDeliverySummary,
+} from "../shared/campaign-delivery";
 
 // ─── Prospects ────────────────────────────────────────────────────────────────
 
@@ -335,10 +340,73 @@ export async function markContractSent(contractId: number) {
 
 // ─── Email Campaigns ──────────────────────────────────────────────────────────
 
+// Bounds cap query/result size without silently dropping older campaigns or reasons.
+const CAMPAIGN_READ_LIMIT = 10_000;
+const DELIVERY_ID_CHUNK_SIZE = 250;
+const DELIVERY_GROUP_LIMIT = 10_000;
+
+export async function getCampaignDeliverySummaries(
+  campaignIds: number[],
+): Promise<Map<number, CampaignDeliverySummary>> {
+  const db = await getDb();
+  if (!db) throw new Error("Campaign delivery storage is unavailable");
+  if (campaignIds.some(id => !Number.isSafeInteger(id) || id <= 0)) {
+    throw new Error("Invalid campaign ID for delivery summary");
+  }
+  const ids = Array.from(new Set(campaignIds));
+  if (ids.length > CAMPAIGN_READ_LIMIT) {
+    throw new Error("Campaign delivery read exceeds its safety limit; results would be incomplete");
+  }
+  const summaries = new Map<number, CampaignDeliverySummary>();
+  for (let offset = 0; offset < ids.length; offset += DELIVERY_ID_CHUNK_SIZE) {
+    const chunk = ids.slice(offset, offset + DELIVERY_ID_CHUNK_SIZE);
+    const campaigns: Array<{ id: number; status: string }> = await db
+      .select({ id: emailCampaigns.id, status: emailCampaigns.status })
+      .from(emailCampaigns).where(inArray(emailCampaigns.id, chunk));
+    const groups: Array<CampaignDeliveryGroup & { campaignId: number | null }> = await db
+      .select({
+        campaignId: emailSends.campaignId,
+        status: emailSends.status,
+        failedReason: emailSends.failedReason,
+        count: sql<number>`count(*)`,
+        acceptanceEvidenceCount: sql<number>`sum(case when ${emailSends.resendMessageId} is not null and trim(${emailSends.resendMessageId}) <> '' then 1 else 0 end)`,
+      })
+      .from(emailSends).where(inArray(emailSends.campaignId, chunk))
+      .groupBy(emailSends.campaignId, emailSends.status, emailSends.failedReason)
+      .limit(DELIVERY_GROUP_LIMIT + 1);
+    if (groups.length > DELIVERY_GROUP_LIMIT) {
+      throw new Error("Campaign delivery groups exceed their safety limit; results would be incomplete");
+    }
+    const byCampaign = new Map<number, CampaignDeliveryGroup[]>();
+    for (const group of groups) {
+      if (group.campaignId === null || !chunk.includes(group.campaignId)) {
+        throw new Error("Unexpected campaign delivery group");
+      }
+      const current = byCampaign.get(group.campaignId) ?? [];
+      current.push(group);
+      byCampaign.set(group.campaignId, current);
+    }
+    const campaignMap = new Map(campaigns.map(campaign => [campaign.id, campaign]));
+    for (const id of chunk) {
+      summaries.set(id, buildCampaignDeliverySummary(byCampaign.get(id) ?? [], campaignMap.get(id)?.status));
+    }
+  }
+  return summaries;
+}
+
 export async function getAllCampaigns() {
   const db = await getDb();
-  if (!db) return [];
-  return db.select().from(emailCampaigns).orderBy(desc(emailCampaigns.createdAt));
+  if (!db) throw new Error("Campaign storage is unavailable");
+  const campaigns: Array<typeof emailCampaigns.$inferSelect> = await db.select().from(emailCampaigns)
+    .orderBy(desc(emailCampaigns.createdAt), desc(emailCampaigns.id)).limit(CAMPAIGN_READ_LIMIT + 1);
+  if (campaigns.length > CAMPAIGN_READ_LIMIT) {
+    throw new Error("Campaign list exceeds its safety limit; results would be incomplete");
+  }
+  const summaries = await getCampaignDeliverySummaries(campaigns.map((campaign: { id: number }) => campaign.id));
+  return campaigns.map((campaign: typeof emailCampaigns.$inferSelect) => ({
+    ...campaign,
+    delivery: summaries.get(campaign.id)!,
+  }));
 }
 
 export async function getCampaignById(id: number) {
@@ -744,15 +812,15 @@ export async function getDueEnrollments() {
 // ─── Campaign Stats ───────────────────────────────────────────────────────────
 
 export async function getCampaignStats(campaignId: number) {
-  const db = await getDb();
-  if (!db) return { total: 0, sent: 0, opened: 0, clicked: 0, failed: 0 };
-  const sends = await db.select().from(emailSends).where(eq(emailSends.campaignId, campaignId));
+  const summaries = await getCampaignDeliverySummaries([campaignId]);
+  const delivery = summaries.get(campaignId)!;
   return {
-    total: sends.length,
-    sent: sends.filter((s) => ["sent", "delivered", "opened", "clicked"].includes(s.status)).length,
-    opened: sends.filter((s) => ["opened", "clicked"].includes(s.status)).length,
-    clicked: sends.filter((s) => s.status === "clicked").length,
-    failed: sends.filter((s) => s.status === "failed").length,
+    total: delivery.total,
+    sent: delivery.accepted,
+    opened: delivery.opened,
+    clicked: delivery.clicked,
+    failed: delivery.failed,
+    delivery,
   };
 }
 

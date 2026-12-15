@@ -85,6 +85,7 @@ import { getAllUsers, getUserByEmail } from "./db";
 import { storagePut } from "./storage";
 import { sendDirectEmail } from "./email";
 import {
+  EmailAcceptedPersistenceError,
   enqueueCampaignRecipients,
   getCampaignDiscoveryCallLink,
   getCampaignRecipientMergeValues,
@@ -3279,7 +3280,25 @@ export const crmRouter = router({
   // ── Campaign send (Resend) ────────────────────────────────────────────────
 
   campaigns: router({
-    list: adminProcedure.query(async () => getAllCampaigns()),
+    list: adminProcedure.query(async () => {
+      const campaigns = await getAllCampaigns();
+      const issueIds = campaigns.filter(c => c.delivery.issues > 0).map(c => c.id);
+      let alertStates = new Map<number, import("./campaign-failure-alerts").CampaignFailureAlertView>();
+      let alertReadFailed = false;
+      if (issueIds.length) {
+        try {
+          const { getCampaignFailureAlertStates } = await import("./campaign-failure-alerts");
+          alertStates = await getCampaignFailureAlertStates(issueIds);
+        } catch {
+          alertReadFailed = true;
+        }
+      }
+      return campaigns.map(c => ({
+        ...c,
+        failureAlert: alertStates.get(c.id) ?? null,
+        failureAlertUnavailable: c.delivery.issues > 0 && alertReadFailed,
+      }));
+    }),
 
     get: adminProcedure
       .input(z.object({ id: z.number().int() }))
@@ -3608,7 +3627,7 @@ export const crmRouter = router({
           baseUrl,
           discoveryCallLink: getCampaignDiscoveryCallLink(campaign.segmentFilters),
         });
-        await sendMarketingEmail({
+        const result = await sendMarketingEmail({
           to: send.recipientEmail,
           toName: send.recipientName ?? undefined,
           subject: campaign.subject,
@@ -3620,6 +3639,12 @@ export const crmRouter = router({
           baseUrl,
           mergeValues,
         });
+        if (!result.success) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: result.error || "The email was not accepted by the email provider. Check the recipient's failure reason before retrying.",
+          });
+        }
         return { success: true };
       }),
 
@@ -3634,6 +3659,7 @@ export const crmRouter = router({
         if (unopened.length === 0) return { success: true, count: 0 };
         const { sendMarketingEmail } = await import("./resend-email");
         let sent = 0;
+        let failed = 0;
         // Throttle to max 3 sends/sec to stay within Resend's 5 req/sec rate limit
         const BATCH_SIZE = 3;
         const BATCH_DELAY_MS = 1100;
@@ -3653,7 +3679,7 @@ export const crmRouter = router({
               baseUrl,
               discoveryCallLink: getCampaignDiscoveryCallLink(campaign.segmentFilters),
             });
-            await sendMarketingEmail({
+            const result = await sendMarketingEmail({
               to: s.recipientEmail,
               toName: s.recipientName ?? undefined,
               subject: campaign.subject,
@@ -3665,14 +3691,24 @@ export const crmRouter = router({
               baseUrl,
               mergeValues,
             });
-            sent++;
-          } catch { /* continue on individual failure */ }
+            if (result.success) sent++;
+            else failed++;
+          } catch (error) {
+            if (error instanceof EmailAcceptedPersistenceError) {
+              throw new TRPCError({
+                code: "INTERNAL_SERVER_ERROR",
+                message: `Bulk resend stopped for manual review. ${error.message} Do not repeat the bulk resend; earlier recipients may also have been accepted.`,
+                cause: error,
+              });
+            }
+            failed++; // Continue only on ordinary individual failure.
+          }
           // Pause after every BATCH_SIZE sends to respect rate limit
           if ((i + 1) % BATCH_SIZE === 0 && i + 1 < unopened.length) {
             await new Promise(r => setTimeout(r, BATCH_DELAY_MS));
           }
         }
-        return { success: true, count: sent };
+        return { success: failed === 0, count: sent, failed };
       }),
   }),
 

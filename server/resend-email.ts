@@ -10,7 +10,7 @@ import { getDb } from "./db";
 import { emailSends, emailUnsubscribes, agentEmails } from "../drizzle/schema";
 import { eq, isNotNull, inArray } from "drizzle-orm";
 import crypto from "crypto";
-import { getEmailBrandingSettings } from "./crm-db";
+import { getEmailBrandingSettings, getCampaignDeliverySummaries } from "./crm-db";
 import type { EmailBrandingSettings } from "../drizzle/schema";
 import {
   encodeApplicationToken,
@@ -432,13 +432,51 @@ async function updateSendStatus(
   failedReason?: string
 ) {
   const db = await getDb();
-  if (!db) return;
+  if (!db) throw new Error("Email delivery persistence is unavailable");
   await db.update(emailSends).set({
     status,
     resendMessageId: resendMessageId ?? null,
     sentAt: status === "sent" ? new Date() : undefined,
     failedReason: failedReason ?? null,
   }).where(eq(emailSends.id, sendId));
+}
+
+/** Known provider acceptance with uncertain ledger persistence is not rejection. */
+export class EmailAcceptedPersistenceError extends Error {
+  readonly sendId: number;
+  readonly providerMessageId: string;
+  readonly cause: unknown;
+  readonly quarantineError?: unknown;
+
+  constructor(sendId: number, providerMessageId: string, cause: unknown, quarantineError?: unknown) {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    super(`Email accepted by provider (${providerMessageId}) but delivery persistence failed for send ${sendId}: ${detail}. Persistence uncertain; manual review required; do not resend.`);
+    this.name = "EmailAcceptedPersistenceError";
+    this.sendId = sendId;
+    this.providerMessageId = providerMessageId;
+    this.cause = cause;
+    this.quarantineError = quarantineError;
+    Object.setPrototypeOf(this, EmailAcceptedPersistenceError.prototype);
+  }
+}
+
+async function quarantineAcceptedPersistenceFailure(
+  sendId: number,
+  providerMessageId: string,
+  cause: unknown,
+): Promise<never> {
+  let quarantineError: unknown;
+  try {
+    // Existing failed status removes this attempt from normal queue selection.
+    // Preserve acceptance evidence and require review, never an automatic resend.
+    const reason = new EmailAcceptedPersistenceError(sendId, providerMessageId, cause).message;
+    await updateSendStatus(sendId, "failed", providerMessageId, reason);
+  } catch (error) {
+    // A full storage outage can leave the row queued: this is not exactly-once
+    // protection. Always preserve the known acceptance and original failure.
+    quarantineError = error;
+  }
+  throw new EmailAcceptedPersistenceError(sendId, providerMessageId, cause, quarantineError);
 }
 
 /**
@@ -513,6 +551,7 @@ export async function sendMarketingEmail(opts: {
   html = injectOpenPixel(html, sendId, opts.baseUrl);
   html = injectClickTracking(html, sendId, opts.baseUrl);
 
+  let acceptedMessageId: string | undefined;
   try {
     const resend = getResend();
     const result = await resend.emails.send({
@@ -523,12 +562,15 @@ export async function sendMarketingEmail(opts: {
       html,
     });
 
-    if (result.error) {
-      await updateSendStatus(sendId, "failed", undefined, result.error.message);
-      return { sendId, success: false, error: result.error.message };
+    const messageId = result.data?.id?.trim();
+    if (result.error || !messageId) {
+      const reason = result.error?.message || "Email provider did not return a message ID";
+      await updateSendStatus(sendId, "failed", undefined, reason);
+      return { sendId, success: false, error: reason };
     }
 
-    await updateSendStatus(sendId, "sent", result.data?.id);
+    acceptedMessageId = messageId;
+    await updateSendStatus(sendId, "sent", messageId);
     // Log agent-audience campaign emails to the agent_emails audit table
     if (opts.audienceType === "agent") {
       await logCampaignEmailToAudit({
@@ -544,6 +586,11 @@ export async function sendMarketingEmail(opts: {
     return { sendId, success: true };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
+    if (acceptedMessageId) {
+      // The provider has accepted this attempt. A ledger failure must not be
+      // rewritten as rejection or concealed behind a success response.
+      return quarantineAcceptedPersistenceFailure(sendId, acceptedMessageId, err);
+    }
     await updateSendStatus(sendId, "failed", undefined, msg);
     if (opts.audienceType === "agent") {
       await logCampaignEmailToAudit({
@@ -677,7 +724,7 @@ export async function processCampaignQueue(
   const campaigns = await db
     .select()
     .from(emailCampaigns)
-    .where(sqlFn`${emailCampaigns.id} IN (${campaignIds.join(",")})`);
+    .where(inArray(emailCampaigns.id, campaignIds));
   const campaignMap = new Map(campaigns.map((c) => [c.id, c]));
 
   let sent = 0;
@@ -769,6 +816,7 @@ export async function processCampaignQueue(
     html = injectOpenPixel(html, row.id, baseUrl);
     html = injectClickTracking(html, row.id, baseUrl);
 
+    let acceptedMessageId: string | undefined;
     try {
       const resend = getResend();
       const result = await resend.emails.send({
@@ -779,8 +827,10 @@ export async function processCampaignQueue(
         html,
       });
 
-      if (result.error) {
-        await updateSendStatus(row.id, "failed", undefined, result.error.message);
+      const messageId = result.data?.id?.trim();
+      if (result.error || !messageId) {
+        const reason = result.error?.message || "Email provider did not return a message ID";
+        await updateSendStatus(row.id, "failed", undefined, reason);
         failed++;
         if (audienceType === "agent") {
           await logCampaignEmailToAudit({
@@ -794,7 +844,8 @@ export async function processCampaignQueue(
           });
         }
       } else {
-        await updateSendStatus(row.id, "sent", result.data?.id);
+        acceptedMessageId = messageId;
+        await updateSendStatus(row.id, "sent", messageId);
         sent++;
         if (audienceType === "agent") {
           await logCampaignEmailToAudit({
@@ -810,6 +861,9 @@ export async function processCampaignQueue(
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
+      if (acceptedMessageId) {
+        return quarantineAcceptedPersistenceFailure(row.id, acceptedMessageId, err);
+      }
       await updateSendStatus(row.id, "failed", undefined, msg);
       failed++;
       if (audienceType === "agent") {
@@ -829,8 +883,8 @@ export async function processCampaignQueue(
     await new Promise((res) => setTimeout(res, 100));
   }
 
-  // After processing, check if all queued rows for each campaign are done
-  // and update campaign status accordingly
+  // Keep guarded/skipped queued attempts untouched and campaigns non-terminal.
+  const terminalIds: number[] = [];
   for (const campaignId of campaignIds) {
     const remaining = await db
       .select({ id: emailSends.id })
@@ -838,8 +892,20 @@ export async function processCampaignQueue(
       .where(and(sqlFn`${emailSends.campaignId} = ${campaignId}`, sqlFn`${emailSends.status} = 'queued'`))
       .limit(1);
     if (remaining.length === 0) {
-      // All done — mark campaign as sent
-      await db.update(emailCampaigns).set({ status: "sent" }).where(sqlFn`${emailCampaigns.id} = ${campaignId}`);
+      terminalIds.push(campaignId);
+    }
+  }
+  // One bounded grouped read across completed campaigns; never infer successful
+  // delivery merely from the absence of queued attempts (including old failures).
+  if (terminalIds.length > 0) {
+    const summaries = await getCampaignDeliverySummaries(terminalIds);
+    for (const campaignId of terminalIds) {
+      const summary = summaries.get(campaignId);
+      if (!campaignMap.has(campaignId) || !summary || summary.queued > 0) continue;
+      const status = summary.issues > 0 ? "failed" : summary.status === "complete" ? "sent" : undefined;
+      if (status) {
+        await db.update(emailCampaigns).set({ status }).where(eq(emailCampaigns.id, campaignId));
+      }
     }
   }
 

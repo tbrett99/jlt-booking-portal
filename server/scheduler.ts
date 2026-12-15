@@ -534,6 +534,14 @@ export function startScheduler() {
       }
     } catch (err: any) {
       console.error("[CampaignQueue] Error:", err?.message);
+    } finally {
+      // Alerts do not depend on a healthy or nonempty marketing queue.
+      try {
+        const { runCampaignFailureAlerts } = await import("./campaign-failure-alerts");
+        await runCampaignFailureAlerts();
+      } catch (err: any) {
+        console.error("[CampaignFailureAlerts] Error:", err?.message);
+      }
     }
   }, { timezone: "UTC" });
 
