@@ -1138,6 +1138,8 @@ export default function AdminBookingDetail() {
   const [isSavingDetails, setIsSavingDetails] = useState(false);
   const [detailsInitialised, setDetailsInitialised] = useState(false);
   const [pendingStage, setPendingStage] = useState<string | null>(null);
+  const [stageSelectorOpen, setStageSelectorOpen] = useState(false);
+  const stageSaveInFlight = useRef(false);
   const [showPaymentDateGuard, setShowPaymentDateGuard] = useState(false);
   const [showQueryDialog, setShowQueryDialog] = useState(false);
   const [queryMessage, setQueryMessage] = useState("");
@@ -1350,7 +1352,11 @@ export default function AdminBookingDetail() {
     onError: (err) => toast.error(err.message || "Failed to delete document"),
   });
   const moveStage = trpc.bookings.moveStage.useMutation({
-    onSuccess: () => utils.bookings.byId.invalidate({ id: bookingId }),
+    onSuccess: () => {
+      utils.bookings.byId.invalidate({ id: bookingId });
+      utils.bookings.all.invalidate();
+      utils.bookings.pipelineHistory.invalidate({ bookingId });
+    },
     onError: (err) => toast.error(err.message || "Failed to move booking"),
   });
   const restoreCommissionReview = trpc.bookings.restoreCommissionReview.useMutation({
@@ -1419,10 +1425,15 @@ export default function AdminBookingDetail() {
     (a) => a.id !== user?.id && (mentionQuery === null || a.name.toLowerCase().startsWith(mentionQuery.toLowerCase()))
   );
 
+  const openBookingStageSelector = () => {
+    document.getElementById("booking-status")?.scrollIntoView({ behavior: "auto", block: "center" });
+    setStageSelectorOpen(true);
+  };
+
   const handleStageChange = (newStage: string) => {
     // For "Added to PTS": require BOTH ptsRef and finalSupplierPaymentDate
-    const missingPtsRef = newStage === 'Added to PTS' && !booking?.ptsRef && !editPts.trim();
-    const missingPayDate = STAGES_REQUIRING_PAYMENT_DATE.includes(newStage) && !booking?.finalSupplierPaymentDate && !editPaymentDate;
+    const missingPtsRef = newStage === 'Added to PTS' && !booking?.ptsRef;
+    const missingPayDate = STAGES_REQUIRING_PAYMENT_DATE.includes(newStage) && !booking?.finalSupplierPaymentDate;
     if (missingPtsRef || missingPayDate) {
       setPendingStage(newStage);
       setShowPaymentDateGuard(true);
@@ -1492,27 +1503,30 @@ export default function AdminBookingDetail() {
   };
 
   const handleGuardSaveAndMove = async () => {
+    if (stageSaveInFlight.current || isSavingDetails || moveStage.isPending || !pendingStage) return;
     const needsPtsRef = pendingStage === 'Added to PTS' && !booking?.ptsRef && !editPts.trim();
     const needsPayDate = STAGES_REQUIRING_PAYMENT_DATE.includes(pendingStage ?? '') && !booking?.finalSupplierPaymentDate && !editPaymentDate;
     if (needsPtsRef) { toast.error("Please enter a PTS Reference."); return; }
     if (needsPayDate) { toast.error("Please enter a Final Supplier Payment Date."); return; }
+    stageSaveInFlight.current = true;
     setIsSavingDetails(true);
+    let detailsSaved = false;
     try {
       await updateDetails.mutateAsync({
         bookingId,
         ...(editPts.trim() && !booking?.ptsRef ? { ptsRef: editPts.trim() } : {}),
         ...(editPaymentDate && !booking?.finalSupplierPaymentDate ? { finalSupplierPaymentDate: new Date(editPaymentDate) } : {}),
       });
+      detailsSaved = true;
       await utils.bookings.byId.invalidate({ id: bookingId });
-      if (pendingStage) {
-        moveStage.mutate({ bookingId, toStage: pendingStage });
-      }
+      await moveStage.mutateAsync({ bookingId, toStage: pendingStage });
       setShowPaymentDateGuard(false);
       setPendingStage(null);
       toast.success("Details saved and booking moved.");
     } catch (err: any) {
-      toast.error(err.message || "Failed to save details");
+      toast.error(err.message || (detailsSaved ? "Details saved, but the booking was not moved. Please try the status change again." : "Failed to save details"));
     } finally {
+      stageSaveInFlight.current = false;
       setIsSavingDetails(false);
     }
   };
@@ -1746,6 +1760,37 @@ export default function AdminBookingDetail() {
             </details>}
           </div>
         </div>
+        {isAdmin && (
+          <section id="booking-status" aria-label="Booking status controls" className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 border-t pt-2">
+            <div className="min-w-0">
+              <Label htmlFor="booking-stage-selector" className="text-sm font-semibold">Booking status</Label>
+              <p className="text-xs text-muted-foreground">Move this booking to a pipeline column.</p>
+            </div>
+            <div className="w-full min-w-0 sm:w-80">
+          <Select open={stageSelectorOpen} onOpenChange={setStageSelectorOpen} value={booking.currentStage} onValueChange={handleStageChange} disabled={isSavingDetails || moveStage.isPending}>
+            <SelectTrigger id="booking-stage-selector" aria-label="Booking stage" className="w-full min-w-0">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {STAGES.map((s) => {
+                const isSystemManagedCommissionStage = [
+                  "Commission Ready for Review",
+                  "Commission Claimable",
+                  "Commission Claimed",
+                  "Commission Due for Payment",
+                  "Commission Paid",
+                ].includes(s);
+                return (
+                  <SelectItem key={s} value={s} disabled={isSystemManagedCommissionStage}>
+                    {s}{isSystemManagedCommissionStage ? " — managed in Commission Due" : ""}
+                  </SelectItem>
+                );
+              })}
+            </SelectContent>
+          </Select>
+            </div>
+          </section>
+        )}
       </div>
       <BookingActivityBar items={activityItems} />
       <section aria-label="Booking key dates and values" className="admin-booking-compact-summary grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
@@ -1937,11 +1982,14 @@ export default function AdminBookingDetail() {
                 </div>
               </div>
               </section>
+              <div className="flex flex-wrap items-center gap-2">
               <Button onClick={handleSaveDetails} disabled={isSavingDetails} size="sm"
                 style={{ background: '#25736F', color: '#FFFFFF' }} className="gap-2">
                 {isSavingDetails ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
                 Save Details
               </Button>
+                {isAdmin && <Button variant="outline" size="sm" onClick={openBookingStageSelector} disabled={isSavingDetails || moveStage.isPending} className="gap-1.5"><ArrowRight size={14} />Change status</Button>}
+              </div>
             </div>
 </div></details>
 
@@ -2516,27 +2564,7 @@ export default function AdminBookingDetail() {
               <CheckCircle2 size={13} /> Record Historic Commission Paid
             </Button>
           )}
-          <Select value={booking.currentStage} onValueChange={handleStageChange}>
-            <SelectTrigger aria-label="Booking stage" className="w-full min-w-0">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {STAGES.map((s) => {
-                const isSystemManagedCommissionStage = [
-                  "Commission Ready for Review",
-                  "Commission Claimable",
-                  "Commission Claimed",
-                  "Commission Due for Payment",
-                  "Commission Paid",
-                ].includes(s);
-                return (
-                  <SelectItem key={s} value={s} disabled={isSystemManagedCommissionStage}>
-                    {s}{isSystemManagedCommissionStage ? " — managed in Commission Due" : ""}
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
+
         </div>
 
               {isAdmin && orbitFinancialSync?.snapshot && (() => {
@@ -2910,7 +2938,11 @@ export default function AdminBookingDetail() {
       </Dialog>
 
       {/* Stage Move Guard Dialog — requires PTS ref (Added to PTS) and/or payment date */}
-      <Dialog open={showPaymentDateGuard} onOpenChange={setShowPaymentDateGuard}>
+      <Dialog open={showPaymentDateGuard} onOpenChange={(open) => {
+        if (isSavingDetails) return;
+        setShowPaymentDateGuard(open);
+        if (!open) setPendingStage(null);
+      }}>
         <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -2955,13 +2987,13 @@ export default function AdminBookingDetail() {
             )}
           </div>
           <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => { setShowPaymentDateGuard(false); setPendingStage(null); }}>
+            <Button variant="outline" disabled={isSavingDetails} onClick={() => { setShowPaymentDateGuard(false); setPendingStage(null); }}>
               Cancel
             </Button>
             <Button
               onClick={handleGuardSaveAndMove}
               disabled={
-                isSavingDetails ||
+                isSavingDetails || moveStage.isPending ||
                 (pendingStage === 'Added to PTS' && !booking?.ptsRef && !editPts.trim()) ||
                 (STAGES_REQUIRING_PAYMENT_DATE.includes(pendingStage ?? '') && !booking?.finalSupplierPaymentDate && !editPaymentDate)
               }
