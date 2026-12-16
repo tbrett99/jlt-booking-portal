@@ -75,6 +75,16 @@ function BookingReference({ label, value }: { label: string; value?: string | nu
   );
 }
 
+function openBookingEditor(targetId = "booking-edit-details") {
+  const editor = document.getElementById("booking-edit-details");
+  if (!(editor instanceof HTMLDetailsElement)) return;
+  editor.open = true;
+  requestAnimationFrame(() => {
+    const target = document.getElementById(targetId);
+    target?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
+  });
+}
+
 function BookingActivityBar({ items }: { items: BookingActivityItem[] }) {
   const scrollToSection = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1665,11 +1675,18 @@ export default function AdminBookingDetail() {
           <p className="portal-v2-eyebrow">Booking operations</p>
           <h1 className="text-xl font-bold">{booking.clientName}</h1>
           <p className="text-xs text-muted-foreground">Booking #{booking.id}{(booking as any).destination && <> · {(booking as any).destination}</>}{(booking as any).passengers != null && <> · {(booking as any).passengers} passengers (excl. infants)</>}{(booking as any).numberOfNights != null && <> · {(booking as any).numberOfNights} nights</>}</p>
-          <dl aria-label="Booking references" className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <BookingReference label="PTS" value={booking.ptsRef} />
-            <BookingReference label="Orbit" value={(booking as any).crmRef} />
-            {isAdmin && booking.topdogRef && <BookingReference label="Topdog" value={booking.topdogRef} />}
-          </dl>
+          <div className="flex flex-wrap items-center gap-x-3">
+            <dl aria-label="Booking references" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <BookingReference label="PTS" value={booking.ptsRef} />
+              <BookingReference label="Orbit" value={(booking as any).crmRef} />
+              {isAdmin && booking.topdogRef && <BookingReference label="Topdog" value={booking.topdogRef} />}
+            </dl>
+            {isAdmin && (
+              <a href="#booking-edit-references" onClick={() => openBookingEditor("booking-edit-references")} className="inline-flex min-h-8 items-center gap-1.5 text-xs font-semibold text-[#28635d] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B6DDD8]">
+                <Pencil size={12} />Edit references
+              </a>
+            )}
+          </div>
         </div>
         <Badge variant="outline">{booking.currentStage}</Badge>
         <div className="flex w-full flex-wrap items-center justify-between gap-2 border-t pt-2">
@@ -1689,6 +1706,11 @@ export default function AdminBookingDetail() {
               </div>
           </dl>
           <div className="flex flex-wrap items-center gap-2">
+            {isAdmin && (
+              <a href="#booking-edit-details" onClick={() => openBookingEditor()} className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md border border-[#B6DDD8] bg-[#E4F3F0] px-3 text-xs font-semibold text-[#28635d] hover:bg-[#D5EBE6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B6DDD8]">
+                <Pencil size={13} />Edit booking
+              </a>
+            )}
           <Button
             variant="outline"
             size="sm"
@@ -1756,7 +1778,7 @@ export default function AdminBookingDetail() {
       </nav>
       <div className="portal-v2-workspace admin-booking-reference-workspace grid grid-cols-1 min-[1100px]:grid-cols-[minmax(0,1.5fr)_minmax(21rem,1fr)] xl:grid-cols-[minmax(0,1.5fr)_minmax(21rem,1fr)] items-start gap-5">
         <main aria-label="Booking operational workspace" className="portal-v2-main min-w-0 space-y-4">
-<Card id="booking-details" className="portal-panel scroll-mt-6"><CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3"><CardTitle className="text-base">Booking details</CardTitle><a href="#booking-edit-details" onClick={() => { const editor = document.getElementById("booking-edit-details"); if (editor instanceof HTMLDetailsElement) editor.open = true; }} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B6DDD8]"><Pencil size={12} /> Edit details</a></CardHeader><CardContent>            <dl className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+<Card id="booking-details" className="portal-panel scroll-mt-6"><CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3"><CardTitle className="text-base">Booking details</CardTitle><a href="#booking-edit-details" onClick={() => openBookingEditor()} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B6DDD8]"><Pencil size={12} /> Edit details</a></CardHeader><CardContent>            <dl className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
               <div>
                 <dt className="text-muted-foreground">Client</dt>
                 <dd className="font-medium mt-0.5">{booking.clientName}</dd>
@@ -1800,6 +1822,129 @@ export default function AdminBookingDetail() {
             </dl>
 
 </CardContent></Card>
+          <details id="booking-edit-details" className="portal-panel scroll-mt-6"><summary className="cursor-pointer rounded-xl p-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B6DDD8]">Edit booking details</summary><div className="px-4 pb-4">            <div className="space-y-4">
+              <section aria-label="Customer and travel fields" className="portal-v2-form-section space-y-3">
+              <h3 className="text-sm font-semibold">Customer &amp; travel</h3>
+              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1 col-span-1 sm:col-span-2">
+                  <Label className="text-xs flex items-center gap-1"><User size={11} />Client Name</Label>
+                  <Input value={editClientName} onChange={(e) => setEditClientName(e.target.value)} placeholder="Client full name" className="h-8 text-sm" />
+                </div>
+                <div className="space-y-1 col-span-1 sm:col-span-2">
+                  <Label className="text-xs flex items-center gap-1"><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>Client Email</Label>
+                  <Input type="email" value={editClientEmail} onChange={(e) => setEditClientEmail(e.target.value)} placeholder="client@example.com" className="h-8 text-sm" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs flex items-center gap-1"><Calendar size={11} />Departure Date</Label>
+                  <Input type="date" value={editDepartureDate} onChange={(e) => setEditDepartureDate(e.target.value)} className="h-8 text-sm" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs flex items-center gap-1"><Calendar size={11} />Booked Date</Label>
+                  <Input type="date" value={editBookedDate} onChange={(e) => setEditBookedDate(e.target.value)} className="h-8 text-sm" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Destination</Label>
+                  <CountrySelect value={editDestination} onChange={setEditDestination} placeholder="Select country..." className="h-8 text-sm" />
+                </div>
+              </div>
+              </section>
+              <section id="booking-edit-references" aria-label="References and financial review fields" className="portal-v2-form-section scroll-mt-6 space-y-3">
+              <h3 className="text-sm font-semibold">File &amp; financial review</h3>
+              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="booking-edit-pts-ref" className="text-xs">PTS Ref</Label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Input id="booking-edit-pts-ref" value={editPts} onChange={(e) => setEditPts(e.target.value)} placeholder="PTS..." className="h-8 text-sm" />
+                    {booking.ptsRef && <CopyableRef value={booking.ptsRef} label="PTS ref" className="flex-shrink-0" />}
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="booking-edit-topdog-ref" className="text-xs">Topdog Ref</Label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Input id="booking-edit-topdog-ref" value={editTopdog} onChange={(e) => setEditTopdog(e.target.value)} placeholder="TD..." className="h-8 text-sm" />
+                    {booking.topdogRef && <CopyableRef value={booking.topdogRef} label="Topdog ref" className="flex-shrink-0" />}
+                  </div>
+                </div>
+              </div>
+              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="booking-edit-orbit-ref" className="text-xs flex items-center gap-1">Orbit Ref <span className="text-muted-foreground font-normal">(for commission sync)</span></Label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Input id="booking-edit-orbit-ref" value={editCrmRef} onChange={(e) => setEditCrmRef(e.target.value)} placeholder="e.g. JLT-001" className="h-8 text-sm" />
+                    {(booking as any).crmRef && <CopyableRef value={(booking as any).crmRef} label="Orbit ref" className="flex-shrink-0" />}
+                  </div>
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">PTS and Orbit references must be unique across bookings.</p>
+              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs flex items-center gap-1">
+                    <Calendar size={11} />
+                    Final Supplier Payment Date
+                    {missingPaymentDate && <span className="text-red-500 ml-1">*</span>}
+                  </Label>
+                  <Input
+                    type="date"
+                    value={editPaymentDate}
+                    onChange={(e) => setEditPaymentDate(e.target.value)}
+                    className={`h-8 text-sm ${missingPaymentDate ? "border-red-400 ring-1 ring-red-300" : ""}`}
+                  />
+                  {missingPaymentDate && (
+                    <p className="text-xs text-red-500">Required before moving to "Added to PTS" or later</p>
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Expected Commission (£)</Label>
+                  <Input type="number" value={editCommission} onChange={(e) => setEditCommission(e.target.value)} placeholder="0.00" className="h-8 text-sm" />
+                </div>
+              </div>
+              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs">Passengers (excl. infants)</Label>
+                  <Input type="number" min="1" step="1" value={editPassengers} onChange={(e) => setEditPassengers(e.target.value)} placeholder="e.g. 2" className="h-8 text-sm" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Number of Nights</Label>
+                  <Input type="number" min="0" step="1" value={editNights} onChange={(e) => setEditNights(e.target.value)} placeholder="e.g. 7" className="h-8 text-sm" />
+                </div>
+              </div>
+              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs flex items-center gap-1">
+                    Gross booking price (£)
+                    {(booking as any).grossCostLockedAt && (
+                      <span className="text-[9px] font-normal text-amber-600 bg-amber-50 px-1 py-0.5 rounded border border-amber-200">
+                        Agent-locked — admin override
+                      </span>
+                    )}
+                  </Label>
+                  <Input type="number" value={editGrossCost} onChange={(e) => setEditGrossCost(e.target.value)} placeholder="0.00" className="h-8 text-sm" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Margin</Label>
+                  {(() => {
+                    // Use Orbit-supplied margin directly — no portal-side recalculation
+                    const orbitPct = (booking as any).orbitMarginPct != null ? Number((booking as any).orbitMarginPct) : null;
+                    if (orbitPct === null) return <p className="text-xs text-muted-foreground h-8 flex items-center">—</p>;
+                    return (
+                      <div className={`h-8 flex items-center px-2 rounded text-sm font-semibold ${
+                        orbitPct < 5 ? 'bg-red-100 text-red-700' : orbitPct < 10 ? 'bg-amber-100 text-amber-700' : 'bg-green-100 text-green-700'
+                      }`}>
+                        {orbitPct.toFixed(1)}%{orbitPct < 5 && ' ⚠ Low'}
+                      </div>
+                    );
+                  })()}
+                </div>
+              </div>
+              </section>
+              <Button onClick={handleSaveDetails} disabled={isSavingDetails} size="sm"
+                style={{ background: '#25736F', color: '#FFFFFF' }} className="gap-2">
+                {isSavingDetails ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                Save Details
+              </Button>
+            </div>
+</div></details>
+
         {/* Notes */}
         <Card id="booking-notes" className="portal-panel scroll-mt-6">
           <CardHeader className="pb-3"><CardTitle className="text-base">Notes &amp; messages</CardTitle></CardHeader>
@@ -2623,128 +2768,7 @@ export default function AdminBookingDetail() {
         </CardContent>
       </Card>
 
-<details id="booking-edit-details" className="portal-panel scroll-mt-6"><summary className="cursor-pointer rounded-xl p-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B6DDD8]">Edit booking details</summary><div className="px-4 pb-4">            <div className="space-y-4">
-              <section aria-label="Customer and travel fields" className="portal-v2-form-section space-y-3">
-              <h3 className="text-sm font-semibold">Customer &amp; travel</h3>
-              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1 col-span-1 sm:col-span-2">
-                  <Label className="text-xs flex items-center gap-1"><User size={11} />Client Name</Label>
-                  <Input value={editClientName} onChange={(e) => setEditClientName(e.target.value)} placeholder="Client full name" className="h-8 text-sm" />
-                </div>
-                <div className="space-y-1 col-span-1 sm:col-span-2">
-                  <Label className="text-xs flex items-center gap-1"><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>Client Email</Label>
-                  <Input type="email" value={editClientEmail} onChange={(e) => setEditClientEmail(e.target.value)} placeholder="client@example.com" className="h-8 text-sm" />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs flex items-center gap-1"><Calendar size={11} />Departure Date</Label>
-                  <Input type="date" value={editDepartureDate} onChange={(e) => setEditDepartureDate(e.target.value)} className="h-8 text-sm" />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs flex items-center gap-1"><Calendar size={11} />Booked Date</Label>
-                  <Input type="date" value={editBookedDate} onChange={(e) => setEditBookedDate(e.target.value)} className="h-8 text-sm" />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Destination</Label>
-                  <CountrySelect value={editDestination} onChange={setEditDestination} placeholder="Select country..." className="h-8 text-sm" />
-                </div>
-              </div>
-              </section>
-              <section aria-label="References and financial review fields" className="portal-v2-form-section space-y-3">
-              <h3 className="text-sm font-semibold">File &amp; financial review</h3>
-              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs">Topdog Ref</Label>
-                  <div className="flex items-center gap-1.5">
-                    <Input value={editTopdog} onChange={(e) => setEditTopdog(e.target.value)} placeholder="TD..." className="h-8 text-sm" />
-                    {booking.topdogRef && <CopyableRef value={booking.topdogRef} label="Topdog ref" className="flex-shrink-0" />}
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">PTS Ref</Label>
-                  <div className="flex items-center gap-1.5">
-                    <Input value={editPts} onChange={(e) => setEditPts(e.target.value)} placeholder="PTS..." className="h-8 text-sm" />
-                    {booking.ptsRef && <CopyableRef value={booking.ptsRef} label="PTS ref" className="flex-shrink-0" />}
-                  </div>
-                </div>
-              </div>
-              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs flex items-center gap-1">Orbit Ref <span className="text-muted-foreground font-normal">(for commission sync)</span></Label>
-                  <div className="flex items-center gap-1.5">
-                    <Input value={editCrmRef} onChange={(e) => setEditCrmRef(e.target.value)} placeholder="e.g. JLT-001" className="h-8 text-sm" />
-                    {(booking as any).crmRef && <CopyableRef value={(booking as any).crmRef} label="Orbit ref" className="flex-shrink-0" />}
-                  </div>
-                </div>
-              </div>
-              <p className="text-xs text-muted-foreground">PTS and Orbit references must be unique across bookings.</p>
-              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs flex items-center gap-1">
-                    <Calendar size={11} />
-                    Final Supplier Payment Date
-                    {missingPaymentDate && <span className="text-red-500 ml-1">*</span>}
-                  </Label>
-                  <Input
-                    type="date"
-                    value={editPaymentDate}
-                    onChange={(e) => setEditPaymentDate(e.target.value)}
-                    className={`h-8 text-sm ${missingPaymentDate ? "border-red-400 ring-1 ring-red-300" : ""}`}
-                  />
-                  {missingPaymentDate && (
-                    <p className="text-xs text-red-500">Required before moving to "Added to PTS" or later</p>
-                  )}
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Expected Commission (£)</Label>
-                  <Input type="number" value={editCommission} onChange={(e) => setEditCommission(e.target.value)} placeholder="0.00" className="h-8 text-sm" />
-                </div>
-              </div>
-              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs">Passengers (excl. infants)</Label>
-                  <Input type="number" min="1" step="1" value={editPassengers} onChange={(e) => setEditPassengers(e.target.value)} placeholder="e.g. 2" className="h-8 text-sm" />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Number of Nights</Label>
-                  <Input type="number" min="0" step="1" value={editNights} onChange={(e) => setEditNights(e.target.value)} placeholder="e.g. 7" className="h-8 text-sm" />
-                </div>
-              </div>
-              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs flex items-center gap-1">
-                    Gross booking price (£)
-                    {(booking as any).grossCostLockedAt && (
-                      <span className="text-[9px] font-normal text-amber-600 bg-amber-50 px-1 py-0.5 rounded border border-amber-200">
-                        Agent-locked — admin override
-                      </span>
-                    )}
-                  </Label>
-                  <Input type="number" value={editGrossCost} onChange={(e) => setEditGrossCost(e.target.value)} placeholder="0.00" className="h-8 text-sm" />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Margin</Label>
-                  {(() => {
-                    // Use Orbit-supplied margin directly — no portal-side recalculation
-                    const orbitPct = (booking as any).orbitMarginPct != null ? Number((booking as any).orbitMarginPct) : null;
-                    if (orbitPct === null) return <p className="text-xs text-muted-foreground h-8 flex items-center">—</p>;
-                    return (
-                      <div className={`h-8 flex items-center px-2 rounded text-sm font-semibold ${
-                        orbitPct < 5 ? 'bg-red-100 text-red-700' : orbitPct < 10 ? 'bg-amber-100 text-amber-700' : 'bg-green-100 text-green-700'
-                      }`}>
-                        {orbitPct.toFixed(1)}%{orbitPct < 5 && ' ⚠ Low'}
-                      </div>
-                    );
-                  })()}
-                </div>
-              </div>
-              </section>
-              <Button onClick={handleSaveDetails} disabled={isSavingDetails} size="sm"
-                style={{ background: '#25736F', color: '#FFFFFF' }} className="gap-2">
-                {isSavingDetails ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                Save Details
-              </Button>
-            </div>
-</div></details>
+
       {/* Reduced Margin Approval */}
       <ReducedMarginCard bookingId={bookingId} booking={booking as any} />
 
