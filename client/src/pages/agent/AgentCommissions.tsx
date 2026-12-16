@@ -38,6 +38,7 @@ type BookingWithClaim = {
     status: string;
     claimedAt: Date | string;
     paidAt: Date | string | null;
+    agentPaymentReceivedAt?: Date | string | null;
     bookingType?: string | null;
     topUpAmountPence?: number | null;
     topUpNote?: string | null;
@@ -113,7 +114,14 @@ export default function AgentCommissions() {
     onSuccess: () => {
       toast.success("Payment receipt confirmed.");
       setMarkPaidIds([]);
-      utils.commissionClaims.myCommissions.invalidate();
+      void Promise.all([
+        utils.commissionClaims.myCommissions.invalidate(),
+        utils.commissionClaims.all.invalidate(),
+        utils.commissionClaims.myTimeline.invalidate(),
+        utils.bookings.byId.invalidate(),
+        utils.bookings.all.invalidate(),
+        utils.bookings.pipelineHistory.invalidate(),
+      ]).catch(() => toast.warning("Receipt saved. Refresh the page if the latest status is not visible."));
     },
     onError: (err) => toast.error(err.message),
   });
@@ -265,6 +273,9 @@ export default function AgentCommissions() {
         )}
         {booking.claim?.paidAt && (
           <p className="text-xs text-emerald-600 font-medium">Processed: {fmt(booking.claim.paidAt)}</p>
+        )}
+        {booking.claim?.agentPaymentReceivedAt && (
+          <p className="text-xs text-emerald-600">Payment received — you confirmed: {fmt(booking.claim.agentPaymentReceivedAt)}</p>
         )}
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
@@ -431,7 +442,7 @@ export default function AgentCommissions() {
         <span>Review booking</span><ChevronRight size={12} />
         <span>Confirm & claim</span><ChevronRight size={12} />
         <span>JLT processing</span><ChevronRight size={12} />
-        <span>Confirm receipt</span>
+        <span>Paid · receipt optional</span>
         <span className="text-muted-foreground">Dates guide review; JLT approval is required.</span>
       </div>
 
@@ -679,7 +690,7 @@ export default function AgentCommissions() {
 
         <TabsContent value="paid" className="min-w-0">
           <div className="portal-page-header mb-2">
-            <p className="text-sm text-muted-foreground">Your commission has been processed and paid into your account.</p>
+            <p className="text-sm text-muted-foreground">These claims are Paid. Staff-confirmed remittance payouts do not require your acknowledgement. Once the money reaches your account, you can optionally confirm payment received below; this records receipt without changing the Paid status.</p>
             {paid.length > 0 && (
               <Button variant="outline" size="sm" className="text-xs gap-1 flex-shrink-0 sm:ml-3"
                 onClick={() => {
@@ -720,7 +731,17 @@ export default function AgentCommissions() {
                 </div>
               )}
               {paid.map((b) => (
-                <BookingRow key={b.id} booking={b} showStatus />
+                <div key={b.id} className="grid min-w-0 grid-cols-1 items-center gap-2 lg:grid-cols-[minmax(0,1fr)_11rem]">
+                  <div className="min-w-0 w-full"><BookingRow booking={b} showStatus /></div>
+                  {b.claim && !b.claim.agentPaymentReceivedAt && (
+                    <Button size="sm" variant="outline"
+                      className="h-auto min-h-8 whitespace-normal border-emerald-500 text-emerald-600 hover:bg-emerald-50 flex-shrink-0 text-xs"
+                      disabled={markAgentPaidMutation.isPending}
+                      onClick={() => { if (b.claim) markAgentPaidMutation.mutate({ claimIds: [b.claim.id] }); }}>
+                      Confirm payment received
+                    </Button>
+                  )}
+                </div>
               ))}
             </div>
           )}

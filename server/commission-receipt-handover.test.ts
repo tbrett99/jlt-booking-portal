@@ -94,7 +94,8 @@ function actualReceiptFunction(
     `${code}\nreturn exports.markCommissionAgentPaid;`
   )(...Object.values(dependencies)) as (
     ids: number[],
-    actorId: number
+    actorId: number,
+    receivingAgentIds?: readonly number[]
   ) => Promise<void>;
 }
 
@@ -463,9 +464,8 @@ describe("commission receipt during booking handover", () => {
       "orbit",
     ]);
     const committed = f.snapshot();
-    await expect(f.settle([claimId], newAgent)).rejects.toMatchObject({
-      code: "CONFLICT",
-    });
+    await expect(f.settle([claimId], newAgent)).resolves.toBeUndefined();
+    await drainOrbit();
     expect(f.snapshot()).toEqual(committed);
     expect(f.orbit).toHaveBeenCalledTimes(1);
   });
@@ -483,6 +483,17 @@ describe("commission receipt during booking handover", () => {
     "rejects status %s without modifying ledger or audit",
     async status => {
       f.claim().status = status;
+      if (status === "paid") {
+        // Preserve this original case identity while replacing the retired
+        // paid-status rejection with optional receipt/no-settlement coverage.
+        await f.settle([claimId], oldAgent);
+        await drainOrbit();
+        expect(f.claim()).toMatchObject({ status: "paid", agentPaymentReceivedById: oldAgent });
+        expect(f.rows.get(schema.notes)).toHaveLength(1);
+        expect(f.rows.get(schema.pipelineHistory)).toHaveLength(0);
+        expect(f.orbit).not.toHaveBeenCalled();
+        return;
+      }
       await expect(f.settle([claimId], oldAgent)).rejects.toMatchObject({
         code: "CONFLICT",
       });
@@ -630,5 +641,210 @@ describe("commission receipt during booking handover", () => {
     await f.settle([], oldAgent);
     expect(f.events).toEqual([]);
     expect(f.orbit).not.toHaveBeenCalled();
+  });
+});
+
+describe("optional receipt after staff settlement", () => {
+  function staffSettled() {
+    Object.assign(f.claim(), {
+      status: "paid",
+      remittanceLineId: 700,
+      commissionRatePct: 80,
+      updatedAt: new Date("2026-12-02T09:00:00Z"),
+    });
+    Object.assign(f.booking(), {
+      currentStage: "Commission Paid",
+      finalSupplierPaymentDate: new Date("2026-11-20T00:00:00Z"),
+      commissionVat: "20.00",
+    });
+    f.rows.get(schema.pipelineHistory)!.push({
+      id: 900,
+      bookingId,
+      fromStage: "Commission Due for Payment",
+      toStage: "Commission Paid",
+      movedById: 99,
+      movedAt: new Date("2026-12-02T09:00:00Z"),
+    });
+  }
+
+  it("allows a paid commission to stay settled indefinitely without invented receipt evidence", () => {
+    staffSettled();
+    expect(f.claim()).toMatchObject({
+      status: "paid",
+      agentPaymentReceivedAt: null,
+      agentPaymentReceivedById: null,
+      paidById: 99,
+    });
+    expect(f.events).toEqual([]);
+  });
+
+  it.each(["Commission Paid", "Cancelled"])(
+    "records only receipt and internal note, preserving existing stage %s, financial data and settlement history",
+    async stage => {
+      staffSettled();
+      f.booking().currentStage = stage;
+      const claim = structuredClone(f.claim());
+      const booking = structuredClone(f.booking());
+      const history = structuredClone(f.rows.get(schema.pipelineHistory));
+      await f.settle([claimId], oldAgent);
+      await drainOrbit();
+      expect(f.claim()).toEqual({
+        ...claim,
+        agentPaymentReceivedAt: receivedAt,
+        agentPaymentReceivedById: oldAgent,
+      });
+      expect(f.booking()).toEqual(booking);
+      expect(f.rows.get(schema.pipelineHistory)).toEqual(history);
+      expect(f.rows.get(schema.notes)).toEqual([{
+        id: 1000,
+        bookingId,
+        authorId: oldAgent,
+        content: "[System] Agent confirmed that their commission payment has been received.",
+        isInternal: true,
+      }]);
+      expect(f.events.filter(event => event.kind === "update")).toEqual([
+        expect.objectContaining({
+          table: "commission_claims",
+          values: { agentPaymentReceivedAt: receivedAt, agentPaymentReceivedById: oldAgent },
+          transactional: true,
+        }),
+      ]);
+      expect(f.orbit).not.toHaveBeenCalled();
+    }
+  );
+
+  it("records the authenticated linked-owner actor without rewriting the financial payee", async () => {
+    staffSettled();
+    f.claim().agentId = 760;
+    f.booking().agentId = 760;
+    await f.settle([claimId], 47, [47, 760]);
+    await drainOrbit();
+    expect(f.claim()).toMatchObject({ agentId: 760, agentPaymentReceivedById: 47 });
+    expect(f.rows.get(schema.notes)![0].authorId).toBe(47);
+    expect(f.rows.get(schema.pipelineHistory)).toHaveLength(1);
+    expect(f.orbit).not.toHaveBeenCalled();
+  });
+
+  it("replays only a complete settled receipt by the same actor without duplicate writes or notes", async () => {
+    staffSettled();
+    await f.settle([claimId], oldAgent);
+    const before = f.snapshot();
+    const writes = f.events.filter(event => ["update", "insert"].includes(event.kind)).length;
+    vi.setSystemTime(new Date("2026-12-04T12:00:00Z"));
+    await f.settle([claimId, claimId], oldAgent);
+    await drainOrbit();
+    expect(f.snapshot()).toEqual(before);
+    expect(f.events.filter(event => ["update", "insert"].includes(event.kind))).toHaveLength(writes);
+    expect(f.orbit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { agentPaymentReceivedAt: receivedAt, agentPaymentReceivedById: null },
+    { agentPaymentReceivedAt: null, agentPaymentReceivedById: oldAgent },
+    { agentPaymentReceivedAt: receivedAt, agentPaymentReceivedById: newAgent },
+  ])("rejects partial or conflicting settled receipt evidence %o", async evidence => {
+    staffSettled();
+    Object.assign(f.claim(), evidence);
+    const before = f.snapshot();
+    await expect(f.settle([claimId], oldAgent)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(f.snapshot()).toEqual(before);
+    noWrites();
+  });
+
+  it("does not treat another linked owner's receipt as the authenticated actor's replay", async () => {
+    staffSettled();
+    Object.assign(f.claim(), {
+      agentId: 760,
+      agentPaymentReceivedAt: receivedAt,
+      agentPaymentReceivedById: 760,
+    });
+    await expect(f.settle([claimId], 47, [47, 760])).rejects.toMatchObject({ code: "CONFLICT" });
+    noWrites();
+  });
+
+  it.each(["wrong payee", "changed linkage"])("keeps %s validation ahead of same-actor replay", async failure => {
+    staffSettled();
+    Object.assign(f.claim(), { agentPaymentReceivedAt: receivedAt, agentPaymentReceivedById: oldAgent });
+    if (failure === "wrong payee") f.claim().agentId = newAgent;
+    else {
+      addLegacyClaim();
+      f.beforeClaim(state => { state.get(schema.commissionClaims)![0].bookingId = 200; });
+    }
+    await expect(f.settle(failure === "wrong payee" ? [claimId] : [claimId, 600], oldAgent))
+      .rejects.toMatchObject({ code: "CONFLICT" });
+    noWrites();
+  });
+
+  it.each([
+    ["claim receipt", schema.commissionClaims, "update"],
+    ["receipt note", schema.notes, "insert"],
+  ] as const)("rolls back optional %s failure without altering staff settlement", async (_label, table, kind) => {
+    staffSettled();
+    const before = f.snapshot();
+    f.fail(table, kind);
+    await expect(f.settle([claimId], oldAgent)).rejects.toThrow("Synthetic");
+    await drainOrbit();
+    expect(f.snapshot()).toEqual(before);
+    expect(f.events.at(-1)?.kind).toBe("rollback");
+    expect(f.orbit).not.toHaveBeenCalled();
+  });
+
+  function addLegacyClaim() {
+    f.rows.get(schema.bookings)!.push({ id: 200, agentId: oldAgent, currentStage: "Commission Due for Payment" });
+    f.rows.get(schema.commissionClaims)!.push({
+      ...f.claim(), id: 600, bookingId: 200, status: "awaiting_payment",
+      agentPaymentReceivedAt: null, agentPaymentReceivedById: null,
+    });
+  }
+
+  it("atomically handles settled optional receipt and legacy settlement together, notifying only the changed legacy status", async () => {
+    staffSettled();
+    addLegacyClaim();
+    await f.settle([600, claimId, 600], oldAgent);
+    await drainOrbit();
+    expect(f.rows.get(schema.commissionClaims)!.map(claim => [claim.status, claim.agentPaymentReceivedById])).toEqual([
+      ["paid", oldAgent], ["paid", oldAgent],
+    ]);
+    expect(f.rows.get(schema.pipelineHistory)).toHaveLength(2);
+    expect(f.rows.get(schema.notes)).toHaveLength(2);
+    expect(f.orbit.mock.calls).toEqual([[200]]);
+    expect(f.events.filter(event => event.kind === "commit")).toHaveLength(1);
+  });
+
+  it("rolls back an earlier settled receipt if the later legacy settlement note fails", async () => {
+    staffSettled();
+    addLegacyClaim();
+    const before = f.snapshot();
+    f.fail(schema.notes, "insert", 200);
+    await expect(f.settle([claimId, 600], oldAgent)).rejects.toThrow("Synthetic");
+    await drainOrbit();
+    expect(f.snapshot()).toEqual(before);
+    expect(f.events.some(event => event.kind === "insert" && event.table === "notes")).toBe(true);
+    expect(f.orbit).not.toHaveBeenCalled();
+  });
+
+  it("uses the locked paid status if staff settlement commits after the route snapshot", async () => {
+    f.before(() => staffSettled());
+    await f.settle([claimId], oldAgent);
+    await drainOrbit();
+    expect(f.claim()).toMatchObject({ status: "paid", agentPaymentReceivedAt: receivedAt, paidById: 99 });
+    expect(f.rows.get(schema.pipelineHistory)).toHaveLength(1);
+    expect(f.rows.get(schema.pipelineHistory)![0].movedById).toBe(99);
+    expect(f.rows.get(schema.notes)).toHaveLength(1);
+    expect(f.events.some(event => event.kind === "update" && event.table === "bookings")).toBe(false);
+    expect(f.orbit).not.toHaveBeenCalled();
+  });
+
+  it("does not allow a replay to hide another batch claim's conflicting receipt", async () => {
+    staffSettled();
+    Object.assign(f.claim(), { agentPaymentReceivedAt: receivedAt, agentPaymentReceivedById: oldAgent });
+    addLegacyClaim();
+    Object.assign(f.rows.get(schema.commissionClaims)![1], {
+      status: "paid", agentPaymentReceivedAt: receivedAt, agentPaymentReceivedById: newAgent,
+    });
+    const before = f.snapshot();
+    await expect(f.settle([claimId, 600], oldAgent)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(f.snapshot()).toEqual(before);
+    noWrites();
   });
 });

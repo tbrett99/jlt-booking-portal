@@ -357,11 +357,11 @@ function ClaimTable({
                         : "border-orange-500 text-orange-600"
                     )}
                   >
-                    {c.status === "paid" ? "Payment received" : c.status === "awaiting_payment" ? "Awaiting Payment" : "Processing"}
+                    {c.status === "paid" ? "Paid" : c.status === "awaiting_payment" ? "Awaiting Payment" : "Processing"}
                   </Badge>
                   {c.status === "paid" && c.agentPaymentReceivedAt && (
                     <p className="mt-1 text-[10px] text-emerald-700">
-                      Agent confirmed {formatDate(c.agentPaymentReceivedAt)}
+                      Payment received — Agent confirmed {formatDate(c.agentPaymentReceivedAt)}
                     </p>
                   )}
                   {c.hasKeyTransferSupplier && <p className="mt-2 text-xs font-medium text-amber-800">Check PTS suppliers</p>}
@@ -970,7 +970,7 @@ export default function AdminCommissions() {
             </Button>
           )}
         </div>
-          <p className="text-xs text-muted-foreground">Review approval, processing in PTS, and agent payment receipt remain separate steps. Use the selected queue to review each file and its holds.</p>
+          <p className="text-xs text-muted-foreground">Review approval and Process in PTS prepare claims for Awaiting Payment, not actual payout. Staff confirmation of payment via remittance push marks eligible claims Paid; agent receipt confirmation is optional and separate. Use the selected queue to review each file and its holds.</p>
         </section>
       </section>
       <section aria-label="Commission working queue" className="portal-v2-main min-w-0 space-y-4">
@@ -1370,7 +1370,7 @@ export default function AdminCommissions() {
           <Card className="portal-panel">
             <CardHeader className="pb-2">
               <CardTitle className="portal-page-header text-base">
-                <span>Paid — Confirmed by Agent</span>
+                <span>Paid</span>
                 {paid.length > 0 && (
                   <Button variant="outline" size="sm" onClick={() => exportCSV(paid, `commissions-paid-${format(new Date(), "yyyy-MM-dd")}.csv`)} className="text-xs gap-1">
                     <Download size={13} /> Export CSV

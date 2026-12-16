@@ -10,6 +10,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -41,7 +42,6 @@ import {
   Trash2,
   Search,
   ClipboardCheck,
-  BadgeCheck,
 } from "lucide-react";
 
 // ─── CSV Helpers ──────────────────────────────────────────────────────────────
@@ -85,6 +85,82 @@ function fmt(v: string | number | null | undefined): string {
   return `£${n.toFixed(2)}`;
 }
 
+// Refresh the actual query namespaces after remittance preparation or payment confirmation.
+function invalidateRemittanceAndClaims(utils: ReturnType<typeof trpc.useUtils>) {
+  void Promise.all([
+    utils.remittance.getBatches.invalidate(),
+    utils.remittance.getJaninesView.invalidate(),
+    utils.remittance.getAgentView.invalidate(),
+    utils.remittance.getNeedsReview.invalidate(),
+    utils.remittance.getPushedLines.invalidate(),
+    utils.remittance.getMyRemittances.invalidate(),
+    utils.commissionClaims.all.invalidate(),
+    utils.commissionClaims.myCommissions.invalidate(),
+    utils.commissionClaims.myTimeline.invalidate(),
+    utils.bookings.byId.invalidate(),
+    utils.bookings.all.invalidate(),
+    utils.bookings.pipelineHistory.invalidate(),
+  ]).catch(() => toast.warning("Saved. Refresh the page if the latest status is not visible."));
+}
+
+function PaymentPushConfirmation({
+  open, onOpenChange, batchId, batchName,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  batchId?: number;
+  batchName?: string;
+}) {
+  const utils = trpc.useUtils();
+  const submitting = useRef(false);
+  const pushMutation = trpc.remittance.pushToAgents.useMutation({
+    onSuccess: (data) => {
+      const summary = `Payment confirmation recorded — ${data.pushed} lines pushed; ${data.paidCount} claims marked Paid; ${data.alreadyPaidCount} already Paid; ${data.skippedCount} skipped.`;
+      if (data.skippedCount > 0) {
+        toast.warning(summary, {
+          description: data.skipped.map((line) => `Line ${line.lineId}: ${line.reason}`).join("; "),
+        });
+      } else if (data.paidCount === 0 && data.alreadyPaidCount === 0) {
+        toast.message(summary);
+      } else {
+        toast.success(summary);
+      }
+      onOpenChange(false);
+      invalidateRemittanceAndClaims(utils);
+    },
+    onError: (error) => toast.error(`Payment confirmation failed: ${error.message}`),
+    onSettled: () => { submitting.current = false; },
+  });
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!pushMutation.isPending) onOpenChange(next); }}>
+      <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-md">
+        <DialogHeader>
+          <DialogTitle>Confirm payment &amp; push to agents{batchName ? ` — ${batchName}` : ""}</DialogTitle>
+          <DialogDescription>Record a payment already made outside the portal; this action does not execute a bank transfer.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3 text-sm text-muted-foreground">
+          <p>Confirm only after payment to the agents has already been made outside the portal.</p>
+          <p>This records staff confirmation of payment, pushes remittance details to agents, and marks matched eligible existing claims <strong className="text-foreground">Paid</strong> without requiring agent acknowledgement.</p>
+          <p>No bank transfer is executed by this action. Uploading or exporting a remittance is not payment.</p>
+          <p className="text-amber-700">Skipped unresolved or held claims remain unpaid. Review the returned counts and reasons; retrying does not reconcile historical already-pushed lines.</p>
+        </div>
+        <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
+          <Button variant="outline" disabled={pushMutation.isPending} onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button className="bg-[#25736F] hover:bg-[#1D5C59] text-white" disabled={pushMutation.isPending || batchId === undefined}
+            onClick={() => {
+              if (batchId === undefined || submitting.current || pushMutation.isPending) return;
+              submitting.current = true;
+              pushMutation.mutate({ batchId });
+            }}>
+            <Send className="h-4 w-4 mr-2" />
+            {pushMutation.isPending ? "Confirming…" : "Confirm payment & push to agents"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 // ─── Upload Dialog ────────────────────────────────────────────────────────────
 
 function UploadDialog({
@@ -104,7 +180,7 @@ function UploadDialog({
 
   const uploadMutation = trpc.remittance.uploadBatch.useMutation({
     onSuccess: (data) => {
-      toast.success(`Batch uploaded — ${data.totalLines} rows, ${data.matchedCount} matched, ${data.unmatchedCount} unmatched`);
+      toast.success(`Batch uploaded — ${data.totalLines} rows, ${data.matchedCount} matched, ${data.unmatchedCount} unmatched, ${data.processingFlagCount} need review. Uploading does not confirm payment.`);
       onSuccess();
       onClose();
       setRows([]);
@@ -391,20 +467,9 @@ function JaninesView({ batchId }: { batchId?: number }) {
 
 // ─── Agent View ───────────────────────────────────────────────────────────────
 
-function AgentView({ batchId, batchName }: { batchId?: number; batchName?: string }) {
+function AgentView({ batchId, batchName, onPush }: { batchId?: number; batchName?: string; onPush: () => void }) {
   const { data: agents = [], isLoading } = trpc.remittance.getAgentView.useQuery({ batchId }, { staleTime: 0 });
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const utils = trpc.useUtils();
-
-  const pushMutation = trpc.remittance.pushToAgents.useMutation({
-    onSuccess: (data) => {
-      toast.success(`Pushed to agents — ${data.pushed} lines sent`);
-      utils.remittance.getBatches.invalidate();
-      utils.remittance.getAgentView.invalidate();
-    },
-    onError: (e) => toast.error(`Push failed: ${e.message}`),
-  });
-
   const toggle = (key: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -477,21 +542,6 @@ function AgentView({ batchId, batchName }: { batchId?: number; batchName?: strin
     exportToCsv(`payment-summary${batchName ? `-${batchName}` : ""}.csv`, rows);
   };
 
-  const [confirmPush, setConfirmPush] = useState(false);
-
-  const handlePush = () => {
-    setConfirmPush(true);
-  };
-
-  const confirmAndPush = () => {
-    if (batchId === undefined) {
-      toast.error("Please select a batch before pushing to agents");
-      return;
-    }
-    pushMutation.mutate({ batchId });
-    setConfirmPush(false);
-  };
-
   if (isLoading) return <div className="py-8 text-center text-muted-foreground">Loading…</div>;
 
   const unpushedCount = agents.reduce(
@@ -501,39 +551,18 @@ function AgentView({ batchId, batchName }: { batchId?: number; batchName?: strin
 
   return (
     <div>
-      {/* Push confirmation dialog */}
-      <Dialog open={confirmPush} onOpenChange={setConfirmPush}>
-        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Push to Agents?</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            This will send {unpushedCount} remittance line{unpushedCount !== 1 ? "s" : ""} to{" "}
-            {agents.filter((a) => a.lines.some((l: any) => !l.pushedToAgent)).length} agent{agents.filter((a) => a.lines.some((l: any) => !l.pushedToAgent)).length !== 1 ? "s" : ""}.
-            Each agent will see their remittance breakdown in their portal dashboard.
-          </p>
-          <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
-            <Button variant="outline" onClick={() => setConfirmPush(false)}>Cancel</Button>
-            <Button onClick={confirmAndPush} disabled={pushMutation.isPending}>
-              <Send className="h-4 w-4 mr-2" />
-              {pushMutation.isPending ? "Pushing…" : "Confirm Push"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       <div className="portal-page-header mb-4">
         <p className="text-sm text-muted-foreground">{agents.length} agents</p>
         <div className="portal-action-row flex-col items-stretch sm:flex-row">
           {unpushedCount > 0 && (
             <Button
               size="sm"
-              onClick={handlePush}
-              disabled={pushMutation.isPending || batchId === undefined}
+              onClick={onPush}
+              disabled={batchId === undefined}
               title={batchId === undefined ? "Select a batch to push" : undefined}
             >
               <Send className="h-4 w-4 mr-2" />
-              {pushMutation.isPending ? "Pushing…" : `Push to Agents (${unpushedCount})`}
+              {`Push to Agents (${unpushedCount})`}
             </Button>
           )}
           {unpushedCount === 0 && agents.length > 0 && (
@@ -759,10 +788,8 @@ function NeedsReviewPanel({ batchId }: { batchId?: number }) {
 
   const approveMutation = trpc.remittance.approveProcessingClaim.useMutation({
     onSuccess: () => {
-      toast.success("Commission claim approved and marked as Paid");
-      utils.remittance.getNeedsReview.invalidate();
-      utils.remittance.getJaninesView.invalidate();
-      utils.remittance.getAgentView.invalidate();
+      toast.success("PTS preparation reviewed. Any existing Paid status is preserved; this does not confirm payout.");
+      invalidateRemittanceAndClaims(utils);
     },
     onError: (e) => toast.error(`Approval failed: ${e.message}`),
   });
@@ -775,7 +802,7 @@ function NeedsReviewPanel({ batchId }: { batchId?: number }) {
         <CheckCircle2 className="h-12 w-12 text-green-500 mb-3" />
         <p className="font-medium">No items need review</p>
         <p className="text-sm text-muted-foreground">
-          All matched bookings had commission claims in the correct state.
+          No processing claims are flagged for review in this view. This does not confirm payment or resolve other holds.
         </p>
       </div>
     );
@@ -790,8 +817,8 @@ function NeedsReviewPanel({ batchId }: { batchId?: number }) {
             {lines.length} booking{lines.length !== 1 ? "s" : ""} matched on PTS remittance but commission is still in Processing
           </p>
           <p className="text-xs text-orange-600 dark:text-orange-500 mt-1">
-            This usually means an admin claimed the booking in PTS but hasn’t yet clicked “Claimed in PTS” in the portal.
-            Review each booking and click Approve to advance the commission claim to Paid.
+            Review the PTS preparation for each booking before approving it.
+            Approve moves the claim to Awaiting Payment; it does not confirm that payout has been made.
           </p>
         </div>
       </div>
@@ -854,13 +881,11 @@ function UnmatchedPanel({ batchId }: { batchId?: number }) {
   const utils = trpc.useUtils();
 
   const matchMutation = trpc.remittance.matchLine.useMutation({
-    onSuccess: () => {
-      toast.success("Line matched successfully");
+    onSuccess: (data) => {
+      toast.success(`Line matched — ${data.needsReview ? "1 claim needs review in Needs Review" : "0 processing claims need review"}. Matching does not confirm payment.`);
       setMatchingId(null);
       setSearchRef("");
-      utils.remittance.getJaninesView.invalidate();
-      utils.remittance.getAgentView.invalidate();
-      utils.remittance.getBatches.invalidate();
+      invalidateRemittanceAndClaims(utils);
     },
     onError: (e) => toast.error(`Match failed: ${e.message}`),
   });
@@ -990,18 +1015,7 @@ export default function RemittanceManagement() {
 
   const { data: batches = [], isLoading: batchesLoading } = trpc.remittance.getBatches.useQuery();
 
-  const [markPaidConfirmOpen, setMarkPaidConfirmOpen] = useState(false);
-  const markBatchPaidMutation = trpc.remittance.markBatchPaid.useMutation({
-    onSuccess: (data) => {
-      toast.success(`Processed ${data.processedCount} payment-run claim(s) and notified ${data.pushedCount} agent(s)`);
-      setMarkPaidConfirmOpen(false);
-      utils.remittance.getBatches.invalidate();
-      utils.remittance.getJaninesView.invalidate();
-      utils.remittance.getAgentView.invalidate();
-      utils.remittance.getNeedsReview.invalidate();
-    },
-    onError: (e) => toast.error(`Mark paid failed: ${e.message}`),
-  });
+  const [paymentPushOpen, setPaymentPushOpen] = useState(false);
   const deleteMutation = trpc.remittance.deleteBatch.useMutation({
     onSuccess: () => {
       toast.success("Batch deleted");
@@ -1025,6 +1039,9 @@ export default function RemittanceManagement() {
           </p>
         </div>
         <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center">
+          <Button className="bg-[#25736F] hover:bg-[#1D5C59] text-white" disabled={selectedBatchId === undefined} onClick={() => setPaymentPushOpen(true)} title={selectedBatchId === undefined ? "Select a batch before confirming payment" : undefined}>
+            <Send className="h-4 w-4 mr-2" />Confirm payment &amp; push to agents
+          </Button>
           <Button variant="outline" onClick={() => setActiveTab("pushed")}>
             <Search className="h-4 w-4 mr-2" />Search pushed history
           </Button>
@@ -1072,15 +1089,6 @@ export default function RemittanceManagement() {
                   <>
                     <Button
                       size="sm"
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
-                      onClick={() => setMarkPaidConfirmOpen(true)}
-                      disabled={markBatchPaidMutation.isPending}
-                    >
-                      <BadgeCheck className="h-4 w-4 mr-1.5" />
-                      Process payment run
-                    </Button>
-                    <Button
-                      size="sm"
                       variant="ghost"
                       className="text-destructive hover:text-destructive"
                       onClick={() => {
@@ -1126,8 +1134,8 @@ export default function RemittanceManagement() {
 
         <section className="portal-panel self-start p-4 space-y-2">
           <h2 className="text-sm font-semibold">Separate workflow steps</h2>
-          <p className="text-xs text-muted-foreground">Match references and review claims in the working views. Pushing remittance details to agents and processing a payment run are separate actions.</p>
-          <p className="text-xs text-muted-foreground">Only process a payment run once it has been processed. Claims remain Awaiting Payment until the agent confirms receipt.</p>
+          <p className="text-xs text-muted-foreground">Match references and review claims in the working views. Upload and export prepare remittance information; neither confirms payment.</p>
+          <p className="text-xs text-muted-foreground">After payment has already been made, use Confirm payment &amp; push to agents. Matched eligible existing claims become Paid without agent acknowledgement; skipped unresolved or held claims remain unpaid.</p>
         </section>
       </section>
       <section aria-label="Remittance working views" className="portal-v2-main min-w-0 space-y-4">
@@ -1161,7 +1169,7 @@ export default function RemittanceManagement() {
               <JaninesView batchId={selectedBatchId} />
             </TabsContent>
             <TabsContent value="agents" className="min-w-0 mt-4">
-              <AgentView batchId={selectedBatchId} batchName={selectedBatch?.name} />
+              <AgentView batchId={selectedBatchId} batchName={selectedBatch?.name} onPush={() => setPaymentPushOpen(true)} />
             </TabsContent>
             <TabsContent value="pushed" className="min-w-0 mt-4">
               <PushedLinesView batchId={selectedBatchId} />
@@ -1183,51 +1191,11 @@ export default function RemittanceManagement() {
         open={uploadOpen}
         onClose={() => setUploadOpen(false)}
         onSuccess={() => {
-          utils.remittance.getBatches.invalidate();
-          utils.remittance.getJaninesView.invalidate();
-          utils.remittance.getAgentView.invalidate();
+          invalidateRemittanceAndClaims(utils);
         }}
       />
 
-      {/* Process payment run confirmation */}
-      <Dialog open={markPaidConfirmOpen} onOpenChange={setMarkPaidConfirmOpen}>
-        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-md">
-          <DialogHeader>
-            <DialogTitle className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center">
-              <BadgeCheck className="h-5 w-5 text-emerald-600" />
-              Process payment run — {selectedBatch?.name}
-            </DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 text-sm">
-            <p className="text-muted-foreground">
-              This will:
-            </p>
-            <ul className="list-disc pl-5 space-y-1 text-muted-foreground">
-              <li>Move all matched commission claims to <strong className="text-foreground">Awaiting Payment</strong></li>
-              <li>Set the VAT amount on each claim from the CSV data</li>
-              <li>Notify each agent to confirm receipt once the money arrives in their account</li>
-            </ul>
-            <div className="rounded-lg p-3 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
-              <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-                {selectedBatch?.matchedLines ?? 0} matched bookings · £{parseFloat(String(selectedBatch?.totalRemittance ?? "0")).toFixed(2)} total
-              </p>
-            </div>
-            <p className="text-xs text-amber-600 font-medium">
-              ⚠ Only proceed once this payment run has been processed. Claims remain Awaiting Payment until the agent confirms receipt.
-            </p>
-          </div>
-          <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
-            <Button variant="outline" onClick={() => setMarkPaidConfirmOpen(false)}>Cancel</Button>
-            <Button
-              className="bg-emerald-600 hover:bg-emerald-700 text-white"
-              disabled={markBatchPaidMutation.isPending || !selectedBatchId}
-              onClick={() => selectedBatchId && markBatchPaidMutation.mutate({ batchId: selectedBatchId })}
-            >
-              {markBatchPaidMutation.isPending ? "Processing…" : "Confirm — Process payment run"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <PaymentPushConfirmation open={paymentPushOpen} onOpenChange={setPaymentPushOpen} batchId={selectedBatchId} batchName={selectedBatch?.name} />
     </div>
   );
 }

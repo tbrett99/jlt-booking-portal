@@ -1593,7 +1593,7 @@ export async function markCommissionAgentPaid(claimIds: number[], movedById: num
     throw new TRPCError({ code: "NOT_FOUND", message: "Commission claim not found." });
   }
   const bookingIds = Array.from(new Set(claimRows.map(claim => claim.bookingId))).sort((a, b) => a - b);
-  await db.transaction(async tx => {
+  const settledBookingIds = await db.transaction(async tx => {
     // Match handover's parent-before-financial-row order, including batch calls.
     for (const bookingId of bookingIds) {
       const [booking] = await tx.select({ id: bookings.id })
@@ -1607,22 +1607,33 @@ export async function markCommissionAgentPaid(claimIds: number[], movedById: num
       if (!claim) throw new TRPCError({ code: "NOT_FOUND", message: "Commission claim not found." });
       if (claim.bookingId !== claimRows.find(row => row.id === id)?.bookingId
         || !receivingAgentIds.includes(claim.agentId)
-        || claim.status !== "awaiting_payment"
-        || claim.agentPaymentReceivedAt != null
-        || claim.agentPaymentReceivedById != null) {
+        || (claim.status !== "awaiting_payment" && claim.status !== "paid")) {
+        throw new TRPCError({ code: "CONFLICT", message: "The commission claim has changed. Refresh and try again." });
+      }
+      if (claim.agentPaymentReceivedAt != null || claim.agentPaymentReceivedById != null) {
+        // Only a complete receipt on a settled claim by this same authenticated
+        // actor can replay. Partial evidence and other actors remain conflicts.
+        if (claim.status === "paid" && claim.agentPaymentReceivedAt != null
+          && claim.agentPaymentReceivedById === movedById) continue;
         throw new TRPCError({ code: "CONFLICT", message: "The commission claim has changed. Refresh and try again." });
       }
       lockedClaims.push(claim);
     }
     const receivedAt = new Date();
+    const settledBookingIds: number[] = [];
     for (const claim of lockedClaims) {
       const bookingId = claim.bookingId;
       await tx.update(commissionClaims).set({
-        status: "paid",
+        ...(claim.status === "awaiting_payment" ? { status: "paid" as const } : {}),
         agentPaymentReceivedAt: receivedAt,
         agentPaymentReceivedById: movedById,
       }).where(eq(commissionClaims.id, claim.id));
-      await updateBookingStage(bookingId, "Commission Paid", movedById, tx);
+      // Remittance settlement is already final; its optional receipt must never
+      // move the booking, duplicate settlement history or rewrite processing data.
+      if (claim.status === "awaiting_payment") {
+        await updateBookingStage(bookingId, "Commission Paid", movedById, tx);
+        settledBookingIds.push(bookingId);
+      }
       await createNote({
         bookingId,
         authorId: movedById,
@@ -1630,9 +1641,10 @@ export async function markCommissionAgentPaid(claimIds: number[], movedById: num
         isInternal: true,
       }, tx);
     }
+    return Array.from(new Set(settledBookingIds)).sort((a, b) => a - b);
   });
-  // Notify Orbit (fire-and-forget) only after the complete batch commits.
-  for (const bookingId of bookingIds) {
+  // Only legacy settlement changes the payment status sent to Orbit, after commit.
+  for (const bookingId of settledBookingIds) {
     import("./orbit-sync").then(({ pushClaimStatusToOrbit }) => pushClaimStatusToOrbit(bookingId)).catch(() => {});
   }
 }

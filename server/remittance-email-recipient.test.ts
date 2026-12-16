@@ -42,6 +42,8 @@ function offlineDb() {
       { id: 32, userId: ownerId, agentStatus: "active" },
     ],
     business_staff_memberships: [],
+    gc_payment_failures: [],
+    notes: [],
     bookings: [
       { id: 44, agentId: ownerId, crmRef: "ORBIT-OWNER-44" },
       { id: 45, agentId: ownerId, crmRef: "ORBIT-OWNER-45" },
@@ -84,6 +86,8 @@ function offlineDb() {
         leftJoin(value: any, on: any) { join = value; joinCondition = on; return query; },
         where(value: any) { condition = value; return query; },
         limit(value: number) { limit = value; return query; },
+        orderBy() { return query; },
+        for(value: string) { expect(value).toBe("update"); events.push({ kind: "lock", table: getTableName(table) }); return query; },
         then(resolve: any, reject: any) {
           return Promise.resolve().then(() => {
             const name = getTableName(table);
@@ -108,6 +112,16 @@ function offlineDb() {
       };
       return query;
     },
+    transaction: async (work: any) => {
+      const snapshot = structuredClone(tables); events.push({ kind: "begin" });
+      try { const result = await work(db); events.push({ kind: "commit" }); return result; }
+      catch (error) { Object.assign(tables, snapshot); events.push({ kind: "rollback" }); throw error; }
+    },
+    insert(table: any) { return { values: async (values: Row) => {
+      const name = getTableName(table); if (!tables[name]) throw new Error(`Unexpected offline write: ${name}`);
+      events.push({ kind: "insert", table: name, values: structuredClone(values) });
+      tables[name].push({ id: tables[name].length + 1, ...structuredClone(values) }); return [{ insertId: tables[name].length }];
+    } }; },
     update(table: any) {
       return { set: (values: Row) => ({ where: async (condition: any) => {
         const name = getTableName(table);
@@ -143,40 +157,34 @@ function expectCurrentRead(count = 1) {
 }
 function expectedNotification(route: Route) {
   const bookingList = "• Synthetic First (Orbit reference not recorded) — £80.00\n• Synthetic Second (Orbit reference not recorded) — £40.00";
-  return route === "pushToAgents"
-    ? `Your commission remittance for Synthetic week has been processed.\n\nTotal: £120.00\n\n${bookingList}\n\nThis will be included in your next payment run.`
-    : `Your commission payment for Synthetic week has been processed and is on its way to your account.\n\nTotal: £120.00\n\n${bookingList}\n\nOnce the money has arrived, please open My Commissions in the Portal and select “Confirm payment received” for each booking. Please contact memberships@thejltgroup.co.uk if you have any questions.`;
+  return `Your commission payment for Synthetic week has been made.\n\nTotal: £120.00\n\n${bookingList}\n\nIf you have any questions, please contact commissions@thejltgroup.co.uk.`;
 }
 function expectUnchangedPublicationAndFinance(route: Route, result: unknown) {
-  expect(result).toEqual(route === "pushToAgents" ? { pushed: 2 } : { processedCount: 2, pushedCount: 2 });
+  expect(result).toEqual({ pushed: 2, paidCount: 2, alreadyPaidCount: 0, skippedCount: 0, skipped: [],
+    ...(route === "markBatchPaid" ? { processedCount: 2, pushedCount: 2 } : {}) });
   expect(mocks.createInAppNotification).toHaveBeenCalledTimes(1);
   expect(mocks.createInAppNotification).toHaveBeenCalledWith({ userId: payeeId, message: expectedNotification(route) });
-  expect(fixture.tables.remittance_lines).toEqual(fixture.original.remittance_lines.map(row => ({ ...row, pushedToAgent: true, pushedAt: expect.any(Date) })));
+  expect(fixture.tables.remittance_lines).toEqual(fixture.original.remittance_lines.map(row => ({ ...row, pushedToAgent: true, pushedAt: expect.any(Date), processingClaimId: null })));
   expect(fixture.tables.remittance_batches).toEqual(fixture.original.remittance_batches.map(row => ({ ...row, pushedToAgentsAt: expect.any(Date) })));
   expect(fixture.tables.bookings).toEqual(fixture.original.bookings);
   const writes = fixture.events.filter(event => event.kind === "update");
-  expect(writes.map(event => event.table)).toEqual(route === "pushToAgents"
-    ? ["remittance_lines", "remittance_batches"]
-    : ["commission_claims", "commission_claims", "remittance_lines", "remittance_batches"]);
-  expect(writes.find(event => event.table === "remittance_lines")!.params).toEqual([66, 67]);
-  if (route === "pushToAgents") {
-    expect(fixture.tables.commission_claims).toEqual(fixture.original.commission_claims);
-    expect(mocks.updateBookingStage).not.toHaveBeenCalled();
-    expect(mocks.pushClaimStatusToOrbit).not.toHaveBeenCalled();
-  } else {
-    expect(fixture.tables.commission_claims).toEqual(fixture.original.commission_claims.map((row, index) => ({
-      ...row, status: "awaiting_payment", paidAt: expect.any(Date), remittanceLineId: index === 0 ? 66 : 67,
-      vatAmount: index === 0 ? "5.00" : "0.00",
-    })));
-    expect(mocks.updateBookingStage.mock.calls).toEqual([[44, "Commission Due for Payment", 7], [45, "Commission Due for Payment", 7]]);
-    expect(mocks.pushClaimStatusToOrbit.mock.calls).toEqual([[44], [45]]);
-  }
+  expect(writes.map(event => event.table)).toEqual(["commission_claims", "remittance_lines", "commission_claims", "remittance_lines", "remittance_batches"]);
+  expect(writes.filter(event => event.table === "remittance_lines").map(event => event.params)).toEqual([[66], [67]]);
+  expect(fixture.tables.commission_claims).toEqual(fixture.original.commission_claims.map((row, index) => ({
+    ...row, status: "paid", paidAt: index === 0 ? expect.any(Date) : originalDate, paidById: 7,
+    remittanceLineId: index === 0 ? 66 : 67,
+  })));
+  expect(mocks.updateBookingStage.mock.calls).toEqual([[44, "Commission Paid", 7, expect.any(Object)], [45, "Commission Paid", 7, expect.any(Object)]]);
+  expect(mocks.pushClaimStatusToOrbit.mock.calls).toEqual([[44], [45]]);
+  expect(fixture.tables.notes).toHaveLength(2);
+  expect(fixture.tables.notes.every(note => note.isInternal && note.authorId === 7)).toBe(true);
+  expect(fixture.events.findIndex(event => event.kind === "notification")).toBeGreaterThan(fixture.events.findIndex(event => event.kind === "commit"));
 }
 function expectOriginalEmail(route: Route) {
   expect(mocks.sendDirectEmail).toHaveBeenCalledTimes(1);
   expect(mocks.sendDirectEmail).toHaveBeenCalledWith({
     toEmail: "csv@example.invalid", toName: "Synthetic Payee",
-    subject: `JLT Group — Commission ${route === "pushToAgents" ? "Remittance" : "Payment"} Synthetic week`,
+    subject: `JLT Group — Commission Payment Synthetic week`,
     html: renderRemittanceAgentEmail("Synthetic Payee", expectedNotification(route)),
   });
   const read = recipientReads()[0];
@@ -236,7 +244,10 @@ describe.each(routes)("actual %s email-only current-recipient suppression", rout
     expect(mocks.sendDirectEmail).not.toHaveBeenCalled();
   });
   it.each(["missing user", "lookup failure", "missing portal state"])("fails email closed for %s without blocking publication", async variation => {
-    if (variation === "missing user") fixture.tables.users = fixture.tables.users.filter(row => row.id !== payeeId);
+    if (variation === "missing user") mocks.createInAppNotification.mockImplementation(async () => {
+      fixture.events.push({ kind: "notification" });
+      fixture.tables.users = fixture.tables.users.filter(row => row.id !== payeeId);
+    });
     else if (variation === "lookup failure") fixture.controls.lookupError = true;
     else payee().portalStatus = null;
     const result = await execute(route);
@@ -282,7 +293,12 @@ describe.each(routes)("actual %s email-only current-recipient suppression", rout
   it("does not resend or recheck already-pushed recipient email", async () => {
     fixture.tables.remittance_lines.forEach(line => { line.pushedToAgent = true; });
     const result = await execute(route);
-    expect(result).toEqual(route === "pushToAgents" ? { pushed: 0, message: "No unpushed matched lines found" } : { processedCount: 2, pushedCount: 0 });
+    expect(result).toEqual({ pushed: 0, paidCount: 0, alreadyPaidCount: 0, skippedCount: 2, skipped: [
+      { lineId: 66, bookingId: 44, reason: "already_pushed" }, { lineId: 67, bookingId: 45, reason: "already_pushed" },
+    ], ...(route === "markBatchPaid" ? { processedCount: 0, pushedCount: 0 } : {}) });
+    expect(fixture.tables.commission_claims).toEqual(fixture.original.commission_claims);
+    expect(mocks.updateBookingStage).not.toHaveBeenCalled();
+    expect(mocks.pushClaimStatusToOrbit).not.toHaveBeenCalled();
     expect(mocks.createInAppNotification).not.toHaveBeenCalled();
     expect(mocks.sendDirectEmail).not.toHaveBeenCalled(); expect(recipientReads()).toHaveLength(0);
   });
@@ -313,7 +329,7 @@ function expectOriginalEmailArguments(route: Route) {
   expect(mocks.sendDirectEmail).toHaveBeenCalledTimes(1);
   expect(mocks.sendDirectEmail.mock.calls[0][0]).toMatchObject({
     toEmail: "csv@example.invalid", toName: "Synthetic Payee",
-    subject: `JLT Group — Commission ${route === "pushToAgents" ? "Remittance" : "Payment"} Synthetic week`,
+    subject: `JLT Group — Commission Payment Synthetic week`,
   });
 }
 

@@ -8,7 +8,7 @@ const source = fs.readFileSync(path.resolve(import.meta.dirname, "../client/src/
 
 function runSummary(agents: unknown[], batchName?: string) {
   const start = source.indexOf("  const exportPaymentSummary = () => {");
-  const end = source.indexOf("  const [confirmPush", start);
+  const end = source.indexOf("  if (isLoading)", start);
   expect(start).toBeGreaterThan(-1);
   expect(end).toBeGreaterThan(start);
   const code = ts.transpileModule(source.slice(start, end), {
@@ -92,7 +92,7 @@ describe("remittance payment summary VAT", () => {
     expect(rows[0]["VAT (deducted)"]).toBe("£0.00");
     expect(rows[0]["Total to Pay (80%)"]).toBe("£0.00");
     expect(source).toContain('title="One row per agent showing recorded VAT deducted and total to pay"');
-    const handler = source.slice(source.indexOf("  const exportPaymentSummary"), source.indexOf("  const [confirmPush"));
+    const handler = source.slice(source.indexOf("  const exportPaymentSummary"), source.indexOf("  if (isLoading)", source.indexOf("  const exportPaymentSummary")));
     expect(handler).not.toMatch(/\.mutate\(|fetch\(|\.useQuery\(/);
   });
 });

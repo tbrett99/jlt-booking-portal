@@ -18,6 +18,7 @@ const adminCommissionsSource = readProjectFile("client/src/pages/admin/AdminComm
 const agentBookingSource = readProjectFile("client/src/pages/agent/AgentBookingDetail.tsx");
 const adminBookingSource = readProjectFile("client/src/pages/admin/AdminBookingDetail.tsx");
 const remittanceRouterSource = readProjectFile("server/remittance-router.ts");
+const remittancePayoutSource = readProjectFile("server/remittance-payout.ts");
 const schemaSource = readProjectFile("drizzle/schema.ts");
 const schedulerSource = readProjectFile("server/scheduler.ts");
 
@@ -185,11 +186,27 @@ describe("commission payment lifecycle", () => {
     expect(adminCommissionsSource).toContain("I have reviewed the file and confirm commission should proceed");
   });
 
+  // Retain the original regression identity; the clarified staff-payout policy
+  // supersedes its former requirement for receiving-agent acknowledgement.
   it("keeps remittance payment runs awaiting receipt until the agent confirms funds arrived", () => {
-    expect(remittanceRouterSource).toContain('status: "awaiting_payment"');
-    expect(remittanceRouterSource).toContain('updateBookingStage(line.bookingId, "Commission Due for Payment", ctx.user.id)');
-    expect(remittanceRouterSource).not.toMatch(/status:\s*["']paid["']/);
-    expect(remittanceRouterSource).not.toMatch(/updateBookingStage\([^\n]+"Commission Paid"/);
+    const preparation = remittancePayoutSource.slice(
+      remittancePayoutSource.indexOf("export async function prepareRemittanceClaim"),
+      remittancePayoutSource.indexOf("export async function completeRemittancePayout"),
+    );
+    const completion = remittancePayoutSource.slice(
+      remittancePayoutSource.indexOf("export async function completeRemittancePayout"),
+      remittancePayoutSource.indexOf("export async function approveRemittanceProcessingClaim"),
+    );
+    expect(preparation).toContain('claim.status !== "awaiting_payment"');
+    expect(preparation).toContain('updateBookingStage(bookingId, "Commission Due for Payment", actorId, tx)');
+    expect(preparation).not.toMatch(/status:\s*["']paid["']/);
+    expect(preparation).not.toMatch(/updateBookingStage\([^\n]+"Commission Paid"/);
+    expect(remittanceRouterSource.match(/completeRemittancePayout\(db, input.batchId, ctx.user.id\)/g)).toHaveLength(2);
+    expect(completion).toContain('status: "paid"');
+    expect(completion).toContain('updateBookingStage(booking.id, "Commission Paid", actorId, tx)');
+    expect(completion).toContain("claim.paidAt == null");
+    expect(completion).toContain("claim.paidById == null");
+    expect(completion).not.toMatch(/agentPaymentReceived(?:At|ById)\s*:/);
   });
 
   it("enforces one commission claim per booking in the schema", () => {

@@ -4357,7 +4357,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       }).sort((a, b) => new Date(a.finalSupplierPaymentDate).getTime() - new Date(b.finalSupplierPaymentDate).getTime());
     }),
 
-    // Agent: self-serve mark their own awaiting_payment commission as paid
+    // Receiving payee: optional receipt acknowledgement, including settled commissions.
     markAgentPaid: protectedProcedure
       .input(z.object({ claimIds: z.array(z.number()).min(1) }))
       .mutation(async ({ input, ctx }) => {
@@ -4369,13 +4369,13 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         const allClaims = await getAllCommissionClaims();
         for (const claimId of input.claimIds) {
           const claim = allClaims.find((c) => c.id === claimId);
-          if (!claim) continue;
-          // Agents can only mark their own claims
+          if (!claim) throw new TRPCError({ code: "NOT_FOUND", message: "Commission claim not found." });
+          // Staff privilege and booking ownership never grant another payee's receipt rights.
           if (!ownIdentity.ownerIds.includes(claim.agentId)) {
             throw new TRPCError({ code: "FORBIDDEN" });
           }
-          if (claim.status !== "awaiting_payment") {
-            throw new TRPCError({ code: "BAD_REQUEST", message: "Claim is not in awaiting payment status" });
+          if (claim.status !== "awaiting_payment" && claim.status !== "paid") {
+            throw new TRPCError({ code: "BAD_REQUEST", message: "Claim is not paid or awaiting payment" });
           }
         }
         await markCommissionAgentPaid(input.claimIds, ctx.user.id, ownIdentity.ownerIds);

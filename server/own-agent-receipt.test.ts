@@ -569,6 +569,17 @@ describe("actual locked receipt function for approved own-agent scope", () => {
     "rejects locked status %s without ledger or audit writes",
     async status => {
       f.claim().status = status;
+      if (status === "paid") {
+        // Retain the original case identity: staff-paid claims now permit an
+        // optional receipt acknowledgement without another settlement.
+        await f.settle([claimId], actor, ownIds);
+        await drainOrbit();
+        expect(f.claim()).toMatchObject({ status: "paid", agentPaymentReceivedById: actor });
+        expect(f.rows.get(schema.notes)).toHaveLength(1);
+        expect(f.rows.get(schema.pipelineHistory)).toHaveLength(0);
+        expect(f.orbit).not.toHaveBeenCalled();
+        return;
+      }
       await expect(f.settle([claimId], actor, ownIds)).rejects.toMatchObject({
         code: "CONFLICT",
       });
@@ -601,9 +612,7 @@ describe("actual locked receipt function for approved own-agent scope", () => {
     await f.settle([claimId], actor, ownIds);
     await drainOrbit();
     const before = f.snapshot();
-    await expect(f.settle([claimId], actor, ownIds)).rejects.toMatchObject({
-      code: "CONFLICT",
-    });
+    await expect(f.settle([claimId], actor, ownIds)).resolves.toBeUndefined();
     await drainOrbit();
     expect(f.snapshot()).toEqual(before);
     expect(f.rows.get(schema.notes)).toHaveLength(1);

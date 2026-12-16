@@ -371,7 +371,9 @@ describe.each(routes)("actual remittance %s after booking handover", route => {
       grossAmount: "100.00",
       remittanceLineId: resultLine(route).id,
       agentPaymentReceivedAt: null,
-      vatAmount: route === "upload" ? "5.00" : "20.00",
+      vatAmount: "20.00",
+      paidAt,
+      paidById: 7,
     });
     expect(mocks.updateBookingStage).toHaveBeenCalledWith(
       bookingId,
@@ -656,4 +658,51 @@ describe("upload reference matching and unmatched fallback", () => {
       expect(line).not.toHaveProperty("_bookingOwnerId");
     }
   );
+});
+
+
+describe.each(routes)("guarded remittance %s preparation and replay", route => {
+  it.each(["pending", "notice_hold", "top_up_required"])("does not advance a booking or mutate its held %s claim", async status => {
+    const original = structuredClone(claim(status, oldPayee));
+    await execute(route);
+    expect(fixture.tables.commission_claims).toEqual([original]);
+    expect(mocks.updateBookingStage).not.toHaveBeenCalled();
+    expect(mocks.pushClaimStatusToOrbit).not.toHaveBeenCalled();
+  });
+  it("does not spuriously advance a booking with no claim", async () => {
+    await execute(route);
+    expect(fixture.tables.commission_claims).toEqual([]);
+    expect(mocks.updateBookingStage).not.toHaveBeenCalled();
+    expect(mocks.pushClaimStatusToOrbit).not.toHaveBeenCalled();
+  });
+  it("preserves immutable paidAt, paidById, gross and claim VAT while linking preparation", async () => {
+    claim(); await execute(route);
+    expect(fixture.tables.commission_claims[0]).toMatchObject({ paidAt, paidById: 7, vatAmount: "20.00", grossAmount: "100.00", status: "awaiting_payment" });
+  });
+});
+
+describe("manual match replay financial evidence", () => {
+  it("preserves an already-flagged processing match without changing payee, rates or amounts", async () => {
+    claim("processing");
+    Object.assign(fixture.tables.remittance_lines[0], { bookingId, isMatched: true, agentId: newOwner, processingClaimId: 99, vatFromPortal: "9.87", remit80: "62.34", jlt20: "7.66" });
+    const before = structuredClone(fixture.tables);
+    await execute("match"); await execute("match");
+    expect(fixture.tables).toEqual(before); expect(financialWrites()).toEqual([]);
+  });
+  it("preserves an already-linked awaiting remittance without recalculating or advancing", async () => {
+    const existing = claim(); existing.remittanceLineId = 66;
+    Object.assign(fixture.tables.remittance_lines[0], { bookingId, isMatched: true, agentId: newOwner, vatFromPortal: "9.87", remit80: "62.34", jlt20: "7.66" });
+    const before = structuredClone(fixture.tables);
+    await execute("match"); await execute("match");
+    expect(fixture.tables).toEqual(before);
+    expect(financialWrites()).toEqual([]);
+    expect(mocks.updateBookingStage).not.toHaveBeenCalled();
+  });
+  it("does not rewrite a pushed line even when its claim is still unpaid", async () => {
+    claim(); Object.assign(fixture.tables.remittance_lines[0], { bookingId, isMatched: true, agentId: oldPayee, pushedToAgent: true, pushedAt: paidAt, remit80: "62.34", jlt20: "7.66" });
+    const before = structuredClone(fixture.tables);
+    await execute("match"); expect(fixture.tables).toEqual(before);
+    expect(financialWrites()).toEqual([]);
+    expect(mocks.updateBookingStage).not.toHaveBeenCalled();
+  });
 });

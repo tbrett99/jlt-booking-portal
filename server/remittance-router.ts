@@ -1,6 +1,4 @@
-import { buildRemittanceBookingList, readRemittanceOrbitReferences } from "./remittance-email-reference";
-import { canReceiveRemittanceEmail } from "./remittance-email-recipient";
-import { renderRemittanceAgentEmail } from "./remittance-agent-email";
+import { approveRemittanceProcessingClaim, completeRemittancePayout, isRemittanceClaimSettled, prepareRemittanceClaim } from "./remittance-payout";
 import { getOwnAgentOwnerIds } from "./own-agent-identity";
 import { TRPCError } from "@trpc/server";
 import { protectedProcedure, router } from "./_core/trpc";
@@ -14,8 +12,6 @@ import {
   commissionClaims,
 } from "../drizzle/schema";
 import { eq, and, desc, inArray, isNotNull, like, or, sql } from "drizzle-orm";
-import { sendDirectEmail } from "./email";
-import { createInAppNotification } from "./db";
 import { pushClaimStatusToOrbit } from "./orbit-sync";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -36,9 +32,14 @@ async function resolveRemittancePayee(writer: any, booking: { id: number; agentI
   const claims = await writer
     .select({
       id: commissionClaims.id,
+      bookingId: commissionClaims.bookingId,
       agentId: commissionClaims.agentId,
       status: commissionClaims.status,
       vatAmount: commissionClaims.vatAmount,
+      paidAt: commissionClaims.paidAt,
+      paidById: commissionClaims.paidById,
+      remittanceLineId: commissionClaims.remittanceLineId,
+      agentPaymentReceivedById: commissionClaims.agentPaymentReceivedById,
       agentPaymentReceivedAt: commissionClaims.agentPaymentReceivedAt,
     })
     .from(commissionClaims)
@@ -59,8 +60,8 @@ async function resolveRemittancePayee(writer: any, booking: { id: number; agentI
     claim,
     agentId,
     agent: agentRows[0] ?? { name: null, email: null, commissionRatePct: 80 },
-    settled: claim?.status === "paid" || claim?.agentPaymentReceivedAt != null,
-    hasSettledClaim: claims.some((c: any) => c.status === "paid" || c.agentPaymentReceivedAt != null),
+    settled: isRemittanceClaimSettled(claim),
+    hasSettledClaim: claims.some((c: any) => isRemittanceClaimSettled(c)),
   };
 }
 
@@ -230,24 +231,11 @@ export const remittanceRouter = router({
               if (lineVal.processingClaimId) processingFlagCount++;
             }
             const [lineResult] = await writer.insert(remittanceLines).values(lineVal);
-            // A payment run is not receipt confirmation; settled history stays untouched.
+            // Upload prepares only an existing eligible awaiting claim. Preserve
+            // recorded processing evidence and VAT; missing/held/settled claims do not advance.
             const advance = !!lineVal.bookingId && !!lineVal.isMatched
-              && !lineVal.processingClaimId && !payee?.settled;
-            if (advance && payee?.claim?.status === "awaiting_payment") {
-              const vatFromCsvStr = lineVal.vatFromPts ?? null;
-              await writer
-                .update(commissionClaims)
-                .set({
-                  status: "awaiting_payment",
-                  remittanceLineId: (lineResult as any).insertId as number,
-                  paidAt: new Date(),
-                  ...(vatFromCsvStr !== null ? { vatAmount: vatFromCsvStr } : {}),
-                })
-                .where(eq(commissionClaims.id, payee.claim.id));
-            }
-            if (advance) {
-              await updateBookingStage(lineVal.bookingId!, "Commission Due for Payment", ctx.user.id, writer);
-            }
+              && !lineVal.processingClaimId && !payee?.hasSettledClaim
+              && await prepareRemittanceClaim(writer, payee?.claim, lineVal.bookingId!, (lineResult as any).insertId, ctx.user.id);
             return advance;
           });
         if (advancePaymentRun && lineVal.bookingId) {
@@ -549,42 +537,7 @@ export const remittanceRouter = router({
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
 
-      // Get the line
-      const lineRows = await db
-        .select()
-        .from(remittanceLines)
-        .where(eq(remittanceLines.id, input.lineId))
-        .limit(1);
-      if (lineRows.length === 0) throw new TRPCError({ code: "NOT_FOUND", message: "Line not found" });
-      const line = lineRows[0];
-
-      if (!line.processingClaimId) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "This line has no processing claim to approve" });
-      }
-
-      // The admin has approved the payment run. The agent still confirms actual
-      // receipt through the Portal before this becomes Paid.
-      await db
-        .update(commissionClaims)
-        .set({
-          status: "awaiting_payment",
-          remittanceLineId: input.lineId,
-          paidAt: new Date(),
-        })
-        .where(eq(commissionClaims.id, line.processingClaimId));
-      if (line.bookingId) {
-        await updateBookingStage(line.bookingId, "Commission Due for Payment", ctx.user.id);
-      }
-      // Notify Orbit (fire-and-forget)
-      if (line.bookingId) pushClaimStatusToOrbit(line.bookingId).catch(() => {});
-
-      // Clear the flag on the line
-      await db
-        .update(remittanceLines)
-        .set({ processingClaimId: null })
-        .where(eq(remittanceLines.id, input.lineId));
-
-      return { ok: true };
+      return approveRemittanceProcessingClaim(db, input.lineId, ctx.user.id);
     }),
 
   // ── Update admin notes on a line ────────────────────────────────────────────
@@ -686,7 +639,10 @@ export const remittanceRouter = router({
           if (line.bookingId != null && line.bookingId !== booking.id) {
             throw new TRPCError({ code: "CONFLICT", message: "Line is already matched to another booking" });
           }
-          if (line.bookingId === booking.id && payee.hasSettledClaim) {
+          if (line.pushedToAgent || line.pushedAt != null
+            || (line.bookingId === booking.id && (payee.hasSettledClaim
+              || (payee.claim?.status === "awaiting_payment" && payee.claim.remittanceLineId === line.id)
+              || (payee.claim?.status === "processing" && line.processingClaimId === payee.claim.id)))) {
             return { processingClaimId: line.processingClaimId, advancePaymentRun: false, unchanged: true };
           }
           const processingClaimId = payee.claim?.status === "processing" ? payee.claim.id : null;
@@ -716,17 +672,8 @@ export const remittanceRouter = router({
             })
             .where(eq(remittanceLines.id, input.lineId));
 
-          const advancePaymentRun = !processingClaimId && !payee.settled;
-          // Link the payment run without treating it as agent receipt.
-          if (advancePaymentRun && payee.claim?.status === "awaiting_payment") {
-            await writer
-              .update(commissionClaims)
-              .set({ status: "awaiting_payment", remittanceLineId: input.lineId, paidAt: new Date() })
-              .where(eq(commissionClaims.id, payee.claim.id));
-          }
-          if (advancePaymentRun) {
-            await updateBookingStage(booking.id, "Commission Due for Payment", ctx.user.id, writer);
-          }
+          const advancePaymentRun = !processingClaimId && !payee.hasSettledClaim
+            && await prepareRemittanceClaim(writer, payee.claim, booking.id, input.lineId, ctx.user.id);
           return { processingClaimId, advancePaymentRun, unchanged: false };
         });
       if (unchanged) return { ok: true, needsReview: processingClaimId != null };
@@ -769,87 +716,7 @@ export const remittanceRouter = router({
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
 
-      const lines = await db
-        .select()
-        .from(remittanceLines)
-        .where(
-          and(
-            eq(remittanceLines.batchId, input.batchId),
-            eq(remittanceLines.isMatched, true),
-            eq(remittanceLines.pushedToAgent, false)
-          )
-        );
-
-      if (lines.length === 0) {
-        return { pushed: 0, message: "No unpushed matched lines found" };
-      }
-
-      const batchRows = await db
-        .select()
-        .from(remittanceBatches)
-        .where(eq(remittanceBatches.id, input.batchId))
-        .limit(1);
-      const batch = batchRows[0];
-
-      // Group by agent
-      const agentGroups: Record<number, typeof lines> = {};
-      for (const line of lines) {
-        if (!line.agentId) continue;
-        if (!agentGroups[line.agentId]) agentGroups[line.agentId] = [];
-        agentGroups[line.agentId].push(line);
-      }
-
-      const orbitReferences = await readRemittanceOrbitReferences(db, lines);
-      let pushedCount = 0;
-      for (const [agentIdStr, agentLines] of Object.entries(agentGroups)) {
-        const agentId = parseInt(agentIdStr);
-        const totalRemit80 = agentLines.reduce(
-          (sum, l) => sum + parseFloat(l.remit80 ?? "0"),
-          0
-        );
-        const agentName = agentLines[0].agentName ?? "Agent";
-        const agentEmail = agentLines[0].agentEmail ?? "";
-
-        const bookingList = buildRemittanceBookingList(agentLines, orbitReferences);
-
-        const notifContent = `Your commission remittance for ${batch?.name ?? "this week"} has been processed.\n\nTotal: £${totalRemit80.toFixed(2)}\n\n${bookingList}\n\nThis will be included in your next payment run.`;
-
-        try {
-          await createInAppNotification({
-            userId: agentId,
-            message: notifContent,
-          });
-        } catch (_) {}
-
-        if (agentEmail && await canReceiveRemittanceEmail(db, agentId)) {
-          try {
-            await sendDirectEmail({
-              toEmail: agentEmail,
-              toName: agentName,
-              subject: `JLT Group — Commission Remittance ${batch?.name ?? ""}`,
-              html: renderRemittanceAgentEmail(agentName, notifContent),
-            });
-          } catch (_) {}
-        }
-
-        pushedCount += agentLines.length;
-      }
-
-      // Mark lines as pushed
-      const lineIds = lines.filter((l) => l.agentId).map((l) => l.id);
-      if (lineIds.length > 0) {
-        await db
-          .update(remittanceLines)
-          .set({ pushedToAgent: true, pushedAt: new Date() })
-          .where(inArray(remittanceLines.id, lineIds));
-      }
-
-      await db
-        .update(remittanceBatches)
-        .set({ pushedToAgentsAt: new Date() })
-        .where(eq(remittanceBatches.id, input.batchId));
-
-      return { pushed: pushedCount };
+      return completeRemittancePayout(db, input.batchId, ctx.user.id);
     }),
 
   // ── Agent: get my remittances ───────────────────────────────────────────────
@@ -888,7 +755,7 @@ export const remittanceRouter = router({
     }));
   }),
 
-  // ── Process a payment run and request agent receipt confirmation ────────────
+  // ── Legacy alias: same staff payout completion as Push to agents ───────────
   markBatchPaid: protectedProcedure
     .input(z.object({ batchId: z.number() }))
     .mutation(async ({ ctx, input }) => {
@@ -898,105 +765,8 @@ export const remittanceRouter = router({
       const db = await getDb();
       if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
 
-      // Fetch all matched lines in this batch
-      const lines = await db
-        .select()
-        .from(remittanceLines)
-        .where(
-          and(
-            eq(remittanceLines.batchId, input.batchId),
-            eq(remittanceLines.isMatched, true)
-          )
-        );
-
-      const batchRows = await db
-        .select()
-        .from(remittanceBatches)
-        .where(eq(remittanceBatches.id, input.batchId))
-        .limit(1);
-      const batch = batchRows[0];
-
-      let processedCount = 0;
-      let pushedCount = 0;
-      const now = new Date();
-
-      // For each matched line: record payment-run preparation and VAT. A claim
-      // becomes Paid only once the receiving agent confirms receipt.
-      for (const line of lines) {
-        if (!line.bookingId) continue;
-
-        // Update VAT on commission claim from CSV value if present
-        const vatFromCsv = line.vatFromPts ? parseFloat(String(line.vatFromPts)) : null;
-
-        // Advance processing claims into the payment run and keep awaiting
-        // payment claims there while preserving any VAT from the remittance.
-        await db
-          .update(commissionClaims)
-          .set({
-            status: 'awaiting_payment',
-            paidAt: now,
-            remittanceLineId: line.id,
-            ...(vatFromCsv !== null ? { vatAmount: toDecimalStr(vatFromCsv) } : {}),
-          })
-          .where(
-            and(
-              eq(commissionClaims.bookingId, line.bookingId),
-              inArray(commissionClaims.status, ['processing', 'awaiting_payment'])
-            )
-          );
-        await updateBookingStage(line.bookingId, "Commission Due for Payment", ctx.user.id);
-        // Notify Orbit (fire-and-forget)
-        pushClaimStatusToOrbit(line.bookingId).catch(() => {});
-        processedCount++;
-      }
-
-      // Push remittances to agents (send notifications + emails)
-      const unpushedLines = lines.filter((l) => !l.pushedToAgent && l.agentId);
-      const agentGroups: Record<number, typeof lines> = {};
-      for (const line of unpushedLines) {
-        if (!line.agentId) continue;
-        if (!agentGroups[line.agentId]) agentGroups[line.agentId] = [];
-        agentGroups[line.agentId].push(line);
-      }
-
-      const orbitReferences = await readRemittanceOrbitReferences(db, unpushedLines);
-      for (const [agentIdStr, agentLines] of Object.entries(agentGroups)) {
-        const agentId = parseInt(agentIdStr);
-        const totalRemit80 = agentLines.reduce((sum, l) => sum + parseFloat(l.remit80 ?? '0'), 0);
-        const agentName = agentLines[0].agentName ?? 'Agent';
-        const agentEmail = agentLines[0].agentEmail ?? '';
-        const bookingList = buildRemittanceBookingList(agentLines, orbitReferences);
-        const notifContent = `Your commission payment for ${batch?.name ?? 'this week'} has been processed and is on its way to your account.\n\nTotal: £${totalRemit80.toFixed(2)}\n\n${bookingList}\n\nOnce the money has arrived, please open My Commissions in the Portal and select “Confirm payment received” for each booking. Please contact memberships@thejltgroup.co.uk if you have any questions.`;
-        try {
-          await createInAppNotification({ userId: agentId, message: notifContent });
-        } catch (_) {}
-        if (agentEmail && await canReceiveRemittanceEmail(db, agentId)) {
-          try {
-            await sendDirectEmail({
-              toEmail: agentEmail,
-              toName: agentName,
-              subject: `JLT Group — Commission Payment ${batch?.name ?? ''}`,
-              html: renderRemittanceAgentEmail(agentName, notifContent),
-            });
-          } catch (_) {}
-        }
-        pushedCount += agentLines.length;
-      }
-
-      // Mark all matched lines as pushed
-      const lineIds = unpushedLines.map((l) => l.id);
-      if (lineIds.length > 0) {
-        await db
-          .update(remittanceLines)
-          .set({ pushedToAgent: true, pushedAt: now })
-          .where(inArray(remittanceLines.id, lineIds));
-      }
-      await db
-        .update(remittanceBatches)
-        .set({ pushedToAgentsAt: now })
-        .where(eq(remittanceBatches.id, input.batchId));
-
-      return { processedCount, pushedCount };
+      const result = await completeRemittancePayout(db, input.batchId, ctx.user.id);
+      return { ...result, processedCount: result.paidCount, pushedCount: result.pushed };
     }),
 
   // ── Delete a batch (super_admin only) ───────────────────────────────────────
