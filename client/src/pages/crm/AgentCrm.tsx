@@ -259,7 +259,7 @@ const CRM_PAGE_SIZE = 50;
 
 export default function AgentCrm() {
   const routeSearch = useSearch();
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
   const routeParams = new URLSearchParams(routeSearch);
   const requestedAgentId = Number(routeParams.get("agent"));
   const requestedSection = resolveCrmAgentRecordSection(routeParams.get("tab"));
@@ -272,6 +272,7 @@ export default function AgentCrm() {
   const [page, setPage] = useState(1);
   const [selectedAgent, setSelectedAgent] = useState<AgentRow | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const closedRequestedAgentId = useRef<number | null>(null);
 
   const { data: agents = [], refetch, isLoading: agentsLoading, isError: agentsError, isFetching: agentsFetching } = trpc.crm.agentCrm.list.useQuery();
   const { data: teams = [], isLoading: teamsLoading, isError: teamsError, refetch: refetchTeams } = trpc.crm.agentCrm.listTeams.useQuery();
@@ -279,10 +280,27 @@ export default function AgentCrm() {
   const failedPaymentUserIds = new Set(currentPaymentIssues.map((e) => e.userId));
 
   useEffect(() => {
-    if (!Number.isSafeInteger(requestedAgentId) || requestedAgentId <= 0) return;
+    if (!Number.isSafeInteger(requestedAgentId) || requestedAgentId <= 0) {
+      closedRequestedAgentId.current = null;
+      return;
+    }
+    if (closedRequestedAgentId.current === requestedAgentId) return;
     const requested = (agents as AgentRow[]).find((a) => a.id === requestedAgentId);
     if (requested) { setSelectedAgent(requested); setSheetOpen(true); }
   }, [requestedAgentId, agents]);
+
+  const closeProfile = () => {
+    // A list refresh must not reopen a dismissed deep link while navigation settles.
+    closedRequestedAgentId.current = requestedAgentId;
+    setSheetOpen(false);
+    if (routeParams.has("agent")) {
+      // useSearch decodes URI escapes; raw search keeps unrelated values intact.
+      const remainingParams = new URLSearchParams(window.location.search);
+      remainingParams.delete("agent");
+      const remainingSearch = remainingParams.toString();
+      setLocation(`${location}${remainingSearch ? `?${remainingSearch}` : ""}${window.location.hash}`, { replace: true });
+    }
+  };
 
   const filtered = (agents as AgentRow[]).filter(agent => matchesCrmListFilters(agent, { search, memberships: membershipFilters, statuses: statusFilters }, teams)
     && (!canFilterTrailblazers || !trailblazersOnly || hasTrailblazerTag(agent.tags)));
@@ -509,7 +527,7 @@ export default function AgentCrm() {
           agent={selectedAgent}
           open={sheetOpen}
           initialSection={selectedAgent.id === requestedAgentId ? requestedSection : "overview"}
-          onClose={() => setSheetOpen(false)}
+          onClose={closeProfile}
           onRefresh={() => { void refetch(); void refetchTeams(); }}
           onMerged={(primaryId) => {
             setSheetOpen(false);
@@ -793,7 +811,17 @@ export function AgentCrmSheet({ agent, open, onClose, onRefresh, onMerged, initi
     <Sheet open={open} onOpenChange={(v) => !v && !mergeOpen && onClose()}>
       <SheetContent side="right" className="w-full sm:max-w-6xl overflow-y-auto p-0 max-h-[100dvh] min-w-0">
         {/* Header */}
-        <div className="sticky top-0 z-10 bg-background border-b px-6 py-4">
+        <div className="sticky top-0 z-10 shrink-0 bg-background border-b px-4 py-4 pr-14 sm:pl-6">
+          <Button
+            type="button"
+            variant="outline"
+            className="mb-3 min-h-11 max-w-full whitespace-normal text-left"
+            disabled={mergeOpen}
+            onClick={() => !mergeOpen && onClose()}
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+            Back to agents
+          </Button>
           <div className="flex items-start justify-between gap-4 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
             <div className="min-w-0">
               <SheetTitle className="text-xl font-bold truncate">{agent.name}</SheetTitle>

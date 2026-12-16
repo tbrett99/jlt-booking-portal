@@ -339,6 +339,8 @@ export default function Memberships() {
   if (!data) return null;
 
   const { stats, tierCounts, inNotice, paused, suspended, cancelledPendingOffboarding, checklistItems } = data;
+  const activeTab = tab ?? (newSignUps.length > 0 ? "new_signups" : "in_notice");
+  const paymentQueueActive = activeTab === "payment_issues";
 
   return (
     <div className=" p-4 sm:p-6 space-y-6 portal-page min-w-0">
@@ -360,10 +362,10 @@ export default function Memberships() {
         <StatCard label="Cancelled" value={stats.cancelled} icon={<XCircle className="h-5 w-5 text-red-600 dark:text-red-400" />} color="text-red-600 dark:text-red-400" />
       </div>
 
-      <div className="portal-v2-workspace grid gap-5 xl:grid-cols-[minmax(0,1fr)_16rem]">
+      <div className={`portal-v2-workspace grid gap-5 ${paymentQueueActive ? "portal-v2-workspace-single" : "xl:grid-cols-[minmax(0,1fr)_16rem]"}`}>
       <section aria-label="Membership working queues" className="portal-v2-main min-w-0">
       {/* Status Panels */}
-      <Tabs value={tab ?? (newSignUps.length > 0 ? "new_signups" : "in_notice")} onValueChange={setTab} className="space-y-4">
+      <Tabs value={activeTab} onValueChange={setTab} className="space-y-4 min-w-0">
         <TabsList className="flex-wrap h-auto gap-1">
           <TabsTrigger value="payment_issues" className="gap-1.5">
             <AlertTriangle className="h-3.5 w-3.5" />
@@ -843,14 +845,14 @@ export default function Memberships() {
       </Tabs>
 
       </section>
-      <aside aria-label="Active membership mix" className="portal-v2-rail min-w-0">
+      <aside aria-label="Active membership mix" className={paymentQueueActive ? "min-w-0" : "portal-v2-rail min-w-0"}>
       {/* Tier Breakdown */}
       {Object.keys(tierCounts).length > 0 && (
-        <Card className="portal-panel">
-          <CardHeader className="pb-3">
+        <Card className={paymentQueueActive ? "portal-panel gap-3 py-4" : "portal-panel"}>
+          <CardHeader className={paymentQueueActive ? "pb-0 px-4" : "pb-3"}>
             <CardTitle className="text-sm font-medium text-muted-foreground uppercase tracking-wide">Active Agents by Membership Tier</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className={paymentQueueActive ? "px-4" : undefined}>
             <div className="flex flex-wrap gap-3 portal-filters">
               {Object.entries(tierCounts)
                 .sort(([, a], [, b]) => b - a)

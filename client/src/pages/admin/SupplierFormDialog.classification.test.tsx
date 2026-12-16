@@ -183,6 +183,7 @@ function originalPayload(s: Supplier) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(window, "confirm").mockReturnValue(true);
   state.callbacks = {};
   state.pending = {};
   state.attachments = [];
@@ -218,6 +219,7 @@ afterEach(async () => {
   expect(state.mutations.deleteAttachment).not.toHaveBeenCalled();
   expect(state.refetch).not.toHaveBeenCalled();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 async function mount(editSupplier: Supplier | null, open = true) {
@@ -687,6 +689,7 @@ describe("actual admin supplier classification form", () => {
     await mount(supplier());
     await fill(input("supplier-travel-types"), "Unsaved style");
     await click(button("Cancel"));
+    expect(window.confirm).toHaveBeenCalledWith("Discard unsaved supplier changes? Your draft will be lost.");
     expect(state.onClose).toHaveBeenCalledTimes(1);
     expect(state.onSuccess).not.toHaveBeenCalled();
     for (const mutation of Object.values(state.mutations))

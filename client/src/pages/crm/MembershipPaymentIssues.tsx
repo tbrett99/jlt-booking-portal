@@ -1647,21 +1647,21 @@ export default function MembershipPaymentIssues() {
         </div>
       )}
 
-      <div className="portal-v2-workspace grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="portal-v2-workspace portal-v2-workspace-single grid gap-5">
       <section aria-label="Current payment issue queue" className="portal-v2-main min-w-0">
       <Card className="portal-panel">
         <CardHeader className="pb-3">
           <CardTitle className="text-base">Current account working queue</CardTitle>
-          <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
+          <div className="flex w-full min-w-0 flex-col gap-3 md:flex-row md:items-center">
             <form
-              className="flex gap-2 flex-1 max-w-xl"
+              className="flex w-full min-w-0 flex-1 gap-2"
               onSubmit={event => {
                 event.preventDefault();
                 setSearch(draftSearch.trim());
                 setPage(1);
               }}
             >
-              <div className="relative flex-1">
+              <div className="relative min-w-0 flex-1">
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
                   aria-label="Search payment issues by agent, email or ID"
@@ -1685,7 +1685,7 @@ export default function MembershipPaymentIssues() {
             >
               <SelectTrigger
                 aria-label="Filter payment issues"
-                className="w-full sm:w-64"
+                className="w-full min-w-0 md:w-64 md:shrink-0"
               >
                 <SelectValue />
               </SelectTrigger>
@@ -1760,7 +1760,16 @@ export default function MembershipPaymentIssues() {
             </div>
           ) : (
             <>
-              <div className="portal-table-scroll"><Table className="min-w-[640px]">
+              <div className="portal-table-scroll"><Table className="min-w-[1080px] table-fixed [&_td]:whitespace-normal [&_td]:break-words">
+                <colgroup>
+                  <col className="w-[17%]" />
+                  <col className="w-[12%]" />
+                  <col className="w-[14%]" />
+                  <col className="w-[13%]" />
+                  <col className="w-[15%]" />
+                  <col className="w-[18%]" />
+                  <col className="w-[11%]" />
+                </colgroup>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Agent / membership</TableHead>
@@ -1937,9 +1946,9 @@ export default function MembershipPaymentIssues() {
         </CardContent>
       </Card>
       </section>
-      <aside aria-label="Payment health and staff reminders" className="portal-v2-rail min-w-0 space-y-4">
-      <Card className="border-amber-200 dark:border-amber-900 portal-panel">
-        <CardHeader className="pb-3">
+      <aside aria-label="Payment health and staff reminders" className="min-w-0 space-y-4">
+      <Card className="border-amber-200 dark:border-amber-900 portal-panel gap-3 py-4">
+        <CardHeader className="pb-0 px-4">
           <div className="flex items-center justify-between gap-3 flex-wrap portal-action-row max-sm:flex-col max-sm:items-stretch">
             <CardTitle className="text-sm flex items-center gap-2">
               <ShieldCheck className="h-4 w-4" /> Payment automation health
@@ -1965,7 +1974,7 @@ export default function MembershipPaymentIssues() {
             </Badge>
           </div>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-3 px-4">
           <FailureNotificationControls
             health={health}
             unavailable={
@@ -2006,7 +2015,7 @@ export default function MembershipPaymentIssues() {
               </p>
             </section>
           )}
-          <div className="grid gap-3 sm:grid-cols-2 text-xs min-w-0 portal-form-grid">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs min-w-0">
             <div>
               <p className="text-muted-foreground">
                 Last completed ledger reconciliation

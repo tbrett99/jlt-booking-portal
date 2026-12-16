@@ -35,7 +35,6 @@ import {
   ChevronRight,
   Play,
   Building2,
-  Tag,
   MapPin,
   Copy,
   Check,
@@ -1330,7 +1329,8 @@ export default function SupplierDirectory({
   const isAdmin = user?.role === "admin" || user?.role === "super_admin";
 
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("all");
+  // Category browsing is temporarily unavailable while JLT cleans classifications.
+  // Keep no public category filter state so a hidden value cannot restrict results.
   const [page, setPage] = useState(1);
   const [travelType, setTravelType] = useState("all");
   const [location, setLocation] = useState("all");
@@ -1373,7 +1373,6 @@ export default function SupplierDirectory({
   } = trpc.suppliers.list.useQuery(
     {
       search: search || undefined,
-      category: category !== "all" ? category : undefined,
       page,
       pageSize: 24,
       travelType: travelType !== "all" ? travelType : undefined,
@@ -1382,10 +1381,6 @@ export default function SupplierDirectory({
     },
     { staleTime: 60000, enabled: !aiResults }
   );
-
-  const { data: categories } = trpc.suppliers.categories.useQuery(undefined, {
-    staleTime: 300000,
-  });
 
   const { data: travelTypes } = trpc.suppliers.travelTypes.useQuery(undefined, {
     staleTime: 300000,
@@ -1482,29 +1477,6 @@ export default function SupplierDirectory({
                     className="pl-9"
                   />
                 </div>
-                <Select
-                  value={category}
-                  onValueChange={v => {
-                    setCategory(v);
-                    setPage(1);
-                  }}
-                >
-                  <SelectTrigger
-                    className="w-full sm:w-56"
-                    aria-label="Supplier category"
-                  >
-                    <Tag className="h-4 w-4 mr-2 text-muted-foreground" />
-                    <SelectValue placeholder="All supplier categories" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All supplier categories</SelectItem>
-                    {categories?.map(cat => (
-                      <SelectItem key={cat} value={cat}>
-                        {cat}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
               </div>
             )}
             {!aiResults && (
@@ -1563,14 +1535,12 @@ export default function SupplierDirectory({
                     variant="ghost"
                     disabled={
                       !search &&
-                      category === "all" &&
                       travelType === "all" &&
                       location === "all" &&
                       !preferredOnly
                     }
                     onClick={() => {
                       setSearch("");
-                      setCategory("all");
                       setTravelType("all");
                       setLocation("all");
                       setPreferredOnly(false);
@@ -1580,41 +1550,9 @@ export default function SupplierDirectory({
                     Clear filters
                   </Button>
                 </div>
-                <div
-                  className="flex min-w-0 flex-wrap gap-2"
-                  aria-label="Browse supplier categories"
-                >
-                  <Button
-                    size="sm"
-                    variant={category === "all" ? "secondary" : "ghost"}
-                    aria-pressed={category === "all"}
-                    onClick={() => {
-                      setCategory("all");
-                      setPage(1);
-                    }}
-                  >
-                    All suppliers
-                  </Button>
-                  {categories?.slice(0, 8).map(tag => (
-                    <Button
-                      key={tag}
-                      size="sm"
-                      variant={category === tag ? "secondary" : "ghost"}
-                      aria-pressed={category === tag}
-                      className="h-auto min-h-9 max-w-full whitespace-normal text-left"
-                      onClick={() => {
-                        setCategory(tag);
-                        setPage(1);
-                      }}
-                    >
-                      {tag}
-                    </Button>
-                  ))}
-                </div>
                 <p className="text-xs text-muted-foreground">
-                  Supplier category describes the business; travel type
-                  describes the holiday. Travel-type tags are added by the JLT
-                  team.
+                  Travel type describes the holiday. Travel-type tags are added
+                  by the JLT team.
                 </p>
               </>
             )}
@@ -1705,7 +1643,6 @@ export default function SupplierDirectory({
             <p className="text-sm text-muted-foreground">
               {data.total} supplier{data.total !== 1 ? "s" : ""}
               {search ? ` matching "${search}"` : ""}
-              {category !== "all" ? ` in ${category}` : ""}
               {travelType !== "all" ? ` · ${travelType}` : ""}
               {location !== "all" ? ` · ${location}` : ""}
               {preferredOnly ? " · Preferred partners only" : ""}
@@ -1716,7 +1653,6 @@ export default function SupplierDirectory({
         <div className="min-w-0 space-y-6">
           {!aiResults &&
             !search &&
-            category === "all" &&
             travelType === "all" &&
             location === "all" &&
             !preferredOnly &&

@@ -49,7 +49,7 @@ type BookingActivityItem = {
   id: string;
   label: string;
   tone: "urgent" | "warning" | "info" | "success";
-  icon: "cancellation" | "refund" | "amendment" | "reimbursement" | "document" | "task";
+  icon: "cancellation" | "refund" | "amendment" | "reimbursement" | "document" | "task" | "review";
 };
 
 type BookingOverviewItem = {
@@ -59,6 +59,21 @@ type BookingOverviewItem = {
   tone: "urgent" | "warning" | "info" | "success";
   icon: BookingActivityItem["icon"] | "notes" | "history";
 };
+
+function BookingReference({ label, value }: { label: string; value?: string | null }) {
+  return (
+    <div className="flex min-w-0 items-center gap-1.5">
+      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+      <dd className="min-w-0">
+        {value?.trim() ? (
+          <CopyableRef value={value} label={`${label} ref`} className="max-w-full break-all text-left" />
+        ) : (
+          <button type="button" disabled aria-label={`${label} reference not set`} className="rounded border border-dashed px-1.5 py-0.5 text-xs text-muted-foreground">Not set</button>
+        )}
+      </dd>
+    </div>
+  );
+}
 
 function BookingActivityBar({ items }: { items: BookingActivityItem[] }) {
   const scrollToSection = (id: string) => {
@@ -78,6 +93,7 @@ function BookingActivityBar({ items }: { items: BookingActivityItem[] }) {
     if (kind === "amendment") return <RefreshCw className={className} />;
     if (kind === "reimbursement") return <CreditCard className={className} />;
     if (kind === "task") return <CheckSquare className={className} />;
+    if (kind === "review") return <AlertTriangle className={className} />;
     return <FileText className={className} />;
   };
 
@@ -1243,11 +1259,18 @@ export default function AdminBookingDetail() {
   }
 
   const { data: allNotes = [], refetch: refetchNotes } = trpc.notes.list.useQuery({ bookingId });
-  const { data: unreadData, refetch: refetchUnread } = trpc.notes.getUnreadCountForBooking.useQuery(
+  const { data: unreadData, isLoading: unreadLoading, isError: unreadError, refetch: refetchUnread } = trpc.notes.getUnreadCountForBooking.useQuery(
     { bookingId },
-    { enabled: !!bookingId }
+    { enabled: !!bookingId && isAdmin }
   );
-  const unreadAgentCount = unreadData?.count ?? 0;
+  // Reuse the authorized receipt count. Merely viewing/jumping to notes never marks them read.
+  const unreadAgentCount = isAdmin && !unreadLoading && !unreadError
+    && typeof unreadData?.count === "number" && Number.isInteger(unreadData.count) && unreadData.count >= 0
+    ? unreadData.count : undefined;
+  const hasUnreadAgentMessages = unreadAgentCount !== undefined && unreadAgentCount > 0;
+  const unreadStatusText = unreadAgentCount === undefined
+    ? unreadLoading && !unreadError ? "Checking unread…" : "Unread unavailable"
+    : hasUnreadAgentMessages ? `${unreadAgentCount} unread` : "";
   const { data: quickSearchResults = [] } = trpc.bookings.quickSearch.useQuery(
     { query: mergeSearchQuery },
     { enabled: mergeSearchQuery.length >= 2 }
@@ -1558,6 +1581,9 @@ export default function AdminBookingDetail() {
   const reimbursementDocumentsMissing = booking.reimbursementsRequired
     && outstandingReimbursements.length > 0
     && reimbursementDocumentCount === 0;
+  // Match the existing protected-review and payment-date warnings; no new financial rules.
+  const orbitReviewRequired = isAdmin && !!orbitFinancialSync?.snapshot
+    && orbitFinancialSync.events?.[0]?.outcome === "held_for_claim_review";
   const activityItems: BookingActivityItem[] = [
     ...(activeCancellationRequests.length > 0 ? [{ id: "booking-cancellations", label: `${activeCancellationRequests.length} cancellation request${activeCancellationRequests.length === 1 ? "" : "s"} awaiting action`, tone: "urgent" as const, icon: "cancellation" as const }] : []),
     ...(outstandingRefunds.length > 0 ? [{ id: "booking-refunds", label: `${outstandingRefunds.length} outstanding refund${outstandingRefunds.length === 1 ? "" : "s"}`, tone: "urgent" as const, icon: "refund" as const }] : []),
@@ -1565,14 +1591,16 @@ export default function AdminBookingDetail() {
     ...(outstandingReimbursements.length > 0 ? [{ id: "booking-reimbursements", label: `${outstandingReimbursements.length} reimbursement${outstandingReimbursements.length === 1 ? "" : "s"} to process`, tone: "warning" as const, icon: "reimbursement" as const }] : []),
     ...(outstandingMentionTasks.length > 0 ? [{ id: "booking-notes", label: `${outstandingMentionTasks.length} admin task${outstandingMentionTasks.length === 1 ? "" : "s"} outstanding`, tone: "warning" as const, icon: "task" as const }] : []),
     ...(reimbursementDocumentsMissing ? [{ id: "booking-reimbursements", label: "Reimbursement documents missing", tone: "urgent" as const, icon: "document" as const }] : []),
+    ...(orbitReviewRequired ? [{ id: "booking-review", label: "Orbit financial update requires review", tone: "warning" as const, icon: "review" as const }] : []),
+    ...(missingPaymentDate && STAGES_REQUIRING_PAYMENT_DATE.includes(booking.currentStage) ? [{ id: "booking-review", label: "Payment date missing", tone: "urgent" as const, icon: "review" as const }] : []),
     ...((bookingDocumentCount + reimbursementDocumentCount) > 0 ? [{ id: "booking-documents", label: `${bookingDocumentCount + reimbursementDocumentCount} document${bookingDocumentCount + reimbursementDocumentCount === 1 ? "" : "s"} uploaded`, tone: "success" as const, icon: "document" as const }] : []),
   ];
   const bookingOverviewItems: BookingOverviewItem[] = [
     {
       id: "booking-notes",
       label: "Notes & messages",
-      detail: `${sharedNotes.length} shared · ${internalNotes.length} internal${outstandingMentionTasks.length > 0 ? ` · ${outstandingMentionTasks.length} task${outstandingMentionTasks.length === 1 ? "" : "s"} outstanding` : ""}${unreadAgentCount > 0 ? ` · ${unreadAgentCount} unread` : ""}`,
-      tone: unreadAgentCount > 0 || outstandingMentionTasks.length > 0 ? "warning" : "info",
+      detail: `${sharedNotes.length} shared · ${internalNotes.length} internal${outstandingMentionTasks.length > 0 ? ` · ${outstandingMentionTasks.length} task${outstandingMentionTasks.length === 1 ? "" : "s"} outstanding` : ""}${isAdmin && unreadStatusText ? ` · ${unreadStatusText}` : ""}`,
+      tone: hasUnreadAgentMessages || outstandingMentionTasks.length > 0 ? "warning" : "info",
       icon: "notes",
     },
     ...(outstandingMentionTasks.length > 0 ? [{
@@ -1627,22 +1655,27 @@ export default function AdminBookingDetail() {
   ];
 
   return (
-    <div className="portal-page portal-v2-page min-w-0 mx-auto max-w-[96rem] space-y-4 break-words">
+    <div className="portal-page portal-v2-page admin-booking-annotation-page min-w-0 mx-auto max-w-[96rem] space-y-3 break-words">
       {/* Header */}
-      <div className="portal-page-header min-w-0 flex-wrap flex items-center gap-3 rounded-xl border bg-card p-4">
+      <div className="portal-page-header admin-booking-compact-header min-w-0 flex-wrap flex items-center gap-2 rounded-xl border bg-card p-3">
         <Link href={backHref}>
           <Button variant="ghost" size="sm" className="gap-2"><ArrowLeft size={16} />{backLabel}</Button>
         </Link>
         <div className="space-y-1 flex-1 min-w-0">
           <p className="portal-v2-eyebrow">Booking operations</p>
           <h1 className="text-xl font-bold">{booking.clientName}</h1>
-          <p className="text-sm text-muted-foreground">Booking #{booking.id}{(booking as any).crmRef && <> · Orbit {(booking as any).crmRef}</>}{(booking as any).destination && <> · {(booking as any).destination}</>}{(booking as any).passengers != null && <> · {(booking as any).passengers} passengers (excl. infants)</>}{(booking as any).numberOfNights != null && <> · {(booking as any).numberOfNights} nights</>}</p>
+          <p className="text-xs text-muted-foreground">Booking #{booking.id}{(booking as any).destination && <> · {(booking as any).destination}</>}{(booking as any).passengers != null && <> · {(booking as any).passengers} passengers (excl. infants)</>}{(booking as any).numberOfNights != null && <> · {(booking as any).numberOfNights} nights</>}</p>
+          <dl aria-label="Booking references" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <BookingReference label="PTS" value={booking.ptsRef} />
+            <BookingReference label="Orbit" value={(booking as any).crmRef} />
+            {isAdmin && booking.topdogRef && <BookingReference label="Topdog" value={booking.topdogRef} />}
+          </dl>
         </div>
         <Badge variant="outline">{booking.currentStage}</Badge>
-        <div className="flex w-full flex-wrap items-center justify-between gap-3 border-t pt-3">
-          <dl className="text-sm">              <div>
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 border-t pt-2">
+          <dl className="text-xs">              <div className="flex flex-wrap items-center gap-2">
                 <dt className="text-muted-foreground">Agent</dt>
-                <dd className="font-medium mt-0.5">
+                <dd className="font-medium">
                   {(booking as any).agentName ?? `Agent #${booking.agentId}`}
                   {isAdmin && (
                     <BookingAgentReassignment
@@ -1692,27 +1725,31 @@ export default function AdminBookingDetail() {
           </div>
         </div>
       </div>
-      <section aria-label="Booking key dates and values" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <article className="portal-panel border-[#B6DDD8] bg-[#EDF7F5] p-4">
+      <BookingActivityBar items={activityItems} />
+      <section aria-label="Booking key dates and values" className="admin-booking-compact-summary grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <article className="portal-panel border-[#B6DDD8] bg-[#EDF7F5] px-3 py-2">
           <h2 className="text-xs font-medium text-muted-foreground">Final supplier payment</h2>
-          <p className="mt-2 text-lg font-semibold">{booking.finalSupplierPaymentDate ? format(new Date(booking.finalSupplierPaymentDate), "dd MMM yyyy") : "—"}</p>
+          <p className="mt-1 text-sm font-semibold">{booking.finalSupplierPaymentDate ? format(new Date(booking.finalSupplierPaymentDate), "dd MMM yyyy") : "—"}</p>
         </article>
-        <article className="portal-panel p-4">
+        <article className="portal-panel px-3 py-2">
           <h2 className="text-xs font-medium text-muted-foreground">Departure</h2>
-          <p className="mt-2 text-lg font-semibold">{format(new Date(booking.departureDate), "dd MMM yyyy")}</p>
+          <p className="mt-1 text-sm font-semibold">{format(new Date(booking.departureDate), "dd MMM yyyy")}</p>
         </article>
-        <article className="portal-panel p-4">
+        <article className="portal-panel px-3 py-2">
           <h2 className="text-xs font-medium text-muted-foreground">Booking value</h2>
-          <p className="mt-2 text-lg font-semibold">{(booking as any).grossCost ? `£${Number((booking as any).grossCost).toFixed(2)}` : "—"}</p>
+          <p className="mt-1 text-sm font-semibold">{(booking as any).grossCost ? `£${Number((booking as any).grossCost).toFixed(2)}` : "—"}</p>
         </article>
-        <article className="portal-panel border-[#B6DDD8] bg-[#EDF7F5] p-4">
+        <article className="portal-panel border-[#B6DDD8] bg-[#EDF7F5] px-3 py-2">
           <h2 className="text-xs font-medium text-muted-foreground">Expected commission <span className="font-normal">(estimated)</span></h2>
-          <p className="mt-2 text-lg font-semibold">{booking.expectedCommission ? `£${Number(booking.expectedCommission).toFixed(2)}` : "—"}</p>
+          <p className="mt-1 text-sm font-semibold">{booking.expectedCommission ? `£${Number(booking.expectedCommission).toFixed(2)}` : "—"}</p>
         </article>
       </section>
       <nav aria-label="Booking section navigation" className="flex flex-wrap gap-1 rounded-xl border bg-card p-2 text-sm font-medium">
         <a href="#booking-details" className="rounded-lg bg-[#EDF7F5] px-3 py-2 text-[#25736F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B6DDD8]">Overview</a>
-        <a href="#booking-notes" className="rounded-lg px-3 py-2 hover:bg-muted">Notes</a>
+        <a href="#booking-notes" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 hover:bg-muted">
+          Notes
+          {isAdmin && unreadStatusText && <span aria-live="polite" aria-label={hasUnreadAgentMessages ? `${unreadAgentCount} unread agent message${unreadAgentCount === 1 ? "" : "s"}` : unreadStatusText} className={`rounded-full px-2 py-0.5 text-[11px] ${hasUnreadAgentMessages ? "bg-amber-100 font-semibold text-amber-900" : "bg-muted text-muted-foreground"}`}>{unreadStatusText}</span>}
+        </a>
         <a href="#booking-documents" className="rounded-lg px-3 py-2 hover:bg-muted">Documents</a>
         <a href="#booking-requests" className="rounded-lg px-3 py-2 hover:bg-muted">Requests</a>
         <a href="#booking-history" className="rounded-lg px-3 py-2 hover:bg-muted">History</a>
@@ -1768,7 +1805,7 @@ export default function AdminBookingDetail() {
           <CardHeader className="pb-3"><CardTitle className="text-base">Notes &amp; messages</CardTitle></CardHeader>
           <CardContent>
             {/* Unread message banner */}
-            {unreadAgentCount > 0 && (
+            {hasUnreadAgentMessages && (
               <div className="min-w-0 flex-wrap flex items-center justify-between gap-3 mb-4 px-4 py-3 rounded-lg border"
                 style={{ background: '#FFF6ED', borderColor: '#FFC3BC', color: '#92400e' }}>
                 <div className="flex items-center gap-2">
@@ -2301,7 +2338,8 @@ export default function AdminBookingDetail() {
       </section>
         </main>
 <aside aria-label="Booking controls and financial context" className="portal-v2-rail min-w-0 space-y-4">
-<section aria-label="Stage and administrative actions" className="portal-v2-section rounded-xl border bg-card p-4 space-y-3">
+      <BookingWorkspaceOverview currentStage={booking.currentStage} items={bookingOverviewItems} />
+<section id="booking-review" aria-label="Stage and administrative actions" className="portal-v2-section scroll-mt-6 rounded-xl border bg-card p-4 space-y-3">
 <h2 className="text-base font-semibold">Commission review &amp; booking status</h2><p className="text-xs text-muted-foreground">Current booking stage. Commission stages are managed in Commission Due.</p>        <div className="min-w-0 flex flex-wrap items-center gap-2 portal-action-row">
           {booking.isPersonalBooking && (
             <Badge className="gap-1 text-xs bg-teal-100 text-teal-800 border border-teal-300 hover:bg-teal-100">
@@ -2397,8 +2435,6 @@ export default function AdminBookingDetail() {
                 );
               })()}
 </section>
-      <BookingActivityBar items={activityItems} />
-      <BookingWorkspaceOverview currentStage={booking.currentStage} items={bookingOverviewItems} />
       {/* Full History Overview */}
       {/* expandedHistoryItems tracks which timeline event IDs are expanded */}
       <Card id="booking-history" className="portal-panel scroll-mt-6">

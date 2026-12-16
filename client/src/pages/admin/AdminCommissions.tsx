@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from "react";
+import { Fragment, useState, useMemo, useEffect, useRef } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -161,9 +161,9 @@ function agentReadyMatchesCommissionSearch(booking: AgentReadyUnclaimedRow, quer
 
 function AgentCell({ claim }: { claim: Pick<ClaimRow, "agentName" | "agentEmail"> }) {
   return (
-    <div className="w-36 max-w-[9rem] sm:w-40 sm:max-w-[10rem]">
-      <p className="truncate font-medium" title={claim.agentName}>{claim.agentName}</p>
-      <p className="truncate text-xs text-muted-foreground" title={claim.agentEmail}>{claim.agentEmail}</p>
+    <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+      <p className="font-medium" title={claim.agentName}>{claim.agentName}</p>
+      <p className="text-xs text-muted-foreground" title={claim.agentEmail}>{claim.agentEmail}</p>
     </div>
   );
 }
@@ -201,6 +201,20 @@ function OrbitFinancialSummary({ snapshot }: { snapshot?: OrbitFinancialSnapshot
   );
 }
 
+// Financial uncertainty must remain visible even when secondary details are closed.
+function OrbitFinancialWarning({ snapshot }: { snapshot?: OrbitFinancialSnapshot | null }) {
+  if (!snapshot || snapshot.netCostStatus === "unavailable") {
+    return <p className="mt-2 text-xs text-muted-foreground">{snapshot ? "Financial snapshot unavailable" : "Awaiting financial snapshot"}</p>;
+  }
+  if (snapshot.netCostStatus !== "incomplete") return null;
+  return (
+    <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-950">
+      <p className="font-semibold">Net cost incomplete — {snapshot.missingNetCostProducts} active {snapshot.missingNetCostProducts === 1 ? "product" : "products"} missing</p>
+      <p>Do not use this as the full PTS comparison figure.</p>
+    </div>
+  );
+}
+
 // ─── ClaimTable defined at MODULE SCOPE so React never remounts it on vatEditing state changes ───
 type ClaimTableProps = {
   rows: ClaimRow[];
@@ -225,11 +239,11 @@ function ClaimTable({
   const selectableRows = getSelectableCommissionRows(rows);
   return (
     <div className="portal-table-scroll overflow-x-auto">
-      <table className="w-full min-w-[48rem] text-sm">
+      <table aria-label="Commission claims" className="commission-claims-table w-full table-fixed text-sm">
         <thead>
           <tr className="border-b border-border text-muted-foreground">
             {showSelect && (
-              <th className="py-3 px-4 text-left w-10">
+              <th scope="col" className="py-3 px-2 text-left w-10">
                 <Checkbox
                   checked={selectableRows.length > 0 && selectableRows.every((r) => selectedIds.has(r.id))}
                   onCheckedChange={() => toggleSelectAll(rows)}
@@ -238,34 +252,27 @@ function ClaimTable({
                 />
               </th>
             )}
-            <th className="py-3 px-4 text-left font-medium">Client</th>
-            <th className="py-3 px-4 text-left font-medium">PTS Ref</th>
-            <th className="py-3 px-4 text-left font-medium">Agent</th>
-            <th className="py-3 px-4 text-left font-medium">Departure</th>
-            <th className="py-3 px-4 text-left font-medium">Expected Comm.</th>
-            <th className="py-3 px-4 text-left font-medium">Orbit financials</th>
-            <th className="py-3 px-4 text-left font-medium">VAT (£)</th>
-            <th className="py-3 px-4 text-left font-medium">Type</th>
-            <th className="py-3 px-4 text-left font-medium">Key suppliers</th>
-            <th className="py-3 px-4 text-left font-medium">Claimed On</th>
-            {!showSelect && <th className="py-3 px-4 text-left font-medium">Processed On</th>}
-            {!showSelect && <th className="py-3 px-4 text-left font-medium">Processed By</th>}
-            <th className="py-3 px-4 text-left font-medium">Status</th>
-            <th className="py-3 px-4 text-left font-medium">Booking</th>
+            <th scope="col" className="py-3 px-3 text-left font-medium w-[23%]">Client / PTS Ref</th>
+            <th scope="col" className="py-3 px-3 text-left font-medium w-[18%]">Agent</th>
+            <th scope="col" className="py-3 px-3 text-left font-medium w-[12%]">Departure</th>
+            <th scope="col" className="py-3 px-3 text-left font-medium w-[19%]">Expected Comm. / VAT</th>
+            <th scope="col" className="py-3 px-3 text-left font-medium w-[13%]">Status</th>
+            <th scope="col" className="py-3 px-3 text-left font-medium">Actions</th>
           </tr>
         </thead>
         <tbody>
           {rows.length === 0 ? (
             <tr>
-              <td colSpan={showSelect ? 12 : 13} className="py-12 text-center text-muted-foreground">
+              <td colSpan={showSelect ? 7 : 6} className="py-12 text-center text-muted-foreground">
                 No records found.
               </td>
             </tr>
           ) : (
             rows.map((c) => (
-              <tr key={c.id} className="border-b border-border hover:bg-accent/20 transition-colors">
+              <Fragment key={c.id}>
+              <tr data-claim-id={c.id} className="commission-claim-primary align-top hover:bg-accent/20 transition-colors">
                 {showSelect && (
-                  <td className="py-3 px-4">
+                  <td data-label="Select" className="py-3 px-2">
                     <Checkbox
                       checked={selectedIds.has(c.id)}
                       onCheckedChange={() => toggleSelect(c.id)}
@@ -278,9 +285,12 @@ function ClaimTable({
                     />
                   </td>
                 )}
-                <td className="py-3 px-4 font-medium">
+                <td data-label="Client / PTS Ref" className="py-3 px-3 font-medium [overflow-wrap:anywhere]">
                   <div className="flex flex-col gap-1">
                     <span>{c.booking?.clientName ?? "—"}</span>
+                    <div>
+                      {c.booking?.ptsRef ? <CopyableRef value={c.booking.ptsRef} className="max-w-full whitespace-normal text-left [overflow-wrap:anywhere]" /> : <span className="text-muted-foreground text-xs">—</span>}
+                    </div>
                     <div className="flex gap-1 flex-wrap">
                       {c.hasOutstandingRefund && (
                         <span className="inline-flex items-center gap-0.5 text-[10px] font-medium bg-red-100 text-red-700 border border-red-200 rounded px-1.5 py-0.5">
@@ -313,22 +323,14 @@ function ClaimTable({
                     </div>
                   </div>
                 </td>
-                <td className="py-3 px-4">
-                  {c.booking?.ptsRef ? (
-                    <CopyableRef value={c.booking.ptsRef} />
-                  ) : (
-                    <span className="text-muted-foreground text-xs">—</span>
-                  )}
-                </td>
-                <td className="py-3 px-4">
+                <td data-label="Agent" className="py-3 px-3">
                   <AgentCell claim={c} />
                 </td>
-                <td className="py-3 px-4">{formatDate(c.booking?.departureDate)}</td>
-                <td className="py-3 px-4">
-                  {c.booking?.expectedCommission != null ? `£${Number(c.booking.expectedCommission).toFixed(2)}` : "—"}
-                </td>
-                <td className="py-3 px-4 align-top"><OrbitFinancialSummary snapshot={c.booking?.orbitFinancialSnapshot} /></td>
-                <td className="py-3 px-4">
+                <td data-label="Departure" className="py-3 px-3">{formatDate(c.booking?.departureDate)}</td>
+                <td data-label="Expected Comm. / VAT" className="py-3 px-3">
+                  <p className="font-semibold tabular-nums">{c.booking?.expectedCommission != null ? `£${Number(c.booking.expectedCommission).toFixed(2)}` : "—"}</p>
+                  <label className="mt-2 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                    VAT (£)
                   <input
                     aria-label={`VAT for ${c.booking?.clientName ?? c.agentName}`}
                     type="number"
@@ -341,35 +343,19 @@ function ClaimTable({
                     onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
                     className="w-24 h-7 px-2 text-sm border border-border rounded bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-[#25736F]"
                   />
+                  </label>
+                  <OrbitFinancialWarning snapshot={c.booking?.orbitFinancialSnapshot} />
                 </td>
-                <td className="py-3 px-4 capitalize">{c.bookingType ?? "—"}</td>
-                <td className="py-3 px-4">
-                  {c.hasKeyTransferSupplier ? (
-                    <div className="space-y-1">
-                      <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-800 whitespace-nowrap">
-                        Check PTS suppliers
-                      </Badge>
-                      <p className="text-[11px] text-muted-foreground">Suntransfers / Transferz / Holiday Extras</p>
-                    </div>
-                  ) : c.bookingCompleteConfirmed ? (
-                    <span className="text-xs text-muted-foreground">No declared</span>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">Historic claim</span>
-                  )}
-                </td>
-                <td className="py-3 px-4">{formatDate(c.claimedAt)}</td>
-                {!showSelect && <td className="py-3 px-4">{formatDate(c.paidAt)}</td>}
-                {!showSelect && <td className="py-3 px-4">{c.paidByName ?? "—"}</td>}
-                <td className="py-3 px-4">
+                <td data-label="Status" className="py-3 px-3">
                   <Badge
                     variant="outline"
-                    className={
+                    className={"whitespace-normal " + (
                       c.status === "paid"
                         ? "border-emerald-500 text-emerald-600"
                         : c.status === "awaiting_payment"
                         ? "border-amber-500 text-amber-600"
                         : "border-orange-500 text-orange-600"
-                    }
+                    )}
                   >
                     {c.status === "paid" ? "Payment received" : c.status === "awaiting_payment" ? "Awaiting Payment" : "Processing"}
                   </Badge>
@@ -378,9 +364,10 @@ function ClaimTable({
                       Agent confirmed {formatDate(c.agentPaymentReceivedAt)}
                     </p>
                   )}
+                  {c.hasKeyTransferSupplier && <p className="mt-2 text-xs font-medium text-amber-800">Check PTS suppliers</p>}
                 </td>
-                <td className="py-3 px-4">
-                  <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center">
+                <td data-label="Actions" className="py-3 px-3">
+                  <div className="portal-action-row flex-col items-stretch gap-1 [&>button]:whitespace-normal [&>button]:h-auto [&>button]:min-h-8">
                     <Button
                       variant="ghost"
                       size="sm"
@@ -405,6 +392,7 @@ function ClaimTable({
                       variant="ghost"
                       size="sm"
                       onClick={() => setDeleteTarget(c)}
+                      aria-label={`Delete commission claim for ${c.booking?.clientName ?? c.agentName}`}
                       className="text-red-500 hover:text-red-600 hover:bg-red-50 text-xs"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -412,6 +400,44 @@ function ClaimTable({
                   </div>
                 </td>
               </tr>
+              <tr className="commission-claim-secondary border-b border-border">
+                <td colSpan={showSelect ? 7 : 6} className="px-3 pb-3">
+                  <details className="commission-claim-details rounded-md border border-border bg-muted/20">
+                    <summary aria-label={`Details for ${c.booking?.clientName ?? c.agentName}`} className="cursor-pointer rounded-md px-3 py-2 text-xs font-medium text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2">
+                      Orbit financials, processing &amp; supplier details
+                    </summary>
+                    <div className="grid min-w-0 gap-4 border-t border-border p-3 md:grid-cols-3">
+                      <section aria-label="Orbit financials" className="min-w-0 [&>div]:min-w-0">
+                        <h3 className="mb-2 text-xs font-semibold">Orbit financials</h3>
+                        <OrbitFinancialSummary snapshot={c.booking?.orbitFinancialSnapshot} />
+                      </section>
+                      <section aria-label="Processing metadata" className="min-w-0">
+                        <h3 className="mb-2 text-xs font-semibold">Processing metadata</h3>
+                        <dl className="space-y-2 text-xs [overflow-wrap:anywhere]">
+                          <div><dt className="text-muted-foreground">Type</dt><dd className="capitalize">{c.bookingType ?? "—"}</dd></div>
+                          <div><dt className="text-muted-foreground">Claimed On</dt><dd>{formatDate(c.claimedAt)}</dd></div>
+                          {!showSelect && <div><dt className="text-muted-foreground">Processed On</dt><dd>{formatDate(c.paidAt)}</dd></div>}
+                          {!showSelect && <div><dt className="text-muted-foreground">Processed By</dt><dd>{c.paidByName ?? "—"}</dd></div>}
+                        </dl>
+                      </section>
+                      <section aria-label="Supplier details" className="min-w-0">
+                        <h3 className="mb-2 text-xs font-semibold">Key suppliers</h3>
+                        {c.hasKeyTransferSupplier ? (
+                          <div className="space-y-1">
+                            <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-800 whitespace-normal">Check PTS suppliers</Badge>
+                            <p className="text-[11px] text-muted-foreground">Suntransfers / Transferz / Holiday Extras</p>
+                          </div>
+                        ) : c.bookingCompleteConfirmed ? (
+                          <span className="text-xs text-muted-foreground">No declared</span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">Historic claim</span>
+                        )}
+                      </section>
+                    </div>
+                  </details>
+                </td>
+              </tr>
+              </Fragment>
             ))
           )}
         </tbody>
@@ -826,7 +852,7 @@ export default function AdminCommissions() {
   }
 
   return (
-    <div className="portal-page portal-v2-page space-y-6 p-4 sm:p-6">
+    <div className="portal-page portal-v2-page portal-commissions-page space-y-6 p-4 sm:p-6">
       <div className="portal-page-header mb-6">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Commission Management</h1>

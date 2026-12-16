@@ -8,6 +8,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -138,11 +139,29 @@ export function SupplierFormDialog({
   const [attachmentUploading, setAttachmentUploading] = useState(false);
   const logoInputRef = useRef<HTMLInputElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
+  const initialDraft = useRef(JSON.stringify(EMPTY_FORM));
+  const actionLocks = useRef<Record<string, boolean>>({});
+  const [localPending, setLocalPending] = useState(false);
+
+  const finishAction = (name: string) => {
+    delete actionLocks.current[name];
+    setLocalPending(Object.values(actionLocks.current).some(Boolean));
+  };
+  const beginAction = (name: string) => {
+    // The ref locks immediately, before RPC pending state can rerender the form.
+    if (busy || Object.values(actionLocks.current).some(Boolean)) return false;
+    actionLocks.current[name] = true;
+    setLocalPending(true);
+    return true;
+  };
 
   // Sync form when editSupplier changes (opening edit dialog)
   useEffect(() => {
+    if (!open) return;
+    actionLocks.current = {};
+    setLocalPending(false);
     if (editSupplier) {
-      setForm({
+      const nextForm = {
         name: editSupplier.name,
         description: editSupplier.description ?? "",
         shortDescription: editSupplier.shortDescription ?? "",
@@ -181,32 +200,31 @@ export function SupplierFormDialog({
         loginRequestNotes: editSupplier.loginRequestNotes ?? "",
         isPreferredPartner: editSupplier.isPreferredPartner ?? false,
         preferredPartnerNote: editSupplier.preferredPartnerNote ?? "",
-      });
+      };
+      initialDraft.current = JSON.stringify(nextForm);
+      setForm(nextForm);
       setLogoPreview(editSupplier.imageUrl ?? null);
     } else {
+      initialDraft.current = JSON.stringify(EMPTY_FORM);
       setForm(EMPTY_FORM);
       setLogoPreview(null);
     }
-  }, [editSupplier]);
+  }, [editSupplier, open]);
 
   const createMutation = trpc.suppliers.create.useMutation({
-    onSuccess: () => {
-      toast.success("Supplier created");
-      onSuccess();
-      onClose();
-      setForm(EMPTY_FORM);
-      setLogoPreview(null);
+    onSuccess: () => completeSave("create"),
+    onError: (e) => {
+      finishAction("create");
+      toast.error(e.message);
     },
-    onError: (e) => toast.error(e.message),
   });
 
   const updateMutation = trpc.suppliers.update.useMutation({
-    onSuccess: () => {
-      toast.success("Supplier updated");
-      onSuccess();
-      onClose();
+    onSuccess: () => completeSave("update"),
+    onError: (e) => {
+      finishAction("update");
+      toast.error(e.message);
     },
-    onError: (e) => toast.error(e.message),
   });
 
   const uploadLogoMutation = trpc.suppliers.uploadLogo.useMutation({
@@ -228,10 +246,14 @@ export function SupplierFormDialog({
 
   const deleteAttachmentMutation = trpc.suppliers.deleteAttachment.useMutation({
     onSuccess: () => {
+      finishAction("deleteAttachment");
       toast.success("Attachment deleted");
       if (editSupplier) attachmentsQuery.refetch();
     },
-    onError: (e) => toast.error("Delete failed: " + e.message),
+    onError: (e) => {
+      finishAction("deleteAttachment");
+      toast.error("Delete failed: " + e.message);
+    },
   });
 
   const attachmentsQuery = trpc.suppliers.listAttachments.useQuery(
@@ -250,9 +272,13 @@ export function SupplierFormDialog({
         locations: data.locations || f.locations,
         commission: data.commission || f.commission,
       }));
+      finishAction("scrapeWebsite");
       toast.success("Fields auto-filled from website");
     },
-    onError: (e) => toast.error("Auto-fill failed: " + e.message),
+    onError: (e) => {
+      finishAction("scrapeWebsite");
+      toast.error("Auto-fill failed: " + e.message);
+    },
   });
 
   const analyseVideoMutation = trpc.suppliers.analyseVideo.useMutation({
@@ -267,10 +293,41 @@ export function SupplierFormDialog({
           ? (f.generalNotes ? f.generalNotes + "\n\n" + data.bookingTips : data.bookingTips)
           : f.generalNotes,
       }));
+      finishAction("analyseVideo");
       toast.success("Fields filled from video analysis");
     },
-    onError: (e) => toast.error("Video analysis failed: " + e.message),
+    onError: (e) => {
+      finishAction("analyseVideo");
+      toast.error("Video analysis failed: " + e.message);
+    },
   });
+
+  const busy = localPending || logoUploading || attachmentUploading ||
+    createMutation.isPending || updateMutation.isPending || uploadLogoMutation.isPending ||
+    uploadAttachmentMutation.isPending || deleteAttachmentMutation.isPending ||
+    scrapeWebsiteMutation.isPending || analyseVideoMutation.isPending;
+  const savePending = !!actionLocks.current.create || !!actionLocks.current.update ||
+    createMutation.isPending || updateMutation.isPending;
+  const dirty = JSON.stringify(form) !== initialDraft.current || logoPreview !== (editSupplier?.imageUrl ?? null);
+
+  const requestClose = () => {
+    if (busy || Object.values(actionLocks.current).some(Boolean)) return;
+    if (dirty && !window.confirm("Discard unsaved supplier changes? Your draft will be lost.")) return;
+    onClose();
+  };
+
+  function completeSave(kind: "create" | "update") {
+    // Success bypasses the discard guard, but only for an actual pending save.
+    if (!actionLocks.current[kind]) return;
+    finishAction(kind);
+    toast.success(kind === "create" ? "Supplier created" : "Supplier updated");
+    onSuccess();
+    onClose();
+    if (kind === "create") {
+      setForm(EMPTY_FORM);
+      setLogoPreview(null);
+    }
+  }
 
   const handleLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -283,35 +340,35 @@ export function SupplierFormDialog({
       toast.error("Image must be under 10MB");
       return;
     }
-
+    if (!beginAction("uploadLogo")) return;
     // Show local preview immediately
     const objectUrl = URL.createObjectURL(file);
     setLogoPreview(objectUrl);
-
-    if (editSupplier?.id) {
-      // Existing supplier: upload immediately
-      setLogoUploading(true);
-      try {
-        const base64 = await fileToBase64(file);
+    setLogoUploading(true);
+    try {
+      const base64 = await fileToBase64(file);
+      if (editSupplier?.id) {
+        // Existing supplier: upload immediately, as before.
         await uploadLogoMutation.mutateAsync({
           supplierId: editSupplier.id,
           fileBase64: base64,
           mimeType: file.type,
           fileName: file.name,
         });
-      } finally {
-        setLogoUploading(false);
+      } else {
+        // Preserve the original new-supplier logo staging only; create success does not upload it.
+        (form as any)._pendingLogoBase64 = base64;
+        (form as any)._pendingLogoMime = file.type;
+        (form as any)._pendingLogoName = file.name;
+        toast.info("Logo will be uploaded when the supplier is saved");
       }
-    } else {
-      // New supplier: store base64 in form state to upload after creation
-      const base64 = await fileToBase64(file);
-      (form as any)._pendingLogoBase64 = base64;
-      (form as any)._pendingLogoMime = file.type;
-      (form as any)._pendingLogoName = file.name;
-      toast.info("Logo will be uploaded when the supplier is saved");
+    } catch {
+      toast.error("Logo upload could not be completed. Please try again.");
+    } finally {
+      finishAction("uploadLogo");
+      setLogoUploading(false);
+      e.target.value = "";
     }
-    // Reset input
-    e.target.value = "";
   };
 
   const handleAttachmentFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -325,6 +382,7 @@ export function SupplierFormDialog({
       toast.error("Please save the supplier first before uploading attachments");
       return;
     }
+    if (!beginAction("uploadAttachment")) return;
     setAttachmentUploading(true);
     try {
       const base64 = await fileToBase64(file);
@@ -335,13 +393,18 @@ export function SupplierFormDialog({
         fileName: file.name,
         fileSize: file.size,
       });
+    } catch {
+      toast.error("Attachment upload could not be completed. Please try again.");
     } finally {
+      finishAction("uploadAttachment");
       setAttachmentUploading(false);
       e.target.value = "";
     }
   };
 
   const handleSave = () => {
+    const kind = editSupplier ? "update" : "create";
+    if (!form.name.trim() || !beginAction(kind)) return;
     const payload = {
       name: form.name,
       description: form.description || undefined,
@@ -397,20 +460,32 @@ export function SupplierFormDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="portal-panel min-w-0 max-w-6xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{editSupplier ? "Edit Supplier" : "Add Supplier"}</DialogTitle>
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) requestClose(); }}>
+      <DialogContent className="fullscreensupplier-editor" showCloseButton={false}>
+        <DialogHeader className="supplier-editor-header">
+          <div className="min-w-0 space-y-2">
+            <DialogTitle>{editSupplier ? "Edit Supplier" : "Add Supplier"}</DialogTitle>
+            <DialogDescription>Manage supplier details, resources and access. Save your changes before closing.</DialogDescription>
+          </div>
+          <Button type="button" variant="outline" onClick={requestClose} disabled={busy} aria-label="Close supplier editor">
+            <X className="h-4 w-4" aria-hidden="true" /> Close
+          </Button>
         </DialogHeader>
-        <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="min-w-0 space-y-5">
+        <form className="supplier-editor-form" onSubmit={(event) => { event.preventDefault(); handleSave(); }}>
+        <div className="supplier-editor-body">
+        <fieldset disabled={savePending} className="supplier-editor-fields min-w-0 border-0 p-0 m-0">
+        <legend className="sr-only">Supplier details</legend>
+        <div className="supplier-editor-layout">
+        <div className="supplier-editor-sections min-w-0">
         <section className="portal-v2-form-section min-w-0 rounded-xl border p-4" aria-label="Supplier identity and websites">
         <h3 className="mb-4 font-semibold">Supplier profile and websites</h3>
         <div className="min-w-0 portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Name */}
           <div className="col-span-full space-y-1">
-            <Label>Supplier Name *</Label>
+            <Label htmlFor="supplier-name">Supplier Name *</Label>
             <Input
+              id="supplier-name"
+              required
               value={form.name}
               onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
               placeholder="e.g. Abercrombie & Kent"
@@ -419,25 +494,36 @@ export function SupplierFormDialog({
 
           {/* Description */}
           <div className="col-span-full space-y-1">
-            <Label>Description</Label>
+            <Label htmlFor="supplier-description">Description</Label>
             <Textarea
+              id="supplier-description"
               value={form.description}
               onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
               rows={3}
             />
           </div>
 
+          <div className="col-span-full space-y-1">
+            <Label htmlFor="supplier-shortDescription">Short Description</Label>
+            <Textarea
+              id="supplier-shortDescription"
+              value={form.shortDescription}
+              onChange={(e) => setForm((f) => ({ ...f, shortDescription: e.target.value }))}
+              rows={2}
+            />
+          </div>
+
           {/* Websites */}
           <div className="space-y-1">
             <div className="min-w-0 portal-action-row flex flex-wrap items-center justify-between flex-col items-stretch sm:flex-row sm:items-center">
-              <Label>Public Website</Label>
+              <Label htmlFor="supplier-publicWebsite">Public Website</Label>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 className="break-words max-w-full whitespace-normal h-auto min-h-9  text-xs gap-1 text-primary"
-                disabled={!form.publicWebsite || scrapeWebsiteMutation.isPending}
-                onClick={() => scrapeWebsiteMutation.mutate({ url: form.publicWebsite })}
+                disabled={!form.publicWebsite || busy}
+                onClick={() => { if (beginAction("scrapeWebsite")) scrapeWebsiteMutation.mutate({ url: form.publicWebsite }); }}
               >
                 {scrapeWebsiteMutation.isPending ? (
                   <Loader2 className="h-3 w-3 animate-spin" />
@@ -448,14 +534,16 @@ export function SupplierFormDialog({
               </Button>
             </div>
             <Input
+              id="supplier-publicWebsite"
               value={form.publicWebsite}
               onChange={(e) => setForm((f) => ({ ...f, publicWebsite: e.target.value }))}
               placeholder="https://..."
             />
           </div>
           <div className="space-y-1">
-            <Label>Trade Portal URL</Label>
+            <Label htmlFor="supplier-tradeWebsite">Trade Portal URL</Label>
             <Input
+              id="supplier-tradeWebsite"
               value={form.tradeWebsite}
               onChange={(e) => setForm((f) => ({ ...f, tradeWebsite: e.target.value }))}
               placeholder="https://..."
@@ -464,8 +552,9 @@ export function SupplierFormDialog({
 
           {/* Additional Website */}
           <div className="space-y-1">
-            <Label>Additional Website</Label>
+            <Label htmlFor="supplier-additionalWebsite">Additional Website</Label>
             <Input
+              id="supplier-additionalWebsite"
               value={(form as any).additionalWebsite ?? ""}
               onChange={(e) => setForm((f) => ({ ...f, additionalWebsite: e.target.value }))}
               placeholder="https://..."
@@ -474,24 +563,27 @@ export function SupplierFormDialog({
 
           {/* Social & Media Links */}
           <div className="space-y-1">
-            <Label>Facebook Page URL</Label>
+            <Label htmlFor="supplier-facebookUrl">Facebook Page URL</Label>
             <Input
+              id="supplier-facebookUrl"
               value={form.facebookUrl}
               onChange={(e) => setForm((f) => ({ ...f, facebookUrl: e.target.value }))}
               placeholder="https://facebook.com/..."
             />
           </div>
           <div className="space-y-1">
-            <Label>Instagram URL</Label>
+            <Label htmlFor="supplier-instagramUrl">Instagram URL</Label>
             <Input
+              id="supplier-instagramUrl"
               value={form.instagramUrl}
               onChange={(e) => setForm((f) => ({ ...f, instagramUrl: e.target.value }))}
               placeholder="https://instagram.com/..."
             />
           </div>
           <div className="col-span-full space-y-1">
-            <Label>Media Assets URL</Label>
+            <Label htmlFor="supplier-mediaAssetsUrl">Media Assets URL</Label>
             <Input
+              id="supplier-mediaAssetsUrl"
               value={form.mediaAssetsUrl}
               onChange={(e) => setForm((f) => ({ ...f, mediaAssetsUrl: e.target.value }))}
               placeholder="https://... (media kit, brand assets page)"
@@ -505,8 +597,9 @@ export function SupplierFormDialog({
         <div className="min-w-0 portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Commission */}
           <div className="space-y-1">
-            <Label>Commission</Label>
+            <Label htmlFor="supplier-commission">Commission</Label>
             <Input
+              id="supplier-commission"
               value={form.commission}
               onChange={(e) => setForm((f) => ({ ...f, commission: e.target.value }))}
               placeholder="e.g. 12.5%"
@@ -515,14 +608,14 @@ export function SupplierFormDialog({
 
           {/* Credential Stage */}
           <div className="space-y-1">
-            <Label>Credential Stage</Label>
+            <Label htmlFor="supplier-credentialStage">Credential Stage</Label>
             <Select
               value={String(form.credentialStage)}
               onValueChange={(v) =>
                 setForm((f) => ({ ...f, credentialStage: parseInt(v) }))
               }
             >
-              <SelectTrigger>
+              <SelectTrigger id="supplier-credentialStage">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -534,15 +627,17 @@ export function SupplierFormDialog({
 
           {/* Login credentials */}
           <div className="space-y-1">
-            <Label>Login Username</Label>
+            <Label htmlFor="supplier-loginUsername">Login Username</Label>
             <Input
+              id="supplier-loginUsername"
               value={form.loginUsername}
               onChange={(e) => setForm((f) => ({ ...f, loginUsername: e.target.value }))}
             />
           </div>
           <div className="space-y-1">
-            <Label>Login Password</Label>
+            <Label htmlFor="supplier-loginPassword">Login Password</Label>
             <Input
+              id="supplier-loginPassword"
               value={form.loginPassword}
               onChange={(e) => setForm((f) => ({ ...f, loginPassword: e.target.value }))}
             />
@@ -550,8 +645,9 @@ export function SupplierFormDialog({
 
           {/* Agency ID */}
           <div className="space-y-1">
-            <Label>Agency ID</Label>
+            <Label htmlFor="supplier-agencyId">Agency ID</Label>
             <Input
+              id="supplier-agencyId"
               value={form.agencyId}
               onChange={(e) => setForm((f) => ({ ...f, agencyId: e.target.value }))}
             />
@@ -564,8 +660,9 @@ export function SupplierFormDialog({
         <div className="min-w-0 portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Account Manager */}
           <div className="space-y-1">
-            <Label>Account Manager</Label>
+            <Label htmlFor="supplier-accountManager">Account Manager</Label>
             <Input
+              id="supplier-accountManager"
               value={form.accountManager}
               onChange={(e) => setForm((f) => ({ ...f, accountManager: e.target.value }))}
             />
@@ -573,15 +670,17 @@ export function SupplierFormDialog({
 
           {/* Phone & Email */}
           <div className="space-y-1">
-            <Label>Phone</Label>
+            <Label htmlFor="supplier-phone">Phone</Label>
             <Input
+              id="supplier-phone"
               value={form.phone}
               onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
             />
           </div>
           <div className="space-y-1">
-            <Label>Email</Label>
+            <Label htmlFor="supplier-email">Email</Label>
             <Input
+              id="supplier-email"
               value={form.email}
               onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
             />
@@ -600,34 +699,38 @@ export function SupplierFormDialog({
             </div>
             <div className="portal-form-grid min-w-0 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <Label>Contact or Team</Label>
+                <Label htmlFor="supplier-outOfHoursContactName">Contact or Team</Label>
                 <Input
+                  id="supplier-outOfHoursContactName"
                   value={form.outOfHoursContactName}
                   onChange={(e) => setForm((f) => ({ ...f, outOfHoursContactName: e.target.value }))}
                   placeholder="e.g. Emergency Duty Team"
                 />
               </div>
               <div className="space-y-1">
-                <Label>Urgent Phone</Label>
+                <Label htmlFor="supplier-outOfHoursPhone">Urgent Phone</Label>
                 <Input
-                  type="tel"
+                  id="supplier-outOfHoursPhone"
+type="tel"
                   value={form.outOfHoursPhone}
                   onChange={(e) => setForm((f) => ({ ...f, outOfHoursPhone: e.target.value }))}
                   placeholder="e.g. +44 20 1234 5678"
                 />
               </div>
               <div className="space-y-1">
-                <Label>Urgent Email</Label>
+                <Label htmlFor="supplier-outOfHoursEmail">Urgent Email</Label>
                 <Input
-                  type="email"
+                  id="supplier-outOfHoursEmail"
+type="email"
                   value={form.outOfHoursEmail}
                   onChange={(e) => setForm((f) => ({ ...f, outOfHoursEmail: e.target.value }))}
                   placeholder="e.g. emergency@supplier.co.uk"
                 />
               </div>
               <div className="space-y-1 sm:col-span-2">
-                <Label>When to use / instructions</Label>
+                <Label htmlFor="supplier-outOfHoursNotes">When to use / instructions</Label>
                 <Textarea
+                  id="supplier-outOfHoursNotes"
                   value={form.outOfHoursNotes}
                   onChange={(e) => setForm((f) => ({ ...f, outOfHoursNotes: e.target.value }))}
                   rows={2}
@@ -639,7 +742,7 @@ export function SupplierFormDialog({
 
         </div>
         </section>
-        <section className="portal-v2-form-section min-w-0 rounded-xl border p-4" aria-label="Supplier categorisation and resources">
+        <section className="supplier-editor-resources portal-v2-form-section min-w-0 rounded-xl border p-4" aria-label="Supplier categorisation and resources">
         <h3 className="mb-4 font-semibold">Discovery and training resources</h3>
         <div className="min-w-0 portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Keep supplier categories independent from optional travel-type tags. */}
@@ -715,8 +818,9 @@ export function SupplierFormDialog({
 
           {/* Locations */}
           <div className="col-span-full space-y-1">
-            <Label>Locations (semicolon-separated)</Label>
+            <Label htmlFor="supplier-locations">Locations (semicolon-separated)</Label>
             <Input
+              id="supplier-locations"
               value={form.locations}
               onChange={(e) => setForm((f) => ({ ...f, locations: e.target.value }))}
               placeholder="Spain;Greece;Caribbean"
@@ -742,7 +846,7 @@ export function SupplierFormDialog({
                   variant="outline"
                   size="sm"
                   className="break-words max-w-full whitespace-normal h-auto min-h-9 gap-2"
-                  disabled={logoUploading || uploadLogoMutation.isPending}
+                  disabled={busy}
                   onClick={() => logoInputRef.current?.click()}
                 >
                   {logoUploading || uploadLogoMutation.isPending ? (
@@ -756,6 +860,7 @@ export function SupplierFormDialog({
                   ref={logoInputRef}
                   type="file"
                   accept="image/*"
+                  aria-label="Upload supplier logo"
                   className="hidden"
                   onChange={handleLogoFileChange}
                 />
@@ -766,6 +871,7 @@ export function SupplierFormDialog({
                 <div className="min-w-0 flex items-center gap-2">
                   <span className="text-xs text-muted-foreground">or paste URL:</span>
                   <Input
+                    aria-label="Supplier logo URL"
                     value={form.imageUrl}
                     onChange={(e) => {
                       setForm((f) => ({ ...f, imageUrl: e.target.value }));
@@ -781,8 +887,9 @@ export function SupplierFormDialog({
 
           {/* General Notes */}
           <div className="col-span-full space-y-1">
-            <Label>General Notes</Label>
+            <Label htmlFor="supplier-generalNotes">General Notes</Label>
             <Textarea
+              id="supplier-generalNotes"
               value={form.generalNotes}
               onChange={(e) => setForm((f) => ({ ...f, generalNotes: e.target.value }))}
               rows={2}
@@ -803,15 +910,15 @@ export function SupplierFormDialog({
             ] as const).map(({ key, label, showAnalyse }) => (
               <div key={key} className="space-y-1">
                 <div className="min-w-0 flex items-center justify-between">
-                  <span className="text-sm text-muted-foreground">{label}</span>
+                  <Label htmlFor={`supplier-${key}`} className="text-sm text-muted-foreground">{label}</Label>
                   {showAnalyse && (
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
                       className="break-words max-w-full whitespace-normal h-auto min-h-9  text-xs gap-1 text-primary"
-                      disabled={!form[key] || analyseVideoMutation.isPending}
-                      onClick={() => analyseVideoMutation.mutate({ videoUrl: form[key], supplierId: editSupplier?.id })}
+                      disabled={!form[key] || busy}
+                      onClick={() => { if (beginAction("analyseVideo")) analyseVideoMutation.mutate({ videoUrl: form[key], supplierId: editSupplier?.id }); }}
                     >
                       {analyseVideoMutation.isPending ? (
                         <Loader2 className="h-3 w-3 animate-spin" />
@@ -823,6 +930,7 @@ export function SupplierFormDialog({
                   )}
                 </div>
                 <Input
+                  id={`supplier-${key}`}
                   value={form[key]}
                   onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
                   placeholder="https://www.loom.com/share/..."
@@ -841,7 +949,7 @@ export function SupplierFormDialog({
                   variant="outline"
                   size="sm"
                   className="break-words max-w-full whitespace-normal h-auto min-h-9 gap-2"
-                  disabled={attachmentUploading || uploadAttachmentMutation.isPending}
+                  disabled={busy}
                   onClick={() => attachmentInputRef.current?.click()}
                 >
                   {attachmentUploading || uploadAttachmentMutation.isPending ? (
@@ -855,6 +963,7 @@ export function SupplierFormDialog({
                   ref={attachmentInputRef}
                   type="file"
                   accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.png,.jpg,.jpeg,.webp"
+                  aria-label="Upload supplier attachment"
                   className="hidden"
                   onChange={handleAttachmentFileChange}
                 />
@@ -891,8 +1000,9 @@ export function SupplierFormDialog({
                         variant="ghost"
                         size="sm"
                         className="whitespace-normal h-auto min-h-9  w-6 p-0 text-destructive hover:text-destructive"
-                        onClick={() => deleteAttachmentMutation.mutate({ id: att.id })}
-                        disabled={deleteAttachmentMutation.isPending}
+                        aria-label={`Delete attachment ${att.fileName}`}
+                        onClick={() => { if (beginAction("deleteAttachment")) deleteAttachmentMutation.mutate({ id: att.id }); }}
+                        disabled={busy}
                       >
                         <X className="h-3 w-3" />
                       </Button>
@@ -908,7 +1018,7 @@ export function SupplierFormDialog({
         </div>
         </section>
         </div>
-        <aside className="portal-v2-rail min-w-0 space-y-5 rounded-xl border bg-muted/20 p-4" aria-label="Supplier access policy and staff context">
+        <section className="supplier-editor-access min-w-0 space-y-5 rounded-xl border bg-muted/20 p-4" aria-label="Supplier access policy and staff context">
           <h3 className="font-semibold">Access policy and staff context</h3>
           {/* Personal Login Request */}
           <div className="col-span-full border-t pt-4 space-y-3">
@@ -930,8 +1040,9 @@ export function SupplierFormDialog({
             </div>
             {form.requiresLoginRequest && (
               <div className="space-y-1">
-                <Label>Notes for admin (optional)</Label>
+                <Label htmlFor="supplier-loginRequestNotes">Notes for admin (optional)</Label>
                 <Textarea
+                  id="supplier-loginRequestNotes"
                   value={form.loginRequestNotes ?? ""}
                   onChange={(e) => setForm((f) => ({ ...f, loginRequestNotes: e.target.value }))}
                   rows={2}
@@ -961,8 +1072,9 @@ export function SupplierFormDialog({
             </div>
             {form.isPreferredPartner && (
               <div className="space-y-1">
-                <Label>Why preferred? (shown to agents)</Label>
+                <Label htmlFor="supplier-preferredPartnerNote">Why preferred? (shown to agents)</Label>
                 <Textarea
+                  id="supplier-preferredPartnerNote"
                   value={form.preferredPartnerNote ?? ""}
                   onChange={(e) => setForm((f) => ({ ...f, preferredPartnerNote: e.target.value }))}
                   rows={2}
@@ -977,22 +1089,25 @@ export function SupplierFormDialog({
             <h4 className="text-sm font-semibold text-amber-600">Admin-Only Credentials</h4>
             <div className="min-w-0 portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1">
-                <Label>Admin Username</Label>
+                <Label htmlFor="supplier-adminUsername">Admin Username</Label>
                 <Input
+                  id="supplier-adminUsername"
                   value={form.adminUsername}
                   onChange={(e) => setForm((f) => ({ ...f, adminUsername: e.target.value }))}
                 />
               </div>
               <div className="space-y-1">
-                <Label>Admin Password</Label>
+                <Label htmlFor="supplier-adminPassword">Admin Password</Label>
                 <Input
+                  id="supplier-adminPassword"
                   value={form.adminPassword}
                   onChange={(e) => setForm((f) => ({ ...f, adminPassword: e.target.value }))}
                 />
               </div>
               <div className="col-span-full space-y-1">
-                <Label>Admin Notes</Label>
+                <Label htmlFor="supplier-adminNotes">Admin Notes</Label>
                 <Textarea
+                  id="supplier-adminNotes"
                   value={form.adminNotes}
                   onChange={(e) => setForm((f) => ({ ...f, adminNotes: e.target.value }))}
                   rows={2}
@@ -1000,19 +1115,22 @@ export function SupplierFormDialog({
               </div>
             </div>
           </div>
-        </aside>
+        </section>
         </div>
-        <DialogFooter className="portal-action-row flex-col sm:flex-row mt-4">
-          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" variant="outline" onClick={onClose}>
+        </fieldset>
+        </div>
+        <DialogFooter className="supplier-editor-footer">
+          <p className="supplier-editor-status text-sm text-muted-foreground" role="status" aria-live="polite">{busy ? "Action in progress… Please wait." : dirty ? "Unsaved changes" : "No unsaved changes"}</p>
+          <Button type="button" className="h-auto min-h-9 max-w-full whitespace-normal break-words" variant="outline" onClick={requestClose} disabled={busy}>
             Cancel
           </Button>
-          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
-            onClick={handleSave}
-            disabled={!form.name || createMutation.isPending || updateMutation.isPending}
+          <Button type="submit" className="h-auto min-h-9 max-w-full whitespace-normal break-words"
+            disabled={!form.name.trim() || busy}
           >
             {editSupplier ? "Save Changes" : "Create Supplier"}
           </Button>
         </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

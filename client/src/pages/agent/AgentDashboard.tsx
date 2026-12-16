@@ -1,8 +1,9 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { AGENT_HOME_TILES, countAgentBookingActions, type AgentHomeTileKey } from "@shared/agent-home";
 import { countAgentOpenRequests } from "@shared/agent-open-requests";
+import { calendarDayWindow, expandCalendarOccurrences } from "@shared/calendar-occurrences";
 import { CompetitionsWidget } from "@/components/CompetitionsWidget";
 import { Link } from "wouter";
 import { toast } from "sonner";
@@ -93,6 +94,74 @@ function HomeNavigationTile({
     </div>
   );
   return href ? <Link href={href}>{content}</Link> : content;
+}
+
+function AgentUpcomingEvents({ actorId }: { actorId?: number }) {
+  const [range] = useState(() => {
+    const now = new Date();
+    const future = new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000);
+    return { from: calendarDayWindow(now).start, to: calendarDayWindow(future).end };
+  });
+  const {
+    data: events = [], isLoading, isFetching, isError, isFetchedAfterMount, refetch,
+  } = trpc.calendar.listAgentEvents.useQuery(range, {
+    enabled: Boolean(actorId),
+    // The DTO includes actor-specific registration data. Never share this
+    // homepage cache with another signed-in actor or show pre-mount data.
+    queryKeyHashFn: (queryKey) => JSON.stringify(["agent-home-events", actorId, queryKey]),
+    placeholderData: undefined,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchInterval: 60_000,
+  });
+  const now = new Date();
+  const upcoming = actorId && isFetchedAfterMount && !isError && !isLoading && !isFetching
+    ? events
+      .filter((event) => event.agentFacing === true && event.type === "event"
+        && Number.isFinite(new Date(event.startDate).getTime())
+        && Number.isFinite(new Date(event.endDate).getTime())
+        && (!event.recurrenceEndDate || Number.isFinite(new Date(event.recurrenceEndDate).getTime())))
+      .flatMap((event) => expandCalendarOccurrences(event, range.from, range.to))
+      .filter((event) => event.occurrenceEnd >= now)
+      .sort((a, b) => a.occurrenceStart.getTime() - b.occurrenceStart.getTime())
+      .slice(0, 3)
+    : [];
+
+  return (
+    <Card className="portal-panel portal-agent-home-secondary-card min-w-0">
+      <CardHeader className="portal-agent-home-card-header pb-3">
+        <CardTitle className="flex items-center gap-2 text-base"><Rocket size={17} className="text-[#047857]" /> Coming up</CardTitle>
+        <p className="text-xs text-muted-foreground">Events in the next 60 days · UK time</p>
+      </CardHeader>
+      <CardContent className="portal-agent-home-card-body space-y-3">
+        {actorId && isError ? (
+          <div role="alert" className="space-y-2 text-sm text-muted-foreground">
+            <p>We couldn&apos;t load upcoming events.</p>
+            <Button size="sm" variant="outline" onClick={() => refetch()}>Retry events</Button>
+          </div>
+        ) : !actorId || isLoading || isFetching || !isFetchedAfterMount ? (
+          <p role="status" className="text-sm text-muted-foreground">Loading upcoming events…</p>
+        ) : upcoming.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No upcoming events in the next 60 days.</p>
+        ) : upcoming.map((event) => (
+          <Link key={`${event.id}-${event.occurrenceStart.toISOString()}`} href="/events">
+            <div className="flex items-start gap-3 rounded-xl border border-[#a7f3e8] bg-[#f0fffb] p-4 transition-colors hover:bg-[#e5fff9]">
+              <div className="rounded-xl bg-white p-2 text-[#047857]"><Calendar size={18} /></div>
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-sm font-bold text-foreground">{event.title}</p>
+                <time dateTime={event.occurrenceStart.toISOString()} className="mt-1 block text-xs leading-5 text-muted-foreground">
+                  {new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric", month: "long", year: "numeric" }).format(event.occurrenceStart)}
+                  {event.allDay ? " · All day" : ` at ${new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" }).format(event.occurrenceStart)}`}
+                </time>
+              </div>
+              <ChevronRight size={16} className="mt-1 shrink-0 text-muted-foreground" />
+            </div>
+          </Link>
+        ))}
+        <Link href="/events" className="inline-flex items-center gap-1 text-xs font-semibold text-[#25736F]">View Events calendar <ArrowRight size={13} /></Link>
+      </CardContent>
+    </Card>
+  );
 }
 
 export default function AgentDashboard() {
@@ -199,7 +268,6 @@ export default function AgentDashboard() {
 
   const featuredPost = communityPosts[0] as any | undefined;
   const smallerPosts = (communityPosts as any[]).slice(1, 4);
-  const upcomingItem = (communityPosts as any[]).find((post) => ["Events", "Training & Webinars"].includes(post.category)) ?? null;
 
   const handleOpenOrbit = async () => {
     try {
@@ -211,7 +279,7 @@ export default function AgentDashboard() {
   };
 
   return (
-    <div className="portal-page portal-v2-page mx-auto max-w-7xl space-y-5">
+    <div className="portal-page portal-v2-page portal-agent-home mx-auto max-w-7xl space-y-5">
       <section className="portal-v2-hero flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#25736F]">Your JLT home</p>
@@ -408,41 +476,36 @@ export default function AgentDashboard() {
         </div>
       </section>
 
-      <details className="portal-home-secondary portal-v2-section">
-        <summary className="cursor-pointer px-5 py-4 text-sm font-semibold">More from JLT — news, events and competitions</summary>
-        <div className="grid min-w-0 items-start gap-4 p-4 lg:grid-cols-2">
-        <Card className="portal-panel min-w-0 overflow-hidden">
-          <CardHeader className="border-b bg-[#FFF6ED]/65 pb-4">
+      <section className="portal-home-secondary portal-agent-home-secondary portal-v2-section" aria-labelledby="agent-more-jlt-title">
+        <div className="portal-v2-section-head portal-agent-home-secondary-header"><h2 id="agent-more-jlt-title" className="text-base font-bold">More from JLT — news, events and competitions</h2></div>
+        <div className="portal-v2-section-body grid min-w-0 items-start gap-4 lg:grid-cols-2">
+        <Card className="portal-panel portal-agent-home-secondary-card min-w-0 overflow-hidden">
+          <CardHeader className="portal-agent-home-card-header border-b bg-[#FFF6ED]/65 pb-4">
             <div className="flex items-start justify-between gap-3 max-sm:flex-col max-sm:items-start">
               <div><CardTitle className="flex items-center gap-2 text-base"><Newspaper size={17} className="text-[#c2410c]" /> What&apos;s happening at JLT</CardTitle><p className="mt-1 text-sm font-normal text-muted-foreground">Business news, supplier updates, agent wins and what&apos;s coming up.</p></div>
               <Link href="/community"><Button variant="ghost" size="sm" className="gap-1 text-xs">View all <ArrowRight size={13} /></Button></Link>
             </div>
           </CardHeader>
-          <CardContent className="p-0">
+          <CardContent className="portal-agent-home-card-body portal-agent-home-news-body">
             {featuredPost ? (
               <Link href={`/community?postId=${featuredPost.id}`}>
-                <div className="border-b p-5 transition-colors hover:bg-muted/35">
+                <div className="border-b py-4 transition-colors hover:bg-muted/35">
                   <span className="inline-flex rounded-full bg-[#E6F4F1]/40 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#065f46]">{featuredPost.category ?? "JLT update"}</span>
                   <h3 className="mt-3 text-lg font-bold text-foreground">{featuredPost.title}</h3>
                   <p className="mt-2 text-sm text-muted-foreground">Posted {format(new Date(featuredPost.createdAt), "d MMMM yyyy")}</p>
                 </div>
               </Link>
             ) : (
-              <div className="p-5 text-sm text-muted-foreground">New JLT updates will appear here.</div>
+              <div className="py-4 text-sm text-muted-foreground">New JLT updates will appear here.</div>
             )}
-            {smallerPosts.length > 0 && <div className="divide-y">{smallerPosts.map((post) => <Link key={post.id} href={`/community?postId=${post.id}`}><div className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-muted/35"><span className="text-lg">{post.category === "Agent Win" ? "🏆" : post.category === "Events" ? "🎉" : post.category === "Supplier News & Deals" ? "✈️" : "📢"}</span><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-foreground">{post.title}</p><p className="mt-0.5 text-xs text-muted-foreground">{post.category} · {format(new Date(post.createdAt), "d MMM")}</p></div><ChevronRight size={16} className="text-muted-foreground" /></div></Link>)}</div>}
+            {smallerPosts.length > 0 && <div className="divide-y">{smallerPosts.map((post) => <Link key={post.id} href={`/community?postId=${post.id}`}><div className="flex items-center gap-3 py-3 transition-colors hover:bg-muted/35"><span className="text-lg">{post.category === "Agent Win" ? "🏆" : post.category === "Events" ? "🎉" : post.category === "Supplier News & Deals" ? "✈️" : "📢"}</span><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-foreground">{post.title}</p><p className="mt-0.5 text-xs text-muted-foreground">{post.category} · {format(new Date(post.createdAt), "d MMM")}</p></div><ChevronRight size={16} className="text-muted-foreground" /></div></Link>)}</div>}
           </CardContent>
         </Card>
 
-        <Card className="portal-panel min-w-0">
-          <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-base"><Rocket size={17} className="text-[#047857]" /> Coming up</CardTitle></CardHeader>
-          <CardContent>
-            {upcomingItem ? <Link href={`/community?postId=${upcomingItem.id}`}><div className="flex items-start gap-3 rounded-xl border border-[#a7f3e8] bg-[#f0fffb] p-4 transition-colors hover:bg-[#e5fff9]"><div className="rounded-xl bg-white p-2 text-[#047857]"><Calendar size={18} /></div><div className="min-w-0 flex-1"><span className="text-[10px] font-bold uppercase tracking-wide text-[#047857]">{upcomingItem.category}</span><p className="mt-1 text-sm font-bold text-foreground">{upcomingItem.title}</p><p className="mt-1 text-xs text-muted-foreground">Open to view details and save the date.</p></div><ChevronRight size={16} className="mt-1 text-muted-foreground" /></div></Link> : <Link href="/events"><div className="flex items-start gap-3 rounded-xl border border-[#a7f3e8] bg-[#f0fffb] p-4 transition-colors hover:bg-[#e5fff9]"><div className="rounded-xl bg-white p-2 text-[#047857]"><Calendar size={18} /></div><div className="min-w-0 flex-1"><p className="text-sm font-bold text-foreground">Events and webinars</p><p className="mt-1 text-xs text-muted-foreground">Watch this space for new JLT sessions, events and business-building opportunities.</p></div><ChevronRight size={16} className="mt-1 text-muted-foreground" /></div></Link>}
-          </CardContent>
-        </Card>
-          <CompetitionsWidget />
+          <AgentUpcomingEvents key={user?.id ?? "anonymous"} actorId={user?.id} />
+          <div className="portal-agent-home-secondary-card min-w-0"><CompetitionsWidget /></div>
         </div>
-      </details>
+      </section>
 
       <div className={`grid items-start gap-4 ${myProfile?.orbitEnabled ? "lg:grid-cols-2" : ""}`} aria-label="Portal and Orbit context">
       <Link href="/roadmap">

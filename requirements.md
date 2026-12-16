@@ -167,5 +167,29 @@ Max is ready to release the approved full Portal redesign. The combined candidat
 - [x] Deliberately integrate the approved pale-teal page with the live Email Marketing delivery/alert fixes and recheck both; preserve all other live email files exactly.
 - [x] Recheck combined compiler, ordinary frontend/SSR/backend/two-worker bundles, affected regressions and isolated SQL without live data writes or normal runtime startup. Combined core: 1,201 pass, twelve exact original failures and the original CRM mock error; merged page: 24 pass; both real empty-local SQL checks pass; no new failure. Independent integration review and eleven finite built-HTTP checks pass.
 - [x] Confirm the supplier `travelTypes` statement succeeded through Max’s normal Railway workflow before selecting that field in production. Max confirmed successful application at 09:00:12 on 16 December; the assistant did not execute production SQL.
-- [ ] Release through the usual non-force GitHub channel from freshly checked current main, then verify deployed assets/health/protected reads. No manual shutdown of callbacks, workers or notifications; no guaranteed zero downtime.
+- [x] Release through the usual non-force GitHub channel from freshly checked current main, then verify deployed assets/health/protected reads. Released as cfd31ab on 16 December and verified live at 09:05; no manual shutdown occurred.
 - [ ] If needed, forward-revert only this redesign/supplier commit, retaining last night’s email fix, the nullable supplier column and later tags, and all existing business records.
+
+## Annotation corrections — authorised 16 December 2026 at 09:42
+
+The full redesign is live. Max reviewed seven annotated screenshots and authorised the focused corrections below; no renewed design approval is required. The current released source is the base, including the supplier schema addition and the live campaign reliability fix.
+
+- [x] Make Commission Management claims readable: keep primary information and controls together, with all secondary financial/supplier/processing information retained in reachable grouped details; preserve all financial calculations, payloads, confirmations and guards.
+- [x] Add a prominent Close profile / Back to agents action to the CRM profile header; preserve directory filters/pagination and prevent a closed deep-linked profile reopening. Preserve all CRM operations and authority.
+- [x] Give the membership payment working queue full working width. Move health/reminders and membership-tier context into secondary areas rather than two rails squeezing the queue. Preserve chases/follow-ups, current balances, review/fees/mail/cancellation explanations and every payment operation.
+- [x] Temporarily hide the public supplier category selector and raw category browse row until JLT tidies classifications. Retain underlying taxonomy/admin data, search, travel types, destinations, preferred filtering, supplier details and all permission/credential rules.
+- [x] Replace the cramped supplier edit popup with a genuine full-page/full-screen editing surface with readable responsive fields and clear Save/Cancel/Close. Warn before discarding dirty edits; preserve every field, upload/attachment/video operation and exact create/update payload.
+- [x] Keep homepage news/events/competitions visibly expanded, fix card spacing and show actual existing upcoming calendar event titles/dates with honest loading/empty/error states; no invented events or new notifications. Preserve homepage eligibility and actions.
+- [x] Separate Community comment list and composer into stable non-overlapping blocks; keep real scrolling, accessible controls, pending update grouping, privacy and all post/comment/reaction operations unchanged.
+- [x] Validate focused real-component tests and compiled synthetic desktop/phone layouts, then whole compiler/ordinary five-output bundles and independent integration review. Preserve current live and older frozen trees until staging; no production test writes, messages, callbacks or worker startup.
+- [ ] Release through the existing non-force GitHub channel from freshly checked main and verify current live assets/health/access. No new schema, provider, dependency, security, finance or booking workflow change.
+
+### Priority addition — admin booking overview, 16 December 09:48
+
+- [x] Tighten the booking identity/header and date/value/estimated-commission summaries without removing information or changing calculations.
+- [x] Restore prominent copyable PTS and Orbit references with honest missing states; keep admin/reference permission rules unchanged.
+- [x] Show outstanding amendment/request and existing booking-review context high on the page so staff can immediately identify unresolved work; preserve existing status definitions and actions.
+- [x] Add an unread-message indicator only from existing authorised unread/read-receipt evidence, with truthful loading/error states; rendering it must not mark messages read or send/change messages.
+- [x] Preserve all booking edit, stage, financial review, task, reassignment, notes/documents/request/history and message workflows; test real controls and compiled synthetic layout before the same focused release.
+
+Final focused validation: 28 affected suites, 302 passing cases, two exact original presentation failures and no skips. All 227 original case identities/statuses are preserved, with 77 new passing cases. Whole nonincremental TypeScript and all five ordinary bundles pass. Independent source review confirms protected workflows unchanged; 24 compiled actual-component synthetic desktop/compact/phone views pass with fictional data and blocked mutations/network. This is not signed-in production acceptance. Deployment remains pending until the existing release channel and read-only live verification finish.

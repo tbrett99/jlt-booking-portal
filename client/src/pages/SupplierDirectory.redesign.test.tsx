@@ -295,6 +295,13 @@ function expectNoWrites() {
   expect(remote.aiChat).not.toHaveBeenCalled();
   expect(remote.refetch).not.toHaveBeenCalled();
   expect(
+    remote.queries.some(query => query.path === "suppliers.categories")
+  ).toBe(false);
+  for (const query of remote.queries.filter(
+    query => query.path === "suppliers.list"
+  ))
+    expect(query.input).not.toHaveProperty("category");
+  expect(
     remote.queries.some(
       query => query.path === "suppliers.aiSearch" && query.enabled
     )
@@ -605,12 +612,15 @@ describe("SupplierDirectory redesign with actual Radix components", () => {
 
   it("passes all top filters to the list query using real input, buttons and Radix options, and clears back to page one", async () => {
     await render();
-    for (const path of [
-      "suppliers.categories",
-      "suppliers.travelTypes",
-      "suppliers.locations",
-    ])
+    for (const path of ["suppliers.travelTypes", "suppliers.locations"])
       expect(lastQuery(path).enabled).toBe(true);
+    expect(
+      remote.queries.some(query => query.path === "suppliers.categories")
+    ).toBe(false);
+    expect(host.querySelector('[aria-label="Supplier category"]')).toBeNull();
+    expect(
+      host.querySelector('[aria-label="Browse supplier categories"]')
+    ).toBeNull();
     await nextPage();
     await fill(
       required<HTMLInputElement>(
@@ -619,9 +629,6 @@ describe("SupplierDirectory redesign with actual Radix components", () => {
       ),
       "safari"
     );
-    expect(lastQuery("suppliers.list").input.page).toBe(1);
-    await nextPage();
-    await choose("Supplier category", "Tour operators");
     expect(lastQuery("suppliers.list").input.page).toBe(1);
     await nextPage();
     await choose("Travel type", "Adventure");
@@ -633,7 +640,6 @@ describe("SupplierDirectory redesign with actual Radix components", () => {
     await click(button("Preferred partners", host));
     expect(lastQuery("suppliers.list").input).toEqual({
       search: "safari",
-      category: "Tour operators",
       travelType: "Adventure",
       location: "Kenya",
       preferredOnly: true,
@@ -650,7 +656,6 @@ describe("SupplierDirectory redesign with actual Radix components", () => {
     await click(button("Clear filters", host));
     expect(lastQuery("suppliers.list").input).toEqual({
       search: undefined,
-      category: undefined,
       travelType: undefined,
       location: undefined,
       preferredOnly: undefined,
@@ -666,8 +671,24 @@ describe("SupplierDirectory redesign with actual Radix components", () => {
     expect(
       button("Preferred partners", host).getAttribute("aria-pressed")
     ).toBe("false");
+    expect(
+      required<HTMLElement>(
+        host,
+        '[role="combobox"][aria-label="Travel type"]'
+      ).textContent
+    ).toContain("All travel types");
+    expect(
+      required<HTMLElement>(
+        host,
+        '[role="combobox"][aria-label="Destination"]'
+      ).textContent
+    ).toContain("All destinations");
     expect(button("Clear filters", host).disabled).toBe(true);
     expect(host.textContent).toContain("Page 1 of 4");
+    for (const query of remote.queries.filter(
+      query => query.path === "suppliers.list"
+    ))
+      expect(query.input).not.toHaveProperty("category");
     expectNoWrites();
   });
 
@@ -689,19 +710,52 @@ describe("SupplierDirectory redesign with actual Radix components", () => {
     expectNoWrites();
   });
 
-  it("keeps category shortcut buttons functional without side effects", async () => {
-    await render();
+  // Retain the baseline case identity; its presentation assertions now reflect approved category hiding.
+  it.each<[string, boolean]>([
+    ["keeps category shortcut buttons functional without side effects", false],
+    ["temporarily removes category shortcuts without stale filters in staff mode", true],
+  ])("%s", async (_caseName, businessStaffMode) => {
+    window.history.replaceState({}, "", "/suppliers?category=Cruises");
+    await render(businessStaffMode);
+    const filters = required<HTMLElement>(host, '[aria-label="Find suppliers"]');
+    expect(filters.querySelectorAll('[role="combobox"]')).toHaveLength(2);
+    expect(filters.querySelector('[aria-label="Supplier category"]')).toBeNull();
+    expect(
+      filters.querySelector('[aria-label="Browse supplier categories"]')
+    ).toBeNull();
+    for (const label of ["All suppliers", "Tour operators", "Cruises"])
+      expect(
+        Array.from(filters.querySelectorAll("button")).some(
+          node => node.textContent?.trim() === label
+        )
+      ).toBe(false);
+    expect(filters.textContent).not.toContain("All supplier categories");
+    expect(filters.textContent).not.toContain(" in Cruises");
+    expect(button("Clear filters", host).disabled).toBe(true);
+    expect(lastQuery("suppliers.list").input).toEqual({
+      search: undefined,
+      travelType: undefined,
+      location: undefined,
+      preferredOnly: undefined,
+      page: 1,
+      pageSize: 24,
+    });
+    expect(
+      host.querySelector('[aria-label="Featured preferred partners"]')
+    ).not.toBeNull();
+    const results = required<HTMLElement>(host, '[aria-label="Supplier results"]');
+    expect(results.querySelectorAll("h3")).toHaveLength(2);
+    expect(results.textContent).toContain("Tour operators · Cruises");
     await nextPage();
-    const categories = required<HTMLElement>(
-      host,
-      '[aria-label="Browse supplier categories"]'
-    );
-    await click(button("Cruises", categories));
-    expect(lastQuery("suppliers.list").input).toEqual(
-      expect.objectContaining({ category: "Cruises", page: 1 })
-    );
-    await click(button("All suppliers", categories));
-    expect(lastQuery("suppliers.list").input.category).toBeUndefined();
+    expect(lastQuery("suppliers.list").input).not.toHaveProperty("category");
+    expect(button("Clear filters", host).disabled).toBe(true);
+    await openSupplier();
+    expect(dialog().textContent).toContain("Tour operators · Cruises");
+    expect(lastQuery("suppliers.get").input).toEqual({ id: SELECTED_ID });
+    expect(remote.details[SELECTED_ID].categories).toBe("Tour operators;Cruises");
+    expect(
+      remote.queries.some(query => query.path === "suppliers.categories")
+    ).toBe(false);
     expectNoWrites();
   });
 

@@ -112,7 +112,8 @@ describe("Management layout correction — real page composition and retained co
     expect(host.querySelectorAll('a[href="/my-calls?book=1"]')).toHaveLength(1);
     expect(host.querySelector('.portal-v2-hero button')?.textContent).toContain("Open Orbit");
     expect(host.querySelector(".portal-home-quick-access")).toBeTruthy();
-    expect(host.querySelector(".portal-home-secondary summary")?.textContent).toContain("news, events and competitions");
+    expect(host.querySelector(".portal-home-secondary .portal-v2-section-head")?.textContent).toContain("news, events and competitions");
+    expect(host.querySelector("details.portal-home-secondary")).toBeNull();
     expect(transport.mutations).toEqual([]);
     expect(transport.reads.filter(item => item.path === "bookings.myBookings")).toHaveLength(1);
   });

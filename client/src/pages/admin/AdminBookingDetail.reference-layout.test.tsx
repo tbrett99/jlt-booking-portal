@@ -148,11 +148,13 @@ describe("Admin booking reference layout — real mounted DOM", () => {
     expect(notes.querySelectorAll('[role="tab"]')).toHaveLength(2);
     precedes(details, notes); precedes(notes, docs); precedes(docs, requests);
     const status = rail.querySelector('[aria-label="Stage and administrative actions"]')!;
-    const attention = rail.querySelector('[aria-label="Booking activity summary"]')!;
+    const attention = container.querySelector('[aria-label="Booking activity summary"]')!;
     const overview = rail.querySelector('[aria-label="Booking quick overview"]')!;
     const history = rail.querySelector("#booking-history")!;
     const editor = rail.querySelector<HTMLDetailsElement>("#booking-edit-details")!;
-    precedes(status, attention); precedes(attention, overview); precedes(overview, history); precedes(history, editor);
+    precedes(container.querySelector(".portal-page-header")!, attention);
+    precedes(attention, container.querySelector('[aria-label="Booking key dates and values"]')!);
+    precedes(attention, main); precedes(overview, status); precedes(status, history); precedes(history, editor);
     expect(status.textContent).toContain("Commission review & booking status");
     expect(history.textContent).toContain("Recent activity");
     expect(editor.open).toBe(false);
