@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -160,17 +160,20 @@ export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, o
 
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent className="portal-panel w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto max-w-5xl ">
-        <DialogHeader>
+      <DialogContent className="portal-panel community-post-editor">
+        <DialogHeader className="community-post-editor-header">
           <DialogTitle>{isEditing ? "Edit Post" : "New Post"}</DialogTitle>
+          <DialogDescription>Write your message and choose how it appears in Community.</DialogDescription>
         </DialogHeader>
 
-        <div className="portal-page grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="community-post-editor-body">
+        <div className="portal-page grid community-post-editor-layout">
           <section aria-labelledby="post-writing-heading" className="min-w-0 space-y-4"><div><h2 id="post-writing-heading" className="font-semibold">Write your post</h2><p className="text-sm text-muted-foreground">Add the message first, then include any supporting media.</p></div>
           {/* Title */}
           <div className="space-y-1.5">
-            <Label>Title</Label>
+            <Label htmlFor="community-post-title">Title</Label>
             <Input
+              id="community-post-title"
               placeholder="Post title..."
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -184,14 +187,16 @@ export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, o
               value={bodyHtml}
               onChange={setBodyHtml}
               placeholder="Write your post..."
-              minHeight="180px"
+              minHeight="260px"
+              className="community-post-rich-editor"
             />
           </div>
 
           {/* Loom URL */}
           <div className="space-y-1.5">
-            <Label>Loom Video URL <span className="text-muted-foreground font-normal">(optional)</span></Label>
+            <Label htmlFor="community-post-loom">Loom Video URL <span className="text-muted-foreground font-normal">(optional)</span></Label>
             <Input
+              id="community-post-loom"
               placeholder="https://www.loom.com/share/..."
               value={loomUrl}
               onChange={(e) => setLoomUrl(e.target.value)}
@@ -269,9 +274,9 @@ export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, o
           <aside aria-label="Post audience and publication" className="space-y-4"><h2 className="font-semibold">Audience & publication</h2>
           {/* Category */}
           <div className="space-y-1.5">
-            <Label>Category</Label>
+            <Label htmlFor="community-post-category">Category</Label>
             <Select value={category} onValueChange={setCategory}>
-              <SelectTrigger>
+              <SelectTrigger id="community-post-category">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -323,14 +328,14 @@ export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, o
                   <p className="text-sm font-medium">Pin post</p>
                   <p className="text-xs text-muted-foreground">Keeps this post at the top of the feed</p>
                 </div>
-                <Switch checked={isPinned} onCheckedChange={setIsPinned} />
+                <Switch aria-label="Pin post" checked={isPinned} onCheckedChange={setIsPinned} />
               </div>
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium">Save as draft</p>
                   <p className="text-xs text-muted-foreground">Only visible to admins until published</p>
                 </div>
-                <Switch checked={isDraft} onCheckedChange={setIsDraft} />
+                <Switch aria-label="Save as draft" checked={isDraft} onCheckedChange={setIsDraft} />
               </div>
               {category === "business_update" && (
                 <div className="flex items-center justify-between">
@@ -338,15 +343,16 @@ export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, o
                     <p className="text-sm font-medium">Requires confirmation</p>
                     <p className="text-xs text-muted-foreground">Agents must confirm they've read this</p>
                   </div>
-                  <Switch checked={requiresConfirmation} onCheckedChange={setRequiresConfirmation} />
+                  <Switch aria-label="Requires confirmation" checked={requiresConfirmation} onCheckedChange={setRequiresConfirmation} />
                 </div>
               )}
             </div>
           )}          </aside>
 
         </div>
+        </div>
 
-        <DialogFooter className="portal-action-row mt-4 flex-col sm:flex-row">
+        <DialogFooter className="community-post-editor-footer">
           <Button variant="outline" onClick={onClose} disabled={isPending}>Cancel</Button>
           <Button onClick={handleSubmit} disabled={isPending || uploading}>
             {isPending ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Saving...</> : isEditing ? "Save Changes" : isDraft ? "Save Draft" : "Publish"}
