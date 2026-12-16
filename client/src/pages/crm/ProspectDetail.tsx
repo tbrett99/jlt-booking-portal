@@ -101,12 +101,12 @@ export default function ProspectDetail() {
   };
 
   return (
-    <div className="p-4 md:p-6 max-w-5xl mx-auto space-y-4">
+    <div className="p-4 md:p-6 space-y-4 portal-page portal-v2-page min-w-0">
       {/* Back + header */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 portal-page-header">
         <Button variant="ghost" size="sm" onClick={() => navigate("/crm/pipeline")}><ArrowLeft size={14} className="mr-1" />Pipeline</Button>
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap portal-filters">
             <h1 className="text-xl font-bold">{p.firstName} {p.lastName}</h1>
             {p.uniqueAgentId && <span className="font-mono text-xs bg-muted px-2 py-0.5 rounded">{p.uniqueAgentId}</span>}
             <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${stageColor[p.stage] ?? "bg-gray-100 text-gray-600"}`}>{p.stage}</span>
@@ -132,13 +132,13 @@ export default function ProspectDetail() {
         ))}
         <div className="flex items-center gap-1">
           <Select onValueChange={(v) => addTag.mutate({ prospectId: p.id, tag: v })}>
-            <SelectTrigger className="h-6 text-xs w-36"><SelectValue placeholder="Add tag…" /></SelectTrigger>
+            <SelectTrigger className="h-6 text-xs w-36 max-sm:w-full max-sm:max-w-full"><SelectValue placeholder="Add tag…" /></SelectTrigger>
             <SelectContent>
               {PRESET_TAGS.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
             </SelectContent>
           </Select>
           <Input
-            className="h-6 text-xs w-28"
+            className="h-6 text-xs w-28 max-sm:w-full max-sm:max-w-full"
             placeholder="Custom tag"
             value={tagInput}
             onChange={(e) => setTagInput(e.target.value)}
@@ -147,8 +147,8 @@ export default function ProspectDetail() {
         </div>
       </div>
 
-      <Tabs defaultValue="profile">
-        <TabsList className="flex-wrap h-auto gap-1">
+      <Tabs defaultValue="profile" className="grid gap-5 lg:grid-cols-[13rem_minmax(0,1fr)] items-start">
+        <TabsList aria-label="Prospect record sections" className="flex-wrap h-auto gap-1 lg:flex-col lg:items-stretch lg:w-full lg:sticky lg:top-4">
           <TabsTrigger value="profile">Profile</TabsTrigger>
           <TabsTrigger value="ar">Application Form</TabsTrigger>
           <TabsTrigger value="contracts">Contracts</TabsTrigger>
@@ -158,14 +158,14 @@ export default function ProspectDetail() {
         </TabsList>
 
         {/* ── Profile tab ── */}
-        <TabsContent value="profile">
-          <Card>
+        <TabsContent value="profile" className="min-w-0 lg:col-start-2 lg:row-start-1 mt-0">
+          <Card className="portal-panel">
             <CardContent className="pt-4">
               {editing ? (
                 <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
                     {[["firstName","First Name"],["lastName","Last Name"],["email","Email"],["phone","Phone"],["mobile","Mobile"],["personalEmail","Personal Email"],["jltEmail","JLT Email"],["addressLine1","Address Line 1"],["addressLine2","Address Line 2"],["city","City"],["postcode","Postcode"]].map(([k,l]) => (
-                      <div key={k} className={`space-y-1 ${k==="email"||k==="addressLine1"||k==="addressLine2" ? "col-span-2" : ""}`}>
+                      <div key={k} className={`space-y-1 ${k==="email"||k==="addressLine1"||k==="addressLine2" ? "sm:col-span-2" : ""}`}>
                         <Label className="text-xs">{l}</Label>
                         <Input className="h-8 text-sm" value={editData[k] ?? ""} onChange={(e) => setEditData((d: any) => ({ ...d, [k]: e.target.value }))} />
                       </div>
@@ -180,7 +180,7 @@ export default function ProspectDetail() {
                   </div>
                   <div className="border-t pt-3">
                     <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">Bank Details (Commission Payouts)</p>
-                    <div className="grid grid-cols-3 gap-3">
+                    <div className="grid gap-3 grid-cols-1 sm:grid-cols-3 min-w-0">
                       {[["bankAccountName","Account Name"],["bankSortCode","Sort Code"],["bankAccountNumber","Account Number"]].map(([k,l]) => (
                         <div key={k} className="space-y-1">
                           <Label className="text-xs">{l}</Label>
@@ -199,7 +199,7 @@ export default function ProspectDetail() {
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm">
+                <div className="grid gap-x-8 gap-y-2 text-sm grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
                   {[
                     ["Email", p.email], ["Phone", p.phone], ["Mobile", p.mobile],
                     ["Personal Email", p.personalEmail], ["JLT Email", p.jltEmail],
@@ -214,7 +214,7 @@ export default function ProspectDetail() {
                     </div>
                   ) : null)}
                   {p.adminNotes && (
-                    <div className="col-span-2 mt-2 p-3 bg-muted/50 rounded text-sm">
+                    <div className="sm:col-span-2 mt-2 p-3 bg-muted/50 rounded text-sm">
                       <p className="text-xs font-semibold text-muted-foreground mb-1">Admin Notes</p>
                       <p>{p.adminNotes}</p>
                     </div>
@@ -226,8 +226,8 @@ export default function ProspectDetail() {
         </TabsContent>
 
         {/* ── AR Form tab ── */}
-        <TabsContent value="ar">
-          <Card>
+        <TabsContent value="ar" className="min-w-0 lg:col-start-2 lg:row-start-1 mt-0">
+          <Card className="portal-panel">
             <CardHeader className="pb-2">
               <CardTitle className="text-base">Agent Application Forms</CardTitle>
             </CardHeader>
@@ -238,7 +238,7 @@ export default function ProspectDetail() {
                 <div className="space-y-4">
                   {(p.arForms as any[]).map((form: any) => (
                     <div key={form.id} className="border rounded-lg p-4 space-y-3">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-medium">Submitted {new Date(form.submittedAt).toLocaleDateString("en-GB")}</span>
                           <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${form.reviewStatus === "approved" ? "bg-green-100 text-green-700" : form.reviewStatus === "rejected" ? "bg-red-100 text-red-700" : "bg-yellow-100 text-yellow-700"}`}>
@@ -249,7 +249,7 @@ export default function ProspectDetail() {
                           <Button size="sm" onClick={() => { setArReviewDialog(form); setArReviewStatus("approved"); setArReviewNotes(""); }}>Review</Button>
                         )}
                       </div>
-                      <div className="grid grid-cols-2 gap-2 text-sm">
+                      <div className="grid gap-2 text-sm grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
                         {[
                           ["Why Interested", form.whyInterested],
                           ["Self Employed", form.isSelfEmployed],
@@ -290,9 +290,9 @@ export default function ProspectDetail() {
         </TabsContent>
 
         {/* ── Contracts tab ── */}
-        <TabsContent value="contracts">
-          <Card>
-            <CardHeader className="pb-2 flex flex-row items-center justify-between">
+        <TabsContent value="contracts" className="min-w-0 lg:col-start-2 lg:row-start-1 mt-0">
+          <Card className="portal-panel">
+            <CardHeader className="pb-2 flex flex-row items-center justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
               <CardTitle className="text-base">Contracts</CardTitle>
               <Button size="sm" onClick={() => setContractDialog(true)}><Send size={13} className="mr-1" />Send Contract</Button>
             </CardHeader>
@@ -302,7 +302,7 @@ export default function ProspectDetail() {
               ) : (
                 <div className="space-y-3">
                   {(p.contracts as any[]).map((c: any) => (
-                    <div key={c.id} className="flex items-center justify-between border rounded-lg p-3">
+                    <div key={c.id} className="flex items-center justify-between border rounded-lg p-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                       <div>
                         <p className="text-sm font-medium">Contract #{c.id}</p>
                         <p className="text-xs text-muted-foreground">
@@ -325,9 +325,9 @@ export default function ProspectDetail() {
         </TabsContent>
 
         {/* ── Supplier Logins tab ── */}
-        <TabsContent value="suppliers">
-          <Card>
-            <CardHeader className="pb-2 flex flex-row items-center justify-between">
+        <TabsContent value="suppliers" className="min-w-0 lg:col-start-2 lg:row-start-1 mt-0">
+          <Card className="portal-panel">
+            <CardHeader className="pb-2 flex flex-row items-center justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
               <CardTitle className="text-base">Supplier Logins</CardTitle>
               <Button size="sm" onClick={() => setSupplierDialog({ supplierName: "", username: "", password: "", loginUrl: "", notes: "" })}><Plus size={13} className="mr-1" />Add</Button>
             </CardHeader>
@@ -337,7 +337,7 @@ export default function ProspectDetail() {
               ) : (
                 <div className="space-y-2">
                   {(p.supplierLogins as any[]).map((s: any) => (
-                    <div key={s.id} className="flex items-start justify-between border rounded-lg p-3">
+                    <div key={s.id} className="flex items-start justify-between border rounded-lg p-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                       <div className="space-y-0.5">
                         <p className="text-sm font-semibold">{s.supplierName}</p>
                         {s.username && <p className="text-xs text-muted-foreground">User: {s.username}</p>}
@@ -355,15 +355,15 @@ export default function ProspectDetail() {
         </TabsContent>
 
         {/* ── Documents tab ── */}
-        <TabsContent value="documents">
-          <Card>
+        <TabsContent value="documents" className="min-w-0 lg:col-start-2 lg:row-start-1 mt-0">
+          <Card className="portal-panel">
             <CardContent className="pt-4 space-y-4">
               <input ref={docInputRef} type="file" className="hidden" accept=".pdf,.jpg,.jpeg,.png" onChange={handleDocUpload} />
               {[
                 { type: "id" as const, label: "ID Document", url: p.idDocUrl },
                 { type: "proofOfAddress" as const, label: "Proof of Address", url: p.proofOfAddressUrl },
               ].map(({ type, label, url }) => (
-                <div key={type} className="flex items-center justify-between border rounded-lg p-3">
+                <div key={type} className="flex items-center justify-between border rounded-lg p-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                   <div>
                     <p className="text-sm font-medium">{label}</p>
                     {url ? <p className="text-xs text-green-600 flex items-center gap-1"><CheckCircle size={11} />Uploaded</p> : <p className="text-xs text-muted-foreground">Not uploaded</p>}
@@ -379,8 +379,8 @@ export default function ProspectDetail() {
         </TabsContent>
 
         {/* ── History tab ── */}
-        <TabsContent value="history">
-          <Card>
+        <TabsContent value="history" className="min-w-0 lg:col-start-2 lg:row-start-1 mt-0">
+          <Card className="portal-panel">
             <CardContent className="pt-4">
               {(p.history ?? []).length === 0 ? (
                 <p className="text-sm text-muted-foreground">No history yet.</p>
@@ -405,7 +405,7 @@ export default function ProspectDetail() {
 
       {/* Move stage dialog */}
       <Dialog open={moveDialog} onOpenChange={setMoveDialog}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader><DialogTitle>Move Stage</DialogTitle></DialogHeader>
           <div className="space-y-3">
             <div className="space-y-1.5">
@@ -429,7 +429,7 @@ export default function ProspectDetail() {
 
       {/* AR review dialog */}
       <Dialog open={!!arReviewDialog} onOpenChange={() => setArReviewDialog(null)}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader><DialogTitle>Review Application Form</DialogTitle></DialogHeader>
           <div className="space-y-3">
             <div className="space-y-1.5">
@@ -458,7 +458,7 @@ export default function ProspectDetail() {
 
       {/* Add supplier dialog */}
       <Dialog open={!!supplierDialog} onOpenChange={() => setSupplierDialog(null)}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader><DialogTitle>Add Supplier Login</DialogTitle></DialogHeader>
           <div className="space-y-3">
             {[["supplierName","Supplier Name *"],["username","Username"],["password","Password"],["loginUrl","Login URL"],["notes","Notes"]].map(([k,l]) => (
@@ -479,7 +479,7 @@ export default function ProspectDetail() {
 
       {/* Send contract dialog */}
       <Dialog open={contractDialog} onOpenChange={setContractDialog}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader><DialogTitle>Send Contract for Signing</DialogTitle></DialogHeader>
           <p className="text-sm text-muted-foreground">This will send {p.firstName} a secure link to review and sign the contract template. The signed copy will be stored here and emailed to them.</p>
           <DialogFooter>
@@ -492,7 +492,7 @@ export default function ProspectDetail() {
       </Dialog>
       {/* Delete confirmation dialog */}
       <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader><DialogTitle>Delete Prospect</DialogTitle></DialogHeader>
           <p className="text-sm text-muted-foreground">
             Are you sure you want to permanently delete <strong>{p.firstName} {p.lastName}</strong>? All their data including application forms, contracts, documents, and history will be removed. This cannot be undone.

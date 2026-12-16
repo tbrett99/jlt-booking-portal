@@ -21,6 +21,7 @@ vi.mock("@/contexts/ViewModeContext", () => ({
 }));
 vi.mock("@/components/GlobalSearch", () => ({ default: () => null }));
 vi.mock("@/components/TermsSigningBanner", () => ({ TermsSigningBanner: () => null }));
+vi.mock("@/components/portal-redesign/AgentMomentumIndicator", () => ({ AgentMomentumIndicator: () => null }));
 vi.mock("@/pages/staff/StaffWorkspace", () => ({
   useStaffAccess: () => ({ access: { instructor: false, engagement: false } }),
 }));
@@ -51,6 +52,74 @@ import { DEFAULT_BUSINESS_STAFF_PERMISSIONS } from "@shared/business-staff";
 
 const source = readFileSync(resolve(process.cwd(), "client/src/components/PortalLayout.tsx"), "utf8");
 const app = readFileSync(resolve(process.cwd(), "client/src/App.tsx"), "utf8");
+
+let root: Root;
+let container: HTMLDivElement;
+let desktop: boolean;
+let mediaListeners: Set<() => void>;
+let previousOverflow: string;
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubGlobal("React", React);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("fetch", vi.fn(() => { throw new Error("Network is forbidden in navigation tests"); }));
+  desktop = true;
+  mediaListeners = new Set();
+  // Exercise the actual drawer hook, rather than relying on happy-dom's default viewport.
+  vi.stubGlobal("matchMedia", () => ({
+    get matches() { return desktop; },
+    addEventListener: (_: string, listener: () => void) => mediaListeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => mediaListeners.delete(listener),
+  }));
+  previousOverflow = document.body.style.overflow;
+  document.body.style.overflow = "auto";
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+  state.role = "agent";
+  state.isAgentView = false;
+  state.location = "/my-agreements";
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  expect(mediaListeners.size).toBe(0);
+  expect(document.body.style.overflow).toBe("auto");
+  expect(state.mutate).not.toHaveBeenCalled();
+  expect(state.logout).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  document.body.style.overflow = previousOverflow;
+  vi.unstubAllGlobals();
+});
+async function render(collapsed?: boolean, businessStaff = false) {
+  const page = React.createElement(PortalLayout, { children: React.createElement("main", null, "Personal page") });
+  const content = businessStaff ? React.createElement(BusinessStaffPortalProvider, {
+    authority: { managed: true, active: true, owner: { name: "Business owner" }, membership: { permissions: DEFAULT_BUSINESS_STAFF_PERMISSIONS } } as any,
+    children: page,
+  }) : page;
+  await act(async () => root.render(content));
+  const aside = container.querySelector("aside")!;
+  if (collapsed !== undefined && aside.classList.contains("w-14") !== collapsed) {
+    const label = collapsed ? "Collapse sidebar" : "Expand sidebar";
+    const toggle = aside.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    await act(async () => toggle.click());
+  }
+  return aside;
+}
+async function resize(isDesktop: boolean) {
+  await act(async () => {
+    desktop = isDesktop;
+    mediaListeners.forEach(listener => listener());
+    window.dispatchEvent(new Event("resize"));
+  });
+}
+function agreementsLink() {
+  const links = container.querySelectorAll<HTMLAnchorElement>('a[href="/my-agreements"]');
+  expect(links).toHaveLength(1);
+  return links[0];
+}
 
 describe("Portal sidebar navigation", () => {
   it("keeps daily work visible and groups staff destinations by operating purpose", () => {
@@ -90,11 +159,27 @@ describe("Portal sidebar navigation", () => {
     expect(source).toContain("if (!group.pinned && isAnyActive)");
   });
 
-  it("starts the desktop sidebar collapsed for agents and gives them a clear way to expand it", () => {
-    expect(source).toContain('useState(() => user?.role === "agent")');
-    expect(source).toContain("const isAgentNavigation = isAgent || isAgentView");
-    expect(source).toContain('setCollapsed(false)');
-    expect(source).toContain("Explore portal");
+  it("starts the desktop sidebar collapsed for agents and gives them a clear way to expand it", async () => {
+    const aside = await render();
+    expect(aside.classList.contains("w-14")).toBe(true);
+    expect(aside.hasAttribute("inert")).toBe(false);
+    const expand = aside.querySelector<HTMLButtonElement>('button[aria-label="Expand sidebar"]')!;
+    expect(expand.getAttribute("aria-expanded")).toBe("false");
+    expect(expand.getAttribute("aria-controls")).toBe(aside.id);
+    const explore = container.querySelector<HTMLButtonElement>('header button[aria-label="Expand sidebar"]')!;
+    expect(explore.textContent).toContain("Explore portal");
+    await act(async () => explore.click());
+    expect(aside.classList.contains("w-14")).toBe(false);
+    expect(aside.classList.contains("w-56")).toBe(true);
+    expect(aside.textContent).toContain("My Bookings & Requests");
+    expect(container.querySelector('header button[aria-label="Expand sidebar"]')).toBeNull();
+    const collapse = aside.querySelector<HTMLButtonElement>('button[aria-label="Collapse sidebar"]')!;
+    expect(collapse.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => collapse.click());
+    expect(aside.classList.contains("w-14")).toBe(true);
+    await act(async () => aside.querySelector<HTMLButtonElement>('button[aria-label="Expand sidebar"]')!.click());
+    expect(aside.classList.contains("w-56")).toBe(true);
+    expect(container.querySelector('button[aria-label="Open navigation"]')!.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("keeps the live JLT Academy route available in agent navigation", () => {
@@ -139,50 +224,6 @@ describe("Portal sidebar navigation", () => {
 });
 
 describe("shared personal agreements footer", () => {
-  let root: Root;
-  let container: HTMLDivElement;
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.stubGlobal("React", React);
-    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    vi.stubGlobal("fetch", vi.fn(() => { throw new Error("Network is forbidden in navigation tests"); }));
-    window.localStorage.clear();
-    window.sessionStorage.clear();
-    state.role = "agent";
-    state.isAgentView = false;
-    state.location = "/my-agreements";
-    container = document.createElement("div");
-    document.body.appendChild(container);
-    root = createRoot(container);
-  });
-  afterEach(async () => {
-    await act(async () => root.unmount());
-    container.remove();
-    expect(state.mutate).not.toHaveBeenCalled();
-    expect(state.logout).not.toHaveBeenCalled();
-    expect(fetch).not.toHaveBeenCalled();
-    vi.unstubAllGlobals();
-  });
-  async function render(collapsed: boolean, businessStaff = false) {
-    const page = React.createElement(PortalLayout, { children: React.createElement("main", null, "Personal page") });
-    const content = businessStaff ? React.createElement(BusinessStaffPortalProvider, {
-      authority: { managed: true, active: true, owner: { name: "Business owner" }, membership: { permissions: DEFAULT_BUSINESS_STAFF_PERMISSIONS } } as any,
-      children: page,
-    }) : page;
-    await act(async () => root.render(content));
-    const aside = container.querySelector("aside")!;
-    if (aside.classList.contains("w-14") !== collapsed) {
-      const toggle = Array.from(aside.querySelectorAll("button")).find(button => button.classList.contains("lg:flex"))!;
-      await act(async () => toggle.click());
-    }
-    return aside;
-  }
-  function agreementsLink() {
-    const links = container.querySelectorAll<HTMLAnchorElement>('a[href="/my-agreements"]');
-    expect(links).toHaveLength(1);
-    return links[0];
-  }
-
   const roles = [
     ["agent", false], ["admin", false], ["admin", true],
     ["super_admin", false], ["super_admin", true],
@@ -251,11 +292,36 @@ describe("shared personal agreements footer", () => {
 
   it.each([true, false])("closes an open mobile sidebar when the agreements link is clicked, collapsed=%s", async collapsed => {
     const aside = await render(collapsed);
-    const open = container.querySelector<HTMLButtonElement>("header button.lg\\:hidden")!;
+    expect(aside.classList.contains("w-14")).toBe(collapsed);
+    await resize(false);
+    expect(aside.hasAttribute("inert")).toBe(true);
+    expect(aside.getAttribute("aria-hidden")).toBe("true");
+    const open = container.querySelector<HTMLButtonElement>('button[aria-label="Open navigation"]')!;
+    expect(open.getAttribute("aria-expanded")).toBe("false");
+    const content = open.closest("header")!.parentElement!;
     await act(async () => open.click());
     expect(aside.classList.contains("translate-x-0")).toBe(true);
+    expect(open.getAttribute("aria-expanded")).toBe("true");
+    expect(aside.classList.contains("w-56")).toBe(true);
+    expect(aside.hasAttribute("inert")).toBe(false);
+    expect(aside.hasAttribute("aria-hidden")).toBe(false);
+    expect(agreementsLink().textContent).toBe("Agreements & Policies");
+    expect(content.hasAttribute("inert")).toBe(true);
+    expect(document.body.style.overflow).toBe("hidden");
+    expect(document.activeElement).toBe(aside.querySelector('button[aria-label="Close navigation"]'));
     await act(async () => agreementsLink().click());
     expect(aside.classList.contains("-translate-x-full")).toBe(true);
+    expect(open.getAttribute("aria-expanded")).toBe("false");
+    expect(aside.hasAttribute("inert")).toBe(true);
+    expect(aside.getAttribute("aria-hidden")).toBe("true");
+    expect(content.hasAttribute("inert")).toBe(false);
+    expect(document.body.style.overflow).toBe("auto");
+    expect(document.activeElement).toBe(open);
+    expect(container.querySelector('button[aria-label="Close navigation overlay"]')).toBeNull();
     expect(aside.classList.contains("w-14")).toBe(collapsed);
+    await resize(true);
+    expect(aside.hasAttribute("inert")).toBe(false);
+    expect(aside.classList.contains("w-14")).toBe(collapsed);
+    expect(aside.querySelector('button[aria-controls="portal-sidebar"]')!.getAttribute("aria-expanded")).toBe(String(!collapsed));
   });
 });

@@ -56,7 +56,7 @@ const queryOptions = {
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
 };
-const panel = "rounded-xl border border-border bg-card p-4 sm:p-5";
+const panel = "portal-panel min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5";
 const UNVERIFIED =
   "Background import status could not be verified. Use Refresh progress before another action. No automatic retry is performed.";
 const REQUEST_UNVERIFIED =
@@ -638,10 +638,10 @@ function ActorBackground({
   const live = visible?.saved.live;
   return (
     <div
-      className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6"
+      className="portal-page portal-v2-page mx-auto max-w-6xl space-y-5 p-0 sm:p-2"
       data-actor={actorId}
     >
-      <header className="space-y-3">
+      <header className="portal-page-header space-y-3">
         <Link
           href="/admin/management-hq"
           className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
@@ -656,16 +656,19 @@ function ActorBackground({
           Continue the saved first import without keeping this page open.
         </p>
       </header>
+      <div className={`portal-v2-workspace grid items-start gap-5 ${visible ? "lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]" : "portal-v2-workspace-single"}`}>
+        <div className="portal-v2-main min-w-0">
       <section
         className={`${panel} space-y-4`}
         aria-label="Background import controls"
       >
+        <h2 className="text-base font-semibold">Import actions & current status</h2>
         <p className="text-sm">
           You can close this page once the background request is confirmed. The
           Railway worker continues the saved initial import; regular updates and
           dashboard reading remain off.
         </p>
-        <div className="flex flex-wrap gap-2">
+        <div className="portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
           <Button
             disabled={locked || !eligibleStart}
             onClick={() => void mutate("start")}
@@ -764,6 +767,9 @@ function ActorBackground({
           is no automatic polling or retry on this page.
         </p>
       </section>
+        </div>
+        {visible && (
+          <aside className="portal-v2-rail min-w-0" aria-label="Saved progress context">
       {visible && (
         <section
           className={`${panel} space-y-3`}
@@ -797,7 +803,7 @@ function ActorBackground({
             </p>
           )}
           {job && (
-            <dl className="grid gap-3 text-sm sm:grid-cols-2">
+            <dl className="min-w-0 grid gap-3 text-sm sm:grid-cols-2">
               <div>
                 <dt className="text-muted-foreground">Requested</dt>
                 <dd>{new Date(job.startedAt).toLocaleString()}</dd>
@@ -826,6 +832,9 @@ function ActorBackground({
           </p>
         </section>
       )}
+          </aside>
+        )}
+      </div>
     </div>
   );
 }

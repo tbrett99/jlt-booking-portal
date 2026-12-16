@@ -154,34 +154,64 @@ export default function AgentEmailLog() {
   };
 
   const totalPages = data ? Math.ceil(data.total / PAGE_SIZE) : 0;
+  const [selectedEmailId, setSelectedEmailId] = useState<number | null>(null);
+  const selectedEmail = data?.rows.find((row) => row.id === selectedEmailId) ?? data?.rows[0];
+  const emailActions = (row: NonNullable<typeof data>["rows"][number]) => (
+    <div className="portal-action-row gap-1">
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => setPreviewId(row.id)}
+        className="h-7 px-2"
+      >
+        <Eye className="h-3.5 w-3.5 mr-1" />
+        Preview
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => handleResendOpen(row.id)}
+        className="h-7 px-2 text-primary hover:text-primary hover:bg-[#E6F4F1]"
+      >
+        <Send className="h-3.5 w-3.5 mr-1" />
+        Resend
+      </Button>
+    </div>
+  );
+
 
   return (
-    <div className="p-6 max-w-7xl mx-auto">
-      <div className="flex items-center gap-3 mb-6">
-        <div className="p-2 bg-[#70FFE8]/20 rounded-lg">
-          <Mail className="h-6 w-6 text-[#02E6D2]" />
+    <div className="portal-page portal-v2-page space-y-5">
+      <div className="portal-page-header">
+        <div className="p-2 bg-[#E6F4F1] rounded-lg">
+          <Mail className="h-6 w-6 text-primary" />
         </div>
-        <div>
+        <div className="flex-1 min-w-0">
           <h1 className="text-2xl font-bold text-foreground">Agent Email Log</h1>
           <p className="text-sm text-muted-foreground">All emails sent to agents from the portal. Use Resend to forward any email to specific agents.</p>
         </div>
       </div>
 
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_20rem] gap-5 items-start">
+      <section aria-label="Outbound email queue" className="portal-panel p-4 min-w-0 space-y-4">
       {/* Filters */}
-      <Card className="mb-4">
-        <CardContent className="pt-4 pb-3">
-          <div className="flex gap-3 flex-wrap">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+      <div className="border-b border-border pb-4">
+          <div className="portal-filters flex-col sm:flex-row items-stretch sm:items-end">
+            <div className="relative flex-1 min-w-0 w-full pt-6">
+              <label htmlFor="email-log-search" className="absolute top-0 left-0 text-sm font-medium">Search email log</label>
+              <Search className="absolute left-3 bottom-3 h-4 w-4 text-muted-foreground" />
               <Input
+                id="email-log-search"
                 placeholder="Search by email, name or subject..."
                 value={search}
                 onChange={(e) => handleSearchChange(e.target.value)}
                 className="pl-9"
               />
             </div>
+            <div className="space-y-2 w-full sm:w-auto">
+            <label id="email-log-type-label" className="text-sm font-medium">Email type</label>
             <Select value={triggerFilter} onValueChange={(v) => { setTriggerFilter(v); setPage(0); }}>
-              <SelectTrigger className="w-[200px]">
+              <SelectTrigger className="w-full sm:w-[200px]" aria-labelledby="email-log-type-label">
                 <SelectValue placeholder="All types" />
               </SelectTrigger>
               <SelectContent>
@@ -191,12 +221,12 @@ export default function AgentEmailLog() {
                 ))}
               </SelectContent>
             </Select>
+            </div>
           </div>
-        </CardContent>
-      </Card>
+      </div>
 
       {/* Table */}
-      <Card>
+      <Card className="portal-panel">
         <CardHeader className="pb-3">
           <CardTitle className="text-base">
             {isLoading ? "Loading..." : `${data?.total ?? 0} emails`}
@@ -211,8 +241,8 @@ export default function AgentEmailLog() {
               <p>No emails found</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+            <div className="portal-table-scroll">
+              <table className="w-full min-w-[900px] text-sm">
                 <thead>
                   <tr className="border-b bg-muted/30">
                     <th className="text-left px-4 py-3 font-medium text-muted-foreground">Recipient</th>
@@ -257,26 +287,7 @@ export default function AgentEmailLog() {
                         })}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setPreviewId(row.id)}
-                            className="h-7 px-2"
-                          >
-                            <Eye className="h-3.5 w-3.5 mr-1" />
-                            Preview
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleResendOpen(row.id)}
-                            className="h-7 px-2 text-[#02E6D2] hover:text-[#02E6D2] hover:bg-[#70FFE8]/20"
-                          >
-                            <Send className="h-3.5 w-3.5 mr-1" />
-                            Resend
-                          </Button>
-                        </div>
+                        <Button variant="outline" size="sm" onClick={() => setSelectedEmailId(row.id)} aria-pressed={selectedEmail?.id === row.id}>Review</Button>
                       </td>
                     </tr>
                   ))}
@@ -287,7 +298,7 @@ export default function AgentEmailLog() {
 
           {/* Pagination */}
           {totalPages > 1 && (
-            <div className="flex items-center justify-between px-4 py-3 border-t">
+            <div className="portal-action-row justify-between px-4 py-3 border-t">
               <span className="text-sm text-muted-foreground">
                 Page {page + 1} of {totalPages}
               </span>
@@ -297,6 +308,7 @@ export default function AgentEmailLog() {
                   size="sm"
                   onClick={() => setPage((p) => Math.max(0, p - 1))}
                   disabled={page === 0}
+                  aria-label="Previous page"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
@@ -305,6 +317,7 @@ export default function AgentEmailLog() {
                   size="sm"
                   onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
                   disabled={page >= totalPages - 1}
+                  aria-label="Next page"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </Button>
@@ -314,9 +327,32 @@ export default function AgentEmailLog() {
         </CardContent>
       </Card>
 
+      </section>
+      <aside aria-label="Email review and resend context" className="portal-panel p-5 space-y-4 min-w-0">
+        <div className="border-b border-border pb-3">
+          <p className="portal-v2-eyebrow">Selected email</p>
+          <h2 className="text-base font-semibold break-words">{selectedEmail?.subject ?? "Select an email"}</h2>
+        </div>
+        {selectedEmail ? (
+          <>
+            <dl className="space-y-3 text-sm break-words">
+              <div><dt className="text-xs text-muted-foreground">Recipient</dt><dd className="font-medium">{selectedEmail.toName ?? "—"}</dd><dd className="text-muted-foreground">{selectedEmail.toEmail}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">Delivery status</dt><dd>{selectedEmail.status ?? "sent"}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">Sent</dt><dd>{new Date(selectedEmail.sentAt).toLocaleString("en-GB")}</dd></div>
+            </dl>
+            {emailActions(selectedEmail)}
+          </>
+        ) : <p className="text-sm text-muted-foreground">Use Review in the queue to inspect an email.</p>}
+        <div className="border-t border-border pt-4 space-y-2">
+          <h3 className="text-sm font-semibold">Review before resending</h3>
+          <p className="text-xs text-muted-foreground">Preview opens the stored email body. Resend lets you select specific agents before sending that email again.</p>
+        </div>
+      </aside>
+      </div>
+
       {/* Email Preview Dialog */}
       <Dialog open={previewId !== null} onOpenChange={(open) => !open && setPreviewId(null)}>
-        <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
+        <DialogContent className="w-[calc(100vw-2rem)] max-w-3xl max-h-[calc(100dvh-2rem)] overflow-y-auto break-words">
           <DialogHeader>
             <DialogTitle className="text-base">
               {previewData?.subject ?? "Email Preview"}
@@ -350,10 +386,10 @@ export default function AgentEmailLog() {
 
       {/* Resend Dialog */}
       <Dialog open={resendSourceId !== null} onOpenChange={(open) => !open && handleResendClose()}>
-        <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col">
+        <DialogContent className="w-[calc(100vw-2rem)] max-w-4xl max-h-[calc(100dvh-2rem)] overflow-y-auto flex flex-col break-words">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Send className="h-5 w-5 text-[#02E6D2]" />
+              <Send className="h-5 w-5 text-primary shrink-0" />
               Resend Email to Agents
             </DialogTitle>
             {resendSourceData && (
@@ -392,11 +428,14 @@ export default function AgentEmailLog() {
             </div>
           ) : (
             <>
-              <div className="flex-1 overflow-hidden flex flex-col gap-3 min-h-0">
+              <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_16rem] gap-4 items-start min-h-0">
+              <section aria-label="Recipient directory" className="min-w-0 space-y-3">
                 {/* Agent search */}
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <div className="portal-filters relative pt-6 shrink-0">
+                  <label htmlFor="email-resend-agent-search" className="absolute top-0 left-0 text-sm font-medium">Search recipients</label>
+                  <Search className="absolute left-3 bottom-3 h-4 w-4 text-muted-foreground" />
                   <Input
+                    id="email-resend-agent-search"
                     placeholder="Search agents by name or email..."
                     value={agentSearch}
                     onChange={(e) => setAgentSearch(e.target.value)}
@@ -404,9 +443,44 @@ export default function AgentEmailLog() {
                   />
                 </div>
 
+                {/* Agent list */}
+                <div className="flex-1 overflow-y-auto border rounded-lg divide-y min-h-[8rem] max-h-[35dvh]">
+                  {!agentsList ? (
+                    <div className="p-4 text-center text-muted-foreground text-sm">Loading agents...</div>
+                  ) : filteredAgents.length === 0 ? (
+                    <div className="p-4 text-center text-muted-foreground text-sm">No agents found</div>
+                  ) : (
+                    filteredAgents.map((agent) => {
+                      const isSelected = selectedAgentIds.includes(agent.id);
+                      return (
+                        <button
+                          key={agent.id}
+                          onClick={() => toggleAgent(agent.id)}
+                          className={`w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-muted/30 transition-colors ${isSelected ? "bg-[#E6F4F1]" : ""}`}
+                        >
+                          <div className={`h-4 w-4 rounded border-2 flex-shrink-0 flex items-center justify-center transition-colors ${isSelected ? "bg-primary border-primary" : "border-muted-foreground/40"}`}>
+                            {isSelected && (
+                              <svg className="h-2.5 w-2.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                              </svg>
+                            )}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="font-medium text-sm truncate">{agent.name}</div>
+                            <div className="text-xs text-muted-foreground truncate">{agent.email}</div>
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </section>
+              <aside aria-label="Selected resend recipients" className="portal-v2-form-section space-y-3">
+                <h3 className="font-semibold text-sm">Send selection</h3>
+                <p className="text-xs text-muted-foreground">Only selected agents will receive this email.</p>
                 {/* Selected agents chips */}
                 {selectedAgentIds.length > 0 && (
-                  <div className="flex flex-wrap gap-2 p-3 bg-[#70FFE8]/10 rounded-lg border border-[#70FFE8]/30">
+                  <div className="portal-action-row gap-2 p-3 bg-[#E6F4F1] rounded-lg border border-[#B6DDD8] shrink-0">
                     <span className="text-xs font-medium text-muted-foreground self-center mr-1">
                       <Users className="h-3.5 w-3.5 inline mr-1" />
                       {selectedAgentIds.length} selected:
@@ -423,6 +497,7 @@ export default function AgentEmailLog() {
                           <button
                             onClick={() => toggleAgent(id)}
                             className="ml-0.5 hover:text-red-500 transition-colors"
+                            aria-label={`Remove ${agent.name} from recipients`}
                           >
                             <X className="h-3 w-3" />
                           </button>
@@ -432,47 +507,17 @@ export default function AgentEmailLog() {
                   </div>
                 )}
 
-                {/* Agent list */}
-                <div className="flex-1 overflow-y-auto border rounded-lg divide-y min-h-0">
-                  {!agentsList ? (
-                    <div className="p-4 text-center text-muted-foreground text-sm">Loading agents...</div>
-                  ) : filteredAgents.length === 0 ? (
-                    <div className="p-4 text-center text-muted-foreground text-sm">No agents found</div>
-                  ) : (
-                    filteredAgents.map((agent) => {
-                      const isSelected = selectedAgentIds.includes(agent.id);
-                      return (
-                        <button
-                          key={agent.id}
-                          onClick={() => toggleAgent(agent.id)}
-                          className={`w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-muted/30 transition-colors ${isSelected ? "bg-[#70FFE8]/10" : ""}`}
-                        >
-                          <div className={`h-4 w-4 rounded border-2 flex-shrink-0 flex items-center justify-center transition-colors ${isSelected ? "bg-[#02E6D2] border-[#02E6D2]" : "border-muted-foreground/40"}`}>
-                            {isSelected && (
-                              <svg className="h-2.5 w-2.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                              </svg>
-                            )}
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="font-medium text-sm truncate">{agent.name}</div>
-                            <div className="text-xs text-muted-foreground truncate">{agent.email}</div>
-                          </div>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
+              </aside>
               </div>
 
-              <DialogFooter className="pt-3 border-t mt-3">
+              <DialogFooter className="portal-action-row flex-col sm:flex-row items-stretch sm:items-center pt-3 border-t mt-3 shrink-0">
                 <Button variant="outline" onClick={handleResendClose}>
                   Cancel
                 </Button>
                 <Button
                   onClick={handleResendConfirm}
                   disabled={selectedAgentIds.length === 0 || resendMutation.isPending}
-                  className="bg-[#02E6D2] text-[#414141] hover:bg-[#70FFE8]"
+                  className="bg-primary text-primary-foreground hover:bg-primary/90 whitespace-normal"
                 >
                   {resendMutation.isPending ? (
                     "Sending..."

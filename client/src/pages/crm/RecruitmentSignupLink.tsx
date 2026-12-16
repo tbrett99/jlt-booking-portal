@@ -31,7 +31,7 @@ interface SignupCandidate {
   linkedProspectId: number | null;
 }
 
-const greenButton = "bg-[#02E6D2] text-[#1a1a1a] hover:bg-[#02E6D2]/90";
+const greenButton = "bg-[#25736F] text-white hover:bg-[#1d5c59]";
 const enquiryHref = (id: number) => `/crm/recruitment/${id}`;
 function displayDate(value: RecordedDate) {
   if (!value) return "Not recorded";
@@ -162,7 +162,7 @@ export default function RecruitmentSignupLink({
     <>
       <section
         aria-label="Completed signup link"
-        className="rounded-xl border border-border bg-card p-4 text-sm"
+        className="portal-panel rounded-xl border border-border bg-card p-4 text-sm"
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 space-y-1">
@@ -171,7 +171,7 @@ export default function RecruitmentSignupLink({
               <p>
                 This enquiry was superseded.{" "}
                 <Link
-                  className="text-[#0d6b5e] underline"
+                  className="text-[#25736F] underline"
                   href={enquiryHref(supersededBy.prospectId)}
                 >
                   Open original enquiry #{supersededBy.prospectId}
@@ -189,7 +189,7 @@ export default function RecruitmentSignupLink({
             ) : link ? (
               <div className="space-y-1 break-words">
                 <p>
-                  <span className="font-medium text-[#0d6b5e]">
+                  <span className="font-medium text-[#25736F]">
                     Linked member:{" "}
                   </span>
                   <Link
@@ -249,7 +249,7 @@ export default function RecruitmentSignupLink({
               <Button
                 size="sm"
                 variant="outline"
-                className="border-[#70FFE8] text-[#0d6b5e]"
+                className="border-[#D9EFEC] text-[#25736F]"
                 onClick={() => setOpen(true)}
               >
                 Link completed signup
@@ -360,7 +360,7 @@ function SignupLinkDialog({
       }}
     >
       <DialogContent
-        className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl"
+        className="overflow-y-auto sm:max-w-3xl max-h-[calc(100dvh-2rem)] min-w-0"
         showCloseButton={!pending}
         onEscapeKeyDown={event => {
           if (pendingRef.current) event.preventDefault();
@@ -458,10 +458,10 @@ function SignupLinkDialog({
                   return (
                     <li
                       key={signup.joinSessionId}
-                      className={`rounded-md border p-3 ${chosen ? "border-[#02E6D2] bg-[#70FFE8]/10" : "border-border"}`}
+                      className={`rounded-md border p-3 ${chosen ? "border-[#25736F] bg-[#D9EFEC]/10" : "border-border"}`}
                     >
                       <SignupIdentity signup={signup} />
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <div className="mt-2 flex flex-wrap items-center gap-2 portal-filters">
                         <Button
                           type="button"
                           size="sm"
@@ -495,7 +495,7 @@ function SignupLinkDialog({
             )}
             <nav
               aria-label="Signup results pages"
-              className="flex items-center justify-between gap-2 text-sm"
+              className="flex items-center justify-between gap-2 text-sm portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch"
             >
               <Button
                 size="sm"
@@ -704,7 +704,7 @@ function SignupLinkReview({
         !refreshing &&
         (identityMatches ? (
           <>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2 min-w-0 portal-form-grid">
               <div className="rounded-lg border bg-muted/30 p-3">
                 <h4 className="mb-2 text-sm font-semibold">
                   Original enquiry #{data.prospect.id}
@@ -751,7 +751,7 @@ function SignupLinkReview({
                 <SignupIdentity signup={data.signup} />
               </div>
             </div>
-            <div className="space-y-1 rounded-lg border border-[#70FFE8]/50 bg-[#70FFE8]/10 p-3 text-sm">
+            <div className="space-y-1 rounded-lg border border-[#D9EFEC]/50 bg-[#D9EFEC]/10 p-3 text-sm">
               <p>
                 This original enquiry will be marked <strong>Won</strong> and
                 linked to the existing member. Conversion date:{" "}
@@ -829,7 +829,7 @@ function SignupLinkReview({
           <input
             id={checkboxId}
             type="checkbox"
-            className="mt-1 h-4 w-4 accent-[#0d6b5e]"
+            className="mt-1 h-4 w-4 accent-[#25736F] max-sm:w-full max-sm:max-w-full"
             checked={checked}
             disabled={!validPreview || pending}
             onChange={event => {

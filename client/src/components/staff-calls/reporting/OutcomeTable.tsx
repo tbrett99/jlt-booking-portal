@@ -21,7 +21,7 @@ export function outcomeLabel(row: Pick<StaffCallOutcomeRow, "outcome">) {
 
 export default function OutcomeTable({ rows, open }: { rows: StaffCallOutcomeRow[]; open: (row: StaffCallOutcomeRow, trigger: HTMLButtonElement) => void }) {
   return (
-    <div className="overflow-x-auto" role="region" aria-label="Scrollable call outcomes" tabIndex={0}>
+    <div className="portal-table-scroll overflow-x-auto" role="region" aria-label="Scrollable call outcomes" tabIndex={0}>
       <table className="w-full min-w-[1000px] text-left text-sm">
         <caption className="sr-only">Agent call outcomes; one row per participant. All scheduled dates are Europe/London.</caption>
         <thead className="bg-slate-50 text-xs text-slate-600"><tr>
@@ -46,16 +46,16 @@ export default function OutcomeTable({ rows, open }: { rows: StaffCallOutcomeRow
               {row.missingReport && <p className="mt-1 text-xs text-amber-800">Missing report</p>}
             </td>
             <td className="max-w-64 px-4 py-4">
-              {row.notesPreview ? <><span className="mb-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">Private notes</span><p className="line-clamp-3 whitespace-pre-wrap break-words text-xs leading-5 text-slate-600">{row.notesPreview}</p></> : <span className="text-xs text-slate-500">No internal notes recorded</span>}
+              {row.notesPreview ? <><span className="min-w-0 mb-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">Private notes</span><p className="line-clamp-3 whitespace-pre-wrap break-words text-xs leading-5 text-slate-600">{row.notesPreview}</p></> : <span className="text-xs text-slate-500">No internal notes recorded</span>}
             </td>
             <td className="min-w-48 max-w-72 px-4 py-4">
-              {row.actions.length ? <ul className="space-y-3">{row.actions.map(action => <li key={action.planId}>
+              {row.actions.length ? <ul className="min-w-0 space-y-3">{row.actions.map(action => <li key={action.planId}>
                 <p className="text-xs font-medium">{action.title}</p>
                 <p className="mt-0.5 text-xs text-slate-600">{staffCallActionLabel(action)}</p>
                 <p className="mt-0.5 text-xs text-slate-500">{action.dueAt ? `Deadline ${londonTime(action.dueAt)}` : "No deadline"}{action.overdue ? " · Overdue" : ""}</p>
               </li>)}</ul> : <span className="text-xs text-slate-500">No linked follow-up</span>}
             </td>
-            <td className="px-4 py-4"><Button variant="outline" size="sm" aria-label={`View report for ${row.agentName || `agent #${row.agentId}`} · call #${row.callId}`} onClick={event => open(row, event.currentTarget)}>View report</Button></td>
+            <td className="px-4 py-4"><Button variant="outline" size="sm" aria-label={`View report for ${row.agentName || `agent #${row.agentId}`} · call #${row.callId}`} onClick={event => open(row, event.currentTarget)} className="max-w-full h-auto min-h-9 whitespace-normal">View report</Button></td>
           </tr>)}
         </tbody>
       </table>

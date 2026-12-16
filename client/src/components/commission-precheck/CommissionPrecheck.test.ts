@@ -387,6 +387,33 @@ afterEach(async () => {
 });
 
 describe("private commission advice UI", () => {
+  it("keeps the responsive review page, labelled editor and bounded key confirmation presentation-only", async () => {
+    page = true;
+    t.actor = { ...actor, role: "super_admin" };
+    await render();
+    expect(host.querySelector(".portal-page")).not.toBeNull();
+    expect(host.querySelector(".portal-page-header")).not.toBeNull();
+    expect(host.querySelector(".portal-filters")).not.toBeNull();
+    expect(host.querySelector('label[for="commission-due-search"]')?.textContent).toContain("Search commission files");
+    expect(check()!.classList.contains("portal-panel")).toBe(true);
+    expect(button("Auto-Claim").disabled).toBe(true);
+    await click("Edit precheck");
+    expect(check()!.querySelector(".portal-form-grid")).not.toBeNull();
+    expect(check()!.querySelector(".portal-action-row")).not.toBeNull();
+    expect(field("Status").classList.contains("h-10")).toBe(true);
+    expect(field("Note").getAttribute("maxLength")).toBe("240");
+    expect(field("PTS summary").getAttribute("maxLength")).toBe("240");
+    await click("Bot connection");
+    await click("Create bot key");
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.classList.contains("max-h-[calc(100dvh-2rem)]")).toBe(true);
+    expect(dialog?.classList.contains("overflow-y-auto")).toBe(true);
+    expect(dialog?.querySelector(".portal-action-row")).not.toBeNull();
+    expect(mutations()).toEqual([]);
+    expect(text()).toContain("Prechecks are advice only. Review PTS before claiming.");
+    expect(text()).toContain("Outstanding Reimbursement");
+  });
+
   it("renders all pills, succinct notes, staff ownership and UK time; stale Ready is never green", async () => {
     ids = [41, 42, 43, 44, 45];
     t.rows = [

@@ -167,7 +167,7 @@ export function IncomeSummary({
         >
           <SourceBadge>Income · not profit</SourceBadge>
         </PanelHeader>
-        <dl className="mt-4 grid gap-4 sm:grid-cols-[1.3fr_1fr]">
+        <dl className="min-w-0 mt-4 grid gap-4 sm:grid-cols-[1.3fr_1fr]">
           <div className="min-w-0 rounded-xl border border-teal-100 bg-teal-50/70 p-4">
             <dt className="text-xs font-medium text-teal-900">
               Year to date · through {monthName}
@@ -193,15 +193,15 @@ export function IncomeSummary({
         </dl>
         <dl
           aria-label="Selected-month income breakdown"
-          className="mt-4 grid gap-3 sm:grid-cols-2"
+          className="min-w-0 mt-4 grid gap-3 sm:grid-cols-2"
         >
-          <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs max-sm:flex-col max-sm:items-start">
             <dt className="text-slate-500">{monthName} · GoCardless ex VAT</dt>
             <dd className="font-semibold tabular-nums text-slate-800">
               {amount(selected?.goCardlessExVat)}
             </dd>
           </div>
-          <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs max-sm:flex-col max-sm:items-start">
             <dt className="text-slate-500">
               {monthName} · retained commission
             </dt>
@@ -215,15 +215,15 @@ export function IncomeSummary({
         </p>
         <dl
           aria-label="Year-to-date income breakdown"
-          className="mt-2 grid gap-3 sm:grid-cols-2"
+          className="min-w-0 mt-2 grid gap-3 sm:grid-cols-2"
         >
-          <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs max-sm:flex-col max-sm:items-start">
             <dt className="text-slate-500">GoCardless income · ex VAT</dt>
             <dd className="font-semibold tabular-nums text-slate-800">
               {amount(totals?.goCardlessExVat)}
             </dd>
           </div>
-          <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs max-sm:flex-col max-sm:items-start">
             <dt className="text-slate-500">JLT retained commission</dt>
             <dd className="font-semibold tabular-nums text-slate-800">
               {amount(totals?.remittance)}
@@ -260,15 +260,15 @@ export function IncomeSummary({
           />
         )}
         <div className="mt-4 border-t border-slate-100 pt-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="portal-page-header flex flex-wrap items-center justify-between gap-3 max-sm:flex-col max-sm:items-start">
             <h3 className="text-xs font-semibold text-slate-700">
               Income trend
             </h3>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="portal-action-row flex flex-wrap items-center gap-2">
               <div
                 role="group"
                 aria-label="Income trend measure"
-                className="flex rounded-lg bg-slate-100 p-1"
+                className="flex flex-wrap rounded-lg bg-[#E6F4F1] p-1"
               >
                 {(
                   [
@@ -397,8 +397,8 @@ export function IncomeSummary({
             ))}
           <div id={dataId} hidden={!showTable}>
             {showTable && (
-              <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200">
-                <table className="w-full min-w-[620px] text-left text-xs">
+              <div className="portal-table-scroll mt-3 overflow-x-auto rounded-lg border border-slate-200">
+                <div className="portal-table-scroll min-w-0"><table className="w-full min-w-[620px] text-left text-xs">
                   <caption className="sr-only">
                     {period.year} recorded GBP income. Amounts are
                     server-provided; unavailable means unknown, not zero.
@@ -446,7 +446,7 @@ export function IncomeSummary({
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
               </div>
             )}
           </div>

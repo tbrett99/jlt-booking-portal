@@ -469,7 +469,7 @@ function BookingContent({
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 max-sm:flex-col max-sm:items-start">
             <p>
               <strong className="text-slate-800">
                 {MONTHS[period.month - 1]} {period.year}
@@ -495,12 +495,12 @@ function BookingContent({
               Future month · performance and target outcomes are not assessed.
             </p>
           )}
-          <div className="grid gap-3 md:grid-cols-3">
+          <div className="min-w-0 grid gap-3 md:grid-cols-3">
             {rows.map(row => (
               <article
                 key={row.metric}
                 aria-label={row.label}
-                className="min-w-0 rounded-xl border border-slate-200 bg-white p-4"
+                className="portal-panel min-w-0 rounded-xl border border-slate-200 bg-white p-4"
               >
                 <dl>
                   <dt className="text-xs font-medium text-slate-500">
@@ -524,7 +524,7 @@ function BookingContent({
               </article>
             ))}
           </div>
-          <div className="grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+          <div className="min-w-0 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
             <article
               aria-label="Source confirmed gross booking profit"
               className="min-w-0 rounded-xl bg-slate-50 p-3"
@@ -560,7 +560,7 @@ function BookingContent({
             </article>
             <article
               aria-label="Baseline JLT estimate"
-              className="min-w-0 rounded-xl border border-dashed border-slate-300 bg-slate-50/50 p-3"
+              className="portal-panel min-w-0 rounded-xl border border-dashed border-slate-300 bg-slate-50/50 p-3"
             >
               <dl>
                 <dt className="text-xs font-semibold text-slate-600">
@@ -612,7 +612,7 @@ function BookingContent({
                   Vs {MONTHS[comparison.previousMonth! - 1]} · closed saved
                   cohorts, not certified like-for-like imported history.
                 </p>
-                <dl className="mt-3 grid gap-3 sm:grid-cols-3">
+                <dl className="min-w-0 mt-3 grid gap-3 sm:grid-cols-3">
                   {exactAmount(comparison.grossSalesDelta) && (
                     <Change
                       label="Gross sales change"
@@ -696,7 +696,7 @@ function BookingContent({
       </div>
       <section
         aria-label="12 month Orbit gross sales"
-        className="min-w-0 border-t border-slate-100 pt-4"
+        className="portal-panel min-w-0 border-t border-slate-100 pt-4"
       >
         {emptyUnavailable && (
           <button
@@ -711,7 +711,7 @@ function BookingContent({
         )}
         {(!emptyUnavailable || historyOpen) && (
           <div id={historyId}>
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 max-sm:flex-col max-sm:items-start">
               <h3 className="text-sm font-semibold text-slate-800">
                 {period.year} · active gross sales
               </h3>
@@ -738,7 +738,7 @@ function BookingContent({
       {!emptyUnavailable && (
         <section
           aria-label="Orbit owner and supplier details"
-          className="min-w-0 border-t border-slate-100 pt-4"
+          className="portal-panel min-w-0 border-t border-slate-100 pt-4"
         >
           <button
             type="button"
@@ -876,11 +876,11 @@ function SalesChart({ data }: { data: Available }) {
       <div
         role="img"
         aria-label="Active gross sales by month; teal indicates complete financial coverage, slate indicates known partial subtotals, dashes indicate missing values"
-        className="overflow-x-auto rounded-xl bg-slate-50/60 p-3"
+        className="portal-table-scroll overflow-x-auto rounded-xl bg-slate-50/60 p-3"
         tabIndex={0}
       >
         <div
-          className="grid h-32 min-w-[480px] grid-cols-12 gap-2"
+          className="min-w-0 grid h-32 min-w-[480px] grid-cols-12 gap-2"
           data-testid="orbit-sales-chart"
         >
           {rows.map((row, index) => {
@@ -938,7 +938,7 @@ function SalesChart({ data }: { data: Available }) {
 function TableShell({ children }: { children: ReactNode }) {
   return (
     <div
-      className="mt-3 min-w-0 overflow-x-auto rounded-xl border border-slate-200 focus-visible:ring-2 focus-visible:ring-teal-600"
+      className="portal-table-scroll mt-3 min-w-0 overflow-x-auto rounded-xl border border-slate-200 focus-visible:ring-2 focus-visible:ring-[#25736F]"
       tabIndex={0}
     >
       {children}

@@ -195,7 +195,7 @@ export default function RecruitmentProspectDetail() {
   const isDeclineAction = DECLINE_STAGES.includes(targetStage);
 
   return (
-    <div className="p-6 max-w-5xl mx-auto">
+    <div className=" p-4 sm:p-6 max-w-7xl mx-auto portal-page portal-v2-page min-w-0">
       {/* Back */}
       <Link href="/crm/recruitment">
         <Button variant="ghost" size="sm" className="mb-4 -ml-2">
@@ -204,7 +204,7 @@ export default function RecruitmentProspectDetail() {
       </Link>
 
       {/* Header */}
-      <div className="flex items-start justify-between mb-6 gap-4">
+      <div className="flex items-start justify-between mb-6 gap-4 portal-page-header portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
         <div>
           <h1 className="text-2xl font-bold text-foreground">
             {data.firstName} {data.lastName}
@@ -233,78 +233,32 @@ export default function RecruitmentProspectDetail() {
               </span>
             )}
             {(data as any).referrerName && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-[#70FFE8]/20 text-[#0d6b5e] border border-[#70FFE8]/40">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-[#D9EFEC]/20 text-[#25736F] border border-[#D9EFEC]/40">
                 Referred by {(data as any).referrerName}
               </span>
             )}
           </div>
         </div>
 
-        {/* Stage actions */}
-        <div className="flex flex-wrap gap-2 justify-end">
-          {(data.signupLinked ? [] : availableTransitions).map((toStage) => {
-            const meta = getStageBadge(toStage);
-            const isNegative = DECLINE_STAGES.includes(toStage);
-            return (
-              <Button
-                key={toStage}
-                size="sm"
-                variant={isNegative ? "outline" : "default"}
-                className={isNegative ? "text-muted-foreground" : "bg-[#02E6D2] hover:bg-[#02E6D2]/90 text-[#1a1a1a]"}
-                onClick={() => openStageDialog(toStage)}
-              >
-                {meta.label}
-                <ChevronRight size={12} className="ml-1" />
-              </Button>
-            );
-          })}
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => resendProspectus.mutate({ id, origin: window.location.origin })}
-            disabled={resendProspectus.isPending || data.signupLinked}
-          >
-            <Send size={12} className="mr-1" />
-            Resend Prospectus
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="border-[#70FFE8] text-[#0d6b5e] hover:bg-[#70FFE8]/10"
-            onClick={() => resendApplicationLink.mutate({ id, origin: window.location.origin })}
-            disabled={resendApplicationLink.isPending || data.signupLinked}
-          >
-            <Send size={12} className="mr-1" />
-            {resendApplicationLink.isPending ? "Sending..." : "Resend Application Link"}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="text-red-500 border-red-200 hover:bg-red-50 hover:text-red-600"
-            onClick={() => setShowDeleteDialog(true)}
-            disabled={data.signupLinked}
-          >
-            <Trash2 size={12} className="mr-1" />
-            Delete
-          </Button>
-        </div>
+
       </div>
 
-      <div className="mb-6"><RecruitmentSignupLink key={id} prospectId={id} /></div>
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 min-w-0">
         {/* Left column — application answers + notes */}
-        <div className="lg:col-span-2 space-y-6">
+        <div className="lg:col-span-2 space-y-6 min-w-0 portal-v2-main">
+      <div className="mb-6"><RecruitmentSignupLink key={id} prospectId={id} /></div>
+
 
           {/* Application Answers */}
           {appData ? (
-            <div className="bg-card rounded-xl border border-border p-5">
+            <div className="bg-card rounded-xl border border-border p-5 portal-panel">
               <h2 className="font-semibold text-foreground mb-4">Application Answers</h2>
               {/* Section helper */}
               <dl className="space-y-5">
 
                 {/* ── Background & Experience ── */}
                 <div className="pb-4 border-b border-border">
-                  <p className="text-xs font-semibold text-[#02E6D2] uppercase tracking-widest mb-3">Background &amp; Experience</p>
+                  <p className="text-xs font-semibold text-[#25736F] uppercase tracking-widest mb-3">Background &amp; Experience</p>
                   <div className="space-y-4">
                     {appData.whyJlt && (
                       <div>
@@ -348,7 +302,7 @@ export default function RecruitmentProspectDetail() {
 
                 {/* ── Travel Business Plans ── */}
                 <div className="pb-4 border-b border-border">
-                  <p className="text-xs font-semibold text-[#02E6D2] uppercase tracking-widest mb-3">Travel Business Plans</p>
+                  <p className="text-xs font-semibold text-[#25736F] uppercase tracking-widest mb-3">Travel Business Plans</p>
                   <div className="space-y-4">
                     {appData.mainGoal && appData.mainGoal.length > 0 && (
                       <div>
@@ -375,7 +329,7 @@ export default function RecruitmentProspectDetail() {
 
                 {/* ── Mindset & Readiness ── */}
                 <div className="pb-4 border-b border-border">
-                  <p className="text-xs font-semibold text-[#02E6D2] uppercase tracking-widest mb-3">Mindset &amp; Readiness</p>
+                  <p className="text-xs font-semibold text-[#25736F] uppercase tracking-widest mb-3">Mindset &amp; Readiness</p>
                   <div className="space-y-4">
                     {appData.homeSupport && (
                       <div>
@@ -406,7 +360,7 @@ export default function RecruitmentProspectDetail() {
 
                 {/* ── Financial & Tech Readiness ── */}
                 <div className="pb-4 border-b border-border">
-                  <p className="text-xs font-semibold text-[#02E6D2] uppercase tracking-widest mb-3">Financial &amp; Tech Readiness</p>
+                  <p className="text-xs font-semibold text-[#25736F] uppercase tracking-widest mb-3">Financial &amp; Tech Readiness</p>
                   <div className="space-y-4">
                     {appData.techConfidence && (
                       <div>
@@ -426,7 +380,7 @@ export default function RecruitmentProspectDetail() {
                 {/* ── Long-Term Vision ── */}
                 {appData.twoYearVision && (
                   <div className="pb-4 border-b border-border">
-                    <p className="text-xs font-semibold text-[#02E6D2] uppercase tracking-widest mb-3">Long-Term Vision</p>
+                    <p className="text-xs font-semibold text-[#25736F] uppercase tracking-widest mb-3">Long-Term Vision</p>
                     <div>
                       <dt className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Where they want to be in 2 years</dt>
                       <dd className="text-sm text-foreground whitespace-pre-wrap">{appData.twoYearVision}</dd>
@@ -436,7 +390,7 @@ export default function RecruitmentProspectDetail() {
 
                 {/* ── How Did You Hear About Us ── */}
                 <div>
-                  <p className="text-xs font-semibold text-[#02E6D2] uppercase tracking-widest mb-3">How Did They Hear About Us</p>
+                  <p className="text-xs font-semibold text-[#25736F] uppercase tracking-widest mb-3">How Did They Hear About Us</p>
                   <div className="space-y-4">
                     {appData.heardAbout && appData.heardAbout.length > 0 && (
                       <div>
@@ -467,7 +421,7 @@ export default function RecruitmentProspectDetail() {
                       <div>
                         <dt className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">LinkedIn</dt>
                         <dd className="text-sm">
-                          <a href={appData.linkedinUrl} target="_blank" rel="noopener noreferrer" className="text-[#02E6D2] hover:underline">
+                          <a href={appData.linkedinUrl} target="_blank" rel="noopener noreferrer" className="text-[#25736F] hover:underline">
                             {appData.linkedinUrl}
                           </a>
                         </dd>
@@ -485,7 +439,7 @@ export default function RecruitmentProspectDetail() {
               </dl>
             </div>
           ) : (
-            <div className="bg-card rounded-xl border border-border p-5">
+            <div className="bg-card rounded-xl border border-border p-5 portal-panel">
               <h2 className="font-semibold text-foreground mb-2">Application Answers</h2>
               <p className="text-muted-foreground text-sm">
                 {data.pipelineStage === "new_enquiry"
@@ -495,9 +449,70 @@ export default function RecruitmentProspectDetail() {
             </div>
           )}
 
+          {/* Decline Reason */}
+          {data.declineReason && (
+            <div className="bg-rose-50 dark:bg-rose-950/20 rounded-xl border border-rose-200 dark:border-rose-900 p-5">
+              <h2 className="font-semibold text-rose-800 dark:text-rose-300 mb-2">Decline Reason</h2>
+              <p className="text-sm text-rose-700 dark:text-rose-400">{data.declineReason}</p>
+            </div>
+          )}
+        </div>
+
+        {/* Right column — actions, timeline + emails */}
+        <aside aria-label="Recruitment actions and history" className="space-y-6 portal-v2-rail min-w-0">
+          <section aria-label="Stage and correspondence actions" className="portal-v2-section p-4 space-y-3"><h2 className="font-semibold">Record actions</h2>
+        {/* Stage actions */}
+        <div className="flex flex-wrap gap-2 justify-end portal-action-row max-sm:flex-col max-sm:items-stretch">
+          {(data.signupLinked ? [] : availableTransitions).map((toStage) => {
+            const meta = getStageBadge(toStage);
+            const isNegative = DECLINE_STAGES.includes(toStage);
+            return (
+              <Button
+                key={toStage}
+                size="sm"
+                variant={isNegative ? "outline" : "default"}
+                className={isNegative ? "text-muted-foreground" : "bg-[#25736F] hover:bg-[#25736F]/90 text-[#1a1a1a]"}
+                onClick={() => openStageDialog(toStage)}
+              >
+                {meta.label}
+                <ChevronRight size={12} className="ml-1" />
+              </Button>
+            );
+          })}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => resendProspectus.mutate({ id, origin: window.location.origin })}
+            disabled={resendProspectus.isPending || data.signupLinked}
+          >
+            <Send size={12} className="mr-1" />
+            Resend Prospectus
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="border-[#D9EFEC] text-[#25736F] hover:bg-[#D9EFEC]/10"
+            onClick={() => resendApplicationLink.mutate({ id, origin: window.location.origin })}
+            disabled={resendApplicationLink.isPending || data.signupLinked}
+          >
+            <Send size={12} className="mr-1" />
+            {resendApplicationLink.isPending ? "Sending..." : "Resend Application Link"}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-red-500 border-red-200 hover:bg-red-50 hover:text-red-600"
+            onClick={() => setShowDeleteDialog(true)}
+            disabled={data.signupLinked}
+          >
+            <Trash2 size={12} className="mr-1" />
+            Delete
+          </Button>
+        </div>
+          </section>
           {/* Admin Notes */}
-          <div className="bg-card rounded-xl border border-border p-5">
-            <div className="flex items-center justify-between mb-3">
+          <div className="bg-card rounded-xl border border-border p-5 portal-panel">
+            <div className="flex items-center justify-between mb-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
               <h2 className="font-semibold text-foreground">Admin Notes</h2>
               {!editingNotes && (
                 <Button variant="ghost" size="sm" onClick={() => setEditingNotes(true)}>
@@ -517,7 +532,7 @@ export default function RecruitmentProspectDetail() {
                 <div className="flex gap-2">
                   <Button
                     size="sm"
-                    className="bg-[#02E6D2] hover:bg-[#02E6D2]/90 text-[#1a1a1a]"
+                    className="bg-[#25736F] hover:bg-[#25736F]/90 text-white"
                     onClick={() => updateNotes.mutate({ id, adminNotes: notesValue ?? "" })}
                     disabled={updateNotes.isPending}
                   >
@@ -535,51 +550,40 @@ export default function RecruitmentProspectDetail() {
             )}
           </div>
 
-          {/* Decline Reason */}
-          {data.declineReason && (
-            <div className="bg-rose-50 dark:bg-rose-950/20 rounded-xl border border-rose-200 dark:border-rose-900 p-5">
-              <h2 className="font-semibold text-rose-800 dark:text-rose-300 mb-2">Decline Reason</h2>
-              <p className="text-sm text-rose-700 dark:text-rose-400">{data.declineReason}</p>
-            </div>
-          )}
-        </div>
-
-        {/* Right column — timeline + emails */}
-        <div className="space-y-6">
           {/* Key dates */}
-          <div className="bg-card rounded-xl border border-border p-5">
+          <div className="bg-card rounded-xl border border-border p-5 portal-panel">
             <h2 className="font-semibold text-foreground mb-3">Key Dates</h2>
             <dl className="space-y-2 text-sm">
-              <div className="flex justify-between">
+              <div className="flex justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                 <dt className="text-muted-foreground">Enquired</dt>
                 <dd className="text-foreground">{new Date(data.createdAt).toLocaleDateString()}</dd>
               </div>
               {data.applicationSubmittedAt && (
-                <div className="flex justify-between">
+                <div className="flex justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                   <dt className="text-muted-foreground">Applied</dt>
                   <dd className="text-foreground">{new Date(data.applicationSubmittedAt).toLocaleDateString()}</dd>
                 </div>
               )}
               {data.reviewedAt && (
-                <div className="flex justify-between">
+                <div className="flex justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                   <dt className="text-muted-foreground">Reviewed</dt>
                   <dd className="text-foreground">{new Date(data.reviewedAt).toLocaleDateString()}</dd>
                 </div>
               )}
               {data.discoveryCallAt && (
-                <div className="flex justify-between">
+                <div className="flex justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                   <dt className="text-muted-foreground">Discovery Call</dt>
                   <dd className="text-foreground">{new Date(data.discoveryCallAt).toLocaleDateString()}</dd>
                 </div>
               )}
               {data.prospectusEmailSentAt && (
-                <div className="flex justify-between">
+                <div className="flex justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                   <dt className="text-muted-foreground">Prospectus Sent</dt>
                   <dd className="text-foreground">{new Date(data.prospectusEmailSentAt).toLocaleDateString()}</dd>
                 </div>
               )}
               {data.howHeard && (
-                <div className="flex justify-between">
+                <div className="flex justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                   <dt className="text-muted-foreground">How Heard</dt>
                   <dd className="text-foreground capitalize">{data.howHeard.replace("_", " ")}</dd>
                 </div>
@@ -588,7 +592,7 @@ export default function RecruitmentProspectDetail() {
           </div>
 
           {/* Stage History */}
-          <div className="bg-card rounded-xl border border-border p-5">
+          <div className="bg-card rounded-xl border border-border p-5 portal-panel">
             <h2 className="font-semibold text-foreground mb-3">Stage History</h2>
             {data.stageHistory.length === 0 ? (
               <p className="text-muted-foreground text-sm">No history yet.</p>
@@ -598,7 +602,7 @@ export default function RecruitmentProspectDetail() {
                   const toMeta = getStageBadge(h.toStage);
                   return (
                     <div key={h.id} className="flex gap-3">
-                      <div className="mt-1 w-2 h-2 rounded-full bg-[#02E6D2] shrink-0" />
+                      <div className="mt-1 w-2 h-2 rounded-full bg-[#25736F] shrink-0" />
                       <div>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium ${toMeta.color}`}>
@@ -624,8 +628,8 @@ export default function RecruitmentProspectDetail() {
           </div>
 
           {/* Emails Sent */}
-          <div className="bg-card rounded-xl border border-border p-5">
-            <div className="flex items-center justify-between mb-4">
+          <div className="bg-card rounded-xl border border-border p-5 portal-panel">
+            <div className="flex items-center justify-between mb-4 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
               <h2 className="font-semibold text-foreground flex items-center gap-2">
                 <Mail className="w-4 h-4 text-muted-foreground" />
                 Email Log
@@ -675,12 +679,12 @@ export default function RecruitmentProspectDetail() {
               </div>
             )}
           </div>
-        </div>
+        </aside>
       </div>
 
       {/* Stage Change Dialog */}
       <Dialog open={stageDialogOpen} onOpenChange={setStageDialogOpen}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader>
             <DialogTitle>
               Move to{" "}
@@ -744,7 +748,7 @@ export default function RecruitmentProspectDetail() {
               Cancel
             </Button>
             <Button
-              className="bg-[#02E6D2] hover:bg-[#02E6D2]/90 text-[#1a1a1a]"
+              className="bg-[#25736F] hover:bg-[#25736F]/90 text-white"
               onClick={confirmStageChange}
               disabled={updateStage.isPending}
             >
@@ -756,7 +760,7 @@ export default function RecruitmentProspectDetail() {
 
       {/* Delete confirmation dialog */}
       <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader>
             <DialogTitle>Delete Prospect</DialogTitle>
           </DialogHeader>

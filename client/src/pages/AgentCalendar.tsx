@@ -51,8 +51,8 @@ interface AgentEventOccurrence extends AgentEvent {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 const CATEGORY_COLORS: Record<EventCategory, { bg: string; text: string; badge: string; dot: string }> = {
-  training:       { bg: "bg-[#70FFE8]",  text: "text-[#414141]", badge: "bg-[#70FFE8] text-[#414141]",  dot: "bg-[#02E6D2]" },
-  webinar:        { bg: "bg-[#FFC3BC]",  text: "text-[#414141]", badge: "bg-[#FFC3BC] text-[#414141]",  dot: "bg-pink-400" },
+  training:       { bg: "bg-[#D9EFEC]",  text: "text-[#24343D]", badge: "bg-[#D9EFEC] text-[#24343D]",  dot: "bg-[#25736F]" },
+  webinar:        { bg: "bg-[#FFC3BC]",  text: "text-[#24343D]", badge: "bg-[#FFC3BC] text-[#24343D]",  dot: "bg-pink-400" },
   supplier_event: { bg: "bg-purple-100", text: "text-purple-800", badge: "bg-purple-100 text-purple-800", dot: "bg-purple-400" },
 };
 
@@ -62,7 +62,7 @@ const CATEGORY_LABELS: Record<EventCategory, string> = {
   supplier_event: "Supplier Event",
 };
 
-const DEFAULT_COLORS = { bg: "bg-[#70FFE8]", text: "text-[#414141]", badge: "bg-[#70FFE8] text-[#414141]", dot: "bg-[#02E6D2]" };
+const DEFAULT_COLORS = { bg: "bg-[#D9EFEC]", text: "text-[#24343D]", badge: "bg-[#D9EFEC] text-[#24343D]", dot: "bg-[#25736F]" };
 
 function getColors(ev: AgentEvent) {
   return ev.eventCategory ? (CATEGORY_COLORS[ev.eventCategory] ?? DEFAULT_COLORS) : DEFAULT_COLORS;
@@ -143,7 +143,7 @@ function EventDetailDialog({
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="portal-panel w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto max-w-md">
         <DialogHeader>
           <DialogTitle className="text-lg leading-snug">{event.title}</DialogTitle>
         </DialogHeader>
@@ -175,14 +175,14 @@ function EventDetailDialog({
               href={event.eventUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-2 text-sm font-medium text-[#02E6D2] hover:underline"
+              className="flex items-center gap-2 text-sm font-medium text-[#25736F] hover:underline"
             >
               <ExternalLink size={14} /> Join / Register
             </a>
           )}
 
           {/* Actions */}
-          <div className="flex gap-2 pt-1 flex-wrap">
+          <div className="portal-action-row flex-col sm:flex-row pt-1">
             {event.registrationEnabled && (
               event.isRegistered ? (
                 <Button
@@ -198,7 +198,7 @@ function EventDetailDialog({
                 <Button
                   size="sm"
                   className="gap-1"
-                  style={{ background: "#02E6D2", color: "#414141" }}
+                  style={{ background: "#25736F", color: "#FFFFFF" }}
                   disabled={registerMutation.isPending}
                   onClick={() => registerMutation.mutate({ eventId: event.id })}
                 >
@@ -295,20 +295,22 @@ export default function AgentCalendar() {
   }, [allOccurrences]);
 
   return (
-    <div className="flex h-full min-h-screen bg-background">
-      {/* ── Sidebar ─────────────────────────────────────────────────────────── */}
-      <aside className="hidden lg:flex flex-col w-64 shrink-0 border-r border-border bg-card p-4 gap-3">
-        <div>
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 mb-2">
+    <div className="portal-page portal-v2-page space-y-5 min-h-screen min-w-0 bg-background p-4 lg:p-6">
+      <header className="portal-v2-hero"><p className="portal-v2-eyebrow">Community · Events</p><h1 className="text-2xl font-bold">Events &amp; calendar</h1><p className="text-sm text-muted-foreground">Find training, webinars and supplier events, then manage your attendance.</p></header>
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_280px]">
+      {/* ── Main Content ─────────────────────────────────────────────────────── */}
+      <main aria-label="Event calendar" className="flex flex-col min-w-0 portal-panel overflow-hidden">
+        <div className="flex flex-wrap items-center gap-1">
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2">
             Filter by Type
           </p>
           {(["all", "training", "webinar", "supplier_event"] as const).map((cat) => (
             <button
               key={cat}
               onClick={() => setCategoryFilter(cat)}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors text-left w-full ${
+              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors text-left ${
                 categoryFilter === cat
-                  ? "bg-[#414141] text-[#70FFE8]"
+                  ? "bg-[#B6DDD8] text-[#24343D]"
                   : "text-foreground hover:bg-muted"
               }`}
             >
@@ -319,51 +321,21 @@ export default function AgentCalendar() {
             </button>
           ))}
         </div>
-
-        {/* Upcoming this week */}
-        {upcomingThisWeek.length > 0 && (
-          <div className="mt-4">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 mb-2">
-              Coming Up
-            </p>
-            <div className="space-y-2">
-              {upcomingThisWeek.map((ev, i) => {
-                const colors = getColors(ev);
-                return (
-                  <button
-                    key={`${ev.id}-${i}`}
-                    onClick={() => setSelectedEvent(ev)}
-                    className={`w-full text-left px-3 py-2 rounded-lg text-xs font-medium ${colors.bg} ${colors.text} hover:opacity-90 transition-opacity`}
-                  >
-                    <p className="font-semibold truncate">{ev.title}</p>
-                    <p className="opacity-70 mt-0.5">
-                      {ev.allDay ? format(ev.occurrenceStart, "EEE d MMM") : format(ev.occurrenceStart, "EEE d MMM, HH:mm")}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </aside>
-
-      {/* ── Main Content ─────────────────────────────────────────────────────── */}
-      <main className="flex-1 flex flex-col min-w-0">
         {/* Header */}
-        <div className="sticky top-0 z-10 bg-background/95 backdrop-blur border-b border-border px-4 lg:px-6 py-3">
-          <div className="flex items-center gap-2 flex-wrap">
+        <div className="portal-page-header border-b border-border px-4 lg:px-6 py-3">
+          <div className="portal-filters flex items-center gap-2 flex-wrap">
             <Button variant="outline" size="sm" onClick={() => setCurrentDate(new Date())}>Today</Button>
-            <Button variant="ghost" size="icon" onClick={handlePrev}><ChevronLeft size={16} /></Button>
-            <Button variant="ghost" size="icon" onClick={handleNext}><ChevronRight size={16} /></Button>
-            <span className="font-semibold text-[#414141] text-sm min-w-[180px]">{headerLabel}</span>
-            <div className="ml-auto flex gap-1">
+            <Button variant="ghost" size="icon" aria-label="Previous calendar period" onClick={handlePrev}><ChevronLeft size={16} /></Button>
+            <Button variant="ghost" size="icon" aria-label="Next calendar period" onClick={handleNext}><ChevronRight size={16} /></Button>
+            <span className="font-semibold text-[#24343D] text-sm min-w-[180px]">{headerLabel}</span>
+            <div className="portal-action-row w-full sm:w-auto sm:ml-auto flex gap-1">
               {(["month", "week", "agenda"] as ViewMode[]).map(v => (
                 <Button
                   key={v}
                   variant={viewMode === v ? "default" : "ghost"}
                   size="sm"
                   onClick={() => setViewMode(v)}
-                  style={viewMode === v ? { background: "#414141", color: "#70FFE8" } : {}}
+                  style={viewMode === v ? { background: "#25736F", color: "#FFFFFF" } : {}}
                   className="capitalize gap-1"
                 >
                   {v === "month" && <LayoutGrid size={14} />}
@@ -413,6 +385,34 @@ export default function AgentCalendar() {
           )}
         </div>
       </main>
+      <aside aria-label="Upcoming event context" className="min-w-0 space-y-4">
+        {/* Upcoming this week */}
+        {upcomingThisWeek.length > 0 && (
+          <div className="portal-panel p-4">
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 mb-2">
+              Coming Up
+            </p>
+            <div className="space-y-2">
+              {upcomingThisWeek.map((ev, i) => {
+                const colors = getColors(ev);
+                return (
+                  <button
+                    key={`${ev.id}-${i}`}
+                    onClick={() => setSelectedEvent(ev)}
+                    className={`w-full text-left px-3 py-2 rounded-lg text-xs font-medium ${colors.bg} ${colors.text} hover:opacity-90 transition-opacity`}
+                  >
+                    <p className="font-semibold truncate">{ev.title}</p>
+                    <p className="opacity-70 mt-0.5">
+                      {ev.allDay ? format(ev.occurrenceStart, "EEE d MMM") : format(ev.occurrenceStart, "EEE d MMM, HH:mm")}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        <section className="portal-panel p-4"><h2 className="font-semibold">Plan your attendance</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">Open an event for its full details, RSVP where available, or add it to your own calendar. Switch to agenda for a date-by-date list.</p></section></aside>
+      </div>
 
       {/* Event Detail Dialog */}
       {selectedEvent && (
@@ -444,10 +444,10 @@ function MonthView({
   const weekDays   = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
   return (
-    <div className="border rounded-xl overflow-hidden mt-2">
-      <div className="grid grid-cols-7 bg-[#414141]">
+    <div className="portal-panel portal-table-scroll mt-2 [&>div]:min-w-[640px]">
+      <div className="grid grid-cols-7 bg-[#D9EFEC]">
         {weekDays.map(d => (
-          <div key={d} className="text-center text-xs font-semibold text-[#70FFE8] py-2">{d}</div>
+          <div key={d} className="text-center text-xs font-semibold text-[#24343D] py-2">{d}</div>
         ))}
       </div>
       <div className="grid grid-cols-7">
@@ -460,7 +460,7 @@ function MonthView({
               key={day.toISOString()}
               className={`min-h-[90px] border-b border-r p-1 ${!inMonth ? "bg-muted/10 opacity-50" : ""}`}
             >
-              <div className={`text-xs font-medium w-6 h-6 flex items-center justify-center rounded-full mb-1 ${isToday_ ? "bg-[#02E6D2] text-[#414141]" : "text-muted-foreground"}`}>
+              <div className={`text-xs font-medium w-6 h-6 flex items-center justify-center rounded-full mb-1 ${isToday_ ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>
                 {format(day, "d")}
               </div>
               <div className="space-y-0.5">
@@ -504,12 +504,12 @@ function WeekView({
   const days = eachDayOfInterval({ start: weekStart, end: addDays(weekStart, 6) });
 
   return (
-    <div className="border rounded-xl overflow-hidden mt-2">
-      <div className="grid grid-cols-7 bg-[#414141]">
+    <div className="portal-panel portal-table-scroll mt-2 [&>div]:min-w-[640px]">
+      <div className="grid grid-cols-7 bg-[#D9EFEC]">
         {days.map(d => (
-          <div key={d.toISOString()} className={`text-center py-3 ${isToday(d) ? "bg-[#02E6D2]" : ""}`}>
-            <p className={`text-xs font-semibold ${isToday(d) ? "text-[#414141]" : "text-[#70FFE8]"}`}>{format(d, "EEE")}</p>
-            <p className={`text-sm font-bold ${isToday(d) ? "text-[#414141]" : "text-white"}`}>{format(d, "d")}</p>
+          <div key={d.toISOString()} className={`text-center py-3 ${isToday(d) ? "bg-[#25736F]" : ""}`}>
+            <p className={`text-xs font-semibold ${isToday(d) ? "text-white" : "text-[#24343D]"}`}>{format(d, "EEE")}</p>
+            <p className={`text-sm font-bold ${isToday(d) ? "text-white" : "text-[#24343D]"}`}>{format(d, "d")}</p>
           </div>
         ))}
       </div>
@@ -559,7 +559,7 @@ function AgendaView({
 
   if (daysWithEvents.length === 0) {
     return (
-      <div className="border rounded-xl p-12 text-center text-muted-foreground mt-2">
+      <div className="portal-panel p-6 sm:p-12 text-center text-muted-foreground mt-2">
         <CalendarDays size={40} className="mx-auto mb-3 opacity-30" />
         <p className="font-medium">No events in this period</p>
         <p className="text-sm mt-1">Check back soon for upcoming training and webinars.</p>
@@ -568,17 +568,17 @@ function AgendaView({
   }
 
   return (
-    <div className="border rounded-xl overflow-hidden divide-y mt-2">
+    <div className="portal-panel divide-y mt-2">
       {daysWithEvents.map(day => {
         const dayEvents = events.filter(ev => day >= ev.occurrenceStart && day <= ev.occurrenceEnd);
         return (
-          <div key={day.toISOString()} className="flex gap-0">
-            <div className={`w-24 shrink-0 p-3 text-center border-r ${isToday(day) ? "bg-[#02E6D2]/20" : "bg-muted/10"}`}>
+          <div key={day.toISOString()} className="flex flex-col sm:flex-row gap-0">
+            <div className={`w-full sm:w-24 shrink-0 p-3 text-center border-r ${isToday(day) ? "bg-[#25736F]/20" : "bg-muted/10"}`}>
               <p className="text-xs text-muted-foreground">{format(day, "EEE")}</p>
-              <p className={`text-lg font-bold ${isToday(day) ? "text-[#02E6D2]" : "text-[#414141]"}`}>{format(day, "d")}</p>
+              <p className={`text-lg font-bold ${isToday(day) ? "text-[#25736F]" : "text-[#24343D]"}`}>{format(day, "d")}</p>
               <p className="text-xs text-muted-foreground">{format(day, "MMM")}</p>
             </div>
-            <div className="flex-1 p-3 space-y-2">
+            <div className="min-w-0 flex-1 p-3 space-y-2">
               {dayEvents.map((ev, i) => {
                 const colors = getColors(ev);
                 return (

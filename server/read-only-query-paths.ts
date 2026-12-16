@@ -362,6 +362,7 @@ export const readonlyQueryPaths = new Set<string>([
   "suppliers.listAttachments",
   "suppliers.locations",
   "suppliers.preferredPartners",
+  "suppliers.travelTypes",
   "system.health",
   "tasks.byBooking",
   "tasks.getComments",

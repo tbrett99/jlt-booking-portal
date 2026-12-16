@@ -28,6 +28,7 @@ const SUPPLIER_FIELDS = new Set([
   "name",
   "categories",
   "locations",
+  "travelTypes",
   "imageUrl",
   "commission",
   "accountManager",

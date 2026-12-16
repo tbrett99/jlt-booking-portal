@@ -64,7 +64,7 @@ function FlightSection({
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <Label htmlFor={`${prefix}-dep`}>Departure Date <span className="text-destructive">*</span></Label>
           <Input
@@ -207,7 +207,7 @@ export function FlightRequestForm({ open, onOpenChange, bookingId, clientName, o
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogContent className="portal-panel w-[calc(100%-2rem)] sm:max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Plane className="h-5 w-5 text-primary" />
@@ -303,7 +303,7 @@ export function FlightRequestForm({ open, onOpenChange, bookingId, clientName, o
             </>
           )}
 
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="portal-action-row flex flex-wrap justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => { onOpenChange(false); resetForm(); }}>
               Cancel
             </Button>

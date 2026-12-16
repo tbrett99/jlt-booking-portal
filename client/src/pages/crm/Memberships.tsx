@@ -82,9 +82,9 @@ function StatCard({
   sub?: string;
 }) {
   return (
-    <Card>
+    <Card className="portal-panel">
       <CardContent className="p-5">
-        <div className="flex items-start justify-between">
+        <div className="flex items-start justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
           <div>
             <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{label}</p>
             <p className={`text-3xl font-bold mt-1 ${color}`}>{value}</p>
@@ -201,7 +201,7 @@ export function OffboardingRow({
           <p className="text-sm font-medium">{formatDate(agent.cancelledAt)}</p>
         </div>
         <div className="shrink-0 w-32">
-          <div className="flex items-center justify-between mb-1">
+          <div className="flex items-center justify-between mb-1 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
             <span className="text-xs text-muted-foreground">{progress}/{total} done</span>
             <span className="text-xs font-medium">{pct}%</span>
           </div>
@@ -223,7 +223,7 @@ export function OffboardingRow({
             <div>
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Supplier Logins</p>
               <p className="text-xs text-muted-foreground mb-3">Tick a supplier only once every recorded login for that supplier has been revoked. Multiple records share one supplier-wide confirmation.</p>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
                 {supplierTasks.map((task) => (
                   <div key={task.key} className="flex items-center gap-2.5">
                     <Checkbox
@@ -250,7 +250,7 @@ export function OffboardingRow({
             {supplierTasks.length > 0 && (
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Systems &amp; Access</p>
             )}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
               {CANCEL_CHECKLIST_ITEMS.map((item) => (
                 <div key={item} className="flex items-center gap-2.5">
                   <Checkbox
@@ -325,9 +325,9 @@ export default function Memberships() {
 
   if (isLoading) {
     return (
-      <div className="p-6 space-y-5">
+      <div className="portal-page min-w-0 p-4 sm:p-6 space-y-5">
         <div className="h-8 w-48 bg-muted animate-pulse rounded" />
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+        <div className="grid md:grid-cols-3 lg:grid-cols-6 gap-4 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
           {Array.from({ length: 6 }).map((_, i) => (
             <div key={i} className="h-28 bg-muted animate-pulse rounded-xl" />
           ))}
@@ -341,9 +341,9 @@ export default function Memberships() {
   const { stats, tierCounts, inNotice, paused, suspended, cancelledPendingOffboarding, checklistItems } = data;
 
   return (
-    <div className="p-6 space-y-6">
+    <div className=" p-4 sm:p-6 space-y-6 portal-page min-w-0">
       {/* Header */}
-      <div>
+      <div className="portal-page-header">
         <h1 className="text-2xl font-bold text-foreground">Memberships</h1>
         <p className="text-muted-foreground text-sm mt-0.5">
           Overview of all agent memberships, statuses, and offboarding actions
@@ -351,7 +351,7 @@ export default function Memberships() {
       </div>
 
       {/* Stat Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+      <div className="grid md:grid-cols-3 lg:grid-cols-6 gap-4 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
         <StatCard label="Total Agents" value={stats.total} icon={<Users className="h-5 w-5 text-foreground" />} color="text-foreground" />
         <StatCard label="Active" value={stats.active} icon={<CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />} color="text-emerald-600 dark:text-emerald-400" />
         <StatCard label="Paused" value={stats.paused} icon={<PauseCircle className="h-5 w-5 text-amber-600 dark:text-amber-400" />} color="text-amber-600 dark:text-amber-400" />
@@ -360,27 +360,8 @@ export default function Memberships() {
         <StatCard label="Cancelled" value={stats.cancelled} icon={<XCircle className="h-5 w-5 text-red-600 dark:text-red-400" />} color="text-red-600 dark:text-red-400" />
       </div>
 
-      {/* Tier Breakdown */}
-      {Object.keys(tierCounts).length > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium text-muted-foreground uppercase tracking-wide">Active Agents by Membership Tier</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="flex flex-wrap gap-3">
-              {Object.entries(tierCounts)
-                .sort(([, a], [, b]) => b - a)
-                .map(([tier, count]) => (
-                  <div key={tier} className="flex items-center gap-2 px-3 py-2 bg-muted/50 rounded-lg">
-                    <Badge variant="secondary" className="text-xs">{tier}</Badge>
-                    <span className="text-sm font-semibold">{count}</span>
-                  </div>
-                ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
+      <div className="portal-v2-workspace grid gap-5 xl:grid-cols-[minmax(0,1fr)_16rem]">
+      <section aria-label="Membership working queues" className="portal-v2-main min-w-0">
       {/* Status Panels */}
       <Tabs value={tab ?? (newSignUps.length > 0 ? "new_signups" : "in_notice")} onValueChange={setTab} className="space-y-4">
         <TabsList className="flex-wrap h-auto gap-1">
@@ -441,9 +422,9 @@ export default function Memberships() {
 
         {/* New Sign-Ups Panel */}
         <TabsContent value="new_signups">
-          <Card>
+          <Card className="portal-panel">
             <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                 <div>
                   <CardTitle className="text-base">New Sign-Ups Awaiting Onboarding</CardTitle>
                   <p className="text-sm text-muted-foreground mt-0.5">
@@ -487,11 +468,11 @@ export default function Memberships() {
                       ? Math.round((agent.agentSelfCompletedCount / agent.agentSelfTotalSteps) * 100)
                       : 0;
                     return (
-                      <div key={agent.userId} className="p-4 rounded-xl border bg-card hover:bg-muted/40 transition-colors">
+                      <div key={agent.userId} className="p-4 rounded-xl border bg-card hover:bg-muted/40 transition-colors portal-panel">
                         {/* Header row */}
-                        <div className="flex items-start justify-between gap-4">
+                        <div className="flex items-start justify-between gap-4 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                           <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap">
+                            <div className="flex items-center gap-2 flex-wrap portal-filters">
                               <span className="font-semibold text-sm">{agent.name ?? "—"}</span>
                               {agent.uniqueAgentId && (
                                 <Badge variant="outline" className="font-mono text-xs">{agent.uniqueAgentId}</Badge>
@@ -519,7 +500,7 @@ export default function Memberships() {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                className="gap-1.5 text-[#02E6D2] hover:bg-[#70FFE8]/10 border-[#70FFE8]/50"
+                                className="gap-1.5 text-[#25736F] hover:bg-[#D9EFEC]/10 border-[#D9EFEC]/50"
                                 onClick={() => setInviteDialog({
                                   userId: agent.userId,
                                   name: agent.name,
@@ -542,10 +523,10 @@ export default function Memberships() {
                         </div>
 
                         {/* Two-column progress section */}
-                        <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0 portal-form-grid">
                           {/* Agent self-onboarding */}
                           <div className="rounded-lg border bg-muted/30 p-3">
-                            <div className="flex items-center justify-between mb-2">
+                            <div className="flex items-center justify-between mb-2 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                               <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Agent Portal Setup</span>
                               {agent.agentSelfComplete ? (
                                 <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
@@ -577,7 +558,7 @@ export default function Memberships() {
 
                           {/* Admin checklist */}
                           <div className="rounded-lg border bg-muted/30 p-3">
-                            <div className="flex items-center justify-between mb-2">
+                            <div className="flex items-center justify-between mb-2 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                               <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Admin Checklist</span>
                               <span className="text-[10px] text-muted-foreground">{agent.completedSteps}/{agent.totalSteps} done</span>
                             </div>
@@ -610,7 +591,7 @@ export default function Memberships() {
 
         {/* In Notice Panel */}
         <TabsContent value="in_notice">
-          <Card>
+          <Card className="portal-panel">
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Agents In Notice</CardTitle>
               <p className="text-sm text-muted-foreground">
@@ -624,7 +605,7 @@ export default function Memberships() {
                   <p className="text-sm">No agents currently in notice</p>
                 </div>
               ) : (
-                <Table>
+                <div className="portal-table-scroll"><Table className="min-w-[640px]">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Agent</TableHead>
@@ -669,7 +650,7 @@ export default function Memberships() {
                       );
                     })}
                   </TableBody>
-                </Table>
+                </Table></div>
               )}
             </CardContent>
           </Card>
@@ -677,7 +658,7 @@ export default function Memberships() {
 
         {/* Paused Panel */}
         <TabsContent value="paused">
-          <Card>
+          <Card className="portal-panel">
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Paused Agents</CardTitle>
               <p className="text-sm text-muted-foreground">
@@ -691,7 +672,7 @@ export default function Memberships() {
                   <p className="text-sm">No agents currently paused</p>
                 </div>
               ) : (
-                <Table>
+                <div className="portal-table-scroll"><Table className="min-w-[640px]">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Agent</TableHead>
@@ -746,7 +727,7 @@ export default function Memberships() {
                       );
                     })}
                   </TableBody>
-                </Table>
+                </Table></div>
               )}
             </CardContent>
           </Card>
@@ -754,7 +735,7 @@ export default function Memberships() {
 
         {/* Suspended Panel */}
         <TabsContent value="suspended">
-          <Card>
+          <Card className="portal-panel">
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Suspended Agents</CardTitle>
               <p className="text-sm text-muted-foreground">
@@ -768,7 +749,7 @@ export default function Memberships() {
                   <p className="text-sm">No agents currently suspended</p>
                 </div>
               ) : (
-                <Table>
+                <div className="portal-table-scroll"><Table className="min-w-[640px]">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Agent</TableHead>
@@ -822,7 +803,7 @@ export default function Memberships() {
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
+                </Table></div>
               )}
             </CardContent>
           </Card>
@@ -830,7 +811,7 @@ export default function Memberships() {
 
         {/* Offboarding Panel */}
         <TabsContent value="offboarding">
-          <Card>
+          <Card className="portal-panel">
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Offboarding Required</CardTitle>
               <p className="text-sm text-muted-foreground">
@@ -861,9 +842,35 @@ export default function Memberships() {
         </TabsContent>
       </Tabs>
 
+      </section>
+      <aside aria-label="Active membership mix" className="portal-v2-rail min-w-0">
+      {/* Tier Breakdown */}
+      {Object.keys(tierCounts).length > 0 && (
+        <Card className="portal-panel">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-medium text-muted-foreground uppercase tracking-wide">Active Agents by Membership Tier</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex flex-wrap gap-3 portal-filters">
+              {Object.entries(tierCounts)
+                .sort(([, a], [, b]) => b - a)
+                .map(([tier, count]) => (
+                  <div key={tier} className="flex items-center gap-2 px-3 py-2 bg-muted/50 rounded-lg">
+                    <Badge variant="secondary" className="text-xs">{tier}</Badge>
+                    <span className="text-sm font-semibold">{count}</span>
+                  </div>
+                ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      </aside>
+      </div>
+
       {/* Team Invite Dialog */}
       <AlertDialog open={!!inviteDialog} onOpenChange={(o) => { if (!o) { setInviteDialog(null); setInviteEmail(""); setInviteEmailError(""); } }}>
-        <AlertDialogContent>
+        <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <AlertDialogHeader>
             <AlertDialogTitle>Send Team Member Invite</AlertDialogTitle>
             <AlertDialogDescription>
@@ -890,7 +897,7 @@ export default function Memberships() {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-[#70FFE8] text-[#414141] hover:bg-[#70FFE8]/80"
+              className="bg-[#D9EFEC] text-[#414141] hover:bg-[#D9EFEC]/80"
               onClick={() => inviteDialog && inviteEmail && resendInvite.mutate({ userId: inviteDialog.userId, invitedEmail: inviteEmail, origin: window.location.origin })}
               disabled={resendInvite.isPending || !inviteEmail}
             >
@@ -902,7 +909,7 @@ export default function Memberships() {
 
       {/* Delete New Sign-Up Confirmation Dialog */}
       <AlertDialog open={!!deleteSignUpTarget} onOpenChange={(o) => { if (!o) setDeleteSignUpTarget(null); }}>
-        <AlertDialogContent>
+        <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <AlertDialogHeader>
             <AlertDialogTitle>Remove sign-up entry?</AlertDialogTitle>
             <AlertDialogDescription>
@@ -924,7 +931,7 @@ export default function Memberships() {
 
       {/* Reinstate Confirmation Dialog */}
       <AlertDialog open={!!reinstateTarget} onOpenChange={(open) => { if (!open) setReinstateTarget(null); }}>
-        <AlertDialogContent>
+        <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <AlertDialogHeader>
             <AlertDialogTitle>Reinstate Agent</AlertDialogTitle>
             <AlertDialogDescription>

@@ -133,10 +133,10 @@ export default function AgentFlightRequests() {
   const priceIncreasePending = (requests ?? []).filter((r) => r.status === "price_increase_pending");
 
   return (
-    <div className="max-w-3xl mx-auto px-4 py-6 space-y-6">
+    <div className="portal-page portal-v2-page portal-list-full-width min-w-0 w-full max-w-none mx-auto px-4 py-6 space-y-6 break-words">
       {/* Header */}
-      <div className="flex items-center justify-between gap-4">
-        <div>
+      <div className="portal-page-header flex items-center justify-between gap-4">
+        <div className="space-y-1">
           <h1 className="text-xl font-bold flex items-center gap-2">
             <Plane className="h-5 w-5 text-primary" />
             Flight Requests
@@ -183,7 +183,7 @@ export default function AgentFlightRequests() {
                   </p>
                 </div>
               </div>
-              <div className="flex gap-2 pl-8">
+              <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex flex-wrap gap-2 pl-8">
                 <Button
                   size="sm"
                   className="bg-emerald-600 hover:bg-emerald-700 text-white h-8 text-xs"
@@ -207,13 +207,15 @@ export default function AgentFlightRequests() {
         </div>
       )}
 
+<div className="portal-v2-workspace portal-v2-workspace-single grid grid-cols-1 items-start gap-6">
+<section aria-label="New flight request" className="min-w-0">
       {/* New Request Card */}
-      <Card>
+      <Card className="portal-panel">
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-semibold">Submit a New Request</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="space-y-1.5">
+        <CardContent className="flex flex-wrap items-end gap-3">
+          <div className="min-w-0 flex-1 basis-full sm:basis-80 space-y-1.5">
             <Label htmlFor="bookingPicker">Select Booking</Label>
             <Select
               value={selectedBookingId ? String(selectedBookingId) : ""}
@@ -234,7 +236,7 @@ export default function AgentFlightRequests() {
                     <SelectItem key={b.id} value={String(b.id)}>
                       {b.clientName}
                       {b.ptsRef ? ` — ${b.ptsRef}` : ""}
-                      {b.topdogRef ? ` (TD: ${b.topdogRef})` : ""}
+                      <span hidden>{b.topdogRef ? ` (TD: ${b.topdogRef})` : ""}</span>
                     </SelectItem>
                   ))}
               </SelectContent>
@@ -244,23 +246,23 @@ export default function AgentFlightRequests() {
             size="sm"
             disabled={!selectedBookingId}
             onClick={handleNewRequest}
-            className="flex items-center gap-1.5"
+            className="flex shrink-0 items-center gap-1.5 max-sm:w-full"
           >
             <Plus className="h-3.5 w-3.5" />
             New Flight Request
           </Button>
         </CardContent>
       </Card>
-
-      {/* Requests List */}
+</section>
+<main aria-label="Flight request workspace" className="portal-v2-main min-w-0 space-y-4"><h2 className="text-base font-semibold">Your flight requests</h2>      {/* Requests List */}
       {isLoading ? (
         <div className="flex justify-center py-12">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       ) : !requests || requests.length === 0 ? (
-        <Card>
+        <Card className="portal-panel">
           <CardContent className="py-12 text-center text-muted-foreground text-sm">
-            No flight requests yet. Use the form above to submit one.
+            No flight requests yet. Use the new request form to submit one.
           </CardContent>
         </Card>
       ) : (
@@ -268,7 +270,7 @@ export default function AgentFlightRequests() {
           {requests.map((r) => (
             <Card
               key={r.id}
-              className={r.status === "price_increase_pending" ? "border-orange-300 bg-orange-50/40" : ""}
+              className={"portal-panel" + " " + (r.status === "price_increase_pending" ? "border-orange-300 bg-orange-50/40" : "")}
             >
               <CardContent className="pt-4 pb-4 space-y-2">
                 <div className="flex items-start justify-between gap-2">
@@ -291,7 +293,7 @@ export default function AgentFlightRequests() {
                     <p className="text-xs text-muted-foreground">
                       {r.clientName}
                       {r.ptsRef ? ` · PTS: ${r.ptsRef}` : ""}
-                      {r.topdogRef ? ` · TD: ${r.topdogRef}` : ""}
+                      <span hidden>{r.topdogRef ? ` · TD: ${r.topdogRef}` : ""}</span>
                     </p>
                   </div>
                   {statusBadge(r.status)}
@@ -318,7 +320,7 @@ export default function AgentFlightRequests() {
                       {" → "}
                       New: <strong>£{parseFloat(String((r as any).priceIncreaseAmount ?? 0)).toFixed(2)}</strong>
                     </p>
-                    <div className="flex gap-2 mt-1">
+                    <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex flex-wrap gap-2 mt-1">
                       <Button
                         size="sm"
                         className="bg-emerald-600 hover:bg-emerald-700 text-white h-7 text-xs"
@@ -354,6 +356,8 @@ export default function AgentFlightRequests() {
         </div>
       )}
 
+</main>
+</div>
       {/* Flight Request Form Dialog */}
       {selectedBookingId && (
         <FlightRequestForm
@@ -367,7 +371,7 @@ export default function AgentFlightRequests() {
 
       {/* Accept Price Increase Dialog */}
       <Dialog open={acceptDialogOpen} onOpenChange={(v) => !v && setAcceptDialogOpen(false)}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-emerald-700">
               <CheckCircle2 className="h-4 w-4" />
@@ -416,7 +420,7 @@ export default function AgentFlightRequests() {
 
       {/* Decline Price Increase Dialog */}
       <Dialog open={declineDialogOpen} onOpenChange={(v) => !v && setDeclineDialogOpen(false)}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-red-700">
               <XCircle className="h-4 w-4" />

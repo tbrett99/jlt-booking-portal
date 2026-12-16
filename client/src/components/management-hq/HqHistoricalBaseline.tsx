@@ -269,14 +269,14 @@ function HistoricalEditor({
     "w-full rounded border border-border bg-background p-2 text-sm";
   return (
     <form
-      className="space-y-4"
+      className="portal-page space-y-4"
       aria-label="Your 2026 figures"
       onSubmit={event => {
         event.preventDefault();
         void save();
       }}
     >
-      <header className="space-y-1">
+      <header className="portal-page-header space-y-1">
         <h3 className="font-semibold">Your 2026 figures</h3>
         <p className="text-sm text-muted-foreground">
           Enter monthly totals. Leave unknown figures blank. These figures stay
@@ -299,7 +299,7 @@ function HistoricalEditor({
           ))}
         </select>
       </label>
-      <fieldset disabled={disabled} className="grid gap-3 sm:grid-cols-3">
+      <fieldset disabled={disabled} className="portal-form-grid grid-cols-1 min-w-0 grid gap-3 sm:grid-cols-3">
         <legend className="sr-only">
           {HQ_HISTORY_MONTH_NAMES[monthIndex]} figures
         </legend>
@@ -370,7 +370,7 @@ function HistoricalEditor({
           {message}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
         <Button
           type="submit"
           aria-busy={disabled}
@@ -391,7 +391,7 @@ function HistoricalEditor({
       </div>
       <section
         aria-label="Saved manual subtotals"
-        className="rounded border p-3 text-sm"
+        className="portal-panel min-w-0 rounded border p-3 text-sm"
       >
         <h4 className="font-medium">Saved entered-month subtotals</h4>
         {HQ_HISTORY_METRICS.map(metric => (
@@ -448,7 +448,7 @@ function HistoricalEditor({
                 ))}
               </ol>
               {history.entries.length === 0 && <p>No saved changes.</p>}
-              <div className="flex gap-2">
+              <div className="portal-action-row flex gap-2 flex-col items-stretch sm:flex-row sm:items-center">
                 <Button
                   type="button"
                   variant="outline"

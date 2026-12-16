@@ -154,7 +154,7 @@ export function HolidayProjectionState({
     return (
       <p
         role="alert"
-        className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+        className="min-w-0 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
       >
         Approved leave could not be checked. This is not confirmation that
         nobody is away. Existing calendar and call records are unchanged.{" "}
@@ -197,7 +197,7 @@ export function ApprovedLeaveBanner({
   return (
     <section
       aria-label="Approved leave for selected diary"
-      className="space-y-2 rounded-xl border bg-card p-4 text-sm"
+      className="portal-panel min-w-0 space-y-2 rounded-xl border bg-card p-4 text-sm"
     >
       <h2 className="font-semibold">
         Approved leave · selected dates and hosts
@@ -206,7 +206,7 @@ export function ApprovedLeaveBanner({
       {!query.loading &&
         !query.unavailable &&
         (query.items.length ? (
-          <ul className="space-y-1">
+          <ul className="min-w-0 space-y-1">
             {query.items.map(item => (
               <li key={item.id}>
                 {item.staffName || `Staff #${item.staffId}`} ·{" "}
@@ -226,7 +226,7 @@ export function ApprovedLeaveBanner({
 
 export function ApprovedHolidayLink({ requestId }: { requestId: number }) {
   return (
-    <div className="space-y-2 text-sm">
+    <div className="min-w-0 space-y-2 text-sm">
       <Link
         className="font-semibold text-emerald-800 underline"
         href={`/admin/staff-holidays?requestId=${requestId}`}

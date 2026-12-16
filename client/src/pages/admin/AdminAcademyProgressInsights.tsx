@@ -109,11 +109,11 @@ function MetricCard({
       : tone === "amber"
         ? "border-amber-200 bg-amber-50/70"
         : tone === "mint"
-          ? "border-[#70FFE8]/60 bg-[#70FFE8]/12"
+          ? "border-border bg-secondary"
           : "bg-card";
   return (
     <section className={`rounded-2xl border p-4 shadow-sm ${styles}`}>
-      <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0 flex items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[.13em] text-muted-foreground">
             {label}
@@ -146,7 +146,7 @@ function TabButton({
     <button
       type="button"
       onClick={onClick}
-      className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition ${active ? "bg-[#27302e] text-white shadow-sm" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
+      className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition ${active ? "bg-primary text-white shadow-sm" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
     >
       {children}
       {count !== undefined && (
@@ -624,7 +624,7 @@ export default function AdminAcademyProgressInsights() {
     return (
       <div className="space-y-6 animate-pulse">
         <div className="h-48 rounded-3xl bg-muted" />
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-4 lg:grid-cols-4">
           {Array.from({ length: 8 }).map((_, index) => (
             <div key={index} className="h-36 rounded-2xl bg-muted" />
           ))}
@@ -641,7 +641,7 @@ export default function AdminAcademyProgressInsights() {
           No Academy records have been changed. Refresh the page or try again.
         </p>
         <Button
-          className="mt-4"
+          className="break-words max-w-full whitespace-normal h-auto min-h-9 mt-4"
           variant="outline"
           onClick={() => insights.refetch()}
         >
@@ -669,25 +669,25 @@ export default function AdminAcademyProgressInsights() {
   );
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      <header className="rounded-3xl border border-[#70FFE8]/45 bg-gradient-to-r from-[#414141] to-[#2d3534] p-6 text-white shadow-sm md:p-8">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+    <div className="portal-page mx-auto max-w-7xl space-y-6">
+      <header className="min-w-0 portal-page-header portal-panel rounded-2xl border border-border bg-card   p-6 text-foreground shadow-sm md:p-8">
+        <div className="min-w-0 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <div className="flex items-center gap-2 text-sm font-semibold text-[#70FFE8]">
+            <div className="min-w-0 flex items-center gap-2 text-sm font-semibold text-primary">
               <BarChart3 size={18} /> Academy Progress &amp; Insights
             </div>
             <h1 className="mt-2 text-3xl font-bold tracking-tight">
               See learning, act early.
             </h1>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-white/75">
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
               A dedicated LMS operations space for enrolment, progress, marking,
               support locks, active study time and curriculum friction. All
               activity timestamps display in local time.
             </p>
           </div>
-          <div className="rounded-2xl border border-white/15 bg-white/10 p-3 text-sm">
+          <div className="rounded-2xl border border-border bg-secondary p-3 text-sm">
             <p className="font-semibold">Recorded active time</p>
-            <p className="mt-1 text-white/75">
+            <p className="mt-1 text-muted-foreground">
               Visible-session pulses only — useful for support, not a timesheet.
             </p>
           </div>
@@ -696,9 +696,9 @@ export default function AdminAcademyProgressInsights() {
 
       <AcademyWorkspaceNav active="learners" />
 
-      <section className="rounded-2xl border bg-card p-4 shadow-sm">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap gap-1">
+      <section className="min-w-0 portal-panel rounded-2xl border bg-card p-4 shadow-sm">
+        <div className="min-w-0 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0 flex flex-wrap gap-1">
             <TabButton
               active={tab === "overview"}
               onClick={() => setTab("overview")}
@@ -729,7 +729,7 @@ export default function AdminAcademyProgressInsights() {
               Curriculum insights
             </TabButton>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="min-w-0 portal-action-row flex flex-wrap items-center gap-2 flex-col items-stretch sm:flex-row sm:items-center">
             <Label htmlFor="academy-insights-course" className="sr-only">
               Course filter
             </Label>
@@ -765,70 +765,15 @@ export default function AdminAcademyProgressInsights() {
 
       {tab === "overview" && (
         <div className="space-y-6">
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <MetricCard
-              label="Enrolments"
-              value={metrics.enrolments.total}
-              detail={`${metrics.enrolments.uniqueLearners} unique learner${metrics.enrolments.uniqueLearners === 1 ? "" : "s"} · ${metrics.enrolments.assigned} not started`}
-              icon={<UsersRound size={20} />}
-            />
-            <MetricCard
-              label="In progress"
-              value={metrics.enrolments.inProgress}
-              detail={`${metrics.enrolments.completed} completed · ${metrics.enrolments.waived} waived`}
-              tone="mint"
-              icon={<BookOpenCheck size={20} />}
-            />
-            <MetricCard
-              label="Overdue"
-              value={metrics.due.overdue}
-              detail={`${metrics.due.dueSoon} due within ${metrics.due.dueSoonDays} days`}
-              tone={metrics.due.overdue ? "rose" : "default"}
-              icon={<AlertTriangle size={20} />}
-            />
-            <MetricCard
-              label="7+ days inactive"
-              value={metrics.inactivity.inactive7Plus}
-              detail={`${metrics.inactivity.inactive14Plus} at 14+ · ${metrics.inactivity.inactive30Plus} at 30+`}
-              tone={metrics.inactivity.inactive7Plus ? "amber" : "default"}
-              icon={<Activity size={20} />}
-            />
-            <MetricCard
-              label="Awaiting marking"
-              value={metrics.assessments.awaitingMarking}
-              detail={`${metrics.assessments.feedbackPending} feedback acknowledgement${metrics.assessments.feedbackPending === 1 ? "" : "s"} pending`}
-              tone={metrics.assessments.awaitingMarking ? "amber" : "default"}
-              icon={<MailCheck size={20} />}
-            />
-            <MetricCard
-              label="Support locks"
-              value={metrics.assessments.supportLocks}
-              detail="Current questions at the three-attempt threshold"
-              tone={metrics.assessments.supportLocks ? "rose" : "default"}
-              icon={<ShieldAlert size={20} />}
-            />
-            <MetricCard
-              label="Recorded active time"
-              value={formatDuration(metrics.activeTime.totalSeconds)}
-              detail={`Average ${formatDuration(metrics.activeTime.averageSecondsPerRecordedLearner)} across ${metrics.activeTime.recordedLearners} active learner${metrics.activeTime.recordedLearners === 1 ? "" : "s"}`}
-              icon={<Clock3 size={20} />}
-            />
-            <MetricCard
-              label="No activity recorded"
-              value={metrics.inactivity.noRecordedActivity}
-              detail="In-progress learners with no visible Academy activity yet"
-              icon={<Eye size={20} />}
-            />
-          </section>
-          <section className="grid gap-5 lg:grid-cols-[1.25fr_.75fr]">
-            <article className="rounded-2xl border bg-card p-5 shadow-sm">
+          <section className="min-w-0 grid gap-5 lg:grid-cols-[1.25fr_.75fr]">
+            <article className="min-w-0 portal-panel rounded-2xl border bg-card p-5 shadow-sm">
               <p className="text-xs font-semibold uppercase tracking-[.15em] text-muted-foreground">
                 Priorities
               </p>
               <h2 className="mt-1 text-xl font-bold">
                 Where staff attention is needed
               </h2>
-              <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              <div className="min-w-0 mt-5 grid gap-3 sm:grid-cols-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -889,7 +834,7 @@ export default function AdminAcademyProgressInsights() {
                 </button>
               </div>
             </article>
-            <aside className="rounded-2xl border bg-card p-5 shadow-sm">
+            <aside className="min-w-0 portal-panel rounded-2xl border bg-card p-5 shadow-sm">
               <p className="text-xs font-semibold uppercase tracking-[.15em] text-muted-foreground">
                 Quick actions
               </p>
@@ -899,7 +844,7 @@ export default function AdminAcademyProgressInsights() {
                 view to enrol and review individual agents.
               </p>
               <Button
-                className="mt-5 w-full"
+                className="break-words max-w-full whitespace-normal h-auto min-h-9 mt-5 w-full"
                 variant="outline"
                 disabled={!courseId || sendDueReminders.isPending}
                 onClick={() =>
@@ -914,22 +859,291 @@ export default function AdminAcademyProgressInsights() {
                 </p>
               )}
               <Button
-                className="mt-3 w-full"
+                className="break-words max-w-full whitespace-normal h-auto min-h-9 mt-3 w-full"
                 onClick={() => setTab("learners")}
               >
                 Open learner records <ChevronRight className="ml-1" size={16} />
               </Button>
             </aside>
           </section>
+
+          <section className="min-w-0 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <MetricCard
+              label="Enrolments"
+              value={metrics.enrolments.total}
+              detail={`${metrics.enrolments.uniqueLearners} unique learner${metrics.enrolments.uniqueLearners === 1 ? "" : "s"} · ${metrics.enrolments.assigned} not started`}
+              icon={<UsersRound size={20} />}
+            />
+            <MetricCard
+              label="In progress"
+              value={metrics.enrolments.inProgress}
+              detail={`${metrics.enrolments.completed} completed · ${metrics.enrolments.waived} waived`}
+              tone="mint"
+              icon={<BookOpenCheck size={20} />}
+            />
+            <MetricCard
+              label="Overdue"
+              value={metrics.due.overdue}
+              detail={`${metrics.due.dueSoon} due within ${metrics.due.dueSoonDays} days`}
+              tone={metrics.due.overdue ? "rose" : "default"}
+              icon={<AlertTriangle size={20} />}
+            />
+            <MetricCard
+              label="7+ days inactive"
+              value={metrics.inactivity.inactive7Plus}
+              detail={`${metrics.inactivity.inactive14Plus} at 14+ · ${metrics.inactivity.inactive30Plus} at 30+`}
+              tone={metrics.inactivity.inactive7Plus ? "amber" : "default"}
+              icon={<Activity size={20} />}
+            />
+            <MetricCard
+              label="Awaiting marking"
+              value={metrics.assessments.awaitingMarking}
+              detail={`${metrics.assessments.feedbackPending} feedback acknowledgement${metrics.assessments.feedbackPending === 1 ? "" : "s"} pending`}
+              tone={metrics.assessments.awaitingMarking ? "amber" : "default"}
+              icon={<MailCheck size={20} />}
+            />
+            <MetricCard
+              label="Support locks"
+              value={metrics.assessments.supportLocks}
+              detail="Current questions at the three-attempt threshold"
+              tone={metrics.assessments.supportLocks ? "rose" : "default"}
+              icon={<ShieldAlert size={20} />}
+            />
+            <MetricCard
+              label="Recorded active time"
+              value={formatDuration(metrics.activeTime.totalSeconds)}
+              detail={`Average ${formatDuration(metrics.activeTime.averageSecondsPerRecordedLearner)} across ${metrics.activeTime.recordedLearners} active learner${metrics.activeTime.recordedLearners === 1 ? "" : "s"}`}
+              icon={<Clock3 size={20} />}
+            />
+            <MetricCard
+              label="No activity recorded"
+              value={metrics.inactivity.noRecordedActivity}
+              detail="In-progress learners with no visible Academy activity yet"
+              icon={<Eye size={20} />}
+            />
+          </section>
         </div>
       )}
 
       {tab === "learners" && (
         <div className="space-y-6">
-          <section className="rounded-2xl border-2 border-[#70FFE8]/70 bg-gradient-to-br from-[#70FFE8]/16 via-card to-card p-5 shadow-sm md:p-6">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <section className="min-w-0 portal-panel rounded-2xl border bg-card p-5 shadow-sm">
+            <div className="min-w-0 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
               <div>
-                <div className="flex items-center gap-2 text-sm font-semibold text-primary">
+                <p className="text-xs font-semibold uppercase tracking-[.15em] text-muted-foreground">
+                  Learner records
+                </p>
+                <h2 className="mt-1 text-xl font-bold">Academy work queue</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Search, filter and open an agent’s Academy record here. The
+                  full learning history stays inside Academy; CRM has a separate
+                  Academy summary for wider relationship management.
+                </p>
+                <p className="mt-2 text-xs font-medium text-primary">
+                  Default order: active, incomplete learning first; completed
+                  records remain available below.
+                </p>
+              </div>
+              <div className="min-w-0 flex flex-wrap gap-2">
+                <div className="relative">
+                  <Search
+                    className="absolute left-3 top-3 text-muted-foreground"
+                    size={15}
+                  />
+                  <Input
+                    className="w-full min-w-0 sm:w-[250px] pl-9"
+                    value={learnerSearch}
+                    placeholder="Search learner or course"
+                    onChange={event => setLearnerSearch(event.target.value)}
+                  />
+                </div>
+                <select
+                  className="h-10 rounded-md border bg-background px-3 text-sm"
+                  value={riskFilter}
+                  onChange={event =>
+                    setRiskFilter(event.target.value as typeof riskFilter)
+                  }
+                >
+                  <option value="all">All records — active learning first</option>
+                  <option value="attention">Needs attention</option>
+                  <option value="overdue">Overdue only</option>
+                  <option value="inactive">Inactive / no activity</option>
+                  <option value="marking">Assessment action</option>
+                </select>
+              </div>
+            </div>
+            <div className="min-w-0 mt-4 flex flex-col gap-2 border-y py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+              <p className="font-medium">
+                {learners.length} matching enrolment{learners.length === 1 ? "" : "s"}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Showing {learners.length ? (safeLearnerPage - 1) * learnersPerPage + 1 : 0}–{Math.min(safeLearnerPage * learnersPerPage, learners.length)} of {learners.length}
+              </p>
+            </div>
+            <div className="portal-table-scroll mt-2 overflow-x-auto">
+              <table className="w-full min-w-[1080px] text-left text-sm">
+                <thead className="border-b text-xs uppercase tracking-wide text-muted-foreground">
+                  <tr>
+                    <th className="px-2 py-3">Learner</th>
+                    <th className="px-2 py-3">Course & progress</th>
+                    <th className="px-2 py-3">Current section</th>
+                    <th className="px-2 py-3">Activity</th>
+                    <th className="px-2 py-3">Risk / assessment</th>
+                    <th className="px-2 py-3 text-right">Record</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {visibleLearners.map(item => (
+                    <tr key={item.enrollment.id}>
+                      <td className="px-2 py-4">
+                        <button
+                          type="button"
+                          className="font-semibold text-primary underline-offset-4 hover:underline"
+                          onClick={() => openLearner(item)}
+                          title="Open this agent's Academy record"
+                        >
+                          {item.learner.name || "Unnamed agent"}
+                        </button>
+                        <p className="text-xs text-muted-foreground">
+                          {item.learner.email}
+                        </p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {item.learner.trainingStage || "Training"}
+                        </p>
+                      </td>
+                      <td className="px-2 py-4">
+                        <p className="font-medium">{item.course.title}</p>
+                        <div className="min-w-0 mt-2 flex items-center gap-2">
+                          <div className="h-2 w-24 overflow-hidden rounded-full bg-muted">
+                            <div
+                              className="h-full bg-primary"
+                              style={{
+                                width: `${item.completion.percentage}%`,
+                              }}
+                            />
+                          </div>
+                          <span className="font-semibold">
+                            {item.completion.percentage}%
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {item.completion.completedRequiredLessons}/
+                          {item.completion.requiredLessons} required
+                        </p>
+                      </td>
+                      <td className="px-2 py-4">
+                        <p className="max-w-52 font-medium leading-5">
+                          {item.currentRequiredLesson?.title ||
+                            "All required lessons complete"}
+                        </p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {item.due.date
+                            ? `${item.due.overdue ? "Overdue" : "Due"} ${formatDate(item.due.date)}`
+                            : "No deadline"}
+                        </p>
+                      </td>
+                      <td className="px-2 py-4">
+                        <p className="font-medium">
+                          {formatDuration(item.activeTimeSeconds)}
+                        </p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {formatDateTime(item.lastActivityAt)}
+                        </p>
+                        {item.inactiveDays !== null && (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {item.inactiveDays} day
+                            {item.inactiveDays === 1 ? "" : "s"} inactive
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-2 py-4">
+                        <div className="min-w-0 flex flex-wrap gap-1.5">
+                          {item.due.overdue && (
+                            <span className="rounded-full bg-rose-100 px-2 py-1 text-xs font-semibold text-rose-800">
+                              Overdue
+                            </span>
+                          )}
+                          {(item.inactiveDays === null ||
+                            item.inactiveDays >= 7) &&
+                            item.enrollment.status === "in_progress" && (
+                              <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">
+                                Inactive
+                              </span>
+                            )}
+                          {item.assessment.awaitingMarking > 0 && (
+                            <span className="rounded-full bg-sky-100 px-2 py-1 text-xs font-semibold text-sky-800">
+                              {item.assessment.awaitingMarking} to mark
+                            </span>
+                          )}
+                          {item.assessment.feedbackPending > 0 && (
+                            <span className="rounded-full bg-violet-100 px-2 py-1 text-xs font-semibold text-violet-800">
+                              Feedback pending
+                            </span>
+                          )}
+                          {item.assessment.supportLocks > 0 && (
+                            <span className="rounded-full bg-rose-100 px-2 py-1 text-xs font-semibold text-rose-800">
+                              {item.assessment.supportLocks} lock
+                              {item.assessment.supportLocks === 1 ? "" : "s"}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-2 py-4 text-right">
+                        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openLearner(item)}
+                        >
+                          <Eye className="mr-1" size={14} />
+                          Open Academy record
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                  {!learners.length && (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="px-2 py-10 text-center text-muted-foreground"
+                      >
+                        No learner records match this view.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {learners.length > learnersPerPage && (
+              <div className="min-w-0 mt-4 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-muted-foreground">
+                  Page {safeLearnerPage} of {learnerPageCount}
+                </p>
+                <div className="min-w-0 portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+                  <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
+                    size="sm"
+                    variant="outline"
+                    disabled={safeLearnerPage === 1}
+                    onClick={() => setLearnerPage(page => Math.max(1, page - 1))}
+                  >
+                    Previous
+                  </Button>
+                  <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
+                    size="sm"
+                    variant="outline"
+                    disabled={safeLearnerPage === learnerPageCount}
+                    onClick={() => setLearnerPage(page => Math.min(learnerPageCount, page + 1))}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-2xl border-2 border-border bg-secondary p-5 shadow-sm md:p-6">
+            <div className="min-w-0 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+              <div>
+                <div className="min-w-0 flex items-center gap-2 text-sm font-semibold text-primary">
                   <UserPlus size={18} /> Academy enrolment
                 </div>
                 <h2 className="mt-1 text-2xl font-bold tracking-tight">
@@ -941,13 +1155,13 @@ export default function AdminAcademyProgressInsights() {
                   for progress, assessments and staff review.
                 </p>
               </div>
-              <div className="rounded-xl border border-[#70FFE8]/60 bg-background/80 px-3 py-2 text-sm font-semibold">
+              <div className="rounded-xl border border-border bg-background/80 px-3 py-2 text-sm font-semibold">
                 {publishedCourses.length} published course
                 {publishedCourses.length === 1 ? "" : "s"} available
               </div>
             </div>
             {publishedCourses.length ? (
-              <div className="mt-5 grid gap-3 lg:grid-cols-[minmax(240px,1fr)_minmax(260px,1fr)_180px_auto] lg:items-end">
+              <div className="min-w-0 mt-5 grid gap-3 lg:grid-cols-[minmax(240px,1fr)_minmax(260px,1fr)_180px_auto] lg:items-end">
                 <div>
                   <Label htmlFor="academy-enrol-course">1. Course</Label>
                   <select
@@ -1001,7 +1215,7 @@ export default function AdminAcademyProgressInsights() {
                   />
                 </div>
                 <Button
-                  className="h-10"
+                  className="break-words max-w-full whitespace-normal h-auto min-h-9 "
                   disabled={
                     !selectedCourse || !selectedAgentId || enroll.isPending
                   }
@@ -1043,9 +1257,9 @@ export default function AdminAcademyProgressInsights() {
             )}
             {selectedCourse && (
               <article className="mt-5 rounded-2xl border border-violet-200 bg-violet-50/55 p-4 shadow-sm">
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+                <div className="min-w-0 portal-action-row flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                   <div>
-                    <div className="flex items-center gap-2 text-sm font-semibold text-violet-900">
+                    <div className="min-w-0 flex items-center gap-2 text-sm font-semibold text-violet-900">
                       <UsersRound size={18} /> Original-training migration
                     </div>
                     <h3 className="mt-1 text-lg font-bold text-violet-950">
@@ -1061,7 +1275,7 @@ export default function AdminAcademyProgressInsights() {
                   </div>
                   <Button
                     variant="outline"
-                    className="border-violet-300 bg-white text-violet-950 hover:bg-violet-100"
+                    className="break-words max-w-full whitespace-normal h-auto min-h-9 border-violet-300 bg-white text-violet-950 hover:bg-violet-100"
                     disabled={
                       bulkMigrationPreview.isLoading ||
                       !bulkMigrationPreview.data ||
@@ -1081,7 +1295,7 @@ export default function AdminAcademyProgressInsights() {
                   </p>
                 )}
                 {bulkMigrationPreview.data && (
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="min-w-0 mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     <div className="rounded-xl border border-violet-200 bg-white/85 p-3">
                       <p className="text-xs font-semibold uppercase tracking-wide text-violet-900/70">Eligible</p>
                       <p className="mt-1 text-2xl font-bold text-violet-950">{bulkMigrationPreview.data.eligibleAgents}</p>
@@ -1105,7 +1319,7 @@ export default function AdminAcademyProgressInsights() {
                   </div>
                 )}
                 <div className="mt-5 rounded-xl border border-violet-200 bg-white/80 p-4">
-                  <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+                  <div className="min-w-0 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-[.13em] text-violet-900/70">
                         Stage review queue
@@ -1117,12 +1331,12 @@ export default function AdminAcademyProgressInsights() {
                         Select agents below to update them together. Training retains manual Academy progress; selected Accelerator or Accredited agents have this course recorded as completed from original training. Every change is audited.
                       </p>
                     </div>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="min-w-0 flex flex-wrap gap-2">
                       {migrationStageReview.data?.counts.missing ? (
                         <Button
                           size="sm"
                           variant="outline"
-                          className="border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100"
+                          className="break-words max-w-full whitespace-normal h-auto min-h-9 border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100"
                           disabled={bulkClassifyMigrationTrainingStage.isPending}
                           onClick={() => confirmBulkTrainingClassification("missing")}
                         >
@@ -1133,7 +1347,7 @@ export default function AdminAcademyProgressInsights() {
                         <Button
                           size="sm"
                           variant="outline"
-                          className="border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100"
+                          className="break-words max-w-full whitespace-normal h-auto min-h-9 border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100"
                           disabled={bulkClassifyMigrationTrainingStage.isPending}
                           onClick={() => confirmBulkTrainingClassification("legacy")}
                         >
@@ -1142,7 +1356,7 @@ export default function AdminAcademyProgressInsights() {
                       ) : null}
                     </div>
                   </div>
-                  <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="min-w-0 mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                     <div className="relative w-full lg:max-w-md">
                       <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
                       <Input
@@ -1152,14 +1366,14 @@ export default function AdminAcademyProgressInsights() {
                         placeholder="Search name, email or recorded stage…"
                       />
                     </div>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="min-w-0 flex flex-wrap gap-2">
                       {([
                         ["all", "All manual-progress"],
                         ["training", "Training"],
                         ["missing", "Missing tag"],
                         ["legacy", "Legacy tag"],
                       ] as const).map(([value, label]) => (
-                        <Button
+                        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                           key={value}
                           type="button"
                           size="sm"
@@ -1173,7 +1387,7 @@ export default function AdminAcademyProgressInsights() {
                     </div>
                   </div>
                   {selectedMigrationAgentIds.length ? (
-                    <div className="mt-4 flex flex-col gap-3 rounded-xl border border-[#70FFE8]/70 bg-[#70FFE8]/10 p-3 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="min-w-0 mt-4 flex flex-col gap-3 rounded-xl border border-border bg-secondary p-3 lg:flex-row lg:items-center lg:justify-between">
                       <div>
                         <p className="text-sm font-bold text-violet-950">
                           {selectedMigrationAgentIds.length} selected agent{selectedMigrationAgentIds.length === 1 ? "" : "s"}
@@ -1182,8 +1396,8 @@ export default function AdminAcademyProgressInsights() {
                           Training preserves progress. Accelerator or Accredited completes the selected course from original training.
                         </p>
                       </div>
-                      <div className="flex flex-wrap gap-2">
-                        <Button
+                      <div className="min-w-0 portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+                        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                           size="sm"
                           variant="outline"
                           disabled={bulkUpdateMigrationTrainingStages.isPending}
@@ -1194,7 +1408,7 @@ export default function AdminAcademyProgressInsights() {
                         <Button
                           size="sm"
                           variant="outline"
-                          className="border-violet-300 bg-white text-violet-950 hover:bg-violet-100"
+                          className="break-words max-w-full whitespace-normal h-auto min-h-9 border-violet-300 bg-white text-violet-950 hover:bg-violet-100"
                           disabled={bulkUpdateMigrationTrainingStages.isPending}
                           onClick={() => confirmSelectedMigrationStage("Agent Accelerator")}
                         >
@@ -1202,13 +1416,13 @@ export default function AdminAcademyProgressInsights() {
                         </Button>
                         <Button
                           size="sm"
-                          className="bg-emerald-700 text-white hover:bg-emerald-800"
+                          className="break-words max-w-full whitespace-normal h-auto min-h-9 bg-emerald-700 text-white hover:bg-emerald-800"
                           disabled={bulkUpdateMigrationTrainingStages.isPending}
                           onClick={() => confirmSelectedMigrationStage("Accredited")}
                         >
                           {bulkUpdateMigrationTrainingStages.isPending ? "Updating…" : "Set Accredited + complete"}
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={() => setSelectedMigrationAgentIds([])}>
+                        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" size="sm" variant="ghost" onClick={() => setSelectedMigrationAgentIds([])}>
                           Clear selection
                         </Button>
                       </div>
@@ -1218,8 +1432,8 @@ export default function AdminAcademyProgressInsights() {
                     <p className="mt-4 text-sm text-violet-950/70">Loading the current stage review queue…</p>
                   ) : migrationStageReview.data?.items.length ? (
                     <>
-                      <div className="mt-4 flex items-center justify-between gap-3 text-xs text-violet-950/75">
-                        <label className="flex cursor-pointer items-center gap-2 font-semibold">
+                      <div className="min-w-0 mt-4 flex items-center justify-between gap-3 text-xs text-violet-950/75">
+                        <label className="min-w-0 flex cursor-pointer items-center gap-2 font-semibold">
                           <Checkbox
                             checked={migrationStageReview.data.items.every(item => selectedMigrationAgentIds.includes(item.agent.id))}
                             onCheckedChange={checked => {
@@ -1245,7 +1459,7 @@ export default function AdminAcademyProgressInsights() {
                               ? `Legacy: ${item.trainingStage}`
                               : "Training — manual progress";
                           return (
-                            <div key={item.agent.id} className="flex flex-col gap-3 border-b border-violet-100 p-3 last:border-b-0 xl:flex-row xl:items-center xl:justify-between">
+                            <div key={item.agent.id} className="min-w-0 flex flex-col gap-3 border-b border-violet-100 p-3 last:border-b-0 xl:flex-row xl:items-center xl:justify-between">
                               <div className="flex min-w-0 items-center gap-3">
                                 <Checkbox
                                   aria-label={`Select ${item.agent.name || item.agent.email || "agent"}`}
@@ -1262,7 +1476,7 @@ export default function AdminAcademyProgressInsights() {
                                   {stageLabel}
                                 </span>
                                 {enrollment ? (
-                                  <Button
+                                  <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                                     size="sm"
                                     variant="outline"
                                     onClick={() => {
@@ -1274,7 +1488,7 @@ export default function AdminAcademyProgressInsights() {
                                   </Button>
                                 ) : null}
                                 {item.reviewCategory !== "training" ? (
-                                  <Button
+                                  <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                                     size="sm"
                                     variant="outline"
                                     disabled={isBusy}
@@ -1291,11 +1505,11 @@ export default function AdminAcademyProgressInsights() {
                           );
                         })}
                       </div>
-                      <div className="mt-3 flex items-center justify-between gap-3 text-xs text-violet-950/75">
+                      <div className="min-w-0 mt-3 flex items-center justify-between gap-3 text-xs text-violet-950/75">
                         <span>{migrationStageReview.data.total} matching agent{migrationStageReview.data.total === 1 ? "" : "s"} · page {migrationStageReview.data.page} of {migrationStageReview.data.pageCount}</span>
-                        <div className="flex gap-2">
-                          <Button size="sm" variant="outline" disabled={migrationStageReview.data.page <= 1} onClick={() => setMigrationStagePage(page => Math.max(1, page - 1))}>Previous</Button>
-                          <Button size="sm" variant="outline" disabled={migrationStageReview.data.page >= migrationStageReview.data.pageCount} onClick={() => setMigrationStagePage(page => page + 1)}>Next</Button>
+                        <div className="min-w-0 portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+                          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" size="sm" variant="outline" disabled={migrationStageReview.data.page <= 1} onClick={() => setMigrationStagePage(page => Math.max(1, page - 1))}>Previous</Button>
+                          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" size="sm" variant="outline" disabled={migrationStageReview.data.page >= migrationStageReview.data.pageCount} onClick={() => setMigrationStagePage(page => page + 1)}>Next</Button>
                         </div>
                       </div>
                     </>
@@ -1310,218 +1524,6 @@ export default function AdminAcademyProgressInsights() {
             )}
           </section>
 
-          <section className="rounded-2xl border bg-card p-5 shadow-sm">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[.15em] text-muted-foreground">
-                  Learner records
-                </p>
-                <h2 className="mt-1 text-xl font-bold">Academy work queue</h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Search, filter and open an agent’s Academy record here. The
-                  full learning history stays inside Academy; CRM has a separate
-                  Academy summary for wider relationship management.
-                </p>
-                <p className="mt-2 text-xs font-medium text-[#087f70]">
-                  Default order: active, incomplete learning first; completed
-                  records remain available below.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <div className="relative">
-                  <Search
-                    className="absolute left-3 top-3 text-muted-foreground"
-                    size={15}
-                  />
-                  <Input
-                    className="w-[250px] pl-9"
-                    value={learnerSearch}
-                    placeholder="Search learner or course"
-                    onChange={event => setLearnerSearch(event.target.value)}
-                  />
-                </div>
-                <select
-                  className="h-10 rounded-md border bg-background px-3 text-sm"
-                  value={riskFilter}
-                  onChange={event =>
-                    setRiskFilter(event.target.value as typeof riskFilter)
-                  }
-                >
-                  <option value="all">All records — active learning first</option>
-                  <option value="attention">Needs attention</option>
-                  <option value="overdue">Overdue only</option>
-                  <option value="inactive">Inactive / no activity</option>
-                  <option value="marking">Assessment action</option>
-                </select>
-              </div>
-            </div>
-            <div className="mt-4 flex flex-col gap-2 border-y py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-              <p className="font-medium">
-                {learners.length} matching enrolment{learners.length === 1 ? "" : "s"}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Showing {learners.length ? (safeLearnerPage - 1) * learnersPerPage + 1 : 0}–{Math.min(safeLearnerPage * learnersPerPage, learners.length)} of {learners.length}
-              </p>
-            </div>
-            <div className="mt-2 overflow-x-auto">
-              <table className="w-full min-w-[1080px] text-left text-sm">
-                <thead className="border-b text-xs uppercase tracking-wide text-muted-foreground">
-                  <tr>
-                    <th className="px-2 py-3">Learner</th>
-                    <th className="px-2 py-3">Course & progress</th>
-                    <th className="px-2 py-3">Current section</th>
-                    <th className="px-2 py-3">Activity</th>
-                    <th className="px-2 py-3">Risk / assessment</th>
-                    <th className="px-2 py-3 text-right">Record</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {visibleLearners.map(item => (
-                    <tr key={item.enrollment.id}>
-                      <td className="px-2 py-4">
-                        <button
-                          type="button"
-                          className="font-semibold text-primary underline-offset-4 hover:underline"
-                          onClick={() => openLearner(item)}
-                          title="Open this agent's Academy record"
-                        >
-                          {item.learner.name || "Unnamed agent"}
-                        </button>
-                        <p className="text-xs text-muted-foreground">
-                          {item.learner.email}
-                        </p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {item.learner.trainingStage || "Training"}
-                        </p>
-                      </td>
-                      <td className="px-2 py-4">
-                        <p className="font-medium">{item.course.title}</p>
-                        <div className="mt-2 flex items-center gap-2">
-                          <div className="h-2 w-24 overflow-hidden rounded-full bg-muted">
-                            <div
-                              className="h-full bg-[#00c9b4]"
-                              style={{
-                                width: `${item.completion.percentage}%`,
-                              }}
-                            />
-                          </div>
-                          <span className="font-semibold">
-                            {item.completion.percentage}%
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {item.completion.completedRequiredLessons}/
-                          {item.completion.requiredLessons} required
-                        </p>
-                      </td>
-                      <td className="px-2 py-4">
-                        <p className="max-w-52 font-medium leading-5">
-                          {item.currentRequiredLesson?.title ||
-                            "All required lessons complete"}
-                        </p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {item.due.date
-                            ? `${item.due.overdue ? "Overdue" : "Due"} ${formatDate(item.due.date)}`
-                            : "No deadline"}
-                        </p>
-                      </td>
-                      <td className="px-2 py-4">
-                        <p className="font-medium">
-                          {formatDuration(item.activeTimeSeconds)}
-                        </p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {formatDateTime(item.lastActivityAt)}
-                        </p>
-                        {item.inactiveDays !== null && (
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            {item.inactiveDays} day
-                            {item.inactiveDays === 1 ? "" : "s"} inactive
-                          </p>
-                        )}
-                      </td>
-                      <td className="px-2 py-4">
-                        <div className="flex flex-wrap gap-1.5">
-                          {item.due.overdue && (
-                            <span className="rounded-full bg-rose-100 px-2 py-1 text-xs font-semibold text-rose-800">
-                              Overdue
-                            </span>
-                          )}
-                          {(item.inactiveDays === null ||
-                            item.inactiveDays >= 7) &&
-                            item.enrollment.status === "in_progress" && (
-                              <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">
-                                Inactive
-                              </span>
-                            )}
-                          {item.assessment.awaitingMarking > 0 && (
-                            <span className="rounded-full bg-sky-100 px-2 py-1 text-xs font-semibold text-sky-800">
-                              {item.assessment.awaitingMarking} to mark
-                            </span>
-                          )}
-                          {item.assessment.feedbackPending > 0 && (
-                            <span className="rounded-full bg-violet-100 px-2 py-1 text-xs font-semibold text-violet-800">
-                              Feedback pending
-                            </span>
-                          )}
-                          {item.assessment.supportLocks > 0 && (
-                            <span className="rounded-full bg-rose-100 px-2 py-1 text-xs font-semibold text-rose-800">
-                              {item.assessment.supportLocks} lock
-                              {item.assessment.supportLocks === 1 ? "" : "s"}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-2 py-4 text-right">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => openLearner(item)}
-                        >
-                          <Eye className="mr-1" size={14} />
-                          Open Academy record
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                  {!learners.length && (
-                    <tr>
-                      <td
-                        colSpan={6}
-                        className="px-2 py-10 text-center text-muted-foreground"
-                      >
-                        No learner records match this view.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-            {learners.length > learnersPerPage && (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                <p className="text-xs text-muted-foreground">
-                  Page {safeLearnerPage} of {learnerPageCount}
-                </p>
-                <div className="flex gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={safeLearnerPage === 1}
-                    onClick={() => setLearnerPage(page => Math.max(1, page - 1))}
-                  >
-                    Previous
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={safeLearnerPage === learnerPageCount}
-                    onClick={() => setLearnerPage(page => Math.min(learnerPageCount, page + 1))}
-                  >
-                    Next
-                  </Button>
-                </div>
-              </div>
-            )}
-          </section>
           <LearnerManager
             onAccredit={accredit}
             onOverride={override}
@@ -1535,7 +1537,7 @@ export default function AdminAcademyProgressInsights() {
 
       {tab === "assessments" && (
         <div className="space-y-6">
-          <section className="grid gap-4 md:grid-cols-3">
+          <section className="min-w-0 grid gap-4 md:grid-cols-3">
             <MetricCard
               label="Marking queue"
               value={metrics.assessments.awaitingMarking}
@@ -1558,6 +1560,8 @@ export default function AdminAcademyProgressInsights() {
               icon={<ShieldAlert size={20} />}
             />
           </section>
+          <div className="portal-learning-workspace grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="portal-v2-main min-w-0 space-y-5" aria-label="Assessment marking queues">
           <WrittenAssessmentQueue
             submissions={courseMarking}
             drafts={gradingDrafts}
@@ -1588,17 +1592,21 @@ export default function AdminAcademyProgressInsights() {
             }
             marking={markDocumentAssessment.isPending}
           />
+          </div>
+          <aside className="portal-v2-rail min-w-0" aria-label="Assessment support locks">
           <AssessmentSupportQueue
             items={courseSupport}
             onReset={resetQuestion}
             resetting={resetQuestionAttempts.isPending}
           />
+          </aside>
+          </div>
         </div>
       )}
 
       {tab === "curriculum" && (
         <div className="space-y-6">
-          <section className="rounded-2xl border bg-card p-5 shadow-sm">
+          <section className="min-w-0 portal-panel rounded-2xl border bg-card p-5 shadow-sm">
             <p className="text-xs font-semibold uppercase tracking-[.15em] text-muted-foreground">
               Current curriculum
             </p>
@@ -1611,7 +1619,7 @@ export default function AdminAcademyProgressInsights() {
               Active time is approximate visible Portal time; it is never used
               to judge an agent in isolation.
             </p>
-            <div className="mt-5 overflow-x-auto">
+            <div className="portal-table-scroll mt-5 overflow-x-auto">
               <table className="w-full min-w-[1050px] text-left text-sm">
                 <thead className="border-b text-xs uppercase tracking-wide text-muted-foreground">
                   <tr>
@@ -1675,7 +1683,7 @@ export default function AdminAcademyProgressInsights() {
                           )}
                         </td>
                         <td className="px-2 py-4">
-                          <div className="flex flex-wrap gap-1.5">
+                          <div className="min-w-0 flex flex-wrap gap-1.5">
                             {lesson.awaitingMarking > 0 && (
                               <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">
                                 {lesson.awaitingMarking} to mark
@@ -1717,7 +1725,7 @@ export default function AdminAcademyProgressInsights() {
               </table>
             </div>
           </section>
-          <section className="rounded-2xl border bg-card p-5 shadow-sm">
+          <section className="min-w-0 portal-panel rounded-2xl border bg-card p-5 shadow-sm">
             <p className="text-xs font-semibold uppercase tracking-[.15em] text-muted-foreground">
               Knowledge-check signals
             </p>
@@ -1730,7 +1738,7 @@ export default function AdminAcademyProgressInsights() {
               learners have a score; written responses remain outside automatic
               scoring until marked.
             </p>
-            <div className="mt-5 overflow-x-auto">
+            <div className="portal-table-scroll mt-5 overflow-x-auto">
               <table className="w-full min-w-[900px] text-left text-sm">
                 <thead className="border-b text-xs uppercase tracking-wide text-muted-foreground">
                   <tr>

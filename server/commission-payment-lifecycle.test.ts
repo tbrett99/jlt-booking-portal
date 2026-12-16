@@ -142,10 +142,11 @@ describe("commission payment lifecycle", () => {
   });
 
   it("opens agent-ready unclaimed bookings in a separate browser tab", () => {
-    const agentReadySection = adminCommissionsSource.slice(
-      adminCommissionsSource.indexOf('<TabsContent value="agent_ready">'),
-      adminCommissionsSource.indexOf("{/* NOTICE PERIOD TAB */}"),
-    );
+    const start = adminCommissionsSource.search(/<TabsContent\b[^>]*\bvalue="agent_ready"(?=\s|>)[^>]*>/);
+    expect(start).toBeGreaterThan(-1);
+    const end = adminCommissionsSource.indexOf("</TabsContent>", start);
+    expect(end).toBeGreaterThan(start);
+    const agentReadySection = adminCommissionsSource.slice(start, end);
 
     expect(agentReadySection).toContain('href={`/bookings/${booking.id}`}');
     expect(agentReadySection).toContain('target="_blank"');

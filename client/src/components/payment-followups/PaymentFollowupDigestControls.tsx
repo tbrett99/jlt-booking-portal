@@ -100,7 +100,7 @@ export function PaymentFollowupDigestControls() {
       aria-label="Payment follow-up staff reminders"
       className="rounded-lg border p-4 space-y-3"
     >
-      <div className="flex items-center justify-between gap-3 flex-wrap">
+      <div className="flex items-center justify-between gap-3 flex-wrap portal-action-row max-sm:flex-col max-sm:items-stretch">
         <div>
           <h3 className="font-semibold">Staff follow-up digest</h3>
           <p className="text-sm text-muted-foreground">
@@ -148,7 +148,7 @@ export function PaymentFollowupDigestControls() {
         </p>
       )}
       {data && (
-        <dl className="text-xs grid sm:grid-cols-2 gap-1">
+        <dl className="text-xs grid sm:grid-cols-2 gap-1 min-w-0 portal-form-grid">
           <div>
             <dt className="inline font-medium">Last check: </dt>
             <dd className="inline">{displayDate(data.lastRunAt)}</dd>

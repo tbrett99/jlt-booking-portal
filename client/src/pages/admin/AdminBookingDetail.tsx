@@ -84,7 +84,7 @@ function BookingActivityBar({ items }: { items: BookingActivityItem[] }) {
   return (
     <section aria-label="Booking activity summary" className="rounded-xl border border-border bg-card px-3 py-2.5 shadow-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">At a glance</span>
+        <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Needs attention</span>
         {items.length === 0 ? (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800">
             <CheckCircle2 className="h-3.5 w-3.5" /> No outstanding refund, amendment or reimbursement actions
@@ -95,7 +95,7 @@ function BookingActivityBar({ items }: { items: BookingActivityItem[] }) {
               type="button"
               key={`${item.id}-${item.label}`}
               onClick={() => scrollToSection(item.id)}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[#02E6D2] focus:ring-offset-1 ${toneClass[item.tone]}`}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[#B6DDD8] focus:ring-offset-1 ${toneClass[item.tone]}`}
               title={`View ${item.label.toLowerCase()}`}
             >
               {icon(item.icon)}
@@ -139,24 +139,24 @@ function BookingWorkspaceOverview({
   };
 
   return (
-    <aside aria-label="Booking quick overview" className="rounded-2xl border border-border bg-card p-4 shadow-sm xl:sticky xl:top-5 xl:max-h-[calc(100vh-2.5rem)] xl:overflow-y-auto">
+    <aside aria-label="Booking quick overview" className="rounded-xl border border-border bg-card p-3 shadow-sm xl:sticky xl:top-5 xl:max-h-[calc(100vh-2.5rem)] xl:overflow-y-auto">
       <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
-        <div>
+        <div className="portal-page-header">
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Booking overview</p>
           <h2 className="mt-1 text-base font-semibold">Jump to what needs attention</h2>
         </div>
         <Badge variant="outline" className="max-w-28 truncate text-[10px]">{currentStage}</Badge>
       </div>
-      <p className="py-3 text-xs leading-relaxed text-muted-foreground">A compact view of the records on this booking. Select an item to continue where the detail lives below.</p>
+      <p className="py-2 text-xs leading-relaxed text-muted-foreground">Select a record to review its detail.</p>
       <div className="space-y-2">
         {items.map((item) => (
           <button
             key={item.id}
             type="button"
             onClick={() => scrollToSection(item.id)}
-            className={`group flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-[#02E6D2] focus:ring-offset-2 ${toneClass[item.tone]}`}
+            className={`group flex w-full items-center gap-3 rounded-lg border p-2 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-[#B6DDD8] focus:ring-offset-2 ${toneClass[item.tone]}`}
           >
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/80 shadow-sm">{icon(item.icon)}</span>
+            <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-white/80">{icon(item.icon)}</span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-semibold leading-tight">{item.label}</span>
               <span className="mt-0.5 block truncate text-xs font-medium opacity-75">{item.detail}</span>
@@ -180,7 +180,7 @@ function CancellationRequestCard({
   const pending = cancellations.filter((cancellation) => cancellation.status === "pending");
 
   return (
-    <Card className={pending.length > 0 ? "border-red-200 shadow-sm" : "border-border shadow-sm"}>
+    <Card className={"portal-panel" + " " + (pending.length > 0 ? "border-red-200 shadow-sm" : "border-border shadow-sm")}>
       <CardHeader className="pb-3">
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           <XCircle className={pending.length > 0 ? "h-5 w-5 text-red-600" : "h-5 w-5 text-muted-foreground"} />
@@ -230,7 +230,7 @@ function NoteContent({ content }: { content: string }) {
       {parts.map((part, i) => {
         if (part.startsWith("@")) {
           return (
-            <span key={i} className="font-semibold rounded px-1" style={{ background: "#70FFE8", color: "#414141" }}>
+            <span key={i} className="font-semibold rounded px-1" style={{ background: "#B6DDD8", color: "#414141" }}>
               {part}
             </span>
           );
@@ -246,7 +246,7 @@ function NoteContent({ content }: { content: string }) {
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium underline-offset-2 hover:underline"
-              style={{ color: "#02E6D2" }}
+              style={{ color: "#25736F" }}
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
               {fileName.trim()}
@@ -360,11 +360,11 @@ function PaymentsCard({ bookingId, booking }: { bookingId: number; booking: any 
   }
 
   return (
-    <Card>
+    <Card className="portal-panel">
       <CardHeader className="pb-3">
-        <CardTitle className="text-base flex items-center justify-between">
+        <CardTitle className="min-w-0 flex-wrap text-base flex items-center justify-between">
           <span className="flex items-center gap-2">
-            <CreditCard size={16} className="text-[#02E6D2]" />
+            <CreditCard size={16} className="text-[#25736F]" />
             Payment Links
           </span>
           <Button size="sm" onClick={() => { setShowCreateModal(true); setCreatedLink(null); }} className="h-7 text-xs">
@@ -400,7 +400,7 @@ function PaymentsCard({ bookingId, booking }: { bookingId: number; booking: any 
               <p className="text-xs text-muted-foreground font-mono">Txn: {link.ppsTransactionId}</p>
             )}
             {link.status === "pending" && (
-              <div className="flex gap-2 pt-1">
+              <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-2 pt-1">
                 <Button
                   size="sm"
                   variant="outline"
@@ -439,10 +439,10 @@ function PaymentsCard({ bookingId, booking }: { bookingId: number; booking: any 
 
       {/* Create Payment Link Modal */}
       <Dialog open={showCreateModal} onOpenChange={(open) => { if (!open) { setShowCreateModal(false); setCreatedLink(null); setAmount(""); setAmountError(""); } }}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <CreditCard size={18} className="text-[#02E6D2]" />
+              <CreditCard size={18} className="text-[#25736F]" />
               Generate Payment Link
             </DialogTitle>
             <DialogDescription>
@@ -458,7 +458,7 @@ function PaymentsCard({ bookingId, booking }: { bookingId: number; booking: any 
               </div>
               <div className="space-y-2">
                 <Label className="text-xs text-muted-foreground">Payment URL (share with client)</Label>
-                <div className="flex gap-2">
+                <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-2">
                   <Input value={createdLink} readOnly className="text-xs font-mono" />
                   <Button
                     size="sm"
@@ -572,7 +572,7 @@ function AmendmentPipelineCard({
 }) {
   if (amendments.length === 0) return null;
   return (
-    <Card>
+    <Card className="portal-panel">
       <CardHeader className="pb-3">
         <CardTitle className="text-base flex items-center gap-2">
           <Edit3 size={16} style={{ color: '#7c3aed' }} />
@@ -665,7 +665,7 @@ function RefundPipelineCard({
 }) {
   if (refunds.length === 0) return null;
   return (
-    <Card>
+    <Card className="portal-panel">
       <CardHeader className="pb-3">
         <CardTitle className="text-base flex items-center gap-2">
           <DollarSign size={16} style={{ color: '#0891b2' }} />
@@ -760,7 +760,7 @@ function RefundPipelineCard({
               {r.clientBankName && (
                 <div className="border border-green-200 bg-green-50 dark:bg-green-950/20 dark:border-green-800 rounded p-2 space-y-1">
                   <p className="text-xs font-semibold text-green-700 dark:text-green-400">Client Bank Details</p>
-                  <div className="grid grid-cols-3 gap-2 text-xs">
+                  <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                     <div>
                       <p className="text-muted-foreground">Account Name</p>
                       <p className="font-medium">{r.clientBankName}</p>
@@ -827,10 +827,10 @@ function LinkedEmailsCard({ bookingId }: { bookingId: number }) {
   }
 
   return (
-    <Card>
+    <Card className="portal-panel">
       <CardHeader>
         <CardTitle className="text-base flex items-center gap-2">
-          <Mail size={16} style={{ color: '#02E6D2' }} />
+          <Mail size={16} style={{ color: '#25736F' }} />
           Linked Emails
           {linkedEmails && linkedEmails.length > 0 && (
             <Badge variant="secondary" className="ml-1">{linkedEmails.length}</Badge>
@@ -874,7 +874,7 @@ function LinkedEmailsCard({ bookingId }: { bookingId: number }) {
                       <p className="text-xs text-muted-foreground mt-1 italic">{email.note}</p>
                     )}
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex items-center gap-1 shrink-0">
                     <Button
                       variant="ghost"
                       size="sm"
@@ -951,7 +951,7 @@ function ReducedMarginCard({ bookingId, booking }: { bookingId: number; booking:
     reader.readAsDataURL(reducedMarginFile);
   };
   return (
-    <Card>
+    <Card className="portal-panel">
       <CardHeader className="pb-3">
         <CardTitle className="text-base flex items-center gap-2">
           <AlertTriangle size={16} className="text-amber-500" />
@@ -989,7 +989,7 @@ function ReducedMarginCard({ bookingId, booking }: { bookingId: number; booking:
             ) : (
               <p className="text-xs text-amber-600 flex items-center gap-1"><AlertTriangle size={12} /> No evidence uploaded yet</p>
             )}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 portal-action-row max-sm:flex-col max-sm:items-stretch">
               <input ref={reducedMarginInputRef} type="file" accept=".pdf,.jpg,.jpeg,.png" className="hidden"
                 onChange={(e) => setReducedMarginFile(e.target.files?.[0] ?? null)} />
               {!reducedMarginFile && (
@@ -999,9 +999,9 @@ function ReducedMarginCard({ bookingId, booking }: { bookingId: number; booking:
                 </Button>
               )}
               {reducedMarginFile && (
-                <div className="flex items-center gap-2">
+                <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex items-center gap-2">
                   <span className="text-xs text-muted-foreground truncate max-w-[160px]">{reducedMarginFile.name}</span>
-                  <Button size="sm" className="gap-1.5 text-xs h-8" style={{ background: '#70FFE8', color: '#414141' }}
+                  <Button size="sm" className="gap-1.5 text-xs h-8" style={{ background: '#25736F', color: '#FFFFFF' }}
                     onClick={handleUploadEvidence} disabled={uploadReducedMarginEvidence.isPending}>
                     {uploadReducedMarginEvidence.isPending ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
                     Upload
@@ -1037,7 +1037,7 @@ function FnfVoucherAdminCard({ bookingId, booking }: { bookingId: number; bookin
     onError: (e: any) => toast.error(e.message || 'Failed to apply voucher'),
   });
   return (
-    <Card>
+    <Card className="portal-panel">
       <CardHeader className="pb-3">
         <CardTitle className="text-base flex items-center gap-2">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="#db2777" stroke="#db2777" strokeWidth="0"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
@@ -1542,7 +1542,7 @@ export default function AdminBookingDetail() {
 
   if (isLoading) return (
     <div className="flex items-center justify-center py-20">
-      <Loader2 className="animate-spin" size={32} style={{ color: '#70FFE8' }} />
+      <Loader2 className="animate-spin" size={32} style={{ color: '#B6DDD8' }} />
     </div>
   );
   if (!booking) return <div className="text-center py-20 text-muted-foreground">Booking not found.</div>;
@@ -1627,27 +1627,46 @@ export default function AdminBookingDetail() {
   ];
 
   return (
-    <div className="mx-auto max-w-[96rem] space-y-6">
+    <div className="portal-page portal-v2-page min-w-0 mx-auto max-w-[96rem] space-y-4 break-words">
       {/* Header */}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="portal-page-header min-w-0 flex-wrap flex items-center gap-3 rounded-xl border bg-card p-4">
         <Link href={backHref}>
           <Button variant="ghost" size="sm" className="gap-2"><ArrowLeft size={16} />{backLabel}</Button>
         </Link>
-        <div className="flex-1 min-w-0">
-          <h1 className="text-xl font-bold truncate">{booking.clientName}</h1>
-          <p className="text-sm text-muted-foreground">Booking #{booking.id}</p>
+        <div className="space-y-1 flex-1 min-w-0">
+          <p className="portal-v2-eyebrow">Booking operations</p>
+          <h1 className="text-xl font-bold">{booking.clientName}</h1>
+          <p className="text-sm text-muted-foreground">Booking #{booking.id}{(booking as any).crmRef && <> · Orbit {(booking as any).crmRef}</>}{(booking as any).destination && <> · {(booking as any).destination}</>}{(booking as any).passengers != null && <> · {(booking as any).passengers} passengers (excl. infants)</>}{(booking as any).numberOfNights != null && <> · {(booking as any).numberOfNights} nights</>}</p>
         </div>
-        <div className="flex items-center gap-2">
-          {booking.isPersonalBooking && (
-            <Badge className="gap-1 text-xs bg-teal-100 text-teal-800 border border-teal-300 hover:bg-teal-100">
-              Personal Booking
-            </Badge>
-          )}
-          {missingPaymentDate && STAGES_REQUIRING_PAYMENT_DATE.includes(booking.currentStage) && (
-            <Badge variant="destructive" className="gap-1 text-xs">
-              <AlertTriangle size={10} /> Payment date missing
-            </Badge>
-          )}
+        <Badge variant="outline">{booking.currentStage}</Badge>
+        <div className="flex w-full flex-wrap items-center justify-between gap-3 border-t pt-3">
+          <dl className="text-sm">              <div>
+                <dt className="text-muted-foreground">Agent</dt>
+                <dd className="font-medium mt-0.5">
+                  {(booking as any).agentName ?? `Agent #${booking.agentId}`}
+                  {isAdmin && (
+                    <BookingAgentReassignment
+                      bookingId={bookingId}
+                      currentAgentId={booking.agentId}
+                      currentAgentName={(booking as any).agentName ?? `Agent #${booking.agentId}`}
+                      isAdmin={isAdmin}
+                    />
+                  )}
+                </dd>
+              </div>
+          </dl>
+          <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5 text-xs"
+            onClick={() => setCreateTaskOpen(true)}
+          >
+            <CheckSquare size={13} /> Create Task
+          </Button>
+            {isAdmin && <details className="relative rounded-md border bg-card text-sm">
+              <summary className="cursor-pointer px-3 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B6DDD8]">More actions</summary>
+              <div className="flex flex-wrap gap-2 border-t p-2">
           {isAdmin && (
             <>
               <Button
@@ -1668,72 +1687,53 @@ export default function AdminBookingDetail() {
               </Button>
             </>
           )}
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1.5 text-xs"
-            onClick={() => setCreateTaskOpen(true)}
-          >
-            <CheckSquare size={13} /> Create Task
-          </Button>
-          {isAdmin && booking.currentStage === "Commission Due for Payment" && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5 text-xs border-amber-300 text-amber-800 hover:bg-amber-50"
-              onClick={() => setShowCommissionRecoveryConfirm(true)}
-            >
-              <RefreshCw size={13} /> Restore Commission Review
-            </Button>
-          )}
-          {isAdmin && booking.currentStage !== "Commission Paid" && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5 text-xs border-emerald-300 text-emerald-800 hover:bg-emerald-50"
-              onClick={openHistoricalCommissionPaid}
-            >
-              <CheckCircle2 size={13} /> Record Historic Commission Paid
-            </Button>
-          )}
-          <Select value={booking.currentStage} onValueChange={handleStageChange}>
-            <SelectTrigger className="w-52">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {STAGES.map((s) => {
-                const isSystemManagedCommissionStage = [
-                  "Commission Ready for Review",
-                  "Commission Claimable",
-                  "Commission Claimed",
-                  "Commission Due for Payment",
-                  "Commission Paid",
-                ].includes(s);
-                return (
-                  <SelectItem key={s} value={s} disabled={isSystemManagedCommissionStage}>
-                    {s}{isSystemManagedCommissionStage ? " — managed in Commission Due" : ""}
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
+              </div>
+            </details>}
+          </div>
         </div>
       </div>
-
-      <BookingActivityBar items={activityItems} />
-
-      <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_21rem] xl:items-start xl:gap-8">
-        <main className="min-w-0 space-y-6">
-          <div className="grid gap-6 lg:grid-cols-2">
-        {/* Booking info */}
-        <Card id="booking-details" className="scroll-mt-6">
-          <CardHeader><CardTitle className="text-base">Booking Details</CardTitle></CardHeader>
-          <CardContent className="space-y-4">
-            <dl className="grid grid-cols-2 gap-3 text-sm">
+      <section aria-label="Booking key dates and values" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <article className="portal-panel border-[#B6DDD8] bg-[#EDF7F5] p-4">
+          <h2 className="text-xs font-medium text-muted-foreground">Final supplier payment</h2>
+          <p className="mt-2 text-lg font-semibold">{booking.finalSupplierPaymentDate ? format(new Date(booking.finalSupplierPaymentDate), "dd MMM yyyy") : "—"}</p>
+        </article>
+        <article className="portal-panel p-4">
+          <h2 className="text-xs font-medium text-muted-foreground">Departure</h2>
+          <p className="mt-2 text-lg font-semibold">{format(new Date(booking.departureDate), "dd MMM yyyy")}</p>
+        </article>
+        <article className="portal-panel p-4">
+          <h2 className="text-xs font-medium text-muted-foreground">Booking value</h2>
+          <p className="mt-2 text-lg font-semibold">{(booking as any).grossCost ? `£${Number((booking as any).grossCost).toFixed(2)}` : "—"}</p>
+        </article>
+        <article className="portal-panel border-[#B6DDD8] bg-[#EDF7F5] p-4">
+          <h2 className="text-xs font-medium text-muted-foreground">Expected commission <span className="font-normal">(estimated)</span></h2>
+          <p className="mt-2 text-lg font-semibold">{booking.expectedCommission ? `£${Number(booking.expectedCommission).toFixed(2)}` : "—"}</p>
+        </article>
+      </section>
+      <nav aria-label="Booking section navigation" className="flex flex-wrap gap-1 rounded-xl border bg-card p-2 text-sm font-medium">
+        <a href="#booking-details" className="rounded-lg bg-[#EDF7F5] px-3 py-2 text-[#25736F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B6DDD8]">Overview</a>
+        <a href="#booking-notes" className="rounded-lg px-3 py-2 hover:bg-muted">Notes</a>
+        <a href="#booking-documents" className="rounded-lg px-3 py-2 hover:bg-muted">Documents</a>
+        <a href="#booking-requests" className="rounded-lg px-3 py-2 hover:bg-muted">Requests</a>
+        <a href="#booking-history" className="rounded-lg px-3 py-2 hover:bg-muted">History</a>
+      </nav>
+      <div className="portal-v2-workspace admin-booking-reference-workspace grid grid-cols-1 min-[1100px]:grid-cols-[minmax(0,1.5fr)_minmax(21rem,1fr)] xl:grid-cols-[minmax(0,1.5fr)_minmax(21rem,1fr)] items-start gap-5">
+        <main aria-label="Booking operational workspace" className="portal-v2-main min-w-0 space-y-4">
+<Card id="booking-details" className="portal-panel scroll-mt-6"><CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3"><CardTitle className="text-base">Booking details</CardTitle><a href="#booking-edit-details" onClick={() => { const editor = document.getElementById("booking-edit-details"); if (editor instanceof HTMLDetailsElement) editor.open = true; }} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B6DDD8]"><Pencil size={12} /> Edit details</a></CardHeader><CardContent>            <dl className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
               <div>
                 <dt className="text-muted-foreground">Client</dt>
                 <dd className="font-medium mt-0.5">{booking.clientName}</dd>
               </div>
+              <div>
+                <dt className="text-muted-foreground">Client email</dt>
+                <dd className="font-medium mt-0.5">{(booking as any).clientEmail ?? "—"}</dd>
+              </div>
+              {(booking as any).destination && (
+                <div>
+                  <dt className="text-muted-foreground">Destination</dt>
+                  <dd className="font-medium mt-0.5">{(booking as any).destination}</dd>
+                </div>
+              )}
               <div>
                 <dt className="text-muted-foreground">Departure</dt>
                 <dd className="font-medium mt-0.5">{format(new Date(booking.departureDate), "dd MMM yyyy")}</dd>
@@ -1744,20 +1744,6 @@ export default function AdminBookingDetail() {
                   <dd className="font-medium mt-0.5">{format(new Date((booking as any).bookedDate), "dd MMM yyyy")}</dd>
                 </div>
               )}
-              <div>
-                <dt className="text-muted-foreground">Agent</dt>
-                <dd className="font-medium mt-0.5">
-                  {(booking as any).agentName ?? `Agent #${booking.agentId}`}
-                  {isAdmin && (
-                    <BookingAgentReassignment
-                      bookingId={bookingId}
-                      currentAgentId={booking.agentId}
-                      currentAgentName={(booking as any).agentName ?? `Agent #${booking.agentId}`}
-                      isAdmin={isAdmin}
-                    />
-                  )}
-                </dd>
-              </div>
               <div>
                 <dt className="text-muted-foreground">Reimbursements</dt>
                 <dd className="font-medium mt-0.5">{booking.reimbursementsRequired ? "Yes" : "No"}</dd>
@@ -1776,7 +1762,284 @@ export default function AdminBookingDetail() {
               )}
             </dl>
 
-            {/* Suppliers & Docs Added to PTS toggle */}
+</CardContent></Card>
+        {/* Notes */}
+        <Card id="booking-notes" className="portal-panel scroll-mt-6">
+          <CardHeader className="pb-3"><CardTitle className="text-base">Notes &amp; messages</CardTitle></CardHeader>
+          <CardContent>
+            {/* Unread message banner */}
+            {unreadAgentCount > 0 && (
+              <div className="min-w-0 flex-wrap flex items-center justify-between gap-3 mb-4 px-4 py-3 rounded-lg border"
+                style={{ background: '#FFF6ED', borderColor: '#FFC3BC', color: '#92400e' }}>
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold text-white"
+                    style={{ background: '#f97316' }}>
+                    {unreadAgentCount}
+                  </div>
+                  <span className="text-sm font-medium">
+                    {unreadAgentCount === 1
+                      ? '1 unread message from agent'
+                      : `${unreadAgentCount} unread messages from agent`}
+                  </span>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => markNotesRead.mutate({ bookingId })}
+                  disabled={markNotesRead.isPending}
+                  className="shrink-0 text-xs"
+                  style={{ borderColor: '#FFC3BC', color: '#92400e', background: 'white' }}
+                >
+                  {markNotesRead.isPending
+                    ? <Loader2 size={12} className="animate-spin mr-1" />
+                    : <CheckCircle size={12} className="mr-1" />}
+                  Mark as Read
+                </Button>
+              </div>
+            )}
+            <Tabs defaultValue="shared">
+              <TabsList className="w-full mb-4">
+                <TabsTrigger value="shared" className="flex-1">Shared ({sharedNotes.length})</TabsTrigger>
+                <TabsTrigger value="internal" className="flex-1">
+                  <Lock size={12} className="mr-1" />
+                  Internal ({internalNotes.length})
+                </TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="shared" className="space-y-3">
+                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                  {sharedNotes.length === 0 ? (
+                    <p className="text-sm text-muted-foreground text-center py-4">No shared notes yet</p>
+                  ) : (sharedNotes as any[]).map((note) => {
+                    const isSystem = note.content?.startsWith('[System]');
+                    const isMe = note.authorId === user?.id;
+                    const isAgent = note.authorRole === 'agent';
+
+                    if (isSystem) {
+                      return (
+                        <div key={note.id} className="flex justify-center">
+                          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs"
+                            style={{ background: '#f0f9ff', color: '#0369a1', border: '1px solid #bae6fd' }}>
+                            <span className="font-bold uppercase tracking-wide text-[10px]">System</span>
+                            <span>{note.content.replace('[System] ', '')}</span>
+                            <span className="opacity-50">{format(new Date(note.createdAt), 'dd MMM, HH:mm')}</span>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div key={note.id} className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>
+                        <div className="max-w-[85%] rounded-2xl px-3 py-2 text-sm"
+                          style={{
+                            background: isMe ? '#B6DDD8' : isAgent ? '#f0fdf4' : '#f3f4f6',
+                            color: '#414141',
+                            border: isAgent ? '1px solid #86efac' : 'none',
+                          }}>
+                          <p className="text-[10px] font-semibold mb-1 flex items-center gap-1.5" style={{ opacity: 0.75 }}>
+                            {isAgent && !isMe && (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide" style={{ background: '#16a34a', color: 'white' }}>Agent</span>
+                            )}
+                            {note.authorName}
+                          </p>
+                          <NoteContent content={note.content} />
+                          <p className="text-xs opacity-50 mt-1">{format(new Date(note.createdAt), 'dd MMM, HH:mm')}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="min-w-0 flex-wrap flex gap-2 pt-2 border-t">
+                  <Textarea value={sharedNote} onChange={(e) => setSharedNote(e.target.value)}
+                    placeholder="Shared message (agent can see this)..." className="min-h-[56px] resize-none text-sm"
+                    onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSendNote(false); } }} />
+                  <Button onClick={() => handleSendNote(false)} disabled={isSendingShared || !sharedNote.trim()}
+                    style={{ background: '#25736F', color: '#FFFFFF' }} className="self-end">
+                    {isSendingShared ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+                  </Button>
+                </div>
+              </TabsContent>
+
+              <TabsContent value="internal" className="space-y-3">
+                <div className="p-2 rounded-lg text-xs flex items-center gap-2 mb-2"
+                  style={{ background: '#FFF6ED', color: '#92400e' }}>
+                  <Lock size={12} />
+                  Internal notes are never visible to agents. Use <AtSign size={11} className="inline mx-0.5" /> to tag a colleague.
+                </div>
+                <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                  {internalNotes.length === 0 ? (
+                    <p className="text-sm text-muted-foreground text-center py-4">No internal notes yet</p>
+                  ) : (internalNotes as any[]).map((note) => {
+                    const isSystem = note.content?.startsWith('[System]');
+                    const isMe = note.authorId === user?.id;
+
+                    if (isSystem) {
+                      return (
+                        <div key={note.id} className="flex justify-center">
+                          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs"
+                            style={{ background: '#f0f9ff', color: '#0369a1', border: '1px solid #bae6fd' }}>
+                            <span className="font-bold uppercase tracking-wide text-[10px]">System</span>
+                            <span>{note.content.replace('[System] ', '')}</span>
+                            <span className="opacity-50">{format(new Date(note.createdAt), 'dd MMM, HH:mm')}</span>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    const linkedMentionTasks = mentionTasksByNote.get(note.id) ?? [];
+                    return (
+                      <div key={note.id} className={`p-3 rounded-lg border text-sm ${isMe ? 'ml-4' : 'mr-4'}`}
+                        style={{
+                          background: isMe ? '#FFF6ED' : '#faf5ff',
+                          borderColor: isMe ? '#FFC3BC' : '#d8b4fe',
+                        }}>
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <User size={11} className="opacity-50" />
+                          <p className="text-[10px] font-semibold opacity-75">{note.authorName}</p>
+                          {isMe && <span className="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded" style={{ background: '#7c3aed', color: 'white' }}>You</span>}
+                        </div>
+                        <NoteContent content={note.content} />
+                        {linkedMentionTasks.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {linkedMentionTasks.map((task) => {
+                              const isDone = task.status === "done";
+                              const isInProgress = task.status === "in_progress";
+                              const statusLabel = isDone ? "Done" : isInProgress ? "Acknowledged" : "Awaiting acknowledgement";
+                              const statusClass = isDone
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                : isInProgress
+                                ? "border-blue-200 bg-blue-50 text-blue-700"
+                                : "border-amber-200 bg-amber-50 text-amber-800";
+                              return (
+                                <Link key={task.id} href="/admin/tasks" className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-semibold ${statusClass}`}>
+                                  <CheckSquare size={10} />
+                                  {task.assigneeName ?? "Admin"}: {statusLabel}
+                                </Link>
+                              );
+                            })}
+                          </div>
+                        )}
+                        <p className="text-xs opacity-50 mt-1">{format(new Date(note.createdAt), 'dd MMM, HH:mm')}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+                {/* @mention textarea with dropdown */}
+                <div className="relative pt-2 border-t">
+                  {selectedMentionedAdmins.length > 0 && (
+                    <div className="mb-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="mr-1 text-xs font-semibold text-amber-900">Tagged colleagues</span>
+                        {selectedMentionedAdmins.map((admin) => (
+                          <span key={admin.id} className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-white px-2 py-0.5 text-xs font-medium text-amber-900">
+                            @{admin.name}
+                            <button
+                              type="button"
+                              aria-label={`Remove ${admin.name} from action task recipients`}
+                              onClick={() => setSelectedMentionedAdmins((current) => current.filter((selected) => selected.id !== admin.id))}
+                              className="rounded-full text-amber-700 hover:text-amber-950"
+                            >
+                              <X size={11} />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                      <div className="mt-2 flex items-center justify-between gap-3">
+                        <div>
+                          <p className="text-xs font-semibold text-amber-950">Create action tasks for tagged colleagues</p>
+                          <p className="text-[11px] text-amber-800">Creates one booking-linked task per person. Turn off for an FYI-only tag.</p>
+                        </div>
+                        <Switch checked={createMentionTasks} onCheckedChange={setCreateMentionTasks} aria-label="Create action tasks for tagged colleagues" />
+                      </div>
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-wrap flex gap-2">
+                    <div className="flex-1 relative">
+                      <Textarea
+                        ref={internalTextareaRef}
+                        value={internalNote}
+                        onChange={handleInternalNoteChange}
+                        placeholder="Internal note — type @ to mention a colleague..."
+                        className="min-h-[56px] resize-none text-sm"
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") { setMentionDropdownOpen(false); return; }
+                          if (e.key === "Enter" && !e.shiftKey && !mentionDropdownOpen) {
+                            e.preventDefault();
+                            handleSendNote(true);
+                          }
+                        }}
+                        onBlur={() => setTimeout(() => setMentionDropdownOpen(false), 150)}
+                      />
+                      {/* @mention dropdown */}
+                      {mentionDropdownOpen && filteredAdmins.length > 0 && (
+                        <div className="absolute bottom-full left-0 mb-1 w-56 rounded-lg border shadow-lg z-50 overflow-hidden"
+                          style={{ background: '#fff', borderColor: '#FFC3BC' }}>
+                          {filteredAdmins.map((admin) => (
+                            <button
+                              key={admin.id}
+                              type="button"
+                              className="w-full text-left px-3 py-2 text-sm hover:bg-muted flex items-center gap-2"
+                              onMouseDown={(e) => { e.preventDefault(); insertMention(admin); }}
+                            >
+                              <div className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0"
+                                style={{ background: '#B6DDD8', color: '#414141' }}>
+                                {admin.name.charAt(0).toUpperCase()}
+                              </div>
+                              <span>{admin.name}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <Button onClick={() => handleSendNote(true)} disabled={isSendingInternal || !internalNote.trim()}
+                      style={{ background: '#FFC3BC', color: '#414141' }} className="self-end">
+                      {isSendingInternal ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+                    </Button>
+                  </div>
+                </div>
+              </TabsContent>
+            </Tabs>
+          </CardContent>
+        </Card>
+      {/* Linked Emails */}
+      <LinkedEmailsCard bookingId={bookingId} />
+
+      {/* Booking Documents */}
+      <div id="booking-documents" className="scroll-mt-6">
+        <AdminBookingDocumentsSection bookingId={bookingId} />
+      </div>
+      <section id="booking-requests" aria-label="Booking requests and PTS operations" className="scroll-mt-6 space-y-4">
+      <div id="booking-cancellations">
+        <CancellationRequestCard
+          cancellations={cancellationsList as any[]}
+          onAction={(cancellation) => {
+            setCancellationActionTarget(cancellation);
+            setMoveCancellationToCancelled(true);
+          }}
+        />
+      </div>
+
+      {/* Amendment Pipeline */}
+      <div id="booking-amendments">
+        <AmendmentPipelineCard
+          amendments={amendments as any[]}
+          adminUsers={adminUsers}
+          onUpdatePipeline={(amendmentId, data) => updateAmendmentPipeline.mutate({ amendmentId, ...data })}
+          isPending={updateAmendmentPipeline.isPending}
+        />
+      </div>
+
+      {/* Refund Pipeline */}
+      <div id="booking-refunds">
+        <RefundPipelineCard
+          refunds={refundsList as any[]}
+          adminUsers={adminUsers}
+          onUpdatePipeline={(refundId, data) => updateRefundPipeline.mutate({ refundId, ...data })}
+          isPending={updateRefundPipeline.isPending}
+        />
+      </div>
+
+<section aria-label="PTS and reimbursement operations" className="portal-v2-section"><Card className="portal-panel"><CardHeader><CardTitle className="text-base">PTS &amp; reimbursements</CardTitle></CardHeader><CardContent className="space-y-4">            {/* Suppliers & Docs Added to PTS toggle */}
             <div className="pt-3 border-t">
               <div
                 className="flex items-center justify-between px-4 py-3 rounded-xl border-2 cursor-pointer transition-all select-none"
@@ -1812,9 +2075,9 @@ export default function AdminBookingDetail() {
                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Reimbursement Documents ({(reimbDocs as any[]).length})</p>
                 {(reimbDocs as any[]).map((doc: any) => (
                   <div key={doc.id} className="flex items-center gap-2 text-sm">
-                    <FileText size={13} style={{ color: '#02E6D2' }} className="flex-shrink-0" />
+                    <FileText size={13} style={{ color: '#25736F' }} className="flex-shrink-0" />
                     <a href={resolveDocUrl(doc.fileUrl, doc.fileKey) ?? '#'} target="_blank" rel="noopener noreferrer"
-                      className="underline truncate flex-1" style={{ color: '#02E6D2' }}>
+                      className="underline truncate flex-1" style={{ color: '#25736F' }}>
                       {doc.fileName || 'View document'}
                     </a>
                     <span className="text-xs text-muted-foreground flex-shrink-0">
@@ -1912,7 +2175,7 @@ export default function AdminBookingDetail() {
                   return (
                     <div key={item.id} className="rounded-lg border overflow-hidden" style={{ background: item.isLate ? '#fffbeb' : '#fafafa', borderColor: item.isLate ? '#f59e0b' : undefined }}>
                       {/* Item header */}
-                      <div className="flex items-center gap-2 px-3 py-2">
+                      <div className="flex items-center gap-2 px-3 py-2 portal-action-row max-sm:flex-col max-sm:items-stretch">
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-semibold truncate">{item.supplierName}</p>
                           <p className="text-xs text-muted-foreground">£{Number(item.amount).toFixed(2)}{item.isLate ? ' · 🕒 Late submission' : ''}</p>
@@ -2034,115 +2297,65 @@ export default function AdminBookingDetail() {
               </div>
             )}
 
-            <div className="space-y-3 pt-2 border-t">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1 col-span-2">
-                  <Label className="text-xs flex items-center gap-1"><User size={11} />Client Name</Label>
-                  <Input value={editClientName} onChange={(e) => setEditClientName(e.target.value)} placeholder="Client full name" className="h-8 text-sm" />
-                </div>
-                <div className="space-y-1 col-span-2">
-                  <Label className="text-xs flex items-center gap-1"><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>Client Email</Label>
-                  <Input type="email" value={editClientEmail} onChange={(e) => setEditClientEmail(e.target.value)} placeholder="client@example.com" className="h-8 text-sm" />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs flex items-center gap-1"><Calendar size={11} />Departure Date</Label>
-                  <Input type="date" value={editDepartureDate} onChange={(e) => setEditDepartureDate(e.target.value)} className="h-8 text-sm" />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs flex items-center gap-1"><Calendar size={11} />Booked Date</Label>
-                  <Input type="date" value={editBookedDate} onChange={(e) => setEditBookedDate(e.target.value)} className="h-8 text-sm" />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Destination</Label>
-                  <CountrySelect value={editDestination} onChange={setEditDestination} placeholder="Select country..." className="h-8 text-sm" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs">Topdog Ref</Label>
-                  <div className="flex items-center gap-1.5">
-                    <Input value={editTopdog} onChange={(e) => setEditTopdog(e.target.value)} placeholder="TD..." className="h-8 text-sm" />
-                    {booking.topdogRef && <CopyableRef value={booking.topdogRef} label="Topdog ref" className="flex-shrink-0" />}
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">PTS Ref</Label>
-                  <div className="flex items-center gap-1.5">
-                    <Input value={editPts} onChange={(e) => setEditPts(e.target.value)} placeholder="PTS..." className="h-8 text-sm" />
-                    {booking.ptsRef && <CopyableRef value={booking.ptsRef} label="PTS ref" className="flex-shrink-0" />}
-                  </div>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs flex items-center gap-1">Orbit Ref <span className="text-muted-foreground font-normal">(for commission sync)</span></Label>
-                  <div className="flex items-center gap-1.5">
-                    <Input value={editCrmRef} onChange={(e) => setEditCrmRef(e.target.value)} placeholder="e.g. JLT-001" className="h-8 text-sm" />
-                    {(booking as any).crmRef && <CopyableRef value={(booking as any).crmRef} label="Orbit ref" className="flex-shrink-0" />}
-                  </div>
-                </div>
-              </div>
-              <p className="text-xs text-muted-foreground">PTS and Orbit references must be unique across bookings.</p>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs flex items-center gap-1">
-                    <Calendar size={11} />
-                    Final Supplier Payment Date
-                    {missingPaymentDate && <span className="text-red-500 ml-1">*</span>}
-                  </Label>
-                  <Input
-                    type="date"
-                    value={editPaymentDate}
-                    onChange={(e) => setEditPaymentDate(e.target.value)}
-                    className={`h-8 text-sm ${missingPaymentDate ? "border-red-400 ring-1 ring-red-300" : ""}`}
-                  />
-                  {missingPaymentDate && (
-                    <p className="text-xs text-red-500">Required before moving to "Added to PTS" or later</p>
-                  )}
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Expected Commission (£)</Label>
-                  <Input type="number" value={editCommission} onChange={(e) => setEditCommission(e.target.value)} placeholder="0.00" className="h-8 text-sm" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs">Passengers (excl. infants)</Label>
-                  <Input type="number" min="1" step="1" value={editPassengers} onChange={(e) => setEditPassengers(e.target.value)} placeholder="e.g. 2" className="h-8 text-sm" />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Number of Nights</Label>
-                  <Input type="number" min="0" step="1" value={editNights} onChange={(e) => setEditNights(e.target.value)} placeholder="e.g. 7" className="h-8 text-sm" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-xs flex items-center gap-1">
-                    Gross booking price (£)
-                    {(booking as any).grossCostLockedAt && (
-                      <span className="text-[9px] font-normal text-amber-600 bg-amber-50 px-1 py-0.5 rounded border border-amber-200">
-                        Agent-locked — admin override
-                      </span>
-                    )}
-                  </Label>
-                  <Input type="number" value={editGrossCost} onChange={(e) => setEditGrossCost(e.target.value)} placeholder="0.00" className="h-8 text-sm" />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Margin</Label>
-                  {(() => {
-                    // Use Orbit-supplied margin directly — no portal-side recalculation
-                    const orbitPct = (booking as any).orbitMarginPct != null ? Number((booking as any).orbitMarginPct) : null;
-                    if (orbitPct === null) return <p className="text-xs text-muted-foreground h-8 flex items-center">—</p>;
-                    return (
-                      <div className={`h-8 flex items-center px-2 rounded text-sm font-semibold ${
-                        orbitPct < 5 ? 'bg-red-100 text-red-700' : orbitPct < 10 ? 'bg-amber-100 text-amber-700' : 'bg-green-100 text-green-700'
-                      }`}>
-                        {orbitPct.toFixed(1)}%{orbitPct < 5 && ' ⚠ Low'}
-                      </div>
-                    );
-                  })()}
-                </div>
-              </div>
+</CardContent></Card></section>
+      </section>
+        </main>
+<aside aria-label="Booking controls and financial context" className="portal-v2-rail min-w-0 space-y-4">
+<section aria-label="Stage and administrative actions" className="portal-v2-section rounded-xl border bg-card p-4 space-y-3">
+<h2 className="text-base font-semibold">Commission review &amp; booking status</h2><p className="text-xs text-muted-foreground">Current booking stage. Commission stages are managed in Commission Due.</p>        <div className="min-w-0 flex flex-wrap items-center gap-2 portal-action-row">
+          {booking.isPersonalBooking && (
+            <Badge className="gap-1 text-xs bg-teal-100 text-teal-800 border border-teal-300 hover:bg-teal-100">
+              Personal Booking
+            </Badge>
+          )}
+          {missingPaymentDate && STAGES_REQUIRING_PAYMENT_DATE.includes(booking.currentStage) && (
+            <Badge variant="destructive" className="gap-1 text-xs">
+              <AlertTriangle size={10} /> Payment date missing
+            </Badge>
+          )}
+          {isAdmin && booking.currentStage === "Commission Due for Payment" && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 text-xs border-amber-300 text-amber-800 hover:bg-amber-50"
+              onClick={() => setShowCommissionRecoveryConfirm(true)}
+            >
+              <RefreshCw size={13} /> Restore Commission Review
+            </Button>
+          )}
+          {isAdmin && booking.currentStage !== "Commission Paid" && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 text-xs border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+              onClick={openHistoricalCommissionPaid}
+            >
+              <CheckCircle2 size={13} /> Record Historic Commission Paid
+            </Button>
+          )}
+          <Select value={booking.currentStage} onValueChange={handleStageChange}>
+            <SelectTrigger aria-label="Booking stage" className="w-full min-w-0">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {STAGES.map((s) => {
+                const isSystemManagedCommissionStage = [
+                  "Commission Ready for Review",
+                  "Commission Claimable",
+                  "Commission Claimed",
+                  "Commission Due for Payment",
+                  "Commission Paid",
+                ].includes(s);
+                return (
+                  <SelectItem key={s} value={s} disabled={isSystemManagedCommissionStage}>
+                    {s}{isSystemManagedCommissionStage ? " — managed in Commission Due" : ""}
+                  </SelectItem>
+                );
+              })}
+            </SelectContent>
+          </Select>
+        </div>
+
               {isAdmin && orbitFinancialSync?.snapshot && (() => {
                 const latestEvent = orbitFinancialSync.events?.[0] ?? null;
                 const isHeld = latestEvent?.outcome === "held_for_claim_review";
@@ -2183,271 +2396,20 @@ export default function AdminBookingDetail() {
                   </div>
                 );
               })()}
-              <Button onClick={handleSaveDetails} disabled={isSavingDetails} size="sm"
-                style={{ background: '#70FFE8', color: '#414141' }} className="gap-2">
-                {isSavingDetails ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                Save Details
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Notes */}
-        <Card id="booking-notes" className="scroll-mt-6">
-          <CardHeader><CardTitle className="text-base">Notes</CardTitle></CardHeader>
-          <CardContent>
-            {/* Unread message banner */}
-            {unreadAgentCount > 0 && (
-              <div className="flex items-center justify-between gap-3 mb-4 px-4 py-3 rounded-lg border"
-                style={{ background: '#FFF6ED', borderColor: '#FFC3BC', color: '#92400e' }}>
-                <div className="flex items-center gap-2">
-                  <div className="flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold text-white"
-                    style={{ background: '#f97316' }}>
-                    {unreadAgentCount}
-                  </div>
-                  <span className="text-sm font-medium">
-                    {unreadAgentCount === 1
-                      ? '1 unread message from agent'
-                      : `${unreadAgentCount} unread messages from agent`}
-                  </span>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => markNotesRead.mutate({ bookingId })}
-                  disabled={markNotesRead.isPending}
-                  className="shrink-0 text-xs"
-                  style={{ borderColor: '#FFC3BC', color: '#92400e', background: 'white' }}
-                >
-                  {markNotesRead.isPending
-                    ? <Loader2 size={12} className="animate-spin mr-1" />
-                    : <CheckCircle size={12} className="mr-1" />}
-                  Mark as Read
-                </Button>
-              </div>
-            )}
-            <Tabs defaultValue="shared">
-              <TabsList className="w-full mb-4">
-                <TabsTrigger value="shared" className="flex-1">Shared ({sharedNotes.length})</TabsTrigger>
-                <TabsTrigger value="internal" className="flex-1">
-                  <Lock size={12} className="mr-1" />
-                  Internal ({internalNotes.length})
-                </TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="shared" className="space-y-3">
-                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                  {sharedNotes.length === 0 ? (
-                    <p className="text-sm text-muted-foreground text-center py-4">No shared notes yet</p>
-                  ) : (sharedNotes as any[]).map((note) => {
-                    const isSystem = note.content?.startsWith('[System]');
-                    const isMe = note.authorId === user?.id;
-                    const isAgent = note.authorRole === 'agent';
-
-                    if (isSystem) {
-                      return (
-                        <div key={note.id} className="flex justify-center">
-                          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs"
-                            style={{ background: '#f0f9ff', color: '#0369a1', border: '1px solid #bae6fd' }}>
-                            <span className="font-bold uppercase tracking-wide text-[10px]">System</span>
-                            <span>{note.content.replace('[System] ', '')}</span>
-                            <span className="opacity-50">{format(new Date(note.createdAt), 'dd MMM, HH:mm')}</span>
-                          </div>
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <div key={note.id} className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>
-                        <div className="max-w-[85%] rounded-2xl px-3 py-2 text-sm"
-                          style={{
-                            background: isMe ? '#70FFE8' : isAgent ? '#f0fdf4' : '#f3f4f6',
-                            color: '#414141',
-                            border: isAgent ? '1px solid #86efac' : 'none',
-                          }}>
-                          <p className="text-[10px] font-semibold mb-1 flex items-center gap-1.5" style={{ opacity: 0.75 }}>
-                            {isAgent && !isMe && (
-                              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide" style={{ background: '#16a34a', color: 'white' }}>Agent</span>
-                            )}
-                            {note.authorName}
-                          </p>
-                          <NoteContent content={note.content} />
-                          <p className="text-xs opacity-50 mt-1">{format(new Date(note.createdAt), 'dd MMM, HH:mm')}</p>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="flex gap-2 pt-2 border-t">
-                  <Textarea value={sharedNote} onChange={(e) => setSharedNote(e.target.value)}
-                    placeholder="Shared message (agent can see this)..." className="min-h-[56px] resize-none text-sm"
-                    onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSendNote(false); } }} />
-                  <Button onClick={() => handleSendNote(false)} disabled={isSendingShared || !sharedNote.trim()}
-                    style={{ background: '#70FFE8', color: '#414141' }} className="self-end">
-                    {isSendingShared ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-                  </Button>
-                </div>
-              </TabsContent>
-
-              <TabsContent value="internal" className="space-y-3">
-                <div className="p-2 rounded-lg text-xs flex items-center gap-2 mb-2"
-                  style={{ background: '#FFF6ED', color: '#92400e' }}>
-                  <Lock size={12} />
-                  Internal notes are never visible to agents. Use <AtSign size={11} className="inline mx-0.5" /> to tag a colleague.
-                </div>
-                <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-                  {internalNotes.length === 0 ? (
-                    <p className="text-sm text-muted-foreground text-center py-4">No internal notes yet</p>
-                  ) : (internalNotes as any[]).map((note) => {
-                    const isSystem = note.content?.startsWith('[System]');
-                    const isMe = note.authorId === user?.id;
-
-                    if (isSystem) {
-                      return (
-                        <div key={note.id} className="flex justify-center">
-                          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs"
-                            style={{ background: '#f0f9ff', color: '#0369a1', border: '1px solid #bae6fd' }}>
-                            <span className="font-bold uppercase tracking-wide text-[10px]">System</span>
-                            <span>{note.content.replace('[System] ', '')}</span>
-                            <span className="opacity-50">{format(new Date(note.createdAt), 'dd MMM, HH:mm')}</span>
-                          </div>
-                        </div>
-                      );
-                    }
-
-                    const linkedMentionTasks = mentionTasksByNote.get(note.id) ?? [];
-                    return (
-                      <div key={note.id} className={`p-3 rounded-lg border text-sm ${isMe ? 'ml-4' : 'mr-4'}`}
-                        style={{
-                          background: isMe ? '#FFF6ED' : '#faf5ff',
-                          borderColor: isMe ? '#FFC3BC' : '#d8b4fe',
-                        }}>
-                        <div className="flex items-center gap-1.5 mb-1">
-                          <User size={11} className="opacity-50" />
-                          <p className="text-[10px] font-semibold opacity-75">{note.authorName}</p>
-                          {isMe && <span className="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded" style={{ background: '#7c3aed', color: 'white' }}>You</span>}
-                        </div>
-                        <NoteContent content={note.content} />
-                        {linkedMentionTasks.length > 0 && (
-                          <div className="mt-2 flex flex-wrap gap-1.5">
-                            {linkedMentionTasks.map((task) => {
-                              const isDone = task.status === "done";
-                              const isInProgress = task.status === "in_progress";
-                              const statusLabel = isDone ? "Done" : isInProgress ? "Acknowledged" : "Awaiting acknowledgement";
-                              const statusClass = isDone
-                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                                : isInProgress
-                                ? "border-blue-200 bg-blue-50 text-blue-700"
-                                : "border-amber-200 bg-amber-50 text-amber-800";
-                              return (
-                                <Link key={task.id} href="/admin/tasks" className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-semibold ${statusClass}`}>
-                                  <CheckSquare size={10} />
-                                  {task.assigneeName ?? "Admin"}: {statusLabel}
-                                </Link>
-                              );
-                            })}
-                          </div>
-                        )}
-                        <p className="text-xs opacity-50 mt-1">{format(new Date(note.createdAt), 'dd MMM, HH:mm')}</p>
-                      </div>
-                    );
-                  })}
-                </div>
-                {/* @mention textarea with dropdown */}
-                <div className="relative pt-2 border-t">
-                  {selectedMentionedAdmins.length > 0 && (
-                    <div className="mb-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="mr-1 text-xs font-semibold text-amber-900">Tagged colleagues</span>
-                        {selectedMentionedAdmins.map((admin) => (
-                          <span key={admin.id} className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-white px-2 py-0.5 text-xs font-medium text-amber-900">
-                            @{admin.name}
-                            <button
-                              type="button"
-                              aria-label={`Remove ${admin.name} from action task recipients`}
-                              onClick={() => setSelectedMentionedAdmins((current) => current.filter((selected) => selected.id !== admin.id))}
-                              className="rounded-full text-amber-700 hover:text-amber-950"
-                            >
-                              <X size={11} />
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                      <div className="mt-2 flex items-center justify-between gap-3">
-                        <div>
-                          <p className="text-xs font-semibold text-amber-950">Create action tasks for tagged colleagues</p>
-                          <p className="text-[11px] text-amber-800">Creates one booking-linked task per person. Turn off for an FYI-only tag.</p>
-                        </div>
-                        <Switch checked={createMentionTasks} onCheckedChange={setCreateMentionTasks} aria-label="Create action tasks for tagged colleagues" />
-                      </div>
-                    </div>
-                  )}
-                  <div className="flex gap-2">
-                    <div className="flex-1 relative">
-                      <Textarea
-                        ref={internalTextareaRef}
-                        value={internalNote}
-                        onChange={handleInternalNoteChange}
-                        placeholder="Internal note — type @ to mention a colleague..."
-                        className="min-h-[56px] resize-none text-sm"
-                        onKeyDown={(e) => {
-                          if (e.key === "Escape") { setMentionDropdownOpen(false); return; }
-                          if (e.key === "Enter" && !e.shiftKey && !mentionDropdownOpen) {
-                            e.preventDefault();
-                            handleSendNote(true);
-                          }
-                        }}
-                        onBlur={() => setTimeout(() => setMentionDropdownOpen(false), 150)}
-                      />
-                      {/* @mention dropdown */}
-                      {mentionDropdownOpen && filteredAdmins.length > 0 && (
-                        <div className="absolute bottom-full left-0 mb-1 w-56 rounded-lg border shadow-lg z-50 overflow-hidden"
-                          style={{ background: '#fff', borderColor: '#FFC3BC' }}>
-                          {filteredAdmins.map((admin) => (
-                            <button
-                              key={admin.id}
-                              type="button"
-                              className="w-full text-left px-3 py-2 text-sm hover:bg-muted flex items-center gap-2"
-                              onMouseDown={(e) => { e.preventDefault(); insertMention(admin); }}
-                            >
-                              <div className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0"
-                                style={{ background: '#70FFE8', color: '#414141' }}>
-                                {admin.name.charAt(0).toUpperCase()}
-                              </div>
-                              <span>{admin.name}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <Button onClick={() => handleSendNote(true)} disabled={isSendingInternal || !internalNote.trim()}
-                      style={{ background: '#FFC3BC', color: '#414141' }} className="self-end">
-                      {isSendingInternal ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-                    </Button>
-                  </div>
-                </div>
-              </TabsContent>
-            </Tabs>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Reduced Margin Approval */}
-      <ReducedMarginCard bookingId={bookingId} booking={booking as any} />
-
-      {/* Friends & Family Voucher */}
-      <FnfVoucherAdminCard bookingId={bookingId} booking={booking as any} />
-
+</section>
+      <BookingActivityBar items={activityItems} />
+      <BookingWorkspaceOverview currentStage={booking.currentStage} items={bookingOverviewItems} />
       {/* Full History Overview */}
       {/* expandedHistoryItems tracks which timeline event IDs are expanded */}
-      <Card id="booking-history" className="scroll-mt-6">
+      <Card id="booking-history" className="portal-panel scroll-mt-6">
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
-            <History size={16} style={{ color: '#02E6D2' }} />
-            Full Booking History
+            <History size={16} style={{ color: '#25736F' }} />
+            Recent activity
           </CardTitle>
+          <p className="text-xs text-muted-foreground">Full Booking History · newest first</p>
         </CardHeader>
-        <CardContent>
+        <CardContent className="max-h-80 overflow-y-auto overscroll-contain">
           {(() => {
             // Build a unified timeline from all history sources
             type TimelineEvent = {
@@ -2602,7 +2564,7 @@ export default function AdminBookingDetail() {
                                         return next;
                                       })}
                                       className="text-[10px] font-medium mt-0.5 hover:underline"
-                                      style={{ color: '#02E6D2' }}
+                                      style={{ color: '#25736F' }}
                                     >
                                       {isExpanded ? 'Show less' : 'Show more'}
                                     </button>
@@ -2625,55 +2587,142 @@ export default function AdminBookingDetail() {
         </CardContent>
       </Card>
 
-      <div id="booking-cancellations">
-        <CancellationRequestCard
-          cancellations={cancellationsList as any[]}
-          onAction={(cancellation) => {
-            setCancellationActionTarget(cancellation);
-            setMoveCancellationToCancelled(true);
-          }}
-        />
-      </div>
+<details id="booking-edit-details" className="portal-panel scroll-mt-6"><summary className="cursor-pointer rounded-xl p-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B6DDD8]">Edit booking details</summary><div className="px-4 pb-4">            <div className="space-y-4">
+              <section aria-label="Customer and travel fields" className="portal-v2-form-section space-y-3">
+              <h3 className="text-sm font-semibold">Customer &amp; travel</h3>
+              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1 col-span-1 sm:col-span-2">
+                  <Label className="text-xs flex items-center gap-1"><User size={11} />Client Name</Label>
+                  <Input value={editClientName} onChange={(e) => setEditClientName(e.target.value)} placeholder="Client full name" className="h-8 text-sm" />
+                </div>
+                <div className="space-y-1 col-span-1 sm:col-span-2">
+                  <Label className="text-xs flex items-center gap-1"><svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>Client Email</Label>
+                  <Input type="email" value={editClientEmail} onChange={(e) => setEditClientEmail(e.target.value)} placeholder="client@example.com" className="h-8 text-sm" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs flex items-center gap-1"><Calendar size={11} />Departure Date</Label>
+                  <Input type="date" value={editDepartureDate} onChange={(e) => setEditDepartureDate(e.target.value)} className="h-8 text-sm" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs flex items-center gap-1"><Calendar size={11} />Booked Date</Label>
+                  <Input type="date" value={editBookedDate} onChange={(e) => setEditBookedDate(e.target.value)} className="h-8 text-sm" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Destination</Label>
+                  <CountrySelect value={editDestination} onChange={setEditDestination} placeholder="Select country..." className="h-8 text-sm" />
+                </div>
+              </div>
+              </section>
+              <section aria-label="References and financial review fields" className="portal-v2-form-section space-y-3">
+              <h3 className="text-sm font-semibold">File &amp; financial review</h3>
+              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs">Topdog Ref</Label>
+                  <div className="flex items-center gap-1.5">
+                    <Input value={editTopdog} onChange={(e) => setEditTopdog(e.target.value)} placeholder="TD..." className="h-8 text-sm" />
+                    {booking.topdogRef && <CopyableRef value={booking.topdogRef} label="Topdog ref" className="flex-shrink-0" />}
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">PTS Ref</Label>
+                  <div className="flex items-center gap-1.5">
+                    <Input value={editPts} onChange={(e) => setEditPts(e.target.value)} placeholder="PTS..." className="h-8 text-sm" />
+                    {booking.ptsRef && <CopyableRef value={booking.ptsRef} label="PTS ref" className="flex-shrink-0" />}
+                  </div>
+                </div>
+              </div>
+              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs flex items-center gap-1">Orbit Ref <span className="text-muted-foreground font-normal">(for commission sync)</span></Label>
+                  <div className="flex items-center gap-1.5">
+                    <Input value={editCrmRef} onChange={(e) => setEditCrmRef(e.target.value)} placeholder="e.g. JLT-001" className="h-8 text-sm" />
+                    {(booking as any).crmRef && <CopyableRef value={(booking as any).crmRef} label="Orbit ref" className="flex-shrink-0" />}
+                  </div>
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">PTS and Orbit references must be unique across bookings.</p>
+              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs flex items-center gap-1">
+                    <Calendar size={11} />
+                    Final Supplier Payment Date
+                    {missingPaymentDate && <span className="text-red-500 ml-1">*</span>}
+                  </Label>
+                  <Input
+                    type="date"
+                    value={editPaymentDate}
+                    onChange={(e) => setEditPaymentDate(e.target.value)}
+                    className={`h-8 text-sm ${missingPaymentDate ? "border-red-400 ring-1 ring-red-300" : ""}`}
+                  />
+                  {missingPaymentDate && (
+                    <p className="text-xs text-red-500">Required before moving to "Added to PTS" or later</p>
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Expected Commission (£)</Label>
+                  <Input type="number" value={editCommission} onChange={(e) => setEditCommission(e.target.value)} placeholder="0.00" className="h-8 text-sm" />
+                </div>
+              </div>
+              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs">Passengers (excl. infants)</Label>
+                  <Input type="number" min="1" step="1" value={editPassengers} onChange={(e) => setEditPassengers(e.target.value)} placeholder="e.g. 2" className="h-8 text-sm" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Number of Nights</Label>
+                  <Input type="number" min="0" step="1" value={editNights} onChange={(e) => setEditNights(e.target.value)} placeholder="e.g. 7" className="h-8 text-sm" />
+                </div>
+              </div>
+              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs flex items-center gap-1">
+                    Gross booking price (£)
+                    {(booking as any).grossCostLockedAt && (
+                      <span className="text-[9px] font-normal text-amber-600 bg-amber-50 px-1 py-0.5 rounded border border-amber-200">
+                        Agent-locked — admin override
+                      </span>
+                    )}
+                  </Label>
+                  <Input type="number" value={editGrossCost} onChange={(e) => setEditGrossCost(e.target.value)} placeholder="0.00" className="h-8 text-sm" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Margin</Label>
+                  {(() => {
+                    // Use Orbit-supplied margin directly — no portal-side recalculation
+                    const orbitPct = (booking as any).orbitMarginPct != null ? Number((booking as any).orbitMarginPct) : null;
+                    if (orbitPct === null) return <p className="text-xs text-muted-foreground h-8 flex items-center">—</p>;
+                    return (
+                      <div className={`h-8 flex items-center px-2 rounded text-sm font-semibold ${
+                        orbitPct < 5 ? 'bg-red-100 text-red-700' : orbitPct < 10 ? 'bg-amber-100 text-amber-700' : 'bg-green-100 text-green-700'
+                      }`}>
+                        {orbitPct.toFixed(1)}%{orbitPct < 5 && ' ⚠ Low'}
+                      </div>
+                    );
+                  })()}
+                </div>
+              </div>
+              </section>
+              <Button onClick={handleSaveDetails} disabled={isSavingDetails} size="sm"
+                style={{ background: '#25736F', color: '#FFFFFF' }} className="gap-2">
+                {isSavingDetails ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                Save Details
+              </Button>
+            </div>
+</div></details>
+      {/* Reduced Margin Approval */}
+      <ReducedMarginCard bookingId={bookingId} booking={booking as any} />
 
-      {/* Amendment Pipeline */}
-      <div id="booking-amendments">
-        <AmendmentPipelineCard
-          amendments={amendments as any[]}
-          adminUsers={adminUsers}
-          onUpdatePipeline={(amendmentId, data) => updateAmendmentPipeline.mutate({ amendmentId, ...data })}
-          isPending={updateAmendmentPipeline.isPending}
-        />
-      </div>
-
-      {/* Refund Pipeline */}
-      <div id="booking-refunds">
-        <RefundPipelineCard
-          refunds={refundsList as any[]}
-          adminUsers={adminUsers}
-          onUpdatePipeline={(refundId, data) => updateRefundPipeline.mutate({ refundId, ...data })}
-          isPending={updateRefundPipeline.isPending}
-        />
-      </div>
-
-      {/* Linked Emails */}
-      <LinkedEmailsCard bookingId={bookingId} />
+      {/* Friends & Family Voucher */}
+      <FnfVoucherAdminCard bookingId={bookingId} booking={booking as any} />
 
       {/* Payment Links */}
       <PaymentsCard bookingId={bookingId} booking={booking} />
 
-      {/* Booking Documents */}
-      <div id="booking-documents" className="scroll-mt-6">
-        <AdminBookingDocumentsSection bookingId={bookingId} />
-      </div>
-        </main>
-
-        <div className="mt-6 xl:mt-0">
-          <BookingWorkspaceOverview currentStage={booking.currentStage} items={bookingOverviewItems} />
-        </div>
+</aside>
       </div>
 
       <Dialog open={!!reimbursementDocumentMove} onOpenChange={(open) => { if (!open) setReimbursementDocumentMove(null); }}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-sky-900">
               <FolderOpen className="h-5 w-5" /> Move reimbursement document
@@ -2734,7 +2783,7 @@ export default function AdminBookingDetail() {
       </Dialog>
 
       <Dialog open={!!cancellationActionTarget} onOpenChange={(open) => { if (!open) setCancellationActionTarget(null); }}>
-        <DialogContent>
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2"><XCircle className="h-5 w-5 text-red-600" /> Action cancellation request</DialogTitle>
             <DialogDescription>Confirm that the cancellation request has been processed. You can also move the booking into the Cancelled pipeline stage.</DialogDescription>
@@ -2763,7 +2812,7 @@ export default function AdminBookingDetail() {
 
       {/* Query Message Dialog */}
       <Dialog open={showQueryDialog} onOpenChange={(open) => { if (!open) { setShowQueryDialog(false); setPendingStage(null); setQueryMessage(""); } }}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <span className="inline-flex items-center justify-center w-7 h-7 rounded-full text-sm" style={{ background: '#fefce8', color: '#854d0e' }}>?</span>
@@ -2802,7 +2851,7 @@ export default function AdminBookingDetail() {
 
       {/* Stage Move Guard Dialog — requires PTS ref (Added to PTS) and/or payment date */}
       <Dialog open={showPaymentDateGuard} onOpenChange={setShowPaymentDateGuard}>
-        <DialogContent>
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <AlertTriangle size={18} className="text-amber-500" />
@@ -2856,7 +2905,7 @@ export default function AdminBookingDetail() {
                 (pendingStage === 'Added to PTS' && !booking?.ptsRef && !editPts.trim()) ||
                 (STAGES_REQUIRING_PAYMENT_DATE.includes(pendingStage ?? '') && !booking?.finalSupplierPaymentDate && !editPaymentDate)
               }
-              style={{ background: '#70FFE8', color: '#414141' }}
+              style={{ background: '#25736F', color: '#FFFFFF' }}
             >
               {isSavingDetails ? <Loader2 size={14} className="animate-spin mr-2" /> : null}
               Save &amp; Move
@@ -2866,7 +2915,7 @@ export default function AdminBookingDetail() {
       </Dialog>
 
       <Dialog open={showCommissionRecoveryConfirm} onOpenChange={setShowCommissionRecoveryConfirm}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-amber-800">
               <RefreshCw size={18} /> Restore Commission Review
@@ -2891,7 +2940,7 @@ export default function AdminBookingDetail() {
       </Dialog>
 
       <Dialog open={showHistoricalCommissionPaid} onOpenChange={setShowHistoricalCommissionPaid}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-emerald-800">
               <CheckCircle2 size={18} /> Record Historic Commission Paid
@@ -2902,7 +2951,7 @@ export default function AdminBookingDetail() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid-cols-1 portal-form-grid grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="historic-commission-amount">Commission paid (£)</Label>
                 <Input
@@ -2974,7 +3023,7 @@ export default function AdminBookingDetail() {
 
       {/* Delete Booking Confirm Dialog */}
       <Dialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-red-600">
               <Trash2 size={18} /> Delete Booking
@@ -3007,7 +3056,7 @@ export default function AdminBookingDetail() {
 
       {/* Merge Booking Dialog */}
       <Dialog open={showMergeDialog} onOpenChange={(open) => { if (!open) { setShowMergeDialog(false); setMergeTarget(null); setMergeSearchQuery(""); } }}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-amber-700">
               <GitMerge size={18} /> Merge into Another Booking
@@ -3194,9 +3243,9 @@ function AdminBookingDocumentsSection({ bookingId }: { bookingId: number }) {
   };
 
   return (
-    <Card>
+    <Card className="portal-panel">
       <CardHeader className="pb-2">
-        <div className="flex items-center justify-between">
+        <div className="min-w-0 flex-wrap flex items-center justify-between">
           <CardTitle className="text-sm font-semibold flex items-center gap-2">
             <FolderOpen className="h-4 w-4 text-primary" />
             Booking Documents
@@ -3212,7 +3261,7 @@ function AdminBookingDocumentsSection({ bookingId }: { bookingId: number }) {
         {showForm && (
           <div className="rounded-md border p-4 space-y-3 bg-muted/30">
             <p className="text-sm font-medium">Upload a document to this booking</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs">Document type</Label>
                 <select
@@ -3244,7 +3293,7 @@ function AdminBookingDocumentsSection({ bookingId }: { bookingId: number }) {
               <input ref={fileRef} type="file" accept=".pdf,.jpg,.jpeg,.png" className="block w-full text-sm text-muted-foreground file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-xs file:font-medium file:bg-primary/10 file:text-primary cursor-pointer" />
               <p className="text-xs text-muted-foreground">Accepted formats: PDF, JPG, PNG</p>
             </div>
-            <div className="flex gap-2">
+            <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-2">
               <Button size="sm" onClick={handleUpload} disabled={uploading || uploadMutation.isPending}>
                 {(uploading || uploadMutation.isPending) ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Upload className="h-3.5 w-3.5 mr-1.5" />}
                 Upload
@@ -3267,7 +3316,7 @@ function AdminBookingDocumentsSection({ bookingId }: { bookingId: number }) {
                   <FileText className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
                   <div className="min-w-0 flex-1">
                     {renamingId === doc.id ? (
-                      <div className="flex items-center gap-2">
+                      <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex items-center gap-2">
                         <Input
                           className="h-7 text-sm"
                           value={renameValue}
@@ -3295,7 +3344,7 @@ function AdminBookingDocumentsSection({ bookingId }: { bookingId: number }) {
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex items-center gap-1.5 shrink-0">
                   <span style={{ ...docTypeBadgeStyle(doc.docType), borderRadius: '4px', padding: '2px 8px', fontSize: '11px', fontWeight: 700 }}>
                     {docTypeLabel(doc.docType)}
                   </span>

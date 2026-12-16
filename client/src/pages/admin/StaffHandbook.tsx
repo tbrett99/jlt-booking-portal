@@ -242,8 +242,8 @@ function HandbookWorkspace({ userId }: { userId: number }) {
   }
   if (blocked) return <HandbookAccessDenied />;
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-1 sm:p-2" data-staff-handbook>
-      <header className="flex flex-wrap items-start justify-between gap-3">
+    <div className="portal-page mx-auto max-w-6xl space-y-4 p-1 sm:p-2" data-staff-handbook>
+      <header className="min-w-0 portal-page-header flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold">
             <BookOpen className="h-6 w-6 text-primary" aria-hidden="true" />
@@ -255,8 +255,8 @@ function HandbookWorkspace({ userId }: { userId: number }) {
           </p>
         </div>
         {!importPanel && (
-          <div className="flex flex-wrap gap-2">
-            <Button
+          <div className="min-w-0 portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+            <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
               type="button"
               size="sm"
               variant="outline"
@@ -266,7 +266,7 @@ function HandbookWorkspace({ userId }: { userId: number }) {
               <Plus className="mr-1 h-4 w-4" aria-hidden="true" />
               New guide
             </Button>
-            <Button
+            <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
               type="button"
               size="sm"
               variant="outline"
@@ -277,7 +277,7 @@ function HandbookWorkspace({ userId }: { userId: number }) {
               Report missing guidance
             </Button>
             {!selection && (
-              <Button
+              <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                 type="button"
                 size="sm"
                 variant="outline"
@@ -295,8 +295,8 @@ function HandbookWorkspace({ userId }: { userId: number }) {
         )}
       </header>
       {!selection && !importPanel && (
-        <nav aria-label="Handbook sections" className="flex gap-2">
-          <Button
+        <nav aria-label="Handbook sections" className="portal-action-row flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
             type="button"
             size="sm"
             variant={tab === "handbook" ? "default" : "outline"}
@@ -305,7 +305,7 @@ function HandbookWorkspace({ userId }: { userId: number }) {
           >
             Guides
           </Button>
-          <Button
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
             type="button"
             size="sm"
             variant={tab === "requests" ? "default" : "outline"}
@@ -379,7 +379,8 @@ function HandbookWorkspace({ userId }: { userId: number }) {
           onClose={() => route("requests")}
         />
       ) : (
-        <section className={panelClass}>
+        <section className={`${panelClass} grid items-start gap-5 lg:grid-cols-[260px_minmax(0,1fr)]`} aria-label="Handbook working directory">
+          <aside className="portal-v2-rail min-w-0 space-y-4" aria-label="Handbook search and filters">
           <div>
             <h2 className="font-semibold">
               {tab === "handbook" ? "Find a guide" : "Missing guidance"}
@@ -400,11 +401,11 @@ function HandbookWorkspace({ userId }: { userId: number }) {
             }}
             className={
               tab === "handbook"
-                ? "space-y-2 rounded-lg border border-primary/20 bg-primary/5 p-3"
+                ? "min-w-0 space-y-2 rounded-lg border border-primary/20 bg-primary/5 p-3"
                 : "space-y-2"
             }
           >
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+            <div className="min-w-0 portal-action-row flex flex-col gap-2 sm:flex-row sm:items-end">
               <div className="min-w-0 flex-1">
                 <Field
                   label={
@@ -434,13 +435,13 @@ function HandbookWorkspace({ userId }: { userId: number }) {
               <Button
                 type="submit"
                 size={tab === "handbook" ? "default" : "sm"}
-                className={tab === "handbook" ? "sm:h-11" : undefined}
+                className={tab === "handbook" ? "sm:" : undefined}
               >
                 <Search className="mr-1 h-4 w-4" aria-hidden="true" />
                 Search
               </Button>
               {tab === "handbook" && (search || searchInput) && (
-                <Button
+                <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                   type="button"
                   variant="outline"
                   onClick={() => {
@@ -464,7 +465,7 @@ function HandbookWorkspace({ userId }: { userId: number }) {
               </p>
             )}
           </form>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="min-w-0 portal-form-grid grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Category">
               <select
                 className={controlClass}
@@ -499,7 +500,7 @@ function HandbookWorkspace({ userId }: { userId: number }) {
             )}
           </div>
           {tab === "requests" && (
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="portal-form-grid min-w-0 grid gap-3 sm:grid-cols-2">
               <Field label="Status">
                 <select
                   className={controlClass}
@@ -539,7 +540,7 @@ function HandbookWorkspace({ userId }: { userId: number }) {
             </div>
           )}
           {hasFilters && (
-            <Button
+            <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
               type="button"
               size="sm"
               variant="outline"
@@ -578,13 +579,15 @@ function HandbookWorkspace({ userId }: { userId: number }) {
           {overview.isError && (
             <QueryState query={overview} label="handbook filters" />
           )}
+          </aside>
+          <div className="portal-v2-main min-w-0 space-y-4" aria-label="Handbook results">
           {tab === "handbook" ? (
             browse.isError || browse.isLoading || !browse.data ? (
               <QueryState query={browse} label="guides" />
             ) : (
               <>
                 <ul
-                  className="max-h-[440px] overflow-y-auto space-y-2"
+                  className="grid min-w-0 gap-3 xl:grid-cols-2"
                   aria-label="Guide results"
                 >
                   {browse.data.items.map((item: HandbookBrowseItem) => (
@@ -594,7 +597,7 @@ function HandbookWorkspace({ userId }: { userId: number }) {
                         className="w-full rounded-lg border p-3 text-left hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         onClick={() => openArticle(item.id)}
                       >
-                        <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex items-start justify-between gap-2">
                           <h3 className="text-sm font-medium break-words">
                             {item.isPinned ? "Pinned · " : ""}
                             {item.title}
@@ -627,8 +630,8 @@ function HandbookWorkspace({ userId }: { userId: number }) {
                         ? "No guides match these filters. Try clearing them, or report the instructions you need."
                         : "No guides yet. Write a guide or report the instructions you need."}
                     </p>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
+                    <div className="min-w-0 portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+                      <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                         type="button"
                         size="sm"
                         variant="outline"
@@ -636,7 +639,7 @@ function HandbookWorkspace({ userId }: { userId: number }) {
                       >
                         New guide
                       </Button>
-                      <Button type="button" size="sm" onClick={startReport}>
+                      <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" type="button" size="sm" onClick={startReport}>
                         Report missing guidance
                       </Button>
                     </div>
@@ -649,7 +652,7 @@ function HandbookWorkspace({ userId }: { userId: number }) {
           ) : (
             <>
               <ul
-                className="max-h-[440px] overflow-y-auto space-y-2"
+                className="grid min-w-0 gap-3 xl:grid-cols-2"
                 aria-label="Report results"
               >
                 {requests.data.items.map((item: RequestDto) => (
@@ -659,7 +662,7 @@ function HandbookWorkspace({ userId }: { userId: number }) {
                       className="w-full rounded-lg border p-3 text-left hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       onClick={() => route("requests", { request: item.id })}
                     >
-                      <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex items-start justify-between gap-2">
                         <h3 className="text-sm font-medium break-words">
                           {item.title}
                         </h3>
@@ -706,7 +709,7 @@ function HandbookWorkspace({ userId }: { userId: number }) {
                       ? "No reports match these filters. Try clearing them, or report the instructions you need."
                       : "No missing guidance has been reported yet. Tell us what instructions you need."}
                   </p>
-                  <Button type="button" size="sm" onClick={startReport}>
+                  <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" type="button" size="sm" onClick={startReport}>
                     Report missing guidance
                   </Button>
                 </div>
@@ -725,6 +728,7 @@ function HandbookWorkspace({ userId }: { userId: number }) {
                 onPage={setPage}
               />
             )}
+          </div>
         </section>
       )}
     </div>

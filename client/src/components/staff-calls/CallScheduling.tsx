@@ -102,7 +102,7 @@ export default function CallScheduling({
       <OperationStatus operation={cancelOperation} />
       <OperationStatus operation={rescheduleOperation} />
       {changed && (
-        <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+        <div className="min-w-0 space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           <p>
             Scheduling changed from version {version} to {call.version}. Review
             current time/status above. Your cancellation reason is retained; the
@@ -116,7 +116,7 @@ export default function CallScheduling({
               setSlot(null);
               setVerified(false);
               setRescheduleConfirm(false);
-            }}
+            }} className="max-w-full h-auto min-h-9 whitespace-normal"
           >
             Adopt reviewed scheduling version
           </Button>
@@ -129,8 +129,8 @@ export default function CallScheduling({
           changes are disabled, not represented as completed.
         </p>
       )}
-      <fieldset disabled={!canChange} className="space-y-3">
-        <div className="flex flex-wrap gap-2">
+      <fieldset disabled={!canChange} className="min-w-0 space-y-3">
+        <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-2 items-stretch">
           <Button
             variant="outline"
             onClick={() => {
@@ -138,7 +138,7 @@ export default function CallScheduling({
               setCancelTarget(null);
               setSlot(null);
               setRescheduleConfirm(false);
-            }}
+            }} className="max-w-full h-auto min-h-9 whitespace-normal"
           >
             Choose a reschedule slot
           </Button>
@@ -147,17 +147,17 @@ export default function CallScheduling({
             onClick={() => {
               setCancelTarget("session");
               setRescheduling(false);
-            }}
+            }} className="max-w-full h-auto min-h-9 whitespace-normal"
           >
             Cancel whole session
           </Button>
         </div>
         {call.format === "group" && (
-          <div className="space-y-2 border-t pt-3">
+          <div className="min-w-0 space-y-2 border-t pt-3">
             <p className="text-sm font-medium">
               Cancel one participant only · other seats stay booked
             </p>
-            <div className="flex flex-wrap gap-2">
+            <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-2 items-stretch">
               {participants
                 .filter(participant => participant.status === "active")
                 .map(participant => (
@@ -167,7 +167,7 @@ export default function CallScheduling({
                     onClick={() => {
                       setCancelTarget(participant.id);
                       setRescheduling(false);
-                    }}
+                    }} className="max-w-full h-auto min-h-9 whitespace-normal"
                   >
                     Cancel invitation for{" "}
                     {participant.name || `Agent #${participant.agentId}`}
@@ -177,7 +177,7 @@ export default function CallScheduling({
           </div>
         )}
         {cancelTarget !== null && (
-          <section className="space-y-3 rounded-lg border border-red-200 bg-red-50 p-4 text-red-900">
+          <section className="min-w-0 space-y-3 rounded-lg border border-red-200 bg-red-50 p-4 text-red-900">
             <h4 className="font-semibold">
               {cancelTarget === "session"
                 ? "Confirm cancellation of the entire session?"
@@ -210,14 +210,14 @@ export default function CallScheduling({
                     ? {}
                     : { participantId: cancelTarget }),
                 });
-              }}
+              }} className="max-w-full h-auto min-h-9 whitespace-normal"
             >
               {cancelTarget === "session"
                 ? "Confirm whole-session cancellation"
                 : "Confirm participant-only cancellation"}
             </Button>
             <Button
-              className="ml-2"
+              className="mt-2 ml-0 h-auto min-h-9 w-full whitespace-normal sm:mt-0 sm:ml-2 sm:w-auto max-w-full h-auto min-h-9 whitespace-normal"
               variant="ghost"
               onClick={() => setCancelTarget(null)}
             >
@@ -226,7 +226,7 @@ export default function CallScheduling({
           </section>
         )}
         {rescheduling && (
-          <section className="space-y-4 border-t pt-4">
+          <section className="min-w-0 space-y-4 border-t pt-4">
             <h4 className="font-semibold">Reschedule the session</h4>
             <p className="text-sm">
               Current time: {callTime(call.startAt)} – {callTime(call.endAt)}.
@@ -256,7 +256,7 @@ export default function CallScheduling({
               }
             />
             {rescheduleConfirm && slot ? (
-              <div className="space-y-2">
+              <div className="min-w-0 space-y-2">
                 <p className="text-sm">
                   Confirm provider-verified move to {callTime(slot.startAt)} for
                   all active participants?
@@ -278,13 +278,13 @@ export default function CallScheduling({
                       startAt: new Date(slot.startAt),
                       endAt: new Date(slot.endAt),
                     });
-                  }}
+                  }} className="max-w-full h-auto min-h-9 whitespace-normal"
                 >
                   Confirm provider reschedule
                 </Button>
                 <Button
                   variant="ghost"
-                  className="ml-2"
+                  className="mt-2 ml-0 h-auto min-h-9 w-full whitespace-normal sm:mt-0 sm:ml-2 sm:w-auto max-w-full h-auto min-h-9 whitespace-normal"
                   onClick={() => setRescheduleConfirm(false)}
                 >
                   Keep existing time
@@ -293,7 +293,7 @@ export default function CallScheduling({
             ) : (
               <Button
                 disabled={!slot || !verified}
-                onClick={() => setRescheduleConfirm(true)}
+                onClick={() => setRescheduleConfirm(true)} className="max-w-full h-auto min-h-9 whitespace-normal"
               >
                 Review new time
               </Button>

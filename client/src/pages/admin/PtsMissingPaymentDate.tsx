@@ -131,15 +131,15 @@ export default function PtsMissingPaymentDate() {
   }
 
   return (
-    <div className="p-6 max-w-6xl mx-auto">
+    <div className="portal-page portal-v2-page min-w-0 p-3 sm:p-6 max-w-6xl mx-auto break-words">
       {/* Header */}
-      <div className="flex items-center gap-3 mb-6">
+      <div className="portal-page-header portal-action-row max-sm:flex-col max-sm:items-stretch flex items-center gap-3 mb-6">
         <Link href="/dashboard">
           <Button variant="ghost" size="icon" className="h-8 w-8">
             <ArrowLeft size={16} />
           </Button>
         </Link>
-        <div className="flex-1 min-w-0">
+        <div className="space-y-1 flex-1 min-w-0">
           <h1 className="text-xl font-bold flex items-center gap-2">
             <AlertTriangle size={20} className="text-amber-500" />
             Added to PTS — Missing Payment Date
@@ -156,14 +156,16 @@ export default function PtsMissingPaymentDate() {
         </Button>
       </div>
 
+<section aria-label="Find bookings requiring a date" className="space-y-4">
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-3 mb-4">
-        <Input
+      <div className="min-w-0 flex-wrap portal-filters flex items-center gap-3 mb-4">
+        <div className="w-full min-w-0 space-y-1 sm:max-w-sm"><label htmlFor="missing-date-search" className="block text-xs font-medium">Search bookings</label><Input
+          id="missing-date-search"
           placeholder="Search by client, agent, Topdog ref or PTS ref…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="max-w-sm h-9"
-        />
+          className="w-full h-9"
+        /></div>
         <div className="flex items-center gap-2">
           <label className="text-xs text-muted-foreground font-medium whitespace-nowrap">Depart from</label>
           <Input
@@ -208,41 +210,10 @@ export default function PtsMissingPaymentDate() {
         )}
       </div>
 
-      {/* Bulk action bar */}
-      {someSelected && (
-        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3">
-          <span className="text-sm font-medium text-amber-800">
-            {selectedIds.size} booking{selectedIds.size !== 1 ? "s" : ""} selected
-          </span>
-          <div className="flex items-center gap-2 ml-auto">
-            <label className="text-sm text-amber-800 font-medium">Set payment date for all:</label>
-            <Input
-              type="date"
-              value={bulkDate}
-              onChange={(e) => setBulkDate(e.target.value)}
-              className="h-8 text-sm w-40"
-            />
-            <Button
-              size="sm"
-              className="h-8 bg-amber-500 hover:bg-amber-600 text-white"
-              disabled={!bulkDate || updateAdminFields.isPending}
-              onClick={handleBulkSave}
-            >
-              Apply to {selectedIds.size}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-8 text-amber-800"
-              onClick={() => setSelectedIds(new Set())}
-            >
-              Clear
-            </Button>
-          </div>
-        </div>
-      )}
 
-      {/* Table */}
+</section>
+<div className="portal-v2-workspace grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
+<main aria-label="Missing payment date queue" className="portal-v2-main min-w-0 space-y-4">      {/* Table */}
       {isLoading ? (
         <div className="text-muted-foreground text-sm py-12 text-center">Loading bookings…</div>
       ) : filtered.length === 0 ? (
@@ -252,8 +223,8 @@ export default function PtsMissingPaymentDate() {
             : "All Added to PTS bookings have a payment date set."}
         </div>
       ) : (
-        <div className="rounded-lg border overflow-hidden">
-          <table className="w-full text-sm">
+        <div className="portal-table-scroll portal-panel rounded-lg border overflow-x-auto">
+          <table className="min-w-[760px] w-full text-sm">
             <thead className="bg-muted/50 border-b">
               <tr>
                 <th className="px-4 py-2.5 w-8">
@@ -308,7 +279,7 @@ export default function PtsMissingPaymentDate() {
                     </td>
                     <td className="px-4 py-2.5">
                       {editingId === b.id ? (
-                        <div className="flex items-center gap-1">
+                        <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex items-center gap-1">
                           <Input
                             type="date"
                             value={dateInput}
@@ -345,6 +316,45 @@ export default function PtsMissingPaymentDate() {
           </table>
         </div>
       )}
+</main>
+<aside aria-label="Selected booking correction" className="portal-v2-rail min-w-0 space-y-4">
+<section className="portal-v2-section rounded-xl border bg-card p-4 space-y-3"><h2 className="text-base font-semibold">Payment-date correction</h2><p className="text-sm text-muted-foreground">Select booking rows to apply one date, or use Set date on an individual file. Saving the supplier payment date supports review; it does not claim commission or trigger payout.</p>      {/* Bulk action bar */}
+      {someSelected && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3">
+          <span className="text-sm font-medium text-amber-800">
+            {selectedIds.size} booking{selectedIds.size !== 1 ? "s" : ""} selected
+          </span>
+          <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex flex-col items-stretch gap-2">
+            <label className="text-sm text-amber-800 font-medium">Set payment date for all:</label>
+            <Input
+              type="date"
+              value={bulkDate}
+              onChange={(e) => setBulkDate(e.target.value)}
+              className="h-8 text-sm w-40"
+            />
+            <Button
+              size="sm"
+              className="h-8 bg-amber-500 hover:bg-amber-600 text-white"
+              disabled={!bulkDate || updateAdminFields.isPending}
+              onClick={handleBulkSave}
+            >
+              Apply to {selectedIds.size}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-8 text-amber-800"
+              onClick={() => setSelectedIds(new Set())}
+            >
+              Clear
+            </Button>
+          </div>
+        </div>
+      )}
+
+</section>
+</aside>
+</div>
     </div>
   );
 }

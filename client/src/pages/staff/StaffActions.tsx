@@ -47,8 +47,8 @@ export default function StaffActions({
   });
   if (view === "reviews") return <ActionReviews />;
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="portal-page space-y-5">
+      <div className="portal-action-row flex flex-wrap justify-between gap-3 flex-col items-stretch sm:flex-row sm:items-center">
         <div>
           <h2 className="text-xl font-semibold">Academy Actions</h2>
           <p className="mt-2 text-sm text-muted-foreground">
@@ -58,114 +58,136 @@ export default function StaffActions({
         </div>
         <Button onClick={() => setEditing(null)}>New Action</Button>
       </div>
-      {editing !== undefined && (
-        <ActionForm
-          key={editing?.id ?? "new"}
-          plan={editing}
-          learners={learners}
-          close={() => setEditing(undefined)}
-          refresh={() => void plans.refetch()}
-        />
-      )}
-      {publishTarget && (
-        <section className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
-          <h3 className="font-semibold">Assign this Action?</h3>
-          <p className="text-sm">
-            This makes the saved Action live and creates learner assignments
-            with the existing Academy notification workflow. It does not enrol
-            anyone in a course.
-          </p>
-          <StaffMutationError error={publish.error} />
-          <div className="flex gap-2">
-            <Button
-              disabled={publish.isPending}
-              onClick={() =>
-                publish.mutate({ planId: publishTarget, publishNow: false })
-              }
-            >
-              {publish.isPending ? "Assigning…" : "Confirm assignment"}
-            </Button>
-            <Button
-              variant="outline"
-              disabled={publish.isPending}
-              onClick={() => {
-                setPublishTarget(null);
-                publish.reset();
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
+      <div
+        className={`grid min-w-0 items-start gap-6 ${editing !== undefined || publishTarget ? "xl:grid-cols-[minmax(0,1fr)_minmax(320px,0.8fr)]" : ""}`}
+      >
+        <section
+          aria-label="Saved Academy Actions"
+          className="min-w-0 space-y-4"
+        >
+          <h3 className="text-sm font-semibold text-muted-foreground">
+            Saved Actions & assignments
+          </h3>
+          <StaffQueryState query={plans} empty={!plans.data?.length}>
+            <div className="space-y-3">
+              {plans.data?.map(plan => (
+                <article
+                  key={plan.id}
+                  className="portal-panel min-w-0 break-words rounded-xl border bg-card p-5 text-card-foreground"
+                >
+                  <div className="portal-action-row flex flex-wrap justify-between gap-3 flex-col items-stretch sm:flex-row sm:items-center">
+                    <div>
+                      <h3 className="font-semibold">{plan.title}</h3>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {plan.status} · {plan.counts.assigned} assigned ·{" "}
+                        {plan.counts.completed} completed ·{" "}
+                        {plan.counts.awaitingReview} to review
+                      </p>
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        Due {staffDate(plan.dueAt)}
+                      </p>
+                    </div>
+                    <div className="portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+                      {plan.status !== "published" &&
+                        plan.status !== "archived" && (
+                          <>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={publish.isPending}
+                              onClick={() => setEditing(plan)}
+                            >
+                              Edit draft
+                            </Button>
+                            <Button
+                              size="sm"
+                              disabled={publish.isPending}
+                              onClick={() => {
+                                publish.reset();
+                                setPublishTarget(plan.id);
+                              }}
+                            >
+                              Assign Action
+                            </Button>
+                          </>
+                        )}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setSelectedPlanId(
+                            selectedPlanId === plan.id ? null : plan.id
+                          )
+                        }
+                      >
+                        {selectedPlanId === plan.id
+                          ? "Hide learners"
+                          : "View assignments"}
+                      </Button>
+                    </div>
+                  </div>
+                  <p className="mt-3 whitespace-pre-line text-sm leading-6">
+                    {plan.instructions}
+                  </p>
+                  {selectedPlanId === plan.id && (
+                    <ActionAssignments planId={plan.id} />
+                  )}
+                </article>
+              ))}
+            </div>
+          </StaffQueryState>
         </section>
-      )}
-      <StaffQueryState query={plans} empty={!plans.data?.length}>
-        <div className="space-y-3">
-          {plans.data?.map(plan => (
-            <article
-              key={plan.id}
-              className="rounded-xl border bg-card p-5 text-card-foreground"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h3 className="font-semibold">{plan.title}</h3>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {plan.status} · {plan.counts.assigned} assigned ·{" "}
-                    {plan.counts.completed} completed ·{" "}
-                    {plan.counts.awaitingReview} to review
-                  </p>
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    Due {staffDate(plan.dueAt)}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {plan.status !== "published" &&
-                    plan.status !== "archived" && (
-                      <>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={publish.isPending}
-                          onClick={() => setEditing(plan)}
-                        >
-                          Edit draft
-                        </Button>
-                        <Button
-                          size="sm"
-                          disabled={publish.isPending}
-                          onClick={() => {
-                            publish.reset();
-                            setPublishTarget(plan.id);
-                          }}
-                        >
-                          Assign Action
-                        </Button>
-                      </>
-                    )}
+        {(editing !== undefined || publishTarget) && (
+          <aside
+            aria-label="Action draft and assignment"
+            className="min-w-0 space-y-5"
+          >
+            {editing !== undefined && (
+              <ActionForm
+                key={editing?.id ?? "new"}
+                plan={editing}
+                learners={learners}
+                close={() => setEditing(undefined)}
+                refresh={() => void plans.refetch()}
+              />
+            )}
+            {publishTarget && (
+              <section className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
+                <h3 className="font-semibold">Assign this Action?</h3>
+                <p className="text-sm">
+                  This makes the saved Action live and creates learner
+                  assignments with the existing Academy notification workflow.
+                  It does not enrol anyone in a course.
+                </p>
+                <StaffMutationError error={publish.error} />
+                <div className="portal-action-row flex gap-2 flex-col items-stretch sm:flex-row sm:items-center">
                   <Button
-                    variant="outline"
-                    size="sm"
+                    disabled={publish.isPending}
                     onClick={() =>
-                      setSelectedPlanId(
-                        selectedPlanId === plan.id ? null : plan.id
-                      )
+                      publish.mutate({
+                        planId: publishTarget,
+                        publishNow: false,
+                      })
                     }
                   >
-                    {selectedPlanId === plan.id
-                      ? "Hide learners"
-                      : "View assignments"}
+                    {publish.isPending ? "Assigning…" : "Confirm assignment"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={publish.isPending}
+                    onClick={() => {
+                      setPublishTarget(null);
+                      publish.reset();
+                    }}
+                  >
+                    Cancel
                   </Button>
                 </div>
-              </div>
-              <p className="mt-3 whitespace-pre-line text-sm leading-6">
-                {plan.instructions}
-              </p>
-              {selectedPlanId === plan.id && (
-                <ActionAssignments planId={plan.id} />
-              )}
-            </article>
-          ))}
-        </div>
-      </StaffQueryState>
+              </section>
+            )}
+          </aside>
+        )}
+      </div>
     </div>
   );
 }
@@ -225,7 +247,7 @@ function ActionForm({
   }
   return (
     <form
-      className="space-y-4 rounded-xl border bg-card p-5 text-card-foreground"
+      className="portal-panel min-w-0 break-words space-y-4 rounded-xl border bg-card p-5 text-card-foreground"
       onSubmit={event => {
         event.preventDefault();
         saveDraft();
@@ -315,7 +337,7 @@ function ActionForm({
             preserved.
           </p>
         )}
-        <div className="flex flex-wrap gap-4">
+        <div className="portal-action-row flex flex-wrap gap-4 flex-col items-stretch sm:flex-row sm:items-center">
           {(
             [
               ["requiresNote", "Require completion note"],
@@ -356,7 +378,7 @@ function ActionForm({
           points through the server's validated path.
         </p>
         <StaffMutationError error={save.error} />
-        <div className="flex gap-2">
+        <div className="portal-action-row flex gap-2 flex-col items-stretch sm:flex-row sm:items-center">
           <Button type="submit" disabled={!valid || save.isPending}>
             {save.isPending ? "Saving draft…" : "Save Action draft"}
           </Button>
@@ -380,7 +402,7 @@ function ActionAssignments({ planId }: { planId: number }) {
         <div className="space-y-2">
           {assignments.data?.map(({ assignment, agent }) => (
             <div
-              className="flex flex-wrap justify-between gap-2 text-sm"
+              className="portal-action-row flex flex-wrap justify-between gap-2 text-sm flex-col items-stretch sm:flex-row sm:items-center"
               key={assignment.id}
             >
               <span>{agent.name || `Agent #${agent.id}`}</span>
@@ -416,8 +438,18 @@ function ActionReviews() {
   );
   return (
     <section className="space-y-4">
-      <h2 className="text-xl font-semibold">Action review inbox</h2>
-      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_200px]">
+      <header className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <h2 className="text-xl font-semibold">Action review inbox</h2>
+        <aside aria-label="Review safeguards">
+          {" "}
+          <p className="text-sm leading-6 text-muted-foreground">
+            Review genuine submitted evidence. Approvals are recorded only after
+            the server confirms them; request changes with clear feedback. You
+            cannot review your own submission.
+          </p>
+        </aside>
+      </header>
+      <div className="portal-form-grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_200px]">
         <StaffField label="Search learner or Action">
           <input
             className={staffControl}
@@ -446,11 +478,6 @@ function ActionReviews() {
           </select>
         </StaffField>
       </div>
-      <p className="text-sm leading-6 text-muted-foreground">
-        Review genuine submitted evidence. Approvals are recorded only after the
-        server confirms them; request changes with clear feedback. You cannot
-        review your own submission.
-      </p>
       <StaffQueryState query={queue} empty={!rows.length}>
         <div className="space-y-4">
           {rows.map(row => (
@@ -462,7 +489,7 @@ function ActionReviews() {
           ))}
         </div>
       </StaffQueryState>
-      <div className="flex gap-2">
+      <div className="portal-action-row flex gap-2 flex-col items-stretch sm:flex-row sm:items-center">
         {cursor && (
           <Button
             variant="outline"
@@ -515,7 +542,7 @@ function ReviewAction({ row, refresh }: { row: Review; refresh: () => void }) {
       </StaffNotice>
     );
   return (
-    <article className="space-y-4 rounded-xl border bg-card p-5 text-card-foreground">
+    <article className="portal-panel min-w-0 break-words space-y-4 rounded-xl border bg-card p-5 text-card-foreground">
       <header>
         <h3 className="text-lg font-semibold">{row.plan.title}</h3>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -523,97 +550,110 @@ function ReviewAction({ row, refresh }: { row: Review; refresh: () => void }) {
           {staffDate(row.assignment.submittedAt)}
         </p>
       </header>
-      <details>
-        <summary className="cursor-pointer text-sm font-medium">
-          Action instructions
-        </summary>
-        <p className="mt-2 whitespace-pre-wrap text-sm leading-6">
-          {row.plan.instructions}
-        </p>
-      </details>
-      <div className="whitespace-pre-wrap rounded-lg border bg-muted/20 p-4 text-sm leading-6">
-        {row.assignment.completionNote || "No completion note provided."}
-      </div>
-      <div className="flex flex-wrap gap-3">
-        {url && (
-          <a
-            className="text-sm font-semibold text-emerald-800 underline"
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Open evidence link
-          </a>
-        )}
-        {file && (
-          <a
-            className="text-sm font-semibold text-emerald-800 underline"
-            href={file}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {row.assignment.evidenceFileName || "Open uploaded evidence"}
-          </a>
-        )}
-      </div>
-      <fieldset
-        disabled={!access.engagement || review.isPending}
-        className="space-y-3"
-      >
-        <StaffField label="Action feedback to learner">
-          <textarea
-            className={staffControl}
-            maxLength={10000}
-            rows={4}
-            value={feedback}
-            onChange={event => setFeedback(event.target.value)}
-            placeholder="Explain the decision. Required when requesting changes."
-          />
-        </StaffField>
-        <StaffMutationError error={review.error} />
-        {confirm ? (
-          <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
-            <p className="text-sm">
-              {confirm === "completed"
-                ? "Confirm approval? This completes the Action and may award preconfigured points."
-                : "Confirm return to learner with this feedback?"}
+      <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <section
+          aria-label="Submitted Action evidence"
+          className="min-w-0 space-y-4"
+        >
+          <h4 className="text-sm font-semibold">Submitted evidence</h4>
+          <details>
+            <summary className="cursor-pointer text-sm font-medium">
+              Action instructions
+            </summary>
+            <p className="mt-2 whitespace-pre-wrap text-sm leading-6 break-words">
+              {row.plan.instructions}
             </p>
-            <div className="flex gap-2">
-              <Button
-                disabled={
-                  review.isPending ||
-                  (confirm === "needs_revision" && !feedback.trim())
-                }
-                onClick={() =>
-                  review.mutate({
-                    assignmentId: row.assignment.id,
-                    outcome: confirm,
-                    feedback: feedback.trim() || null,
-                  })
-                }
+          </details>
+          <div className="whitespace-pre-wrap rounded-lg border bg-muted/20 p-4 text-sm leading-6 break-words">
+            {row.assignment.completionNote || "No completion note provided."}
+          </div>
+          <div className="portal-action-row flex flex-wrap gap-3 flex-col items-stretch sm:flex-row sm:items-center">
+            {url && (
+              <a
+                className="text-sm font-semibold text-emerald-800 underline"
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
               >
-                {review.isPending ? "Recording decision…" : "Confirm decision"}
+                Open evidence link
+              </a>
+            )}
+            {file && (
+              <a
+                className="text-sm font-semibold text-emerald-800 underline"
+                href={file}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {row.assignment.evidenceFileName || "Open uploaded evidence"}
+              </a>
+            )}
+          </div>
+        </section>
+        <fieldset
+          disabled={!access.engagement || review.isPending}
+          className="min-w-0 space-y-3 rounded-lg border p-4"
+        >
+          <legend className="px-1 text-sm font-semibold">
+            Review decision
+          </legend>
+          <StaffField label="Action feedback to learner">
+            <textarea
+              className={staffControl}
+              maxLength={10000}
+              rows={4}
+              value={feedback}
+              onChange={event => setFeedback(event.target.value)}
+              placeholder="Explain the decision. Required when requesting changes."
+            />
+          </StaffField>
+          <StaffMutationError error={review.error} />
+          {confirm ? (
+            <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
+              <p className="text-sm">
+                {confirm === "completed"
+                  ? "Confirm approval? This completes the Action and may award preconfigured points."
+                  : "Confirm return to learner with this feedback?"}
+              </p>
+              <div className="portal-action-row flex gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+                <Button
+                  disabled={
+                    review.isPending ||
+                    (confirm === "needs_revision" && !feedback.trim())
+                  }
+                  onClick={() =>
+                    review.mutate({
+                      assignmentId: row.assignment.id,
+                      outcome: confirm,
+                      feedback: feedback.trim() || null,
+                    })
+                  }
+                >
+                  {review.isPending
+                    ? "Recording decision…"
+                    : "Confirm decision"}
+                </Button>
+                <Button variant="ghost" onClick={() => setConfirm(null)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="portal-action-row flex gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+              <Button onClick={() => setConfirm("completed")}>
+                Approve Action
               </Button>
-              <Button variant="ghost" onClick={() => setConfirm(null)}>
-                Cancel
+              <Button
+                variant="outline"
+                disabled={!feedback.trim()}
+                onClick={() => setConfirm("needs_revision")}
+              >
+                Request changes
               </Button>
             </div>
-          </div>
-        ) : (
-          <div className="flex gap-2">
-            <Button onClick={() => setConfirm("completed")}>
-              Approve Action
-            </Button>
-            <Button
-              variant="outline"
-              disabled={!feedback.trim()}
-              onClick={() => setConfirm("needs_revision")}
-            >
-              Request changes
-            </Button>
-          </div>
-        )}
-      </fieldset>
+          )}
+        </fieldset>
+      </div>
     </article>
   );
 }

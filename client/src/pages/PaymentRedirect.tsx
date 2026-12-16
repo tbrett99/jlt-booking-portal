@@ -50,18 +50,18 @@ export default function PaymentRedirect() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#F0FFFB] to-[#E8F8F5]">
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen flex items-center justify-center bg-[#F4F7F9] relative isolate py-6">
       <div className="max-w-md w-full mx-4">
-        <div className="bg-white rounded-2xl shadow-lg p-8 text-center space-y-6">
+        <div className="portal-panel bg-white rounded-2xl shadow-lg p-4 sm:p-8 text-center space-y-6">
           {/* JLT Branding */}
-          <div className="flex flex-col items-center gap-2">
+          <div className="portal-page-header flex flex-col items-center gap-2">
             <div
               className="w-14 h-14 rounded-full flex items-center justify-center"
-              style={{ background: "#70FFE8" }}
+              style={{ background: "#D9EFEC" }}
             >
-              <ShieldCheck className="text-[#414141]" size={28} />
+              <ShieldCheck className="text-[#24343D]" size={28} />
             </div>
-            <h1 className="text-xl font-bold text-[#414141]">The JLT Group</h1>
+            <h1 className="text-xl font-bold text-[#24343D]">The JLT Group</h1>
             <p className="text-sm text-gray-500">Secure Payment Portal</p>
           </div>
 
@@ -69,15 +69,15 @@ export default function PaymentRedirect() {
           <div className="bg-gray-50 rounded-xl p-4 text-left space-y-2">
             <div className="flex justify-between text-sm">
               <span className="text-gray-500">Booking</span>
-              <span className="font-medium text-[#414141]">{data.clientName}</span>
+              <span className="font-medium text-[#24343D]">{data.clientName}</span>
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-gray-500">Reference</span>
-              <span className="font-medium text-[#414141]">{data.orderRef}</span>
+              <span className="font-medium text-[#24343D]">{data.orderRef}</span>
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-gray-500">Amount</span>
-              <span className="font-bold text-lg text-[#414141]">
+              <span className="font-bold text-lg text-[#24343D]">
                 £{(data.amountPence / 100).toFixed(2)}
               </span>
             </div>
@@ -85,7 +85,7 @@ export default function PaymentRedirect() {
 
           {/* Redirecting indicator */}
           <div className="flex flex-col items-center gap-3">
-            <Loader2 className="animate-spin text-[#02E6D2]" size={28} />
+            <Loader2 className="animate-spin text-[#25736F]" size={28} />
             <p className="text-sm text-gray-600">
               Redirecting you to our secure payment page…
             </p>
@@ -115,9 +115,9 @@ export default function PaymentRedirect() {
 
 function LoadingState({ message }: { message: string }) {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#F0FFFB] to-[#E8F8F5]">
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen flex items-center justify-center bg-[#F4F7F9] relative isolate py-6">
       <div className="flex flex-col items-center gap-4">
-        <Loader2 className="animate-spin text-[#02E6D2]" size={36} />
+        <Loader2 className="animate-spin text-[#25736F]" size={36} />
         <p className="text-gray-600 text-sm">{message}</p>
       </div>
     </div>
@@ -126,16 +126,16 @@ function LoadingState({ message }: { message: string }) {
 
 function ErrorState({ message }: { message: string }) {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#F0FFFB] to-[#E8F8F5]">
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen flex items-center justify-center bg-[#F4F7F9] relative isolate py-6">
       <div className="max-w-md w-full mx-4">
-        <div className="bg-white rounded-2xl shadow-lg p-8 text-center space-y-4">
+        <div className="portal-page-header flex-col portal-panel bg-white rounded-2xl shadow-lg p-4 sm:p-8 text-center space-y-4 items-center">
           <div
             className="w-14 h-14 rounded-full flex items-center justify-center mx-auto"
             style={{ background: "#FFC3BC" }}
           >
             <AlertTriangle className="text-red-700" size={28} />
           </div>
-          <h2 className="text-lg font-bold text-[#414141]">Payment Link Unavailable</h2>
+          <h2 className="text-lg font-bold text-[#24343D]">Payment Link Unavailable</h2>
           <p className="text-sm text-gray-600">{message}</p>
           <p className="text-xs text-gray-400">
             Please contact The JLT Group if you believe this is an error.

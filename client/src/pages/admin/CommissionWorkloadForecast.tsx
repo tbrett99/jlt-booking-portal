@@ -85,7 +85,7 @@ function DateControl({
   invalid: boolean;
 }) {
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
       <label
         className="text-xs font-medium"
         htmlFor={`forecast-${label.toLowerCase()}`}
@@ -99,7 +99,7 @@ function DateControl({
         onChange={event => onChange(event.target.value)}
         aria-invalid={invalid}
         aria-describedby={invalid ? "forecast-range-error" : undefined}
-        className="h-9 w-36 text-sm"
+        className="h-10 min-w-0 flex-1 text-sm sm:w-36 sm:flex-none"
       />
       <Popover>
         <PopoverTrigger asChild>
@@ -331,8 +331,8 @@ export default function CommissionWorkloadForecast() {
           : "Future arrivals in range";
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4 p-4 sm:p-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
+    <div className="portal-page portal-v2-page portal-list-full-width commission-forecast-page mx-auto !max-w-none space-y-4 p-4 sm:p-6">
+      <header className="portal-page-header">
         <div>
           <h1 className="text-xl font-bold">Commission Due Forecast</h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -353,9 +353,9 @@ export default function CommissionWorkloadForecast() {
 
       <section
         aria-label="Forecast range"
-        className="space-y-2 rounded-lg border p-3"
+        className="portal-panel space-y-3 p-4"
       >
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center">
           <Button
             size="sm"
             variant="outline"
@@ -397,7 +397,7 @@ export default function CommissionWorkloadForecast() {
             Weeks run Monday–Sunday.
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="portal-filters flex-col items-stretch sm:flex-row sm:items-center">
           <DateControl
             label="Start"
             value={draftStart}
@@ -447,7 +447,7 @@ export default function CommissionWorkloadForecast() {
 
       {!data ? (
         <div
-          className="rounded-lg border p-6 text-sm"
+          className="portal-panel p-6 text-sm"
           role={forecast.error ? "alert" : "status"}
         >
           {validationError
@@ -461,7 +461,7 @@ export default function CommissionWorkloadForecast() {
       ) : (
         <>
           <div
-            className="grid grid-cols-2 gap-2 lg:grid-cols-4"
+            className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
             aria-label="Workload summary"
           >
             {(
@@ -489,7 +489,7 @@ export default function CommissionWorkloadForecast() {
               <button
                 key={summary.type}
                 type="button"
-                className="rounded-lg border p-3 text-left hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
+                className="portal-panel rounded-lg border p-3 text-left hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
                 aria-pressed={selection.type === summary.type}
                 aria-controls="forecast-files"
                 onClick={() => choose({ type: summary.type })}
@@ -507,7 +507,7 @@ export default function CommissionWorkloadForecast() {
             ))}
             <button
               type="button"
-              className="rounded-lg border p-3 text-left hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
+              className="portal-panel rounded-lg border p-3 text-left hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
               disabled={!busiest.length}
               aria-controls="forecast-files"
               onClick={() =>
@@ -527,9 +527,11 @@ export default function CommissionWorkloadForecast() {
             </button>
           </div>
 
-          <Card>
-            <CardContent className="space-y-3 p-3 sm:p-4">
-              <div>
+          <div className="portal-v2-workspace portal-v2-workspace-single commission-forecast-workspace grid min-w-0 gap-6">
+          <section aria-label="Forecast period planning" className="commission-forecast-planning min-w-0">
+          <Card className="portal-panel">
+            <CardContent className="grid grid-cols-1 gap-3 p-3 sm:p-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+              <div className="lg:col-span-2">
                 <h2 className="text-sm font-semibold">
                   New files arriving for review
                 </h2>
@@ -542,7 +544,7 @@ export default function CommissionWorkloadForecast() {
                 </p>
               </div>
               <div
-                className="h-56 w-full"
+                className="h-56 w-full min-w-0"
                 role="img"
                 aria-label="Bar chart of new files per period. Use the period buttons below to select files, including zero-count periods."
               >
@@ -587,8 +589,8 @@ export default function CommissionWorkloadForecast() {
                           key={bucket.key}
                           fill={
                             bucket.key === selectedBucket?.key
-                              ? "#0f766e"
-                              : "#70d7c8"
+                              ? "#25736F"
+                              : "#B6DDD8"
                           }
                         />
                       ))}
@@ -597,7 +599,7 @@ export default function CommissionWorkloadForecast() {
                 </ResponsiveContainer>
               </div>
               <div
-                className="grid max-h-64 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3"
+                className="grid max-h-64 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2"
                 role="group"
                 aria-label="Select forecast period"
               >
@@ -636,7 +638,7 @@ export default function CommissionWorkloadForecast() {
                   </button>
                 ))}
               </div>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-muted-foreground lg:col-span-2">
                 Quietest periods: {minCount} new files
                 {quietest.length > 0 &&
                   ` · ${quietest.slice(0, 3).map(bucketDates).join("; ")}`}
@@ -648,12 +650,15 @@ export default function CommissionWorkloadForecast() {
             </CardContent>
           </Card>
 
+          </section>
+
+          <div className="portal-v2-main min-w-0">
           <section
             id="forecast-files"
             aria-label="Selected forecast files"
             className="space-y-2"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="portal-page-header">
               <div>
                 <h2 className="text-sm font-semibold">{selectionTitle}</h2>
                 <p className="mt-0.5 text-xs text-muted-foreground">
@@ -680,8 +685,8 @@ export default function CommissionWorkloadForecast() {
                 Open original Commission Due queue
               </Link>
             )}
-            <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full text-left text-sm">
+            <div className="portal-panel portal-table-scroll overflow-x-auto rounded-lg border">
+              <table className="w-full min-w-[48rem] text-left text-sm">
                 <caption className="sr-only">
                   Files for {selectionTitle}
                 </caption>
@@ -759,7 +764,7 @@ export default function CommissionWorkloadForecast() {
                 </tbody>
               </table>
             </div>
-            <div className="flex items-center justify-end gap-2 text-xs">
+            <div className="portal-action-row flex-wrap justify-end text-xs">
               <span>
                 Page {currentPage + 1} of {pageCount}
               </span>
@@ -781,6 +786,8 @@ export default function CommissionWorkloadForecast() {
               </Button>
             </div>
           </section>
+          </div>
+          </div>
 
           <p className="text-xs text-muted-foreground">
             {data.outsideRangeCount} scheduled future files outside the selected

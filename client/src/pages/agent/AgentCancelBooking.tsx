@@ -54,15 +54,15 @@ export default function AgentCancelBooking() {
 
   if (submitted) {
     return (
-      <div className="p-6 max-w-xl mx-auto">
-        <Card>
+      <div className="portal-page portal-v2-page min-w-0 p-3 sm:p-6 max-w-xl mx-auto break-words">
+        <Card className="portal-panel">
           <CardContent className="py-16 text-center">
-            <CheckCircle className="h-12 w-12 text-[#02E6D2] mx-auto mb-4" />
+            <CheckCircle className="h-12 w-12 text-[#25736F] mx-auto mb-4" />
             <h2 className="text-xl font-bold mb-2">Cancellation Request Submitted</h2>
             <p className="text-muted-foreground mb-6">
               JLT has been informed that you have cancelled with the supplier. Our team will update PTS and cancel any pending supplier payments.
             </p>
-            <Button onClick={() => navigate("/dashboard")} className="bg-[#02E6D2] hover:bg-[#70FFE8] text-[#414141]">
+            <Button onClick={() => navigate("/dashboard")} className="bg-[#25736F] hover:bg-[#25736F] text-white">
               Back to Dashboard
             </Button>
           </CardContent>
@@ -72,8 +72,8 @@ export default function AgentCancelBooking() {
   }
 
   return (
-    <div className="p-6 max-w-2xl mx-auto">
-      <div className="mb-6">
+    <div className="portal-page min-w-0 p-3 sm:p-6 max-w-6xl mx-auto break-words">
+      <div className="portal-page-header flex-col items-start mb-6">
         <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
           <XCircle className="h-6 w-6 text-red-500" />
           Cancel a Booking
@@ -81,24 +81,29 @@ export default function AgentCancelBooking() {
         <p className="text-muted-foreground mt-1">First cancel directly with the supplier, then use this form to notify JLT so we can update PTS and cancel any pending supplier payments.</p>
       </div>
 
-      {/* Step 1: Search & Select */}
-      <Card className="mb-6">
+<div className="portal-v2-workspace grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
+<main aria-label="Select booking and give a reason" className="portal-v2-main min-w-0 space-y-4">      {/* Step 1: Search & Select */}
+      <Card className="portal-panel mb-6">
         <CardHeader>
           <CardTitle className="text-base">Step 1 — Select Booking</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="relative mb-4">
+          <div className="space-y-2 mb-4">
+            <label className="block text-sm font-medium" htmlFor="booking-search">Search bookings</label>
+            <div className="portal-filters relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
+              id="booking-search"
               className="pl-9"
-              placeholder="Search by client name or Topdog reference..."
+              placeholder="Search by client name..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
+            </div>
           </div>
           {isLoading ? (
             <div className="flex justify-center py-8">
-              <Loader2 className="h-6 w-6 animate-spin text-[#02E6D2]" />
+              <Loader2 className="h-6 w-6 animate-spin text-[#25736F]" />
             </div>
           ) : filtered.length === 0 ? (
             <p className="text-center text-muted-foreground py-6 text-sm">No active bookings found.</p>
@@ -110,15 +115,15 @@ export default function AgentCancelBooking() {
                   onClick={() => setSelectedBookingId(b.id)}
                   className={`w-full text-left p-3 rounded-lg border transition-colors ${
                     selectedBookingId === b.id
-                      ? "border-[#02E6D2] bg-[#02E6D2]/10"
-                      : "border-border hover:border-[#70FFE8] hover:bg-accent/30"
+                      ? "border-[#B6DDD8] bg-[#E6F4F1]/10"
+                      : "border-border hover:border-[#B6DDD8] hover:bg-accent/30"
                   }`}
                 >
                   <p className="font-medium text-foreground">{b.clientName}</p>
                   <p className="text-xs text-muted-foreground">
                     Departure: {b.departureDate ? format(new Date(b.departureDate), "dd/MM/yyyy") : "—"} ·{" "}
                     Stage: {b.currentStage}
-                    {b.topdogRef ? ` · Topdog: ${b.topdogRef}` : ""}
+                    <span hidden>{b.topdogRef ? ` · Topdog: ${b.topdogRef}` : ""}</span>
                   </p>
                 </button>
               ))}
@@ -129,7 +134,7 @@ export default function AgentCancelBooking() {
 
       {/* Step 2: Reason */}
       {selected && (
-        <Card className="mb-6">
+        <Card className="portal-panel mb-6">
           <CardHeader>
             <CardTitle className="text-base">Step 2 — Cancellation Reason</CardTitle>
           </CardHeader>
@@ -154,8 +159,10 @@ export default function AgentCancelBooking() {
         </Card>
       )}
 
+</main>
+<aside aria-label="Cancellation confirmation" className="portal-v2-rail min-w-0 space-y-4">
       {selected && (
-        <Card className="mb-6 border-red-200 bg-red-50/50">
+        <Card className="portal-panel mb-6 border-red-200 bg-red-50/50">
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2 text-red-800">
               <XCircle className="h-4 w-4" />
@@ -181,7 +188,7 @@ export default function AgentCancelBooking() {
         </Card>
       )}
 
-      <div className="flex gap-3">
+      <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-3">
         <Button variant="outline" onClick={() => navigate("/dashboard")}>
           Back
         </Button>
@@ -194,6 +201,9 @@ export default function AgentCancelBooking() {
           Submit Cancellation Request
         </Button>
       </div>
+
+</aside>
+</div>
     </div>
   );
 }

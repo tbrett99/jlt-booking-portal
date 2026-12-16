@@ -78,38 +78,14 @@ export default function MyMarginReport() {
   );
 
   return (
-    <div className="p-6 space-y-6 max-w-5xl mx-auto">
-      <div>
+    <div className="portal-page portal-v2-page space-y-5 max-w-7xl mx-auto p-0 sm:p-2">
+      <div className="portal-page-header flex-col items-start gap-1">
         <h1 className="text-2xl font-bold text-foreground">My Commission Margin</h1>
         <p className="text-sm text-muted-foreground mt-0.5">Your margin per booking based on gross cost and gross commission. Green ≥ 6% (meets monthly average threshold) · Red &lt; 6%.</p>
       </div>
 
-      {/* Summary cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-        <Card>
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1"><TrendingUp className="h-4 w-4" />My Average Margin</div>
-            <p className={`text-2xl font-bold ${data?.avgMarginPct != null ? (data.avgMarginPct >= 6 ? "text-emerald-600" : data.avgMarginPct >= 5 ? "text-amber-600" : "text-red-600") : "text-foreground"}`}>
-              {data?.avgMarginPct != null ? `${data.avgMarginPct.toFixed(2)}%` : "—"}
-            </p>
-            <p className="text-xs text-muted-foreground mt-0.5">across bookings with data</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1"><BookOpen className="h-4 w-4" />Bookings with Data</div>
-            <p className="text-2xl font-bold text-foreground">{data?.bookings.filter(b => b.hasData).length ?? "—"}</p>
-          </CardContent>
-        </Card>
-        <Card className={data?.missingDataCount ? "border-amber-200 bg-amber-50/50 dark:bg-amber-950/20" : ""}>
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1"><AlertCircle className="h-4 w-4 text-amber-500" />Missing Data</div>
-            <p className={`text-2xl font-bold ${data?.missingDataCount ? "text-amber-600" : "text-foreground"}`}>{data?.missingDataCount ?? "—"}</p>
-            <p className="text-xs text-muted-foreground mt-0.5">not included in average</p>
-          </CardContent>
-        </Card>
-      </div>
-
+      <div className="portal-v2-workspace grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_240px]">
+        <div className="portal-v2-main min-w-0 space-y-4">
       {/* Prompt for missing data */}
       {(data?.missingDataCount ?? 0) > 0 && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 p-4 flex gap-3">
@@ -126,10 +102,12 @@ export default function MyMarginReport() {
         </div>
       )}
 
+      {/* Bookings table */}
+      <Card className="portal-panel min-w-0">
+        <CardHeader className="pb-3"><CardTitle className="text-base">Your booking margins</CardTitle></CardHeader>
       {/* Filters */}
-      <Card>
-        <CardContent className="pt-4 pb-4">
-          <div className="flex flex-wrap gap-3 items-end">
+      <div className="border-b p-4">
+          <div className="portal-filters flex flex-wrap gap-3 items-end flex-col items-stretch sm:flex-row sm:items-center">
             <div>
               <label className="text-xs text-muted-foreground mb-1 block">From (departure)</label>
               <Input type="date" className="h-9 w-40" value={fromDate} onChange={e => setFromDate(e.target.value)} />
@@ -156,11 +134,9 @@ export default function MyMarginReport() {
               </Button>
             )}
           </div>
-        </CardContent>
-      </Card>
+      </div>
 
-      {/* Bookings table */}
-      <Card>
+
         <CardContent className="p-0">
           {isLoading ? (
             <div className="p-8 text-center text-muted-foreground text-sm">Loading…</div>
@@ -169,13 +145,13 @@ export default function MyMarginReport() {
               {showIncomplete ? "No bookings found." : "No bookings with gross cost and commission data yet. Toggle 'Show incomplete' to see all your bookings."}
             </div>
           ) : (
-            <Table>
+            <div className="portal-table-scroll min-w-0"><Table>
               <TableHeader>
                 <TableRow>
                   <TableHead><SortBtn k="clientName" label="Client" /></TableHead>
-                  <TableHead className="hidden md:table-cell">Destination</TableHead>
+                  <TableHead className="">Destination</TableHead>
                   <TableHead><SortBtn k="departureDate" label="Departure" /></TableHead>
-                  <TableHead className="hidden sm:table-cell">Stage</TableHead>
+                  <TableHead className="">Stage</TableHead>
                   <TableHead className="text-right"><SortBtn k="grossCost" label="Gross Cost" /></TableHead>
                   <TableHead className="text-right"><SortBtn k="expectedCommission" label="Commission" /></TableHead>
                   <TableHead className="text-right"><SortBtn k="marginPct" label="Margin" /></TableHead>
@@ -185,9 +161,9 @@ export default function MyMarginReport() {
                 {displayed.map(b => (
                   <TableRow key={b.id} className={!b.hasData ? "opacity-60" : ""}>
                     <TableCell className="font-medium text-sm">{b.clientName}</TableCell>
-                    <TableCell className="hidden md:table-cell text-sm text-muted-foreground">{b.destination ?? "—"}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">{b.destination ?? "—"}</TableCell>
                     <TableCell className="text-sm">{new Date(b.departureDate).toLocaleDateString("en-GB")}</TableCell>
-                    <TableCell className="hidden sm:table-cell">
+                    <TableCell className="">
                       <Badge variant="outline" className="text-xs">{b.currentStage}</Badge>
                     </TableCell>
                     <TableCell className="text-right text-sm">{fmt(b.grossCost)}</TableCell>
@@ -204,10 +180,41 @@ export default function MyMarginReport() {
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
+            </Table></div>
           )}
         </CardContent>
       </Card>
+        </div>
+        <aside className="portal-v2-rail min-w-0 space-y-3" aria-label="Your margin and data coverage summary">
+          <h2 className="text-sm font-semibold">Your margin & coverage</h2>
+      {/* Summary cards */}
+      <div className="min-w-0 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-4">
+        <Card className="portal-panel min-w-0">
+          <CardContent className="pt-4 pb-4">
+            <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1"><TrendingUp className="h-4 w-4" />My Average Margin</div>
+            <p className={`text-2xl font-bold ${data?.avgMarginPct != null ? (data.avgMarginPct >= 6 ? "text-emerald-600" : data.avgMarginPct >= 5 ? "text-amber-600" : "text-red-600") : "text-foreground"}`}>
+              {data?.avgMarginPct != null ? `${data.avgMarginPct.toFixed(2)}%` : "—"}
+            </p>
+            <p className="text-xs text-muted-foreground mt-0.5">across bookings with data</p>
+          </CardContent>
+        </Card>
+        <Card className="portal-panel min-w-0">
+          <CardContent className="pt-4 pb-4">
+            <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1"><BookOpen className="h-4 w-4" />Bookings with Data</div>
+            <p className="text-2xl font-bold text-foreground">{data?.bookings.filter(b => b.hasData).length ?? "—"}</p>
+          </CardContent>
+        </Card>
+        <Card className={data?.missingDataCount ? "border-amber-200 bg-amber-50/50 dark:bg-amber-950/20" : ""}>
+          <CardContent className="pt-4 pb-4">
+            <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1"><AlertCircle className="h-4 w-4 text-amber-500" />Missing Data</div>
+            <p className={`text-2xl font-bold ${data?.missingDataCount ? "text-amber-600" : "text-foreground"}`}>{data?.missingDataCount ?? "—"}</p>
+            <p className="text-xs text-muted-foreground mt-0.5">not included in average</p>
+          </CardContent>
+        </Card>
+      </div>
+
+        </aside>
+      </div>
       <p className="text-xs text-muted-foreground text-center">Personal bookings are excluded. Margin = gross commission ÷ gross cost × 100.</p>
     </div>
   );

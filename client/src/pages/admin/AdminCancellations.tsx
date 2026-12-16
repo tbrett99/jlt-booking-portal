@@ -50,44 +50,46 @@ export default function AdminCancellations() {
   const displayed = tab === "pending" ? pending : actioned;
 
   return (
-    <div className="p-6 max-w-5xl mx-auto">
-      <div className="flex items-center gap-3 mb-6">
+    <div className="portal-page portal-v2-page portal-list-full-width min-w-0 w-full p-3 sm:p-6 !max-w-none mx-auto break-words">
+      <div className="portal-page-header flex items-center gap-3 mb-6">
         <XCircle size={22} className="text-red-500" />
-        <div>
+        <div className="space-y-1">
           <h1 className="text-xl font-bold">Cancellation Requests</h1>
           <p className="text-sm text-muted-foreground">All booking cancellation requests submitted by agents</p>
         </div>
       </div>
 
-      {/* Summary cards */}
-      <div className="grid grid-cols-2 gap-4 mb-6">
+<div className="portal-v2-workspace portal-v2-workspace-single min-w-0 grid items-start gap-6">
+<section aria-label="Cancellation status" className="min-w-0 space-y-3">
+<h2 className="text-base font-semibold">Queue status</h2>      {/* Summary cards */}
+      <div className="flex flex-wrap gap-3">
         <button
           onClick={() => setTab("pending")}
-          className={`text-left rounded-xl p-4 border-2 transition-all ${tab === "pending" ? "border-red-400 shadow-sm" : "border-transparent bg-muted/40"}`}
+          className={`min-w-[12rem] flex-1 text-left rounded-xl p-3 border-2 transition-all ${tab === "pending" ? "border-red-400 shadow-sm" : "border-transparent bg-muted/40"}`}
         >
           <div className="flex items-center gap-2 mb-1">
             <Clock size={14} className="text-red-500" />
             <span className="text-xs text-muted-foreground font-medium">Pending</span>
           </div>
-          <p className="text-2xl font-bold text-red-600">{pending.length}</p>
+          <p className="text-xl font-bold text-red-600">{pending.length}</p>
           <p className="text-xs text-muted-foreground">awaiting action</p>
         </button>
         <button
           onClick={() => setTab("actioned")}
-          className={`text-left rounded-xl p-4 border-2 transition-all ${tab === "actioned" ? "border-green-400 shadow-sm" : "border-transparent bg-muted/40"}`}
+          className={`min-w-[12rem] flex-1 text-left rounded-xl p-3 border-2 transition-all ${tab === "actioned" ? "border-green-400 shadow-sm" : "border-transparent bg-muted/40"}`}
         >
           <div className="flex items-center gap-2 mb-1">
             <CheckCircle2 size={14} className="text-green-600" />
             <span className="text-xs text-muted-foreground font-medium">Actioned</span>
           </div>
-          <p className="text-2xl font-bold text-green-700">{actioned.length}</p>
+          <p className="text-xl font-bold text-green-700">{actioned.length}</p>
           <p className="text-xs text-muted-foreground">processed</p>
         </button>
       </div>
-
-      {/* Table */}
-      <div className="rounded-xl border overflow-hidden">
-        <table className="w-full text-sm">
+</section>
+<main aria-label="Cancellation working queue" className="portal-v2-main min-w-0 space-y-4">      {/* Table */}
+      <div className="portal-table-scroll portal-panel rounded-xl border overflow-x-auto">
+        <table className="min-w-[760px] w-full text-sm">
           <thead className="bg-muted/50">
             <tr>
               <th className="px-4 py-3 text-left font-medium text-muted-foreground">Client</th>
@@ -157,9 +159,11 @@ export default function AdminCancellations() {
         </table>
       </div>
 
+</main>
+</div>
       {/* Action dialog */}
       <Dialog open={!!actionTarget} onOpenChange={(o) => !o && setActionTarget(null)}>
-        <DialogContent>
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Action Cancellation Request</DialogTitle>
           </DialogHeader>

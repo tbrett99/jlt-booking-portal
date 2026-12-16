@@ -257,7 +257,7 @@ export default function AdminFlightsPipeline() {
     const ticketedAction = actionHistory.find((action) => action.action === "ticketed");
     const latestStaffAction = actionHistory.find((action) => action.performedByRole === "admin" || action.performedByRole === "super_admin");
     return (
-      <Card key={r.id} className={`overflow-hidden ${
+      <Card key={r.id} className={`portal-panel overflow-hidden ${
         !isCompleted && r.status === 'pending' && (() => {
           const hoursLeft = differenceInHours(new Date(r.ticketingDeadline), new Date());
           if (hoursLeft < 0) return 'border-red-400 bg-red-50/30';
@@ -367,7 +367,7 @@ export default function AdminFlightsPipeline() {
             </div>
 
             {/* Right: controls */}
-            <div className="flex flex-col gap-2 sm:items-end shrink-0">
+            <div className="min-w-0 flex-wrap flex flex-col gap-2 sm:items-end shrink-0 portal-action-row max-sm:flex-col max-sm:items-stretch">
               {!isCompleted ? (
                 <>
                   {/* Price increase button — shown when status is pending (before ticketing) */}
@@ -506,10 +506,10 @@ export default function AdminFlightsPipeline() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-6 space-y-6">
+    <div className="portal-page portal-v2-page portal-list-full-width flight-board-page min-w-0 w-full mx-auto px-4 py-6 space-y-6 break-words">
       {/* Header */}
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div>
+      <div className="portal-page-header flex items-center justify-between gap-4 flex-wrap">
+        <div className="space-y-1">
           <h1 className="text-xl font-bold flex items-center gap-2">
             <Plane className="h-5 w-5 text-primary" />
             Flight Requests Pipeline
@@ -525,24 +525,28 @@ export default function AdminFlightsPipeline() {
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="flex flex-wrap gap-3 items-end">
-        <p className="w-full text-sm" role="status">
+<div className="portal-v2-workspace portal-v2-workspace-single flight-board-workspace grid items-start gap-6">
+<section aria-label="Flight filters and scope" className="min-w-0 space-y-4">
+<section aria-label="Filter flight requests" className="portal-v2-toolbar rounded-xl border bg-card p-4 space-y-3">
+<h2 className="w-full text-base font-semibold">Focus the flight queue</h2>      {/* Filters */}
+      <div className="portal-filters w-full flex flex-wrap gap-3 items-end">
+        <p className="w-full text-xs" role="status">
           {attention
             ? "HQ attention preset: outstanding flight requests with an applicable ticketing deadline overdue or within 24 hours, including cancellation ticketing for combined requests. Ordinary filters below further narrow this preset."
             : "Normal flight view: no HQ attention preset applied."}
         </p>
-        <div className="relative flex-1 min-w-[200px]">
+        <div className="flex-[1_1_18rem] min-w-0 space-y-1"><label htmlFor="flight-search" className="block text-xs font-medium">Search flight requests</label><div className="relative">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
+            id="flight-search"
             placeholder="Search client, PTS ref, agent, PNR…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-8"
-          />
+          /></div>
         </div>
         <Select value={filterStatus} onValueChange={setFilterStatus}>
-          <SelectTrigger className="w-36">
+          <SelectTrigger aria-label="Filter flight request status" className="w-full sm:w-36">
             <SelectValue placeholder="All statuses" />
           </SelectTrigger>
           <SelectContent>
@@ -561,7 +565,7 @@ export default function AdminFlightsPipeline() {
       </div>
 
       {!isLoading && !unavailable && (
-        <p className="text-xs text-muted-foreground">
+        <p className="w-full text-xs text-muted-foreground">
           Tab badges and pending counts are overall flight requests before the
           HQ preset and ordinary filters, not matching results.{" "}
           {tab === "active" ? filteredActive.length : filteredCompleted.length}{" "}
@@ -569,9 +573,13 @@ export default function AdminFlightsPipeline() {
         </p>
       )}
 
-      {/* Tabs: Active / Completed */}
+
+</section>
+
+</section>
+<main aria-label="Flight ticketing and cancellation queue" className="portal-v2-main min-w-0 space-y-4">      {/* Tabs: Active / Completed */}
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
+        <TabsList className="h-auto flex-wrap">
           <TabsTrigger value="active" className="gap-1.5">
             Active
             {activeRequests.length > 0 && (
@@ -590,7 +598,7 @@ export default function AdminFlightsPipeline() {
         {/* Active tab */}
         <TabsContent value="active" className="mt-4">
           {unavailable ? (
-            <Card>
+            <Card className="portal-panel">
               <CardContent className="py-12 text-center space-y-3">
                 <p role="alert">
                   Flight requests unavailable. No flight request records or
@@ -611,7 +619,7 @@ export default function AdminFlightsPipeline() {
               <span className="sr-only">Loading flight requests</span>
             </div>
           ) : filteredActive.length === 0 ? (
-            <Card>
+            <Card className="portal-panel">
               <CardContent className="py-16 text-center text-muted-foreground text-sm">
                 {activeRequests.length === 0
                   ? "No active flight requests."
@@ -630,7 +638,7 @@ export default function AdminFlightsPipeline() {
         {/* Completed tab */}
         <TabsContent value="completed" className="mt-4">
           {unavailable ? (
-            <Card>
+            <Card className="portal-panel">
               <CardContent className="py-12 text-center space-y-3">
                 <p role="alert">
                   Flight requests unavailable. No flight request records or
@@ -651,7 +659,7 @@ export default function AdminFlightsPipeline() {
               <span className="sr-only">Loading flight requests</span>
             </div>
           ) : filteredCompleted.length === 0 ? (
-            <Card>
+            <Card className="portal-panel">
               <CardContent className="py-16 text-center text-muted-foreground text-sm">
                 {completedRequests.length === 0 ? (
                   <>
@@ -674,9 +682,11 @@ export default function AdminFlightsPipeline() {
         </TabsContent>
       </Tabs>
 
+</main>
+</div>
       {/* Delete Confirmation Dialog */}
       <Dialog open={confirmDeleteId !== null} onOpenChange={(v) => !v && setConfirmDeleteId(null)}>
-        <DialogContent className="sm:max-w-sm">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>Delete Flight Request</DialogTitle>
             <DialogDescription>
@@ -701,7 +711,7 @@ export default function AdminFlightsPipeline() {
 
       {/* Price Increase Dialog */}
       <Dialog open={priceIncreaseDialogOpen} onOpenChange={(v) => !v && setPriceIncreaseDialogOpen(false)}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <TrendingUp className="h-4 w-4 text-orange-600" />
@@ -763,7 +773,7 @@ export default function AdminFlightsPipeline() {
 
       {/* Query Message Dialog */}
       <Dialog open={queryDialogOpen} onOpenChange={setQueryDialogOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Send Query to Agent</DialogTitle>
             <DialogDescription>

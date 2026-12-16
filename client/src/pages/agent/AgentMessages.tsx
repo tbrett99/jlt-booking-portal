@@ -37,9 +37,9 @@ function ThreadCard({
 
   return (
     <div
-      className={`flex items-start gap-3 p-4 rounded-xl border transition-all ${
+      className={`flex flex-col items-start gap-4 rounded-xl transition-colors ${
         isFromAdmin
-          ? "border-[#70FFE8]/60 bg-[#f0fffb] dark:bg-[#0a2e2a]/40"
+          ? "border-[#B6DDD8] bg-[#E6F4F1]"
           : "border-border"
       }`}
     >
@@ -47,30 +47,30 @@ function ThreadCard({
         <div
           className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5"
           style={{
-            background: isFromAdmin ? "#70FFE8" : "#f3f4f6",
-            color: isFromAdmin ? "#414141" : "#9ca3af",
+            background: isFromAdmin ? "#B6DDD8" : "#f3f4f6",
+            color: isFromAdmin ? "#25736F" : "#52636D",
           }}
         >
           <MessageSquare size={15} />
         </div>
 
         {/* Content */}
-        <div className="flex-1 min-w-0">
+        <div className="flex-1 min-w-0 w-full break-words">
           <div className="flex items-center gap-2 flex-wrap mb-0.5">
-            <p className="font-semibold text-sm text-foreground truncate">
+            <p className="font-semibold text-sm text-foreground break-words">
               {thread.clientName}
             </p>
             {showBadge && isFromAdmin && (
               <span
                 className="text-[10px] font-bold px-1.5 py-0.5 rounded-full flex-shrink-0"
-                style={{ background: "#70FFE8", color: "#414141" }}
+                style={{ background: "#B6DDD8", color: "#24343D" }}
               >
                 Reply needed
               </span>
             )}
           </div>
 
-          <p className="text-xs text-muted-foreground truncate mb-1">
+          <p className="text-xs text-muted-foreground break-words mb-1">
             <span className="font-medium">
               {isFromAdmin ? "JLT Team" : thread.latestAuthorName || "Colleague"}:
             </span>{" "}
@@ -81,14 +81,9 @@ function ThreadCard({
               : thread.latestMessage}
           </p>
 
-          <div className="flex items-center gap-3 flex-wrap">
-            {thread.topdogRef && (
-              <span className="text-[10px] text-muted-foreground font-mono bg-muted px-1.5 py-0.5 rounded">
-                {thread.topdogRef}
-              </span>
-            )}
+          <div className="portal-action-row gap-3">
             {thread.ptsRef && (
-              <span className="text-[10px] text-muted-foreground font-mono bg-muted px-1.5 py-0.5 rounded">
+              <span className="text-[10px] text-muted-foreground font-mono bg-muted px-1.5 py-0.5 rounded break-all">
                 PTS: {thread.ptsRef}
               </span>
             )}
@@ -103,8 +98,9 @@ function ThreadCard({
         </div>
 
         {/* Right side: actions */}
-        <div className="flex flex-col items-end gap-2 flex-shrink-0">
-          <Link href={`/bookings/${thread.bookingId}#messages`}>
+        <div className="portal-action-row border-t border-border pt-4 items-stretch w-full flex-shrink-0">
+          <Link href={`/bookings/${thread.bookingId}#messages`} className="flex items-center justify-between gap-2 text-xs font-semibold text-primary" aria-label="Open booking conversation">
+            Open conversation
             <ChevronRight size={15} className="text-muted-foreground" />
           </Link>
           {showBadge && isFromAdmin && onMarkRead && (
@@ -114,8 +110,8 @@ function ThreadCard({
                 e.stopPropagation();
                 onMarkRead(thread.bookingId);
               }}
-              className="flex items-center gap-1 text-[10px] font-semibold px-2 py-1 rounded-full border border-[#70FFE8]/60 text-[#414141] hover:bg-[#70FFE8]/20 transition-colors"
-              style={{ background: "rgba(112,255,232,0.1)" }}
+              className="flex items-center gap-1 text-xs font-semibold px-2 py-2 rounded-lg border border-[#B6DDD8] text-primary hover:bg-[#D9EFEC] transition-colors"
+              style={{ background: "#E6F4F1" }}
               title="Mark as read — removes from Needs Reply"
             >
               <CheckCheck size={10} />
@@ -176,10 +172,13 @@ export default function AgentMessages() {
     );
   });
 
+  const [selectedBookingId, setSelectedBookingId] = useState<number | null>(null);
+  const selectedThread = filtered.find((thread) => thread.bookingId === selectedBookingId) ?? filtered[0];
+
   return (
-    <div className="space-y-5 max-w-3xl mx-auto">
+    <div className="portal-page portal-v2-page space-y-5">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="portal-page-header">
         <div>
           <h1 className="text-xl font-bold text-foreground">Messages</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
@@ -195,20 +194,23 @@ export default function AgentMessages() {
         </button>
       </div>
 
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,0.85fr)] gap-5 items-start">
+      <section aria-label="Conversation inbox" className="min-w-0 space-y-4">
+      <div className="portal-panel p-4 space-y-4">
       {/* Tabs */}
-      <div className="flex items-center gap-1">
+      <div className="portal-action-row flex-col sm:flex-row items-stretch sm:items-center gap-2">
         <button
           onClick={() => setTab("unanswered")}
           className={`px-4 py-1.5 rounded-full text-sm font-semibold transition-all ${
-            tab === "unanswered" ? "text-[#414141]" : "text-muted-foreground hover:bg-muted"
+            tab === "unanswered" ? "text-white" : "text-muted-foreground hover:bg-muted"
           }`}
-          style={tab === "unanswered" ? { background: "#70FFE8" } : {}}
+          style={tab === "unanswered" ? { background: "var(--primary)" } : {}}
         >
           Needs Reply
           {unanswered.length > 0 && (
             <span
               className="ml-1.5 text-xs font-bold px-1.5 py-0.5 rounded-full"
-              style={{ background: "#414141", color: "#70FFE8" }}
+              style={{ background: "#E6F4F1", color: "#25736F" }}
             >
               {unanswered.length}
             </span>
@@ -217,20 +219,20 @@ export default function AgentMessages() {
         <button
           onClick={() => setTab("all")}
           className={`px-4 py-1.5 rounded-full text-sm font-semibold transition-all ${
-            tab === "all" ? "text-[#414141]" : "text-muted-foreground hover:bg-muted"
+            tab === "all" ? "text-white" : "text-muted-foreground hover:bg-muted"
           }`}
-          style={tab === "all" ? { background: "#e0e7ff" } : {}}
+          style={tab === "all" ? { background: "var(--primary)" } : {}}
         >
           All Conversations
         </button>
       </div>
 
-      <label className="flex items-center gap-2 text-xs text-muted-foreground font-medium">
+      <label className="portal-filters flex-col sm:flex-row items-start sm:items-center text-xs text-muted-foreground font-medium">
         Order
         <select
-          value={messageOrder}
-          onChange={(e) => setMessageOrder(e.target.value as "oldest" | "newest")}
-          className="h-8 rounded-lg border border-border bg-background px-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-[#70FFE8]/60"
+            value={messageOrder}
+            onChange={(e) => setMessageOrder(e.target.value as "oldest" | "newest")}
+            className="h-9 w-full sm:w-auto rounded-lg border border-border bg-background px-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/60"
           aria-label="Message order"
         >
           <option value="oldest">Oldest first</option>
@@ -239,9 +241,11 @@ export default function AgentMessages() {
       </label>
 
       {/* Search */}
-      <div className="relative">
-        <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+      <div className="portal-filters relative pt-6">
+        <label htmlFor="agent-message-search" className="absolute top-0 left-0 text-sm font-medium">Search conversations</label>
+        <Search size={13} className="absolute left-2.5 bottom-3 text-muted-foreground" />
         <Input
+          id="agent-message-search"
           placeholder="Search by client name or ref…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -249,8 +253,8 @@ export default function AgentMessages() {
         />
       </div>
 
-      {/* Content */}
-      <Card>
+      </div>
+      <Card className="portal-panel">
         <CardHeader className="pb-2 pt-4 px-4">
           <CardTitle className="text-sm font-bold flex items-center gap-2">
             {tab === "unanswered" ? (
@@ -260,7 +264,7 @@ export default function AgentMessages() {
               </>
             ) : (
               <>
-                <MessageSquare size={15} style={{ color: "#02E6D2" }} />
+                <MessageSquare size={15} style={{ color: "var(--primary)" }} />
                 <span>All Conversations</span>
               </>
             )}
@@ -274,7 +278,7 @@ export default function AgentMessages() {
             <div className="flex items-center justify-center py-12">
               <div
                 className="animate-spin rounded-full h-8 w-8 border-b-2"
-                style={{ borderColor: "#70FFE8" }}
+                style={{ borderColor: "var(--primary)" }}
               />
             </div>
           ) : filtered.length === 0 ? (
@@ -304,7 +308,7 @@ export default function AgentMessages() {
                     <button
                       onClick={() => setSearch("")}
                       className="text-sm underline mt-2"
-                      style={{ color: "#02E6D2" }}
+                      style={{ color: "var(--primary)" }}
                     >
                       Clear search
                     </button>
@@ -315,21 +319,40 @@ export default function AgentMessages() {
           ) : (
             <div className="space-y-2">
               {filtered.map((thread) => (
-                <ThreadCard
+                <button
                   key={thread.bookingId}
-                  thread={thread}
-                  showBadge={tab === "unanswered"}
-                  onMarkRead={canManage && tab === "unanswered" ? handleMarkRead : undefined}
-                />
+                  onClick={() => setSelectedBookingId(thread.bookingId)}
+                  aria-pressed={selectedThread?.bookingId === thread.bookingId}
+                  className={`w-full text-left p-4 rounded-lg border space-y-2 ${selectedThread?.bookingId === thread.bookingId ? "border-primary bg-primary/5" : "border-border hover:bg-muted/40"}`}
+                >
+                  <span className="flex items-start justify-between gap-3">
+                    <span className="font-semibold text-sm break-words">{thread.clientName}</span>
+                    <ChevronRight size={15} className="shrink-0 text-muted-foreground" />
+                  </span>
+                  <span className="block text-xs text-muted-foreground break-words">{thread.latestAuthorName || "JLT Team"} · {formatDistanceToNow(new Date(thread.latestMessageAt), { addSuffix: true })}</span>
+                  <span className="block text-sm text-muted-foreground line-clamp-2">{thread.latestMessage.startsWith("[System]") ? "(system note)" : thread.latestMessage}</span>
+                </button>
               ))}
             </div>
           )}
         </CardContent>
       </Card>
+      </section>
+      <section aria-label="Selected conversation" className="portal-panel p-5 min-w-0 space-y-4">
+        <div className="border-b border-border pb-3">
+          <p className="portal-v2-eyebrow">Conversation detail</p>
+          <h2 className="text-base font-semibold">{selectedThread ? selectedThread.clientName : "Select a conversation"}</h2>
+          <p className="text-xs text-muted-foreground mt-1">Latest message and booking context. Open the booking for the full conversation and reply.</p>
+        </div>
+        {selectedThread ? (
+          <ThreadCard thread={selectedThread} showBadge={tab === "unanswered"} onMarkRead={canManage && tab === "unanswered" ? handleMarkRead : undefined} />
+        ) : <p className="text-sm text-muted-foreground">Conversations will appear here when available.</p>}
+      </section>
+      </div>
 
       {tab === "unanswered" && unanswered.length > 0 && (
         <p className="text-xs text-muted-foreground text-center">
-          Click any conversation to open the booking and reply to JLT Team.
+          Select a conversation, then use Open conversation to reply to JLT Team in the booking.
         </p>
       )}
     </div>

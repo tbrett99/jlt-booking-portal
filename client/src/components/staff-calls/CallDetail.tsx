@@ -71,13 +71,13 @@ function OwnedCallDetail({
     refresh();
   };
   return (
-    <section className="space-y-5" aria-label="Call record workspace">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button variant="outline" onClick={close}>
+    <section className="min-w-0 space-y-5" aria-label="Call record workspace">
+      <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap justify-between gap-2 items-stretch">
+        <Button variant="outline" onClick={close} className="max-w-full h-auto min-h-9 whitespace-normal">
           ← Back to diary
         </Button>
         {context.canManage && (
-          <Button variant="ghost" onClick={() => void detail.refetch()}>
+          <Button variant="ghost" onClick={() => void detail.refetch()} className="max-w-full h-auto min-h-9 whitespace-normal">
             Reload current call record
           </Button>
         )}
@@ -87,7 +87,8 @@ function OwnedCallDetail({
           Call record management access is not granted.
         </p>
       ) : (
-        <>
+        <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className="min-w-0 space-y-4 xl:col-span-2">
           {(detail.error || detail.isLoading) && (
             <QueryState query={detail}>{null}</QueryState>
           )}
@@ -98,8 +99,8 @@ function OwnedCallDetail({
           )}
           {record && (
             <>
-              <header className="space-y-4 rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-card to-card p-5 shadow-sm sm:p-6">
-                <div className="flex flex-wrap items-start justify-between gap-3">
+              <header className="min-w-0 space-y-4 portal-panel rounded-2xl border border-border bg-white p-5 shadow-sm sm:p-6">
+                <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap justify-between gap-3 items-stretch">
                   <div className="min-w-0">
                     <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">
                       Private agent support ·{" "}
@@ -107,7 +108,7 @@ function OwnedCallDetail({
                         ? "group call"
                         : "1:1 call"}
                     </p>
-                    <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
+                    <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
                       {record.participants.length
                         ? record.participants
                             .slice(0, 10)
@@ -117,7 +118,7 @@ function OwnedCallDetail({
                       {record.participants.length > 10
                         ? ` + ${record.participants.length - 10} more`
                         : ""}
-                    </h2>
+                    </h1>
                     <p className="mt-2 text-base">
                       <span className="text-muted-foreground">Reason: </span>
                       <span className="font-medium">
@@ -127,7 +128,7 @@ function OwnedCallDetail({
                   </div>
                   <CallStatusBadge call={record.call} />
                 </div>
-                <dl className="grid gap-4 border-t border-emerald-100 pt-4 text-sm sm:grid-cols-2 xl:grid-cols-3">
+                <dl className="portal-form-grid min-w-0 grid gap-4 border-t border-emerald-100 pt-4 text-sm sm:grid-cols-2 xl:grid-cols-3">
                   <div>
                     <dt className="text-xs text-muted-foreground">Call host</dt>
                     <dd className="mt-1 font-medium">
@@ -158,7 +159,7 @@ function OwnedCallDetail({
                   </div>
                 </dl>
                 {record.call.reasonExplanation && (
-                  <div className="rounded-lg border border-emerald-100 bg-background/70 p-3 text-sm">
+                  <div className="min-w-0 rounded-lg border border-emerald-100 bg-background/70 p-3 text-sm">
                     <p className="mb-1 text-xs font-semibold text-emerald-800">
                       Agenda
                     </p>
@@ -171,7 +172,7 @@ function OwnedCallDetail({
                 {record.call.bookingIssue === "creation_failed" ? (
                   <p
                     role="alert"
-                    className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+                    className="min-w-0 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
                   >
                     The original booking request failed in Portal. This is not
                     proof that no meeting exists with the provider. This record
@@ -183,7 +184,7 @@ function OwnedCallDetail({
                   ) && (
                     <p
                       role="alert"
-                      className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+                      className="min-w-0 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
                     >
                       This booking is not yet confirmed. Keep the original
                       booking request for review; do not submit a replacement
@@ -194,10 +195,10 @@ function OwnedCallDetail({
               </header>
               {record.participants.length > 1 && (
                 <section
-                  className="space-y-3 rounded-xl border bg-muted/20 p-4"
+                  className="min-w-0 space-y-3 rounded-xl border bg-muted/20 p-4"
                   aria-label="Choose participant"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap justify-between gap-2 items-stretch">
                     <h3 className="text-sm font-semibold">
                       Focus on one agent
                     </h3>
@@ -206,7 +207,7 @@ function OwnedCallDetail({
                       stay separate
                     </p>
                   </div>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-2 items-stretch">
                     {page.map(item => (
                       <Button
                         key={item.id}
@@ -215,14 +216,14 @@ function OwnedCallDetail({
                           selected?.id === item.id ? "default" : "outline"
                         }
                         aria-pressed={selected?.id === item.id}
-                        onClick={() => setSelectedId(item.id)}
+                        onClick={() => setSelectedId(item.id)} className="max-w-full h-auto min-h-9 whitespace-normal"
                       >
                         {item.name || "Unnamed agent"}
                       </Button>
                     ))}
                   </div>
                   {record.participants.length > 10 && (
-                    <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex items-center gap-2">
                       <Button
                         size="sm"
                         variant="outline"
@@ -230,7 +231,7 @@ function OwnedCallDetail({
                         onClick={() => {
                           setParticipantPage(value => value - 1);
                           setSelectedId(null);
-                        }}
+                        }} className="max-w-full h-auto min-h-9 whitespace-normal"
                       >
                         Previous participants
                       </Button>
@@ -247,7 +248,7 @@ function OwnedCallDetail({
                         onClick={() => {
                           setParticipantPage(value => value + 1);
                           setSelectedId(null);
-                        }}
+                        }} className="max-w-full h-auto min-h-9 whitespace-normal"
                       >
                         Next participants
                       </Button>
@@ -255,19 +256,13 @@ function OwnedCallDetail({
                   )}
                 </section>
               )}
-              {selected && (
-                <AgentCallBriefing
-                  callId={callId}
-                  participantId={selected.id}
-                  agentId={selected.agentId}
-                  context={context}
-                />
-              )}
+
             </>
           )}
+          </div>
           {/* Same-scope editors retain drafts on reload; briefing/header/history are removed. */}
           {formRecord && (
-            <div hidden={!verified} inert={!verified} className="space-y-4">
+            <div hidden={!verified} inert={!verified} className="min-w-0 space-y-4">
               {page.map(participant => (
                 <div
                   key={participant.id}
@@ -284,7 +279,7 @@ function OwnedCallDetail({
                   />
                 </div>
               ))}
-              <details className="rounded-xl border bg-card px-5 py-4">
+              <details className="portal-panel min-w-0 rounded-xl border bg-card px-5 py-4">
                 <summary className="cursor-pointer text-sm font-semibold">
                   Manage booking
                 </summary>
@@ -299,7 +294,19 @@ function OwnedCallDetail({
             </div>
           )}
           {record && (
-            <>
+            <aside className="portal-v2-rail min-w-0 space-y-4" aria-label="Selected agent context">
+              {selected && (
+                <AgentCallBriefing
+                  callId={callId}
+                  participantId={selected.id}
+                  agentId={selected.agentId}
+                  context={context}
+                />
+              )}
+            </aside>
+          )}
+          {record && (
+            <div className="min-w-0 space-y-4 xl:col-span-2">
               {!!record.followUps.length && (
                 <details className={panel}>
                   <summary className="cursor-pointer text-sm font-semibold">
@@ -332,7 +339,7 @@ function OwnedCallDetail({
                   {record.call.status}
                 </p>
                 {record.history.length ? (
-                  <ol className="space-y-2 text-sm">
+                  <ol className="min-w-0 space-y-2 text-sm">
                     {record.history.map(item => (
                       <li key={item.id}>
                         {callTime(item.createdAt)} ·{" "}
@@ -361,9 +368,9 @@ function OwnedCallDetail({
                   </p>
                 )}
               </details>
-            </>
+            </div>
           )}
-        </>
+        </div>
       )}
     </section>
   );

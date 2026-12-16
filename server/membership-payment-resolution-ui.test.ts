@@ -225,7 +225,7 @@ describe("receipt form interactions (synthetic data, mocked mutations only)", ()
     await openReceipt();
     const dialogs = document.querySelectorAll("[role=dialog]");
     expect(dialogs).toHaveLength(1);
-    expect(dialogs[0].className).toContain("max-h-[85dvh]");
+    expect(dialogs[0].className).toContain("max-h-[calc(100dvh-2rem)]");
     expect(dialogs[0].className).toContain("overflow-y-auto");
     expect(field("Received at").getAttribute("step")).toBe("1");
     expect(text()).toContain(

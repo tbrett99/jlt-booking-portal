@@ -35,45 +35,32 @@ export default function AdminInboxAudit() {
   const uniqueUserIds = new Set(logs.map((l) => l.userId)).size;
 
   return (
-    <div className="max-w-5xl mx-auto p-6 space-y-6">
+    <div className="portal-page portal-v2-page space-y-6">
       {/* Header */}
-      <div className="flex items-center gap-3">
+      <div className="portal-page-header">
         <Link href="/admin/inbox-config">
           <Button variant="ghost" size="sm" className="gap-1">
             <ArrowLeft className="h-4 w-4" />
             Back
           </Button>
         </Link>
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           <h1 className="text-2xl font-bold text-foreground">Inbox Search History</h1>
           <p className="text-sm text-muted-foreground">All Booking Documents searches made by users.</p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+        <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching} aria-label="Refresh search history">
           {isFetching ? <RefreshCw className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
         </Button>
       </div>
 
-      {/* Summary stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {[
-          { label: "Total Searches", value: totalSearches },
-          { label: "With Results", value: searchesWithResults },
-          { label: "No Results", value: searchesNoResults },
-          { label: "Unique Users", value: uniqueUserIds },
-        ].map(({ label, value }) => (
-          <Card key={label}>
-            <CardContent className="p-4">
-              <p className="text-2xl font-bold text-foreground">{value}</p>
-              <p className="text-xs text-muted-foreground mt-0.5">{label}</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_14rem] gap-5 items-start">
+      <section aria-label="Search history workspace" className="portal-panel min-w-0 space-y-4 p-4">
       {/* Filter */}
-      <div className="relative max-w-sm">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+      <div className="portal-filters relative w-full max-w-sm pt-6">
+        <label htmlFor="inbox-audit-filter" className="absolute top-0 left-0 text-sm font-medium">Filter search history</label>
+        <Search className="absolute left-3 bottom-3 h-4 w-4 text-muted-foreground" />
         <Input
+          id="inbox-audit-filter"
           className="pl-9"
           placeholder="Filter by guest name, date, or reference…"
           value={filter}
@@ -82,7 +69,7 @@ export default function AdminInboxAudit() {
       </div>
 
       {/* Table */}
-      <Card>
+      <Card className="portal-panel">
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Search Log</CardTitle>
           <CardDescription>
@@ -98,8 +85,8 @@ export default function AdminInboxAudit() {
               {filter ? "No entries match your filter." : "No searches have been made yet."}
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+            <div className="portal-table-scroll">
+              <table className="w-full min-w-[760px] text-sm">
                 <thead>
                   <tr className="border-b border-border bg-muted/30">
                     <th className="text-left px-4 py-2.5 font-medium text-muted-foreground whitespace-nowrap">When</th>
@@ -174,6 +161,28 @@ export default function AdminInboxAudit() {
           )}
         </CardContent>
       </Card>
+      </section>
+      <aside aria-label="Search activity summary" className="space-y-3">
+        <h2 className="text-sm font-semibold">Activity in this log</h2>
+      {/* Summary stats */}
+      <div className="grid grid-cols-2 xl:grid-cols-1 gap-3">
+        {[
+          { label: "Total Searches", value: totalSearches },
+          { label: "With Results", value: searchesWithResults },
+          { label: "No Results", value: searchesNoResults },
+          { label: "Unique Users", value: uniqueUserIds },
+        ].map(({ label, value }) => (
+          <Card key={label} className="portal-panel">
+            <CardContent className="p-4">
+              <p className="text-2xl font-bold text-foreground">{value}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">{label}</p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      </aside>
+      </div>
     </div>
   );
 }

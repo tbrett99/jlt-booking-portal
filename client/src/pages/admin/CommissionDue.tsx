@@ -108,7 +108,7 @@ function MoveDatePopover({ bookingId, currentDate, onSuccess }: {
           Move Date
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-72 p-4 space-y-3" align="end">
+      <PopoverContent className="w-72 max-w-[calc(100vw-2rem)] p-4 space-y-3" align="end">
         <div>
           <p className="text-sm font-semibold">Move Final Payment Date</p>
           <p className="text-xs text-muted-foreground mt-0.5">
@@ -131,7 +131,7 @@ function MoveDatePopover({ bookingId, currentDate, onSuccess }: {
             className="h-8 text-sm"
           />
         </div>
-        <div className="flex gap-2 justify-end">
+        <div className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
           <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setOpen(false)}>
             Cancel
           </Button>
@@ -303,7 +303,7 @@ export default function CommissionDue() {
 
   if (isLoading) {
     return (
-      <div className="p-6">
+      <div className="portal-page p-4 sm:p-6">
         <div className="animate-pulse space-y-3">
           {[1, 2, 3].map((i) => <div key={i} className="h-20 bg-muted rounded-lg" />)}
         </div>
@@ -312,8 +312,8 @@ export default function CommissionDue() {
   }
 
   return (
-    <div className="p-6 space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="portal-page portal-v2-page portal-commission-due-full-width space-y-4 p-4 sm:p-6">
+      <div className="portal-page-header">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Commission Due</h1>
           <p className="text-muted-foreground text-sm mt-1">
@@ -325,13 +325,27 @@ export default function CommissionDue() {
         </Button>
       </div>
 
+      <div className="portal-v2-workspace portal-v2-workspace-single grid min-w-0 grid-cols-1 gap-4">
+      <section aria-label="Commission review context" className="portal-panel min-w-0 p-4 space-y-2">
+        <h2 className="text-sm font-semibold">Review before progression</h2>
+        <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-3">
+          <p className="text-xs text-muted-foreground">A final supplier payment date makes a file ready for review, not automatic payment. Compare the financial snapshot with current PTS details.</p>
+          <p className="text-xs text-muted-foreground">Prechecks are advice only. Outstanding refunds, amendments and reimbursements still require the existing individual confirmation.</p>
+          <p className="text-xs text-muted-foreground">Use Minus for a top-up request or Move Date to defer review. In Contract holds remain next to each file’s progression action.</p>
+        </div>
+      </section>
+      <section aria-label="Commission review queue" className="portal-v2-main min-w-0 space-y-4">
+        <h2 className="text-lg font-semibold">Files for review</h2>
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="portal-panel portal-filters p-4">
+        <Label htmlFor="commission-due-search" className="w-full text-sm">Search commission files</Label>
         <Input
+          id="commission-due-search"
+          aria-label="Search by client, agent, Topdog or PTS reference"
           placeholder="Search by client, agent, Topdog or PTS ref…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="max-w-sm h-9"
+          className="h-10 w-full sm:max-w-sm"
         />
         <Button
           variant={pastDepartureOnly ? "default" : "outline"}
@@ -391,7 +405,7 @@ export default function CommissionDue() {
       )}
 
       {!filtered || filtered.length === 0 ? (
-        <Card>
+        <Card className="portal-panel">
           <CardContent className="flex flex-col items-center justify-center py-16 text-center">
             <CheckCircle2 className="w-12 h-12 text-emerald-500 mb-3" />
             <h3 className="font-semibold text-lg">All clear</h3>
@@ -420,10 +434,10 @@ export default function CommissionDue() {
             return (
               <Card
                 key={booking.id}
-                className={`border-l-4 transition-shadow ${isSelected ? "border-l-amber-500 ring-1 ring-amber-300" : isInContractHold ? "border-l-rose-400" : "border-l-amber-400"} hover:shadow-md`}
+                className={`portal-panel border-l-4 transition-shadow ${isSelected ? "border-l-amber-500 ring-1 ring-amber-300" : isInContractHold ? "border-l-rose-400" : "border-l-amber-400"} hover:shadow-md`}
               >
                 <CardContent className="p-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="grid min-w-0 gap-4 lg:grid-cols-[auto_minmax(0,1fr)_14rem] lg:items-start">
                     {/* Checkbox */}
                     <button
                       onClick={() => toggleOne(booking.id)}
@@ -439,7 +453,7 @@ export default function CommissionDue() {
                     <div className="flex-1 min-w-0 space-y-1.5">
                       <div className="flex items-center gap-2 flex-wrap">
                         <Link href={`/bookings/${booking.id}`}>
-                          <span className="font-semibold text-foreground hover:text-[#02E6D2] cursor-pointer">
+                          <span className="font-semibold text-foreground hover:text-[#25736F] cursor-pointer">
                             {booking.clientName}
                           </span>
                         </Link>
@@ -508,7 +522,7 @@ export default function CommissionDue() {
                           <span>Commission: <strong>£{Number(booking.expectedCommission).toFixed(2)}</strong></span>
                         )}
                       </div>
-                      <div className="grid gap-2 pt-0.5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
+                      <div className="portal-form-grid grid-cols-1 gap-2 pt-0.5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
                         <OrbitFinancialSnapshotSummary snapshot={(booking as any).orbitFinancialSnapshot} />
                         {(() => {
                           const claim = (booking as any).commissionClaim as {
@@ -542,11 +556,11 @@ export default function CommissionDue() {
                           );
                         })()}
                       </div>
-                      <CommissionPrecheck checks={prechecks} bookingId={booking.id} />
                     </div>
 
-                    {/* Action buttons */}
-                    <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                    {/* Review advice stays beside the progression controls. */}
+                    <div className="portal-action-row w-full flex-col items-stretch lg:border-l lg:pl-4">
+                      <CommissionPrecheck checks={prechecks} bookingId={booking.id} />
                       <Button
                         size="sm"
                         variant="outline"
@@ -568,7 +582,7 @@ export default function CommissionDue() {
                       />
                       <Button
                         size="sm"
-                        className="bg-[#70FFE8] text-[#414141] hover:bg-[#02E6D2] h-8"
+                        className="bg-[#25736F] text-white hover:bg-[#1D5C59] h-8"
                         onClick={() => {
                           setPreAuthBooking({ id: booking.id, clientName: booking.clientName, isPreAuth: !!(booking as any).commissionPreAuthorised });
                           setVatInput("");
@@ -594,9 +608,12 @@ export default function CommissionDue() {
         </div>
       )}
 
+      </section>
+      </div>
+
       {/* Top-Up (Minus) Dialog */}
       <Dialog open={!!topUpBooking} onOpenChange={(v) => !v && setTopUpBooking(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">
@@ -636,7 +653,7 @@ export default function CommissionDue() {
               />
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
             <Button variant="outline" onClick={() => setTopUpBooking(null)}>Cancel</Button>
             <Button
               className="bg-red-600 hover:bg-red-700 text-white"
@@ -651,12 +668,12 @@ export default function CommissionDue() {
 
       {/* VAT Dialog — shown for both pre-auth (auto-claim) and standard (mark claimable) flows */}
       <Dialog open={!!preAuthBooking} onOpenChange={(v) => { if (!v) { setPreAuthBooking(null); setConfirmOutstandingActions(false); } }}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               {preAuthBooking?.isPreAuth
                 ? <><Zap size={16} className="text-emerald-600" /> Auto-Claim Commission</>
-                : <><CheckCircle2 size={16} className="text-[#02E6D2]" /> Mark as Commission Claimable</>
+                : <><CheckCircle2 size={16} className="text-[#25736F]" /> Mark as Commission Claimable</>
               }
             </DialogTitle>
             <DialogDescription>
@@ -719,10 +736,10 @@ export default function CommissionDue() {
               />
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
             <Button variant="outline" onClick={() => setPreAuthBooking(null)}>Cancel</Button>
             <Button
-              className={preAuthBooking?.isPreAuth ? "bg-emerald-600 hover:bg-emerald-700 text-white" : "bg-[#70FFE8] text-[#414141] hover:bg-[#02E6D2]"}
+              className={preAuthBooking?.isPreAuth ? "bg-emerald-600 hover:bg-emerald-700 text-white" : "bg-[#25736F] text-white hover:bg-[#1D5C59]"}
               disabled={moveStage.isPending}
               onClick={() => {
                 if (!preAuthBooking) return;

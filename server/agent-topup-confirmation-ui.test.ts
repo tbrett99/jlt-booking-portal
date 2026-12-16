@@ -199,8 +199,9 @@ describe("agent top-up confirmation rendered UI", () => {
     expect(cta.className).toContain("border");
     expect(cta.className).not.toMatch(/min-h-12|w-full|bg-amber|shadow-sm/);
     const shortcut = container.querySelector('section[aria-label="Top-up confirmation"]')!;
-    expect(shortcut.className).toContain("py-3");
-    expect(shortcut.className).not.toMatch(/border-2|bg-amber|p-5/);
+    for (const token of ["py-2.5", "px-4", "border-amber-200", "bg-amber-50"])
+      expect(shortcut.classList.contains(token)).toBe(true);
+    expect(shortcut.className).not.toMatch(/border-2|p-5/);
     expect(shortcut.querySelectorAll("p")).toHaveLength(1);
     await click("View top-ups & notify JLT");
     expect(activeTab()).toMatch(/Top-ups required|Top-ups \/ Files in Minus/);
@@ -258,10 +259,13 @@ describe("agent top-up confirmation rendered UI", () => {
     await render();
     await openTopUp();
     const action = button("I've topped up — notify JLT", row());
-    expect(action.className).toContain("bg-[#02E6D2]");
+    for (const token of ["bg-[#25736F]", "hover:bg-[#1D5C59]", "text-white"])
+      expect(action.classList.contains(token)).toBe(true);
+    expect(action.getAttribute("aria-label")).toBe("I've topped up — notify JLT for Alice Example, booking 101");
     expect(action.className).not.toMatch(/min-h-12|w-full|py-3/);
     expect(action.className).not.toContain("border-input");
-    expect(row().className).toContain("sm:flex-row");
+    for (const token of ["grid", "grid-cols-1", "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto]"])
+      expect(row().classList.contains(token)).toBe(true);
     expect(row().className).not.toMatch(/bg-red|border-2|p-5/);
     const modal = dialog();
     expect(

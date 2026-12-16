@@ -96,7 +96,7 @@ export default function StaffHolidays() {
           No private holiday records are shown.
         </p>
         {authority.eligible && (
-          <Button variant="outline" onClick={() => void authority.refetch()}>
+          <Button variant="outline" onClick={() => void authority.refetch()} className="max-w-full h-auto min-h-9 whitespace-normal">
             Check access again
           </Button>
         )}
@@ -158,8 +158,8 @@ function HolidayWorkspace({
     pendingItems?.[0]?.id;
   const availabilitySelection = `${selection}:${cursor ?? "first"}`;
   return (
-    <div className="space-y-6">
-      <header>
+    <div className="portal-page portal-v2-page min-w-0 space-y-6">
+      <header className="portal-page-header flex-col items-stretch">
         <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">
           Staff leave
         </p>
@@ -170,7 +170,11 @@ function HolidayWorkspace({
           Request full-day leave and track Max Kelly’s decision in the Portal.
         </p>
       </header>
-      <HolidayHelp />
+      <section className="portal-v2-summary min-w-0 rounded-xl border bg-white p-4" aria-label="Leave and calendar protection">
+        <HolidayHelp />
+      </section>
+      <div className="portal-v2-workspace grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_24rem]">
+      <div className="portal-v2-main min-w-0 space-y-5">
       {(!context.canApprove || requestMode) && (
         <NewRequest
           actorId={context.actorId}
@@ -182,16 +186,16 @@ function HolidayWorkspace({
         />
       )}
       <section className={holidayPanel}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap justify-between gap-3 items-stretch">
           <h2 className="text-lg font-semibold">Requests & history</h2>
-          <Button variant="outline" onClick={() => void list.refetch()}>
+          <Button variant="outline" onClick={() => void list.refetch()} className="max-w-full h-auto min-h-9 whitespace-normal">
             Refresh requests
           </Button>
         </div>
         {context.canApprove && (
           <nav
             aria-label="Holiday request views"
-            className="flex flex-wrap gap-2"
+            className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-2 items-stretch"
           >
             {(
               [
@@ -208,7 +212,7 @@ function HolidayWorkspace({
                   setSelection(value);
                   setCursor(undefined);
                   setSelectedApprovalId(undefined);
-                }}
+                }} className="max-w-full h-auto min-h-9 whitespace-normal"
               >
                 {label}
               </Button>
@@ -232,7 +236,7 @@ function HolidayWorkspace({
             No matching holiday requests.
           </p>
         ) : (
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             {items.map(item => (
               <RequestRow
                 key={`${selection}:${item.id}:${item.version}`}
@@ -248,22 +252,28 @@ function HolidayWorkspace({
             ))}
           </div>
         )}
-        <div className="flex gap-3">
+        <div className="portal-action-row flex-col sm:flex-row min-w-0 flex gap-3 items-stretch">
           {cursor && (
-            <Button variant="outline" onClick={() => setCursor(undefined)}>
+            <Button variant="outline" onClick={() => setCursor(undefined)} className="max-w-full h-auto min-h-9 whitespace-normal">
               First request page
             </Button>
           )}
           {verifiedList?.nextCursor && (
             <Button
               variant="outline"
-              onClick={() => setCursor(verifiedList.nextCursor!)}
+              onClick={() => setCursor(verifiedList.nextCursor!)} className="max-w-full h-auto min-h-9 whitespace-normal"
             >
               Next request page
             </Button>
           )}
         </div>
       </section>
+      </div>
+      <aside className="portal-v2-rail min-w-0 space-y-4" aria-label="Leave request context">
+        <section className={holidayPanel}>
+          <h2 className="font-semibold">Request & review</h2>
+          <p className="text-sm text-muted-foreground">Choose leave dates to check who’s off. The selected request keeps its team context beside the decision controls; pending requests are not approved leave.</p>
+        </section>
       {context.canApprove && !requestMode && (
         <NewRequest
           actorId={context.actorId}
@@ -273,6 +283,8 @@ function HolidayWorkspace({
           availabilityRevision={list.revision}
         />
       )}
+      </aside>
+      </div>
     </div>
   );
 }
@@ -409,7 +421,7 @@ function NewRequest({
       ref={formSection}
       tabIndex={-1}
       aria-labelledby="request-leave-title"
-      className={`${holidayPanel} scroll-mt-6`}
+      className={`${holidayPanel} @container scroll-mt-6`}
     >
       <h2 id="request-leave-title" className="text-lg font-semibold">
         Request leave
@@ -420,13 +432,14 @@ function NewRequest({
           event.preventDefault();
           void submit();
         }}
-        className="space-y-4"
+        className="min-w-0 space-y-4"
       >
         <fieldset
           disabled={create.isPending || !!draft.payload}
-          className="space-y-4"
+          className="min-w-0 grid items-start gap-4 @[38rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
         >
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="min-w-0 space-y-4">
+          <div className="portal-form-grid min-w-0 grid gap-4 sm:grid-cols-2">
             <HolidayField label="Start date">
               <input
                 type="date"
@@ -454,13 +467,6 @@ function NewRequest({
               />
             </HolidayField>
           </div>
-          <TeamLeaveAvailability
-            actorId={actorId}
-            from={draft.startDate}
-            to={draft.endDate}
-            selectionKey={`request:${availabilitySelection}`}
-            revision={availabilityRevision}
-          />
           <HolidayField label="Private note (optional)">
             <textarea
               rows={3}
@@ -474,6 +480,16 @@ function NewRequest({
             Full calendar days, including both dates. Notes are private to you
             and Max, not the team calendar or notification emails.
           </p>
+          </div>
+          <aside className="min-w-0" aria-label="Selected leave dates context">
+          <TeamLeaveAvailability
+            actorId={actorId}
+            from={draft.startDate}
+            to={draft.endDate}
+            selectionKey={`request:${availabilitySelection}`}
+            revision={availabilityRevision}
+          />
+          </aside>
         </fieldset>
         {validation && (draft.startDate || draft.endDate || draft.note) && (
           <p role="alert" className="text-sm text-red-800">
@@ -496,7 +512,7 @@ function NewRequest({
             {message}
           </p>
         )}
-        <Button type="submit" disabled={create.isPending || !!validation}>
+        <Button type="submit" disabled={create.isPending || !!validation} className="max-w-full h-auto min-h-9 whitespace-normal">
           {create.isPending
             ? "Saving request…"
             : draft.payload
@@ -601,10 +617,10 @@ function RequestRow({
   }
   return (
     <article
-      className="space-y-3 rounded-lg border p-4"
+      className="@container min-w-0 space-y-3 rounded-lg border p-4"
       aria-label={`Holiday request #${request.id}`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap justify-between gap-2 items-stretch">
         <div>
           <h3 className="font-semibold">
             {request.requesterName || `Staff #${request.requesterId}`}
@@ -614,7 +630,7 @@ function RequestRow({
             {holidayDates(request.startDate, request.endDate)}
           </p>
         </div>
-        <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold capitalize text-emerald-900">
+        <span className="min-w-0 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold capitalize text-emerald-900">
           {request.status === "pending"
             ? "Awaiting Max’s approval"
             : request.status}
@@ -642,6 +658,7 @@ function RequestRow({
       <p className="text-xs text-muted-foreground">
         {notificationText(request.notificationStatus)}
       </p>
+      <div className="min-w-0 grid items-start gap-4 @[38rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       {context.canApprove &&
         request.status === "pending" &&
         (availabilitySelected ? (
@@ -653,12 +670,12 @@ function RequestRow({
             revision={availabilityRevision}
           />
         ) : (
-          <Button type="button" variant="outline" onClick={selectAvailability}>
+          <Button type="button" variant="outline" onClick={selectAvailability} className="max-w-full h-auto min-h-9 whitespace-normal">
             View who’s off
           </Button>
         ))}
       {context.canApprove && request.status === "pending" && (
-        <fieldset disabled={busy} className="space-y-3">
+        <fieldset disabled={busy} className="min-w-0 space-y-3">
           <HolidayField label="Decision note (optional)">
             <textarea
               className={holidayControl}
@@ -667,29 +684,30 @@ function RequestRow({
               onChange={event => setDecisionNote(event.target.value)}
             />
           </HolidayField>
-          <div className="flex gap-2">
+          <div className="portal-action-row flex-col sm:flex-row min-w-0 flex gap-2 items-stretch">
             <Button
               disabled={decisionNote.length > 1000}
-              onClick={() => void action("approved")}
+              onClick={() => void action("approved")} className="max-w-full h-auto min-h-9 whitespace-normal"
             >
               Approve
             </Button>
             <Button
               variant="outline"
               disabled={decisionNote.length > 1000}
-              onClick={() => void action("declined")}
+              onClick={() => void action("declined")} className="max-w-full h-auto min-h-9 whitespace-normal"
             >
               Decline
             </Button>
           </div>
         </fieldset>
       )}
-      <div className="flex flex-wrap gap-2">
+      </div>
+      <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-2 items-stretch">
         {own && request.status === "pending" && (
           <Button
             variant="outline"
             disabled={busy}
-            onClick={() => void action("cancel")}
+            onClick={() => void action("cancel")} className="max-w-full h-auto min-h-9 whitespace-normal"
           >
             Withdraw request
           </Button>
@@ -698,7 +716,7 @@ function RequestRow({
           <Button
             variant="outline"
             disabled={busy}
-            onClick={() => void action("cancel")}
+            onClick={() => void action("cancel")} className="max-w-full h-auto min-h-9 whitespace-normal"
           >
             Cancel pending request
           </Button>
@@ -709,7 +727,7 @@ function RequestRow({
             <Button
               variant="outline"
               disabled={busy}
-              onClick={() => setConfirmCancel(true)}
+              onClick={() => setConfirmCancel(true)} className="max-w-full h-auto min-h-9 whitespace-normal"
             >
               Cancel approved leave
             </Button>
@@ -723,14 +741,14 @@ function RequestRow({
               <Button
                 variant="destructive"
                 disabled={busy}
-                onClick={() => void action("cancel")}
+                onClick={() => void action("cancel")} className="max-w-full h-auto min-h-9 whitespace-normal"
               >
                 Confirm cancel approved leave
               </Button>
               <Button
                 variant="outline"
                 disabled={busy}
-                onClick={() => setConfirmCancel(false)}
+                onClick={() => setConfirmCancel(false)} className="max-w-full h-auto min-h-9 whitespace-normal"
               >
                 Keep approved leave
               </Button>
@@ -741,7 +759,7 @@ function RequestRow({
             <Button
               variant="outline"
               disabled={busy}
-              onClick={() => void action("retry")}
+              onClick={() => void action("retry")} className="max-w-full h-auto min-h-9 whitespace-normal"
             >
               Retry notification email
             </Button>

@@ -69,45 +69,50 @@ export default function AdminStaffAccess() {
     draft.userId > 0 &&
     !options.data?.agents.some(agent => agent.id === draft.userId);
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <header>
-        <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700">
-          <ShieldCheck size={19} />
-          Restricted staff assignments
+    <div className="portal-page mx-auto max-w-6xl space-y-6">
+      <header className="portal-page-header">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-sm font-semibold text-[#25736F]">
+            <ShieldCheck size={19} />
+            Restricted staff assignments
+          </div>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight">
+            Give access to the work, not the whole portal.
+          </h1>
+          <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">
+            Instructor and Agent Engagement are additional permissions on an
+            existing agent account. They do not change its role or personal
+            finance access. Every change requires an audit reason.
+          </p>
         </div>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-          Give access to the work, not the whole portal.
-        </h1>
-        <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">
-          Instructor and Agent Engagement are additional permissions on an
-          existing agent account. They do not change its role or personal
-          finance access. Every change requires an audit reason.
-        </p>
       </header>
-      <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
-        <strong>First Class is not built yet.</strong> Create the course in
-        Academy Manager first, then explicitly select its existing course ID
-        here. No assignment is inferred from a course title, and no access is
-        granted by opening this page.
-      </div>
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_390px]">
-        <section className="space-y-4">
-          <StaffField label="Search assignments">
-            <input
-              className={staffControl}
-              value={search}
-              onChange={event => setSearch(event.target.value)}
-              placeholder="Agent name or email"
-            />
-          </StaffField>
+      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_390px]">
+        <section
+          aria-label="Existing staff assignments"
+          className="min-w-0 space-y-4"
+        >
+          <div className="portal-v2-section-head">
+            <p className="portal-v2-eyebrow">Current access</p>
+            <h2 className="text-xl font-semibold">Assignment directory</h2>
+          </div>
+          <div className="portal-filters [&>label]:w-full">
+            <StaffField label="Search assignments">
+              <input
+                className={staffControl}
+                value={search}
+                onChange={event => setSearch(event.target.value)}
+                placeholder="Agent name or email"
+              />
+            </StaffField>
+          </div>
           <StaffQueryState query={grants} empty={!visible.length}>
             <div className="space-y-3">
               {visible.map(grant => (
                 <article
                   key={grant.id}
-                  className="rounded-xl border bg-card p-4 text-card-foreground"
+                  className="portal-panel min-w-0 break-words rounded-xl border bg-card p-4 text-card-foreground"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="portal-action-row flex flex-wrap justify-between gap-3 flex-col items-stretch sm:flex-row sm:items-center">
                     <div>
                       <h2 className="font-semibold">
                         {grant.name || grant.email || `Agent #${grant.userId}`}
@@ -139,7 +144,7 @@ export default function AdminStaffAccess() {
                         : "No courses assigned"}
                     </p>
                   )}
-                  <div className="mt-3 flex items-center justify-between gap-3">
+                  <div className="portal-action-row mt-3 flex justify-between gap-3 flex-col items-stretch sm:flex-row sm:items-center">
                     <p className="text-xs text-muted-foreground">
                       Granted {staffDate(grant.grantedAt)}
                     </p>
@@ -166,164 +171,199 @@ export default function AdminStaffAccess() {
             </div>
           </StaffQueryState>
         </section>
-        <section className="rounded-xl border bg-card p-5 text-card-foreground lg:sticky lg:top-5">
-          <h2 className="text-lg font-semibold">Configure assignment</h2>
-          <StaffQueryState query={options}>
-            <form
-              className="mt-5 space-y-4"
-              onSubmit={event => {
-                event.preventDefault();
-                if (valid)
-                  save.mutate({
-                    ...draft,
-                    courseIds:
-                      draft.staffRole === "instructor" ? draft.courseIds : [],
-                    reason: draft.reason.trim(),
-                  });
-              }}
-            >
-              <fieldset disabled={save.isPending} className="space-y-4">
-                <StaffField label="Existing agent">
-                  <select
-                    className={staffControl}
-                    value={draft.userId || ""}
-                    onChange={event =>
-                      setDraft({ ...blank, userId: Number(event.target.value) })
-                    }
+        <aside
+          aria-label="Assignment configuration"
+          className="min-w-0 space-y-4 lg:sticky lg:top-5"
+        >
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
+            <strong>First Class is not built yet.</strong> Create the course in
+            Academy Manager first, then explicitly select its existing course ID
+            here. No assignment is inferred from a course title, and no access
+            is granted by opening this page.
+          </div>
+          <section className="portal-panel min-w-0 break-words rounded-xl border bg-card p-5 text-card-foreground">
+            <h2 className="text-lg font-semibold">Configure assignment</h2>
+            <StaffQueryState query={options}>
+              <form
+                className="mt-5 space-y-4"
+                onSubmit={event => {
+                  event.preventDefault();
+                  if (valid)
+                    save.mutate({
+                      ...draft,
+                      courseIds:
+                        draft.staffRole === "instructor" ? draft.courseIds : [],
+                      reason: draft.reason.trim(),
+                    });
+                }}
+              >
+                <fieldset disabled={save.isPending} className="space-y-4">
+                  <section
+                    aria-label="Assignment identity and permissions"
+                    className="space-y-4"
                   >
-                    <option value="">Choose an active agent</option>
-                    {selectedAgentMissing && (
-                      <option value={draft.userId}>
-                        Agent #{draft.userId} · unavailable (revoke only)
-                      </option>
-                    )}
-                    {options.data?.agents.map(agent => (
-                      <option key={agent.id} value={agent.id}>
-                        {agent.name || agent.email} · {agent.email}
-                      </option>
-                    ))}
-                  </select>
-                </StaffField>
-                <StaffField label="Staff role">
-                  <select
-                    className={staffControl}
-                    value={draft.staffRole}
-                    onChange={event =>
-                      setDraft(current => ({
-                        ...current,
-                        staffRole: event.target.value as typeof draft.staffRole,
-                        courseIds: [],
-                      }))
-                    }
-                  >
-                    <option value="instructor">Instructor</option>
-                    <option value="agent_engagement">Agent Engagement</option>
-                  </select>
-                </StaffField>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={draft.enabled}
-                    onChange={event =>
-                      setDraft({ ...draft, enabled: event.target.checked })
-                    }
-                  />
-                  Enable this staff assignment
-                </label>
-                {draft.staffRole === "instructor" && (
-                  <fieldset className="space-y-2">
-                    <legend className="mb-2 text-sm font-medium">
-                      Assigned existing courses (select all that apply)
-                    </legend>
-                    <div className="max-h-64 space-y-2 overflow-auto rounded-lg border p-3">
-                      {options.data?.courses.length ? (
-                        options.data.courses.map(course => (
-                          <label
-                            key={course.id}
-                            className="flex items-start gap-2 text-sm"
-                          >
-                            <input
-                              className="mt-1"
-                              type="checkbox"
-                              disabled={
-                                course.status === "archived" &&
-                                !draft.courseIds.includes(course.id)
-                              }
-                              checked={draft.courseIds.includes(course.id)}
-                              onChange={event =>
-                                setDraft(current => ({
-                                  ...current,
-                                  courseIds: event.target.checked
-                                    ? [...current.courseIds, course.id]
-                                    : current.courseIds.filter(
-                                        id => id !== course.id
-                                      ),
-                                }))
-                              }
-                            />
-                            <span>
-                              #{course.id} · {course.title}
-                              <small className="block text-muted-foreground">
-                                {course.status}
-                              </small>
-                            </span>
-                          </label>
-                        ))
-                      ) : (
-                        <p className="text-sm text-muted-foreground">
-                          No existing courses are available. Build the course
-                          first, then return to assign it.
+                    <h3 className="text-sm font-semibold">
+                      Account & responsibilities
+                    </h3>
+                    <StaffField label="Existing agent">
+                      <select
+                        className={staffControl}
+                        value={draft.userId || ""}
+                        onChange={event =>
+                          setDraft({
+                            ...blank,
+                            userId: Number(event.target.value),
+                          })
+                        }
+                      >
+                        <option value="">Choose an active agent</option>
+                        {selectedAgentMissing && (
+                          <option value={draft.userId}>
+                            Agent #{draft.userId} · unavailable (revoke only)
+                          </option>
+                        )}
+                        {options.data?.agents.map(agent => (
+                          <option key={agent.id} value={agent.id}>
+                            {agent.name || agent.email} · {agent.email}
+                          </option>
+                        ))}
+                      </select>
+                    </StaffField>
+                    <StaffField label="Staff role">
+                      <select
+                        className={staffControl}
+                        value={draft.staffRole}
+                        onChange={event =>
+                          setDraft(current => ({
+                            ...current,
+                            staffRole: event.target
+                              .value as typeof draft.staffRole,
+                            courseIds: [],
+                          }))
+                        }
+                      >
+                        <option value="instructor">Instructor</option>
+                        <option value="agent_engagement">
+                          Agent Engagement
+                        </option>
+                      </select>
+                    </StaffField>
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={draft.enabled}
+                        onChange={event =>
+                          setDraft({ ...draft, enabled: event.target.checked })
+                        }
+                      />
+                      Enable this staff assignment
+                    </label>
+                    {draft.staffRole === "instructor" && (
+                      <fieldset className="space-y-2">
+                        <legend className="mb-2 text-sm font-medium">
+                          Assigned existing courses (select all that apply)
+                        </legend>
+                        <div className="max-h-64 space-y-2 overflow-auto rounded-lg border p-3">
+                          {options.data?.courses.length ? (
+                            options.data.courses.map(course => (
+                              <label
+                                key={course.id}
+                                className="flex items-start gap-2 text-sm"
+                              >
+                                <input
+                                  className="mt-1"
+                                  type="checkbox"
+                                  disabled={
+                                    course.status === "archived" &&
+                                    !draft.courseIds.includes(course.id)
+                                  }
+                                  checked={draft.courseIds.includes(course.id)}
+                                  onChange={event =>
+                                    setDraft(current => ({
+                                      ...current,
+                                      courseIds: event.target.checked
+                                        ? [...current.courseIds, course.id]
+                                        : current.courseIds.filter(
+                                            id => id !== course.id
+                                          ),
+                                    }))
+                                  }
+                                />
+                                <span>
+                                  #{course.id} · {course.title}
+                                  <small className="block text-muted-foreground">
+                                    {course.status}
+                                  </small>
+                                </span>
+                              </label>
+                            ))
+                          ) : (
+                            <p className="text-sm text-muted-foreground">
+                              No existing courses are available. Build the
+                              course first, then return to assign it.
+                            </p>
+                          )}
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          An enabled Instructor assignment requires at least one
+                          explicit course ID. No course creation, enrolment or
+                          publication permission is included.
                         </p>
-                      )}
+                      </fieldset>
+                    )}
+                  </section>
+                  <section
+                    aria-label="Audited assignment change"
+                    className="space-y-4 border-t pt-4"
+                  >
+                    <h3 className="text-sm font-semibold">
+                      Record this access change
+                    </h3>
+                    <StaffField label="Audit reason">
+                      <textarea
+                        className={staffControl}
+                        rows={3}
+                        minLength={5}
+                        maxLength={1000}
+                        required
+                        value={draft.reason}
+                        onChange={event =>
+                          setDraft({ ...draft, reason: event.target.value })
+                        }
+                        placeholder="Why is this permission being granted, changed or revoked?"
+                      />
+                    </StaffField>
+                    <StaffMutationError error={save.error} />
+                    <div className="portal-action-row flex gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+                      <Button
+                        type="submit"
+                        disabled={
+                          !valid ||
+                          (selectedAgentMissing && draft.enabled) ||
+                          save.isPending
+                        }
+                      >
+                        {save.isPending
+                          ? "Saving assignment…"
+                          : "Save assignment"}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => {
+                          setDraft(blank);
+                          save.reset();
+                        }}
+                      >
+                        Clear
+                      </Button>
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                      An enabled Instructor assignment requires at least one
-                      explicit course ID. No course creation, enrolment or
-                      publication permission is included.
-                    </p>
-                  </fieldset>
-                )}
-                <StaffField label="Audit reason">
-                  <textarea
-                    className={staffControl}
-                    rows={3}
-                    minLength={5}
-                    maxLength={1000}
-                    required
-                    value={draft.reason}
-                    onChange={event =>
-                      setDraft({ ...draft, reason: event.target.value })
-                    }
-                    placeholder="Why is this permission being granted, changed or revoked?"
-                  />
-                </StaffField>
-                <StaffMutationError error={save.error} />
-                <div className="flex gap-2">
-                  <Button
-                    type="submit"
-                    disabled={
-                      !valid ||
-                      (selectedAgentMissing && draft.enabled) ||
-                      save.isPending
-                    }
-                  >
-                    {save.isPending ? "Saving assignment…" : "Save assignment"}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => {
-                      setDraft(blank);
-                      save.reset();
-                    }}
-                  >
-                    Clear
-                  </Button>
-                </div>
-              </fieldset>
-            </form>
-          </StaffQueryState>
-        </section>
+                  </section>
+                </fieldset>
+              </form>
+            </StaffQueryState>
+          </section>
+        </aside>
       </div>
     </div>
   );

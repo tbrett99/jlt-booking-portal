@@ -41,37 +41,37 @@ export default function PaymentResult() {
   }, []);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#F0FFFB] to-[#E8F8F5]">
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen flex items-center justify-center bg-[#F4F7F9] relative isolate py-6">
       <div className="max-w-md w-full mx-4">
-        <div className="bg-white rounded-2xl shadow-lg p-8 text-center space-y-6">
+        <div className="portal-panel bg-white rounded-2xl shadow-lg p-4 sm:p-8 text-center space-y-6">
           {/* JLT branding */}
           <div className="flex flex-col items-center gap-1">
             <div
               className="w-14 h-14 rounded-full flex items-center justify-center"
-              style={{ background: "#70FFE8" }}
+              style={{ background: "#D9EFEC" }}
             >
-              <span className="font-bold text-[#414141] text-lg">JLT</span>
+              <span className="font-bold text-[#24343D] text-lg">JLT</span>
             </div>
             <p className="text-xs text-gray-400">The JLT Group</p>
           </div>
 
           {/* Result icon */}
           {result === "success" && (
-            <div className="flex flex-col items-center gap-3">
+            <div className="portal-page-header flex-col items-start flex items-center gap-3">
               <CheckCircle2 className="text-emerald-500" size={56} />
-              <h1 className="text-2xl font-bold text-[#414141]">Payment Successful</h1>
+              <h1 className="text-2xl font-bold text-[#24343D]">Payment Successful</h1>
             </div>
           )}
           {result === "failed" && (
-            <div className="flex flex-col items-center gap-3">
+            <div className="portal-page-header flex-col items-start flex items-center gap-3">
               <XCircle className="text-red-500" size={56} />
-              <h1 className="text-2xl font-bold text-[#414141]">Payment Failed</h1>
+              <h1 className="text-2xl font-bold text-[#24343D]">Payment Failed</h1>
             </div>
           )}
           {result === "pending" && (
-            <div className="flex flex-col items-center gap-3">
+            <div className="portal-page-header flex-col items-start flex items-center gap-3">
               <Clock className="text-amber-500" size={56} />
-              <h1 className="text-2xl font-bold text-[#414141]">Payment Pending</h1>
+              <h1 className="text-2xl font-bold text-[#24343D]">Payment Pending</h1>
             </div>
           )}
 
@@ -82,7 +82,7 @@ export default function PaymentResult() {
           {transactionId && (
             <div className="bg-gray-50 rounded-lg px-4 py-3 text-left">
               <p className="text-xs text-gray-400 mb-1">Transaction Reference</p>
-              <p className="text-sm font-mono text-[#414141] break-all">{transactionId}</p>
+              <p className="text-sm font-mono text-[#24343D] break-all">{transactionId}</p>
             </div>
           )}
 
@@ -108,7 +108,7 @@ export default function PaymentResult() {
             Questions?{" "}
             <a
               href="mailto:support@thejltgroup.co.uk"
-              className="text-[#02E6D2] hover:underline"
+              className="text-[#25736F] hover:underline"
             >
               support@thejltgroup.co.uk
             </a>

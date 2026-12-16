@@ -82,26 +82,29 @@ export default function MembershipSelection() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#1a2a3a] to-[#0d1a26] p-4 flex items-start justify-center py-12">
-      <div className="max-w-2xl w-full space-y-6">
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen bg-[#F4F7F9] p-4 flex items-start justify-center py-12 relative isolate py-6">
+      <div className="max-w-7xl w-full space-y-6">
         {/* Header */}
-        <div className="text-center text-white space-y-2">
+        <div className="portal-page-header flex-col items-center text-center text-[#24343D] space-y-2">
           <h1 className="text-3xl font-bold">Choose Your Membership</h1>
-          <p className="text-white/70">Select the tier and payment date that works best for you. Your monthly membership will be collected by Direct Debit.</p>
+          <p className="text-[#52636D]">Select the tier and payment date that works best for you. Your monthly membership will be collected by Direct Debit.</p>
         </div>
 
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]" data-account-workspace>
+        <section className="min-w-0 space-y-4" aria-label="Membership tiers">
+          <h2 className="text-base font-semibold">1. Choose your tier</h2>
         {/* Tier selection */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-4">
           {TIERS.map((tier) => {
             const isSelected = selectedTier === tier.key;
             return (
               <div
                 key={tier.key}
-                className={`rounded-2xl border-2 p-6 cursor-pointer transition-all ${isSelected ? tier.activeColor : tier.color + " hover:shadow-md"}`}
+                className={"portal-panel " + (`rounded-2xl border-2 p-6 cursor-pointer transition-all ${isSelected ? tier.activeColor : tier.color + " hover:shadow-md"}`)}
                 onClick={() => setSelectedTier(tier.key)}
               >
                 <div className="flex items-start justify-between mb-4">
-                  <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${tier.iconColor} bg-white shadow-sm`}>
+                  <div className={"portal-panel " + (`w-12 h-12 rounded-xl flex items-center justify-center ${tier.iconColor} bg-white shadow-sm`)}>
                     {tier.icon}
                   </div>
                   {isSelected && <CheckCircle size={20} className="text-green-600" />}
@@ -124,11 +127,13 @@ export default function MembershipSelection() {
           })}
         </div>
 
+        </section>
+        <aside className="min-w-0 space-y-5" aria-label="Payment date and membership selection">
         {/* Payment date selection */}
-        <div className="bg-white rounded-2xl p-6 space-y-4">
+        <div className="portal-panel bg-white rounded-2xl p-6 space-y-4">
           <h3 className="font-semibold">Choose your monthly payment date</h3>
           <p className="text-sm text-muted-foreground">Your Direct Debit will be collected on this date each month.</p>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3">
             {PAY_DAYS.map(({ value, label }) => (
               <button
                 key={value}
@@ -145,7 +150,7 @@ export default function MembershipSelection() {
 
         {/* Summary + CTA */}
         {selectedTier && selectedDay && (
-          <div className="bg-white rounded-2xl p-6 space-y-4">
+          <div className="portal-panel bg-white rounded-2xl p-6 space-y-4">
             <h3 className="font-semibold">Your Selection</h3>
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Membership Tier</span>
@@ -161,14 +166,16 @@ export default function MembershipSelection() {
             </div>
             <div className="border-t pt-3">
               <p className="text-xs text-muted-foreground mb-3">You'll be redirected to set up your GoCardless Direct Debit mandate. This is a secure, FCA-authorised payment service.</p>
-              <Button className="w-full" size="lg" onClick={handleProceed} disabled={redirecting}>
+              <Button className="w-full max-w-full whitespace-normal" size="lg" onClick={handleProceed} disabled={redirecting}>
                 {redirecting ? "Redirecting…" : "Set Up Direct Debit →"}
               </Button>
             </div>
           </div>
         )}
 
-        <p className="text-center text-white/50 text-xs">Powered by GoCardless · Secure Direct Debit</p>
+        <p className="text-center text-[#52636D] text-xs">Powered by GoCardless · Secure Direct Debit</p>
+        </aside>
+        </div>
       </div>
     </div>
   );

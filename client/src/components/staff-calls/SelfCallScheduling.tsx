@@ -85,7 +85,7 @@ export default function SelfCallScheduling({
       <OperationStatus operation={cancelOp} />
       <OperationStatus operation={moveOp} />
       {changed && (
-        <div className="space-y-2">
+        <div className="min-w-0 space-y-2">
           <p role="alert" className="text-sm">
             This appointment has changed. Review the current details before
             continuing; the old time selection cannot be reused.
@@ -99,7 +99,7 @@ export default function SelfCallScheduling({
               setVerified(false);
               setReview(false);
               setMode(null);
-            }}
+            }} className="max-w-full h-auto min-h-9 whitespace-normal"
           >
             Use reviewed appointment
           </Button>
@@ -117,8 +117,8 @@ export default function SelfCallScheduling({
           change the time. You can still cancel below.
         </p>
       )}
-      <fieldset disabled={!canChange} className="space-y-4">
-        <div className="flex flex-wrap gap-2">
+      <fieldset disabled={!canChange} className="min-w-0 space-y-4">
+        <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-2 items-stretch">
           <Button
             variant="outline"
             disabled={!type}
@@ -127,7 +127,7 @@ export default function SelfCallScheduling({
               setSlot(null);
               setVerified(false);
               setReview(false);
-            }}
+            }} className="max-w-full h-auto min-h-9 whitespace-normal"
           >
             Reschedule my call
           </Button>
@@ -138,13 +138,13 @@ export default function SelfCallScheduling({
               setReview(false);
               setSlot(null);
               setVerified(false);
-            }}
+            }} className="max-w-full h-auto min-h-9 whitespace-normal"
           >
             Cancel my call
           </Button>
         </div>
         {mode === "cancel" && (
-          <div className="space-y-3">
+          <div className="min-w-0 space-y-3">
             <p className="text-sm">
               Cancel your appointment on {callTime(call.startAt)}? Your shared
               recap remains available.
@@ -167,14 +167,14 @@ export default function SelfCallScheduling({
                   expectedVersion: version,
                   reason: reason.trim(),
                 });
-              }}
+              }} className="max-w-full h-auto min-h-9 whitespace-normal"
             >
               Confirm my cancellation
             </Button>
           </div>
         )}
         {mode === "move" && type && (
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             <p className="text-sm">
               {appointmentLabel(type, options)}. Your existing time stays booked
               until the change is confirmed.
@@ -221,7 +221,7 @@ export default function SelfCallScheduling({
                       startAt: new Date(slot.startAt),
                       endAt: new Date(slot.endAt),
                     });
-                  }}
+                  }} className="max-w-full h-auto min-h-9 whitespace-normal"
                 >
                   Confirm my new time
                 </Button>
@@ -229,7 +229,7 @@ export default function SelfCallScheduling({
             ) : (
               <Button
                 disabled={!slot || !verified || !canChange}
-                onClick={() => setReview(true)}
+                onClick={() => setReview(true)} className="max-w-full h-auto min-h-9 whitespace-normal"
               >
                 Review my new time
               </Button>

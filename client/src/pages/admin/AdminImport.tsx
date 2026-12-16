@@ -189,13 +189,14 @@ function AgentCombobox({ agents, value, onChange }: AgentComboboxProps) {
           variant="outline"
           role="combobox"
           aria-expanded={open}
-          className="h-7 text-xs w-48 justify-between font-normal px-2"
+          aria-label="Assign agent or skip booking"
+          className="h-9 text-xs w-full sm:w-48 min-w-0 justify-between font-normal px-2"
         >
           <span className="truncate">{selected ? selected.name : "— Skip this booking —"}</span>
           <ChevronsUpDown size={12} className="ml-1 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-56 p-0" align="start">
+      <PopoverContent className="w-56 max-w-[calc(100vw-2rem)] p-0" align="start">
         <Command shouldFilter={false}>
           <CommandInput
             placeholder="Search agent..."
@@ -540,59 +541,20 @@ export default function AdminImport() {
   });
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
-      <div>
+    <div className="portal-page portal-v2-page space-y-6">
+      <div className="portal-page-header">
+        <div className="min-w-0">
         <h1 className="text-2xl font-bold text-foreground">Import &amp; Setup</h1>
         <p className="text-muted-foreground mt-1">
           Create agent accounts, import bookings from CSV, and send login credentials when ready.
         </p>
+        </div>
       </div>
 
-      {/* Summary cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card>
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center">
-                <Users size={18} className="text-blue-600" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold">{existingAgents.length}</p>
-                <p className="text-sm text-muted-foreground">Agent Accounts</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-amber-100 flex items-center justify-center">
-                <Mail size={18} className="text-amber-600" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold">{agentsNeverSentCreds.length}</p>
-                <p className="text-sm text-muted-foreground">Awaiting Credentials</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-green-100 flex items-center justify-center">
-                <CheckCircle2 size={18} className="text-green-600" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold">{existingAgents.length - agentsNeverSentCreds.length}</p>
-                <p className="text-sm text-muted-foreground">Credentials Sent</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <Tabs defaultValue="agents">
-        <TabsList className="grid grid-cols-3 w-full max-w-lg">
+      <Tabs defaultValue="agents" className="grid grid-cols-1 xl:grid-cols-[16rem_minmax(0,1fr)] gap-5 items-start">
+        <aside aria-label="Setup stages and account readiness" className="space-y-5">
+          <div className="portal-panel p-4 space-y-3"><h2 className="text-sm font-semibold">Setup stages</h2>
+        <TabsList className="portal-action-row grid grid-cols-1 h-auto w-full">
           <TabsTrigger value="agents">
             <UserPlus size={14} className="mr-1.5" />
             Create Agents
@@ -607,9 +569,55 @@ export default function AdminImport() {
           </TabsTrigger>
         </TabsList>
 
+          </div>
+      {/* Summary cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-1 gap-3">
+        <Card className="portal-panel">
+          <CardContent className="pt-4 pb-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center">
+                <Users size={18} className="text-blue-600" />
+              </div>
+              <div>
+                <p className="text-2xl font-bold">{existingAgents.length}</p>
+                <p className="text-sm text-muted-foreground">Agent Accounts</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="portal-panel">
+          <CardContent className="pt-4 pb-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-amber-100 flex items-center justify-center">
+                <Mail size={18} className="text-amber-600" />
+              </div>
+              <div>
+                <p className="text-2xl font-bold">{agentsNeverSentCreds.length}</p>
+                <p className="text-sm text-muted-foreground">Awaiting Credentials</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="portal-panel">
+          <CardContent className="pt-4 pb-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-green-100 flex items-center justify-center">
+                <CheckCircle2 size={18} className="text-green-600" />
+              </div>
+              <div>
+                <p className="text-2xl font-bold">{existingAgents.length - agentsNeverSentCreds.length}</p>
+                <p className="text-sm text-muted-foreground">Credentials Sent</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+        </aside>
+        <section aria-label="Import setup workspace" className="min-w-0">
         {/* ── Tab 1: Create Agents ─────────────────────────────────────────── */}
         <TabsContent value="agents" className="space-y-4 mt-4">
-          <Card>
+          <Card className="portal-panel">
             <CardHeader>
               <CardTitle className="text-base">Bulk Create Agent Accounts</CardTitle>
               <CardDescription>
@@ -617,9 +625,11 @@ export default function AdminImport() {
                 Accounts are created silently — no login emails are sent. Use the "Send Credentials" tab when ready.
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
+            <CardContent className={`grid grid-cols-1 ${parsedAgents.length > 0 || agentCreateResults ? "lg:grid-cols-[minmax(14rem,0.65fr)_minmax(0,1fr)]" : ""} gap-5 items-start`}>
+              <section aria-label="Agent CSV upload" className="space-y-3 min-w-0">
+              <h3 className="text-sm font-semibold">1. Prepare the accounts file</h3>
               <div
-                className="border-2 border-dashed border-border rounded-lg p-8 text-center cursor-pointer hover:border-primary/50 transition-colors"
+                className="border-2 border-dashed border-border rounded-lg p-4 sm:p-8 text-center break-words cursor-pointer hover:border-primary/50 transition-colors"
                 onClick={() => agentFileRef.current?.click()}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
@@ -647,16 +657,20 @@ export default function AdminImport() {
                 />
               </div>
 
+              </section>
+              {(parsedAgents.length > 0 || agentCreateResults) && (
+              <section aria-label="Agent CSV review and results" className="space-y-4 min-w-0">
+                <h3 className="text-sm font-semibold">2. Review and create accounts</h3>
               {parsedAgents.length > 0 && !agentCreateResults && (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="portal-action-row flex-col sm:flex-row items-stretch sm:items-center justify-between">
                     <p className="text-sm font-medium">{parsedAgents.length} agents parsed</p>
                     <Button onClick={handleBulkCreate} disabled={creatingAgents}>
                       {creatingAgents ? "Creating..." : `Create ${parsedAgents.length} Accounts`}
                     </Button>
                   </div>
-                  <div className="max-h-64 overflow-y-auto border rounded-lg">
-                    <table className="w-full text-sm">
+                  <div className="portal-table-scroll max-h-64 overflow-y-auto border rounded-lg">
+                    <table className="w-full min-w-[540px] text-sm">
                       <thead className="bg-muted/50 sticky top-0">
                         <tr>
                           <th className="text-left px-3 py-2 font-medium">Name</th>
@@ -680,7 +694,7 @@ export default function AdminImport() {
 
               {agentCreateResults && (
                 <div className="space-y-3">
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="bg-green-50 rounded-lg p-3 text-center">
                       <p className="text-xl font-bold text-green-700">{agentCreateResults.filter((r) => r.success).length}</p>
                       <p className="text-xs text-green-600">Created</p>
@@ -699,13 +713,15 @@ export default function AdminImport() {
                   </p>
                 </div>
               )}
+              </section>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
 
         {/* ── Tab 2: Import Bookings ───────────────────────────────────────── */}
         <TabsContent value="bookings" className="space-y-4 mt-4">
-          <Card>
+          <Card className="portal-panel">
             <CardHeader>
               <CardTitle className="text-base">Import Bookings from CSV</CardTitle>
               <CardDescription>
@@ -714,7 +730,9 @@ export default function AdminImport() {
                 are all mapped automatically. Review and correct agent assignments before importing.
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
+            <CardContent className="space-y-5">
+              <section aria-label="Booking import preparation" className="portal-v2-form-section space-y-4">
+                <h3 className="text-sm font-semibold">1. Upload the booking export</h3>
               {existingAgents.length === 0 && (
                 <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
                   <AlertTriangle size={16} className="mt-0.5 shrink-0" />
@@ -723,7 +741,7 @@ export default function AdminImport() {
               )}
 
               <div
-                className={`border-2 border-dashed rounded-lg p-8 text-center transition-colors ${
+                className={`border-2 border-dashed rounded-lg p-4 sm:p-8 text-center break-words transition-colors ${
                   parsingCsv ? "border-primary/40 bg-muted/30 cursor-wait" : "border-border cursor-pointer hover:border-primary/50"
                 }`}
                 onClick={() => !parsingCsv && bookingFileRef.current?.click()}
@@ -737,7 +755,7 @@ export default function AdminImport() {
               >
                 {parsingCsv ? (
                   <>
-                    <div className="animate-spin rounded-full h-6 w-6 border-b-2 mx-auto mb-2" style={{ borderColor: "#70FFE8" }} />
+                    <div className="animate-spin rounded-full h-6 w-6 border-b-2 mx-auto mb-2" style={{ borderColor: "var(--primary)" }} />
                     <p className="text-sm text-muted-foreground">Parsing CSV in background… this may take a few seconds for large files.</p>
                     {bookingFile && <p className="text-xs text-muted-foreground mt-1">{bookingFile.name}</p>}
                   </>
@@ -758,11 +776,15 @@ export default function AdminImport() {
                 />
               </div>
 
+              </section>
+              {(mappedBookings.length > 0 || importResults) && (
+              <section aria-label="Booking assignments and import results" className="space-y-4">
+                <h3 className="text-sm font-semibold">2. Review assignments before import</h3>
               {mappedBookings.length > 0 && !importResults && (
                 <div className="space-y-3">
                   {/* Summary */}
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <div className="flex items-center gap-3">
+                  <div className="portal-filters flex-col sm:flex-row items-stretch sm:items-center justify-between">
+                    <div className="portal-action-row">
                       <Badge variant="secondary" className="bg-green-100 text-green-800">
                         <CheckCircle2 size={12} className="mr-1" />
                         {mappedCount} matched
@@ -774,14 +796,16 @@ export default function AdminImport() {
                         </Badge>
                       )}
                     </div>
-                    <div className="flex items-center gap-2">
-                      <div className="relative">
-                        <Search size={14} className="absolute left-2.5 top-2.5 text-muted-foreground" />
+                    <div className="portal-action-row flex-col sm:flex-row items-stretch sm:items-center">
+                      <div className="relative pt-6">
+                        <label htmlFor="import-booking-search" className="absolute top-0 left-0 text-xs font-medium">Search bookings</label>
+                        <Search size={14} className="absolute left-2.5 bottom-2.5 text-muted-foreground" />
                         <Input
+                          id="import-booking-search"
                           placeholder="Search bookings..."
                           value={searchFilter}
                           onChange={(e) => setSearchFilter(e.target.value)}
-                          className="pl-8 h-8 w-48 text-sm"
+                          className="pl-8 h-9 w-full sm:w-48 text-sm"
                         />
                       </div>
                       <Button
@@ -817,9 +841,9 @@ export default function AdminImport() {
                       </div>
                       <div className="divide-y">
                         {unmatchedGroups.map(([token, indices]) => (
-                          <div key={token} className="flex items-center gap-3 px-3 py-2">
+                          <div key={token} className="flex flex-col sm:flex-row sm:items-center gap-3 px-3 py-2">
                             <div className="flex-1 min-w-0">
-                              <span className="text-sm font-medium truncate block">{token}</span>
+                              <span className="text-sm font-medium break-words block">{token}</span>
                               <span className="text-xs text-muted-foreground">{indices.length} booking{indices.length !== 1 ? "s" : ""}</span>
                             </div>
                             <AgentCombobox
@@ -835,8 +859,8 @@ export default function AdminImport() {
                     </div>
                   )}
 
-                  <div className="max-h-96 overflow-y-auto border rounded-lg">
-                    <table className="w-full text-sm">
+                  <div className="portal-table-scroll max-h-96 overflow-y-auto border rounded-lg">
+                    <table className="w-full min-w-[800px] text-sm">
                       <thead className="bg-muted/50 sticky top-0">
                         <tr>
                           <th className="text-left px-3 py-2 font-medium">Client Name</th>
@@ -875,7 +899,7 @@ export default function AdminImport() {
 
               {importResults && (
                 <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="bg-green-50 rounded-lg p-4 text-center">
                       <p className="text-3xl font-bold text-green-700">{importResults.succeeded}</p>
                       <p className="text-sm text-green-600">Bookings Imported</p>
@@ -899,13 +923,15 @@ export default function AdminImport() {
                   )}
                 </div>
               )}
+              </section>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
 
         {/* ── Tab 3: Send Credentials ──────────────────────────────────────── */}
         <TabsContent value="credentials" className="space-y-4 mt-4">
-          <Card>
+          <Card className="portal-panel">
             <CardHeader>
               <CardTitle className="text-base">Send Login Credentials</CardTitle>
               <CardDescription>
@@ -913,29 +939,13 @@ export default function AdminImport() {
                 with their temporary password and a prompt to set a new one on first login.
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
-              {agentsNeverSentCreds.length > 0 && (
-                <div className="flex items-center justify-between p-3 bg-amber-50 border border-amber-200 rounded-lg">
-                  <div className="flex items-center gap-2 text-sm text-amber-800">
-                    <AlertTriangle size={16} />
-                    <span><strong>{agentsNeverSentCreds.length}</strong> agents have never received login credentials</span>
-                  </div>
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      setSendingAll(true);
-                      bulkSendCredentials.mutate({ userIds: agentsNeverSentCreds.map((a) => a.id) });
-                    }}
-                    disabled={sendingAll}
-                  >
-                    {sendingAll ? "Sending..." : `Send to All ${agentsNeverSentCreds.length}`}
-                  </Button>
-                </div>
-              )}
-
-              <div className="relative">
-                <Search size={14} className="absolute left-3 top-2.5 text-muted-foreground" />
+            <CardContent className="grid grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_18rem] gap-5 items-start">
+              <section aria-label="Agent credentials directory" className="min-w-0 space-y-4">
+              <div className="portal-filters relative pt-6">
+                <label htmlFor="import-agent-search" className="absolute top-0 left-0 text-sm font-medium">Search agents</label>
+                <Search size={14} className="absolute left-3 bottom-3 text-muted-foreground" />
                 <Input
+                  id="import-agent-search"
                   placeholder="Search agents..."
                   value={credSearch}
                   onChange={(e) => setCredSearch(e.target.value)}
@@ -943,8 +953,8 @@ export default function AdminImport() {
                 />
               </div>
 
-              <div className="border rounded-lg overflow-hidden">
-                <table className="w-full text-sm">
+              <div className="portal-table-scroll border rounded-lg">
+                <table className="w-full min-w-[700px] text-sm">
                   <thead className="bg-muted/50">
                     <tr>
                       <th className="text-left px-3 py-2 font-medium">Agent</th>
@@ -996,9 +1006,34 @@ export default function AdminImport() {
                   </tbody>
                 </table>
               </div>
+              </section>
+              <aside aria-label="Credentials activation action" className="space-y-4">
+                <h3 className="text-sm font-semibold">Activate when ready</h3>
+                <p className="text-sm text-muted-foreground">Review each agent's delivery status in the directory. Send or resend to an individual, or use the existing bulk action for agents who have never received credentials.</p>
+              {agentsNeverSentCreds.length > 0 && (
+                <div className="portal-action-row flex-col sm:flex-row items-stretch sm:items-center justify-between p-3 bg-amber-50 border border-amber-200 rounded-lg">
+                  <div className="flex items-center gap-2 text-sm text-amber-800">
+                    <AlertTriangle size={16} />
+                    <span><strong>{agentsNeverSentCreds.length}</strong> agents have never received login credentials</span>
+                  </div>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setSendingAll(true);
+                      bulkSendCredentials.mutate({ userIds: agentsNeverSentCreds.map((a) => a.id) });
+                    }}
+                    disabled={sendingAll}
+                  >
+                    {sendingAll ? "Sending..." : `Send to All ${agentsNeverSentCreds.length}`}
+                  </Button>
+                </div>
+              )}
+
+              </aside>
             </CardContent>
           </Card>
         </TabsContent>
+        </section>
       </Tabs>
     </div>
   );

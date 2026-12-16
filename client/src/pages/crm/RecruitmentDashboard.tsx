@@ -71,9 +71,9 @@ function KpiCard({
   accent?: string;
 }) {
   return (
-    <Card className="relative overflow-hidden">
+    <Card className="relative overflow-hidden portal-panel">
       <CardContent className="pt-5 pb-4">
-        <div className="flex items-start justify-between">
+        <div className="flex items-start justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
           <div>
             <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">{title}</p>
             <p className="text-3xl font-bold mt-1" style={accent ? { color: accent } : {}}>
@@ -166,9 +166,9 @@ export default function RecruitmentDashboard() {
   const cr = data.conversionRates;
 
   return (
-    <div className="space-y-6 p-6 max-w-7xl mx-auto">
+    <div className="space-y-6 p-4 sm:p-6 max-w-7xl mx-auto portal-page min-w-0">
       {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
+      <div className="flex items-center justify-between flex-wrap gap-3 portal-page-header portal-action-row max-sm:flex-col max-sm:items-stretch">
         <div className="flex items-center gap-3">
           <Link href="/crm/recruitment">
             <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground">
@@ -182,7 +182,7 @@ export default function RecruitmentDashboard() {
           </div>
         </div>
         <Select value={range} onValueChange={setRange}>
-          <SelectTrigger className="w-44">
+          <SelectTrigger className="w-44 max-sm:w-full max-sm:max-w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -194,7 +194,7 @@ export default function RecruitmentDashboard() {
       </div>
 
       {/* KPI cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid md:grid-cols-4 gap-4 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
         <KpiCard
           title="Total Prospects"
           value={data.totalProspects.toLocaleString()}
@@ -224,10 +224,188 @@ export default function RecruitmentDashboard() {
         />
       </div>
 
-      {/* Row 1: Source breakdown + Stage funnel */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="portal-v2-workspace grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(20rem,1fr)]">
+        <section aria-label="Recruitment volume and pipeline performance" className="portal-v2-main min-w-0 space-y-5">
+      {/* Row 2: Weekly volume */}
+      <Card className="portal-panel">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">New Enquiries Over Time</CardTitle>
+          <p className="text-xs text-muted-foreground">Weekly volume of new prospects entering the pipeline</p>
+        </CardHeader>
+        <CardContent>
+          <ResponsiveContainer width="100%" height={200}>
+            <LineChart data={weeklyData} margin={{ left: 8, right: 16, top: 4, bottom: 4 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+              <XAxis
+                dataKey="week"
+                tick={{ fontSize: 10 }}
+                tickFormatter={(w) => w.replace(/^\d{4}-/, "")}
+                interval={Math.floor(weeklyData.length / 8)}
+              />
+              <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
+              <Tooltip
+                contentStyle={{
+                  background: "hsl(var(--popover))",
+                  border: "1px solid hsl(var(--border))",
+                  borderRadius: 8,
+                  fontSize: 12,
+                }}
+                formatter={(value) => [value, "New enquiries"]}
+              />
+              <Line
+                type="monotone"
+                dataKey="count"
+                stroke="#70FFE8"
+                strokeWidth={2}
+                dot={false}
+                activeDot={{ r: 4, fill: "#70FFE8" }}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        </CardContent>
+      </Card>
+
+        {/* Stage funnel */}
+        <Card className="portal-panel">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Pipeline Funnel</CardTitle>
+            <p className="text-xs text-muted-foreground">Current prospects at each stage</p>
+          </CardHeader>
+          <CardContent>
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart
+                data={funnelData}
+                margin={{ left: 8, right: 16, top: 4, bottom: 40 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fontSize: 10 }}
+                  angle={-35}
+                  textAnchor="end"
+                  interval={0}
+                />
+                <YAxis tick={{ fontSize: 11 }} />
+                <Tooltip
+                  contentStyle={{
+                    background: "hsl(var(--popover))",
+                    border: "1px solid hsl(var(--border))",
+                    borderRadius: 8,
+                    fontSize: 12,
+                  }}
+                  formatter={(value) => [value, "Prospects"]}
+                />
+                <Bar dataKey="count" radius={[4, 4, 0, 0]}>
+                  {funnelData.map((_, i) => (
+                    <Cell key={i} fill={CHART_COLOURS[i % CHART_COLOURS.length]} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+      {/* Row 4: Average time in stage */}
+      <Card className="portal-panel">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Clock size={16} />
+            Average Time in Stage
+          </CardTitle>
+          <p className="text-xs text-muted-foreground">
+            Average days prospects spend at each stage before moving on (based on stage history)
+          </p>
+        </CardHeader>
+        <CardContent>
+          <ResponsiveContainer width="100%" height={200}>
+            <BarChart
+              data={data.avgDaysInStage}
+              margin={{ left: 8, right: 16, top: 4, bottom: 40 }}
+            >
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
+              <XAxis
+                dataKey="label"
+                tick={{ fontSize: 10 }}
+                angle={-35}
+                textAnchor="end"
+                interval={0}
+              />
+              <YAxis tick={{ fontSize: 11 }} unit=" d" />
+              <Tooltip
+                contentStyle={{
+                  background: "hsl(var(--popover))",
+                  border: "1px solid hsl(var(--border))",
+                  borderRadius: 8,
+                  fontSize: 12,
+                }}
+                formatter={(value) => [`${value} days`, "Avg. time"]}
+              />
+              <Bar dataKey="avgDays" radius={[4, 4, 0, 0]}>
+                {data.avgDaysInStage.map((_, i) => (
+                  <Cell key={i} fill={CHART_COLOURS[i % CHART_COLOURS.length]} />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </CardContent>
+      </Card>        </section>
+        <aside aria-label="Source and conversion context" className="portal-v2-rail min-w-0 space-y-5">
+        {/* Stage-to-stage conversion rates */}
+        <Card className="portal-panel">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Stage Conversion Rates</CardTitle>
+            <p className="text-xs text-muted-foreground">How many prospects advance at each step</p>
+          </CardHeader>
+          <CardContent className="pt-2">
+            <ConversionRow
+              label="Enquiry → Application"
+              rate={cr.enquiryToApplication}
+              from="New Enquiry"
+              to="Application Received"
+            />
+            <ConversionRow
+              label="Application → AR Approved"
+              rate={cr.applicationToArApproved}
+              from="Application"
+              to="AR Approved"
+            />
+            <ConversionRow
+              label="AR Approved → Call Booked"
+              rate={cr.arApprovedToCallBooked}
+              from="AR Approved"
+              to="Call Booked"
+            />
+            <ConversionRow
+              label="Call Booked → Call Complete"
+              rate={cr.callBookedToCallComplete}
+              from="Call Booked"
+              to="Call Complete"
+            />
+            <ConversionRow
+              label="Call Complete → Onboarding"
+              rate={cr.callCompleteToOnboardingApproved}
+              from="Call Complete"
+              to="Onboarding Approved"
+            />
+            <ConversionRow
+              label="Onboarding → Won"
+              rate={cr.onboardingApprovedToWon}
+              from="Onboarding Approved"
+              to="Won"
+            />
+            <div className="mt-3 pt-3 border-t border-border flex items-center justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
+              <span className="text-sm font-semibold">Overall (Enquiry → Won)</span>
+              <span
+                className="text-lg font-bold"
+                style={{ color: cr.overallEnquiryToWon >= 10 ? "#02E6D2" : "#fbbf24" }}
+              >
+                {cr.overallEnquiryToWon}%
+              </span>
+            </div>
+          </CardContent>
+        </Card>
+
         {/* Lead source bar chart */}
-        <Card>
+        <Card className="portal-panel">
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Lead Sources</CardTitle>
             <p className="text-xs text-muted-foreground">Where prospects heard about JLT Group</p>
@@ -270,145 +448,8 @@ export default function RecruitmentDashboard() {
           </CardContent>
         </Card>
 
-        {/* Stage funnel */}
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Pipeline Funnel</CardTitle>
-            <p className="text-xs text-muted-foreground">Current prospects at each stage</p>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={260}>
-              <BarChart
-                data={funnelData}
-                margin={{ left: 8, right: 16, top: 4, bottom: 40 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
-                <XAxis
-                  dataKey="label"
-                  tick={{ fontSize: 10 }}
-                  angle={-35}
-                  textAnchor="end"
-                  interval={0}
-                />
-                <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip
-                  contentStyle={{
-                    background: "hsl(var(--popover))",
-                    border: "1px solid hsl(var(--border))",
-                    borderRadius: 8,
-                    fontSize: 12,
-                  }}
-                  formatter={(value) => [value, "Prospects"]}
-                />
-                <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-                  {funnelData.map((_, i) => (
-                    <Cell key={i} fill={CHART_COLOURS[i % CHART_COLOURS.length]} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Row 2: Weekly volume */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">New Enquiries Over Time</CardTitle>
-          <p className="text-xs text-muted-foreground">Weekly volume of new prospects entering the pipeline</p>
-        </CardHeader>
-        <CardContent>
-          <ResponsiveContainer width="100%" height={200}>
-            <LineChart data={weeklyData} margin={{ left: 8, right: 16, top: 4, bottom: 4 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-              <XAxis
-                dataKey="week"
-                tick={{ fontSize: 10 }}
-                tickFormatter={(w) => w.replace(/^\d{4}-/, "")}
-                interval={Math.floor(weeklyData.length / 8)}
-              />
-              <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
-              <Tooltip
-                contentStyle={{
-                  background: "hsl(var(--popover))",
-                  border: "1px solid hsl(var(--border))",
-                  borderRadius: 8,
-                  fontSize: 12,
-                }}
-                formatter={(value) => [value, "New enquiries"]}
-              />
-              <Line
-                type="monotone"
-                dataKey="count"
-                stroke="#70FFE8"
-                strokeWidth={2}
-                dot={false}
-                activeDot={{ r: 4, fill: "#70FFE8" }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        </CardContent>
-      </Card>
-
-      {/* Row 3: Conversion rates + Source conversion table */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Stage-to-stage conversion rates */}
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Stage Conversion Rates</CardTitle>
-            <p className="text-xs text-muted-foreground">How many prospects advance at each step</p>
-          </CardHeader>
-          <CardContent className="pt-2">
-            <ConversionRow
-              label="Enquiry → Application"
-              rate={cr.enquiryToApplication}
-              from="New Enquiry"
-              to="Application Received"
-            />
-            <ConversionRow
-              label="Application → AR Approved"
-              rate={cr.applicationToArApproved}
-              from="Application"
-              to="AR Approved"
-            />
-            <ConversionRow
-              label="AR Approved → Call Booked"
-              rate={cr.arApprovedToCallBooked}
-              from="AR Approved"
-              to="Call Booked"
-            />
-            <ConversionRow
-              label="Call Booked → Call Complete"
-              rate={cr.callBookedToCallComplete}
-              from="Call Booked"
-              to="Call Complete"
-            />
-            <ConversionRow
-              label="Call Complete → Onboarding"
-              rate={cr.callCompleteToOnboardingApproved}
-              from="Call Complete"
-              to="Onboarding Approved"
-            />
-            <ConversionRow
-              label="Onboarding → Won"
-              rate={cr.onboardingApprovedToWon}
-              from="Onboarding Approved"
-              to="Won"
-            />
-            <div className="mt-3 pt-3 border-t border-border flex items-center justify-between">
-              <span className="text-sm font-semibold">Overall (Enquiry → Won)</span>
-              <span
-                className="text-lg font-bold"
-                style={{ color: cr.overallEnquiryToWon >= 10 ? "#02E6D2" : "#fbbf24" }}
-              >
-                {cr.overallEnquiryToWon}%
-              </span>
-            </div>
-          </CardContent>
-        </Card>
-
         {/* Source conversion table */}
-        <Card>
+        <Card className="portal-panel">
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Conversion by Source</CardTitle>
             <p className="text-xs text-muted-foreground">Which channels produce the most wins</p>
@@ -417,8 +458,8 @@ export default function RecruitmentDashboard() {
             {data.sourceBreakdown.length === 0 ? (
               <p className="text-sm text-muted-foreground py-8 text-center">No source data yet</p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+              <div className="overflow-x-auto portal-table-scroll">
+                <div className="portal-table-scroll"><table className="w-full text-sm min-w-[640px]">
                   <thead>
                     <tr className="border-b border-border text-xs text-muted-foreground">
                       <th className="text-left py-2 font-medium">Source</th>
@@ -450,57 +491,13 @@ export default function RecruitmentDashboard() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
               </div>
             )}
           </CardContent>
         </Card>
+        </aside>
       </div>
-
-      {/* Row 4: Average time in stage */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Clock size={16} />
-            Average Time in Stage
-          </CardTitle>
-          <p className="text-xs text-muted-foreground">
-            Average days prospects spend at each stage before moving on (based on stage history)
-          </p>
-        </CardHeader>
-        <CardContent>
-          <ResponsiveContainer width="100%" height={200}>
-            <BarChart
-              data={data.avgDaysInStage}
-              margin={{ left: 8, right: 16, top: 4, bottom: 40 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
-              <XAxis
-                dataKey="label"
-                tick={{ fontSize: 10 }}
-                angle={-35}
-                textAnchor="end"
-                interval={0}
-              />
-              <YAxis tick={{ fontSize: 11 }} unit=" d" />
-              <Tooltip
-                contentStyle={{
-                  background: "hsl(var(--popover))",
-                  border: "1px solid hsl(var(--border))",
-                  borderRadius: 8,
-                  fontSize: 12,
-                }}
-                formatter={(value) => [`${value} days`, "Avg. time"]}
-              />
-              <Bar dataKey="avgDays" radius={[4, 4, 0, 0]}>
-                {data.avgDaysInStage.map((_, i) => (
-                  <Cell key={i} fill={CHART_COLOURS[i % CHART_COLOURS.length]} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </CardContent>
-      </Card>
     </div>
   );
 }

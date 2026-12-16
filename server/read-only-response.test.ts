@@ -91,6 +91,7 @@ describe("projectReadOnlyResponse source-reviewed response projections", () => {
     name: "Travel Supplier",
     categories: "Tours",
     locations: "UK",
+    travelTypes: "Family;Safari",
     imageUrl:
       "https://pub-fixture.r2.dev/supplier-logos/4-logo-1700000000000.webp",
     commission: "12.50%",

@@ -7,6 +7,8 @@ import {
   AppointmentTypeCards,
   BookingDatePicker,
   BookingSummary,
+  bookingGrid,
+  bookingSurface,
 } from "./BookingUI";
 let container: HTMLDivElement;
 let root: Root;
@@ -169,5 +171,34 @@ describe("shared booking presentation", () => {
     );
     expect(container.textContent).toContain("Private group call");
     expect(container.textContent).not.toContain("15 minutes");
+  });
+  it("keeps the explicit desktop booking grid with a shrinkable phone panel and visible date label", async () => {
+    expect(bookingSurface).toContain("portal-panel");
+    expect(bookingSurface).toContain("min-w-0");
+    expect(bookingGrid).toContain("grid-cols-1");
+    expect(bookingGrid).toContain("@[64rem]:grid-cols-[minmax(0,1fr)_18rem]");
+    await render(React.createElement(BookingDatePicker, {
+      day: "2026-12-02", onDay: vi.fn(), label: "Choose date",
+    }));
+    const input = container.querySelector<HTMLInputElement>('input[type="date"]')!;
+    expect(input.closest("label")?.textContent).toContain("Choose date");
+    expect(input.className).toContain("max-w-full");
+    expect(container.querySelector('[aria-label="Choose a day"]')?.className).toContain("grid-cols-7");
+  });
+  it("presents all four loaded host choices in pale teal without remapping keys or durations", async () => {
+    const options = Array.from({ length: 4 }, (_, index) => ({
+      key: `custom_choice_${index + 1}`, label: `Host choice ${index + 1}`,
+      durationMinutes: index === 1 ? 30 : 15,
+    })) as any;
+    const onChange = vi.fn();
+    await render(React.createElement(AppointmentTypeCards, {
+      value: options[0].key, options, onChange,
+    }));
+    const radios = [...container.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    expect(radios.map(input => input.value)).toEqual(options.map((item: any) => item.key));
+    expect(radios[1].getAttribute("aria-label")).toBe("Host choice 2 · 30 minutes");
+    expect(radios[0].nextElementSibling?.className).toContain("peer-checked:bg-[#E6F4F1]");
+    await act(async () => radios[3].click());
+    expect(onChange).toHaveBeenCalledWith(options[3].key);
   });
 });

@@ -344,9 +344,9 @@ function SecurityPanel({
   }
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-5 p-4 sm:p-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] mx-auto w-full max-w-7xl portal-v2-page space-y-5 p-4 sm:p-6">
+      <header className="portal-page-header flex-col flex flex-wrap items-start justify-between gap-3">
+        <div className="portal-page-header flex-col items-start">
           <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
             Your account
           </p>
@@ -365,14 +365,15 @@ function SecurityPanel({
               : "Optional protection"}
         </span>
       </header>
-      <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_240px]">
-        <Card className="overflow-hidden shadow-sm">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]" data-account-workspace>
+        <section className="min-w-0 space-y-5" aria-label="Sign-in methods">
+        <Card className="portal-panel overflow-hidden shadow-sm">
           <CardHeader className="border-b border-border bg-muted/30">
             <div className="flex items-center gap-3">
               <div className="rounded-xl bg-primary/25 p-2">
                 <ShieldCheck size={24} aria-hidden="true" />
               </div>
-              <div>
+              <div className="portal-page-header flex-col items-start">
                 <h2 className="font-semibold">Authenticator app</h2>
                 <p className="text-sm text-muted-foreground">
                   Two-step sign-in
@@ -426,7 +427,7 @@ function SecurityPanel({
                     private, separate from your authenticator.
                   </p>
                 </div>
-                <div className="grid grid-cols-1 gap-2 rounded-lg border border-border bg-muted/40 p-3 sm:grid-cols-2">
+                <div className="portal-form-grid grid grid-cols-1 gap-2 rounded-lg border border-border bg-muted/40 p-3 sm:grid-cols-2">
                   {recoveryCodes.map(value => (
                     <code key={value} className="break-all font-mono text-xs">
                       {value}
@@ -521,7 +522,7 @@ function SecurityPanel({
                     className="font-mono text-lg tracking-[0.3em]"
                   />
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex gap-2">
                   <Button type="submit" disabled={busy || code.length !== 6}>
                     Confirm & enable
                   </Button>
@@ -595,7 +596,7 @@ function SecurityPanel({
                     />
                   </div>
                 )}
-                <div className="flex flex-wrap gap-2">
+                <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex gap-2">
                   <Button
                     type="submit"
                     variant={action === "disable" ? "destructive" : "default"}
@@ -648,7 +649,7 @@ function SecurityPanel({
                           </p>
                         )}
                       </div>
-                      <div className="flex flex-wrap gap-2">
+                      <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex gap-2">
                         <Button
                           variant="outline"
                           disabled={busy || !status.configured}
@@ -703,36 +704,37 @@ function SecurityPanel({
             )}
           </CardContent>
         </Card>
-        <aside className="space-y-3 rounded-xl bg-[var(--jlt-dark-grey)] p-5 text-white">
+        {passkeysEligible && <PasskeysPanel key={passkeysScope} />}
+        </section>
+        <aside aria-label="Authenticator and account recovery guidance" className="portal-panel space-y-3 rounded-xl bg-[#E6F4F1] p-5 text-[#24343D]">
           <Smartphone
             size={24}
-            className="text-[var(--jlt-turquoise)]"
+            className="text-[#25736F]"
             aria-hidden="true"
           />
           <h2 className="font-semibold">Your phone. Your protection.</h2>
-          <p className="text-sm leading-relaxed text-white/75">
+          <p className="text-sm leading-relaxed text-[#52636D]">
             Use an authenticator such as Google Authenticator, Microsoft
             Authenticator or 1Password. Codes work without a text message.
           </p>
-          <p className="text-sm leading-relaxed text-white/75">
+          <p className="text-sm leading-relaxed text-[#52636D]">
             Lost your phone? Sign in with an unused recovery code. Once signed
             in, you can disable two-step sign-in with your current password and
             an unused recovery code, then set up a new authenticator if
             eligible.
           </p>
-          <p className="text-sm leading-relaxed text-white/75">
+          <p className="text-sm leading-relaxed text-[#52636D]">
             If you have neither your authenticator nor an unused recovery code,
             contact support@thejltgroup.co.uk for the human account-recovery
             process. Identity checks are required; there is no self-service
             bypass or automatic MFA reset.
           </p>
-          <p className="border-t border-white/15 pt-3 text-xs leading-relaxed text-white/70">
+          <p className="border-t border-[#DCE5E8] pt-3 text-xs leading-relaxed text-[#52636D]">
             Never share your setup key, password or recovery codes. JLT will not
             ask you to send these by email.
           </p>
         </aside>
       </div>
-      {passkeysEligible && <PasskeysPanel key={passkeysScope} />}
     </div>
   );
 }

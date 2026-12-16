@@ -52,7 +52,7 @@ const CATEGORY_COLOURS: Record<string, string> = {
   Community: "bg-pink-100 text-pink-700 border-pink-200",
   Mobile: "bg-cyan-100 text-cyan-700 border-cyan-200",
   Admin: "bg-slate-100 text-slate-700 border-slate-200",
-  Other: "bg-gray-100 text-gray-600 border-gray-200",
+  Other: "bg-gray-100 text-muted-foreground border-border",
 };
 
 const STATUS_CONFIG = {
@@ -114,7 +114,7 @@ function RoadmapCard({ item }: { item: RoadmapItem }) {
   const isLong = (item.description?.length ?? 0) > 120;
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm hover:shadow-md transition-shadow group">
+    <div className="portal-panel bg-white rounded-xl border border-border p-4 shadow-sm hover:shadow-md transition-shadow group">
       <div className="flex items-start justify-between gap-2 mb-2">
         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${catColour}`}>
           {item.category}
@@ -126,12 +126,12 @@ function RoadmapCard({ item }: { item: RoadmapItem }) {
           </span>
         )}
       </div>
-      <h3 className="font-semibold text-gray-900 text-sm leading-snug mb-1 group-hover:text-violet-700 transition-colors">
+      <h3 className="font-semibold text-foreground text-sm leading-snug mb-1 group-hover:text-violet-700 transition-colors">
         {item.title}
       </h3>
       {item.description && (
         <div className="mb-3">
-          <p className={`text-xs text-gray-500 leading-relaxed ${!expanded && isLong ? "line-clamp-3" : ""}`}>
+          <p className={`text-xs text-muted-foreground leading-relaxed ${!expanded && isLong ? "line-clamp-3" : ""}`}>
             {item.description}
           </p>
           {isLong && (
@@ -146,7 +146,7 @@ function RoadmapCard({ item }: { item: RoadmapItem }) {
       )}
       {isInProgress && (
         <div className="mb-3">
-          <div className="flex justify-between text-xs text-gray-500 mb-1">
+          <div className="flex justify-between text-xs text-muted-foreground mb-1">
             <span>Progress</span>
             <span className="font-medium text-violet-600">{item.progressPct}%</span>
           </div>
@@ -154,7 +154,7 @@ function RoadmapCard({ item }: { item: RoadmapItem }) {
         </div>
       )}
       {item.timeframe && (
-        <div className="flex items-center gap-1 text-xs text-gray-400 mt-2">
+        <div className="flex items-center gap-1 text-xs text-muted-foreground mt-2">
           <Clock className="w-3 h-3" />
           <span>{item.timeframe}</span>
         </div>
@@ -166,7 +166,7 @@ function RoadmapCard({ item }: { item: RoadmapItem }) {
 // ─── Suggestion Card ──────────────────────────────────────────────────────────
 
 function SuggestionCard({ suggestion, onVote }: { suggestion: Suggestion; onVote: (id: number, value: 1 | -1 | 0) => void }) {
-  const statusColour = SUGGESTION_STATUS_COLOURS[suggestion.status] ?? "bg-gray-100 text-gray-600";
+  const statusColour = SUGGESTION_STATUS_COLOURS[suggestion.status] ?? "bg-gray-100 text-muted-foreground";
   const statusLabel = SUGGESTION_STATUS_LABELS[suggestion.status] ?? suggestion.status;
   const [showReplies, setShowReplies] = useState(false);
 
@@ -176,7 +176,7 @@ function SuggestionCard({ suggestion, onVote }: { suggestion: Suggestion; onVote
   );
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200 shadow-sm hover:shadow-md transition-shadow overflow-hidden">
+    <div className="portal-panel bg-white rounded-xl border border-border shadow-sm hover:shadow-md transition-shadow overflow-hidden">
       <div className="p-4">
         <div className="flex gap-4">
           {/* Vote column */}
@@ -189,13 +189,13 @@ function SuggestionCard({ suggestion, onVote }: { suggestion: Suggestion; onVote
                   ? "bg-emerald-100 text-emerald-600"
                   : suggestion.isOwn
                   ? "text-gray-300 cursor-not-allowed"
-                  : "text-gray-400 hover:bg-emerald-50 hover:text-emerald-600"
+                  : "text-muted-foreground hover:bg-emerald-50 hover:text-emerald-600"
               }`}
               title={suggestion.isOwn ? "You cannot vote on your own suggestion" : "Upvote"}
             >
               <ThumbsUp className="w-4 h-4" />
             </button>
-            <span className={`text-sm font-bold tabular-nums ${suggestion.votes > 0 ? "text-emerald-600" : suggestion.votes < 0 ? "text-red-500" : "text-gray-500"}`}>
+            <span className={`text-sm font-bold tabular-nums ${suggestion.votes > 0 ? "text-emerald-600" : suggestion.votes < 0 ? "text-red-500" : "text-muted-foreground"}`}>
               {suggestion.votes > 0 ? `+${suggestion.votes}` : suggestion.votes}
             </span>
             <button
@@ -206,7 +206,7 @@ function SuggestionCard({ suggestion, onVote }: { suggestion: Suggestion; onVote
                   ? "bg-red-100 text-red-500"
                   : suggestion.isOwn
                   ? "text-gray-300 cursor-not-allowed"
-                  : "text-gray-400 hover:bg-red-50 hover:text-red-500"
+                  : "text-muted-foreground hover:bg-red-50 hover:text-red-500"
               }`}
               title={suggestion.isOwn ? "You cannot vote on your own suggestion" : "Downvote"}
             >
@@ -215,16 +215,16 @@ function SuggestionCard({ suggestion, onVote }: { suggestion: Suggestion; onVote
           </div>
           {/* Content */}
           <div className="flex-1 min-w-0">
-            <div className="flex items-start justify-between gap-2 mb-1">
-              <h3 className="font-semibold text-gray-900 text-sm leading-snug">{suggestion.title}</h3>
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 mb-1">
+              <h3 className="font-semibold text-foreground text-sm leading-snug">{suggestion.title}</h3>
               <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${statusColour}`}>
                 {statusLabel}
               </span>
             </div>
             {suggestion.description && (
-              <p className="text-xs text-gray-500 leading-relaxed mb-2 line-clamp-3">{suggestion.description}</p>
+              <p className="text-xs text-muted-foreground leading-relaxed mb-2 line-clamp-3">{suggestion.description}</p>
             )}
-            <div className="flex items-center gap-3 text-xs text-gray-400">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
               {suggestion.isOwn && (
                 <span className="text-violet-500 font-medium">Your idea</span>
               )}
@@ -241,16 +241,16 @@ function SuggestionCard({ suggestion, onVote }: { suggestion: Suggestion; onVote
       </div>
 
       {/* Admin replies toggle */}
-      <div className="border-t border-gray-100">
+      <div className="border-t border-border">
         <button
           onClick={() => setShowReplies((v) => !v)}
-          className="w-full flex items-center justify-between px-4 py-2.5 text-xs text-gray-500 hover:bg-gray-50 transition-colors"
+          className="w-full flex items-center justify-between px-4 py-2.5 text-xs text-muted-foreground hover:bg-gray-50 transition-colors"
         >
           <span className="flex items-center gap-1.5">
-            <MessageSquare className="w-3.5 h-3.5 text-[#02E6D2]" />
-            <span className="font-medium text-[#02E6D2]">JLT Team Response</span>
+            <MessageSquare className="w-3.5 h-3.5 text-[#25736F]" />
+            <span className="font-medium text-[#25736F]">JLT Team Response</span>
             {!showReplies && (
-              <span className="text-gray-400">(click to view)</span>
+              <span className="text-muted-foreground">(click to view)</span>
             )}
           </span>
           {showReplies ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -261,20 +261,20 @@ function SuggestionCard({ suggestion, onVote }: { suggestion: Suggestion; onVote
             {repliesLoading ? (
               <div className="h-10 rounded-lg bg-gray-100 animate-pulse" />
             ) : replies.length === 0 ? (
-              <p className="text-xs text-gray-400 italic py-1">No response yet — check back soon.</p>
+              <p className="text-xs text-muted-foreground italic py-1">No response yet — check back soon.</p>
             ) : (
               <div className="flex flex-col gap-3">
                 {replies.map((reply) => (
-                  <div key={reply.id} className="bg-gradient-to-r from-[#f0fffe] to-[#f8fffe] border border-[#70FFE8]/40 rounded-xl p-3">
+                  <div key={reply.id} className="bg-gradient-to-r from-[#f0fffe] to-[#f8fffe] border border-[#D9EFEC]/40 rounded-xl p-3">
                     <div className="flex items-center gap-2 mb-1.5">
-                      <div className="w-6 h-6 rounded-full bg-[#02E6D2]/20 flex items-center justify-center">
-                        <MessageSquare className="w-3 h-3 text-[#02E6D2]" />
+                      <div className="w-6 h-6 rounded-full bg-[#25736F]/20 flex items-center justify-center">
+                        <MessageSquare className="w-3 h-3 text-[#25736F]" />
                       </div>
-                      <span className="text-xs font-semibold text-[#1a1a2e]">{reply.authorName ?? "JLT Team"}</span>
-                      <span className="text-xs text-gray-400">·</span>
-                      <span className="text-xs text-gray-400">{new Date(reply.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
+                      <span className="text-xs font-semibold text-[#24343D]">{reply.authorName ?? "JLT Team"}</span>
+                      <span className="text-xs text-muted-foreground">·</span>
+                      <span className="text-xs text-muted-foreground">{new Date(reply.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
                     </div>
-                    <p className="text-xs text-gray-700 leading-relaxed whitespace-pre-wrap">{reply.body}</p>
+                    <p className="text-xs text-foreground leading-relaxed whitespace-pre-wrap">{reply.body}</p>
                   </div>
                 ))}
               </div>
@@ -365,33 +365,33 @@ export default function Roadmap() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#FFF6ED] via-white to-[#f0fffe] pb-16">
+    <div className="portal-page portal-v2-page min-h-screen bg-background pb-8">
       {/* Hero header */}
-      <div className="relative overflow-hidden bg-gradient-to-r from-[#1a1a2e] to-[#16213e] text-white px-6 py-12">
-        <div className="absolute inset-0 opacity-10" style={{ backgroundImage: "radial-gradient(circle at 20% 50%, #70FFE8 0%, transparent 50%), radial-gradient(circle at 80% 20%, #02E6D2 0%, transparent 40%)" }} />
-        <div className="relative max-w-5xl mx-auto">
-          <div className="flex items-center gap-2 text-[#70FFE8] text-sm font-medium mb-3">
+      <div className="portal-v2-hero px-4 py-5 sm:px-6">
+
+        <div className="relative w-full max-w-7xl mx-auto">
+          <div className="flex items-center gap-2 text-primary text-sm font-medium mb-3">
             <Sparkles className="w-4 h-4" />
             <span>JLT Group Portal</span>
           </div>
           <h1 className="text-3xl font-bold mb-2">Product Roadmap</h1>
-          <p className="text-gray-300 text-sm max-w-xl">
+          <p className="text-muted-foreground text-sm max-w-xl">
             See what we're working on, what's coming next, and what we've recently shipped. Your feedback shapes our priorities.
           </p>
-          <div className="flex flex-wrap gap-3 mt-6">
+          <div className="portal-action-row mt-4">
             <button
               onClick={() => setTab("roadmap")}
-              className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${tab === "roadmap" ? "bg-[#02E6D2] text-[#1a1a2e]" : "bg-white/10 text-white hover:bg-white/20"}`}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${tab === "roadmap" ? "bg-primary text-primary-foreground" : "bg-muted text-foreground hover:bg-accent"}`}
             >
               Roadmap
             </button>
             <button
               onClick={() => setTab("suggestions")}
-              className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${tab === "suggestions" ? "bg-[#02E6D2] text-[#1a1a2e]" : "bg-white/10 text-white hover:bg-white/20"}`}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${tab === "suggestions" ? "bg-primary text-primary-foreground" : "bg-muted text-foreground hover:bg-accent"}`}
             >
               Suggestions
               {suggestions.length > 0 && (
-                <span className="ml-2 bg-white/20 text-white text-xs px-1.5 py-0.5 rounded-full">{suggestions.length}</span>
+                <span className="ml-2 bg-primary/10 text-primary text-xs px-1.5 py-0.5 rounded-full">{suggestions.length}</span>
               )}
             </button>
             {tab === "roadmap" && releasedItems.length > 0 && (
@@ -399,7 +399,7 @@ export default function Roadmap() {
                 onClick={() => {
                   document.getElementById("recently-released")?.scrollIntoView({ behavior: "smooth", block: "start" });
                 }}
-                className="px-4 py-2 rounded-lg text-sm font-medium transition-all bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 border border-emerald-500/30 flex items-center gap-1.5"
+                className="px-4 py-2 rounded-lg text-sm font-medium transition-all bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-500/30 flex items-center gap-1.5"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Recently Released
@@ -410,7 +410,7 @@ export default function Roadmap() {
         </div>
       </div>
 
-      <div className="max-w-6xl mx-auto px-4 pt-8">
+      <div className="min-w-0 max-w-7xl mx-auto px-0 sm:px-4 pt-4">
         {/* ── Roadmap Tab ── */}
         {tab === "roadmap" && (
           <div>
@@ -422,28 +422,29 @@ export default function Roadmap() {
               </div>
             ) : (
               <>
-                {/* Kanban */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
+                <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
+                <section aria-labelledby="roadmap-work-heading" className="min-w-0 space-y-4"><div><h2 id="roadmap-work-heading" className="text-lg font-bold">In the pipeline</h2><p className="text-sm text-muted-foreground">Published work grouped by its current stage.</p></div>
+                <div className="space-y-4">
                   {COLUMNS.map((col) => {
                     const colItems = columnItems[col.key] ?? [];
                     const Icon = col.icon;
                     return (
-                      <div key={col.key} className={`rounded-2xl border ${col.bg} flex flex-col`}>
+                      <div key={col.key} className={`rounded-2xl border ${col.bg} grid items-start lg:grid-cols-[180px_minmax(0,1fr)]`}>
                         {/* Column header */}
-                        <div className={`${col.headerBg} rounded-t-2xl px-4 py-3 flex items-center justify-between`}>
+                        <div className={`${col.headerBg} rounded-t-2xl lg:rounded-l-2xl lg:rounded-tr-none px-4 py-3 flex flex-wrap items-center justify-between gap-2`}>
                           <div className="flex items-center gap-2">
                             <div className={`w-2 h-2 rounded-full ${col.dot}`} />
                             <Icon className={`w-4 h-4 ${col.colour}`} />
-                            <span className={`text-sm font-semibold ${col.colour}`}>{col.label}</span>
+                            <h3 className={`text-sm font-semibold ${col.colour}`}>{col.label}</h3>
                           </div>
-                          <span className="text-xs font-medium text-gray-500 bg-white/60 px-2 py-0.5 rounded-full">
+                          <span className="text-xs font-medium text-muted-foreground bg-white/60 px-2 py-0.5 rounded-full">
                             {colItems.length}
                           </span>
                         </div>
                         {/* Cards */}
-                        <div className="p-3 flex flex-col gap-3 flex-1">
+                        <div className="p-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2 min-w-0">
                           {colItems.length === 0 ? (
-                            <div className="text-center py-8 text-xs text-gray-400">Nothing here yet</div>
+                            <div className="text-center py-8 text-xs text-muted-foreground">Nothing here yet</div>
                           ) : (
                             colItems.map((item) => <RoadmapCard key={item.id} item={item} />)
                           )}
@@ -453,13 +454,15 @@ export default function Roadmap() {
                   })}
                 </div>
 
+                </section>
+                <aside aria-label="Delivered roadmap work" className="min-w-0">
                 {/* Recently Released */}
                 {releasedItems.length > 0 && (
-                  <div id="recently-released">
+                  <section id="recently-released" className="portal-panel p-4">
                     <div className="flex items-center gap-3 mb-6">
                       <div className="flex items-center gap-2">
                         <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                        <h2 className="text-lg font-bold text-gray-900">Recently Released</h2>
+                        <h2 className="text-lg font-bold text-foreground">Recently Released</h2>
                       </div>
                       <div className="flex-1 h-px bg-gradient-to-r from-emerald-200 to-transparent" />
                     </div>
@@ -468,7 +471,7 @@ export default function Roadmap() {
                       <div className="absolute left-4 top-0 bottom-0 w-0.5 bg-gradient-to-b from-emerald-400 to-emerald-100 hidden md:block" />
                       <div className="flex flex-col gap-4">
                         {releasedItems.map((item) => (
-                          <div key={item.id} className="flex gap-6 items-start">
+                          <div key={item.id} className="flex gap-3 items-start">
                             {/* Timeline dot */}
                             <div className="hidden md:flex flex-col items-center">
                               <div className="w-8 h-8 rounded-full bg-emerald-100 border-2 border-emerald-400 flex items-center justify-center z-10">
@@ -476,8 +479,8 @@ export default function Roadmap() {
                               </div>
                             </div>
                             {/* Card */}
-                            <div className="flex-1 bg-white rounded-xl border border-emerald-100 p-4 shadow-sm">
-                              <div className="flex items-start justify-between gap-3 mb-1">
+                            <div className="min-w-0 flex-1 bg-white rounded-xl border border-emerald-100 p-3 shadow-sm">
+                              <div className="flex flex-col items-start gap-2 mb-1">
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${CATEGORY_COLOURS[item.category] ?? CATEGORY_COLOURS.Other}`}>
                                     {item.category}
@@ -495,24 +498,27 @@ export default function Roadmap() {
                                   </span>
                                 )}
                               </div>
-                              <h3 className="font-semibold text-gray-900 text-sm">{item.title}</h3>
+                              <h3 className="font-semibold text-foreground text-sm">{item.title}</h3>
                               {item.description && (
-                                <p className="text-xs text-gray-500 mt-1 leading-relaxed">{item.description}</p>
+                                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{item.description}</p>
                               )}
                             </div>
                           </div>
                         ))}
                       </div>
                     </div>
-                  </div>
+                  </section>
                 )}
+                <section className="portal-panel mt-4 p-4"><h2 className="font-semibold">Shaped by feedback</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">The Suggestions tab contains agent ideas, votes and JLT team responses. Published progress here comes from each roadmap item.</p></section>
+                </aside>
+                </div>
 
                 {/* Empty state */}
                 {Object.values(columnItems).every((c) => c.length === 0) && releasedItems.length === 0 && (
                   <div className="text-center py-20">
                     <Rocket className="w-12 h-12 text-gray-300 mx-auto mb-4" />
-                    <h3 className="text-lg font-semibold text-gray-500 mb-1">Roadmap coming soon</h3>
-                    <p className="text-sm text-gray-400">Check back shortly — we're adding items now.</p>
+                    <h3 className="text-lg font-semibold text-muted-foreground mb-1">Roadmap coming soon</h3>
+                    <p className="text-sm text-muted-foreground">Check back shortly — we're adding items now.</p>
                   </div>
                 )}
               </>
@@ -523,29 +529,11 @@ export default function Roadmap() {
         {/* ── Suggestions Tab ── */}
         {tab === "suggestions" && (
           <div>
-            {/* Suggestions CTA banner */}
-            <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 rounded-2xl p-5 mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center flex-shrink-0">
-                  <Lightbulb className="w-5 h-5 text-amber-600" />
-                </div>
-                <div>
-                  <h2 className="text-base font-bold text-gray-900">Have an idea?</h2>
-                  <p className="text-sm text-gray-600 mt-0.5">Submit a feature request and let other agents vote on it. The most popular ideas shape our roadmap.</p>
-                </div>
-              </div>
-              <Button
-                onClick={() => setShowSubmitDialog(true)}
-                className="bg-amber-500 hover:bg-amber-600 text-white font-semibold gap-2 whitespace-nowrap shadow-sm"
-              >
-                <Plus className="w-4 h-4" />
-                Submit Your Idea
-              </Button>
-            </div>
+            <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]"><section aria-label="Agent suggestions" className="min-w-0">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h2 className="text-lg font-bold text-gray-900">Community Suggestions</h2>
-                <p className="text-sm text-gray-500 mt-0.5">Sorted by votes — upvote the features you want most.</p>
+                <h2 className="text-lg font-bold text-foreground">Community Suggestions</h2>
+                <p className="text-sm text-muted-foreground mt-0.5">Sorted by votes — upvote the features you want most.</p>
               </div>
             </div>
 
@@ -558,9 +546,9 @@ export default function Roadmap() {
             ) : sortedSuggestions.length === 0 ? (
               <div className="text-center py-20">
                 <Lightbulb className="w-12 h-12 text-gray-300 mx-auto mb-4" />
-                <h3 className="text-lg font-semibold text-gray-500 mb-1">No suggestions yet</h3>
-                <p className="text-sm text-gray-400 mb-6">Be the first to share an idea!</p>
-                <Button onClick={() => setShowSubmitDialog(true)} className="bg-[#02E6D2] hover:bg-[#00c9b8] text-[#1a1a2e] font-semibold gap-2">
+                <h3 className="text-lg font-semibold text-muted-foreground mb-1">No suggestions yet</h3>
+                <p className="text-sm text-muted-foreground mb-6">Be the first to share an idea!</p>
+                <Button onClick={() => setShowSubmitDialog(true)} className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold gap-2">
                   <Plus className="w-4 h-4" />
                   Submit Idea
                 </Button>
@@ -572,13 +560,33 @@ export default function Roadmap() {
                 ))}
               </div>
             )}
+            </section><aside aria-label="Share feedback">            {/* Suggestions CTA banner */}
+            <div className="portal-panel p-5 flex flex-col items-start gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center flex-shrink-0">
+                  <Lightbulb className="w-5 h-5 text-amber-600" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-foreground">Have an idea?</h2>
+                  <p className="text-sm text-muted-foreground mt-0.5">Submit a feature request and let other agents vote on it. The most popular ideas shape our roadmap.</p>
+                </div>
+              </div>
+              <Button
+                onClick={() => setShowSubmitDialog(true)}
+                className="bg-amber-500 hover:bg-amber-600 text-white font-semibold gap-2 whitespace-nowrap shadow-sm"
+              >
+                <Plus className="w-4 h-4" />
+                Submit Your Idea
+              </Button>
+            </div>
+</aside></div>
           </div>
         )}
       </div>
 
       {/* Submit Idea Dialog */}
       <Dialog open={showSubmitDialog} onOpenChange={setShowSubmitDialog}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="portal-panel w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Lightbulb className="w-5 h-5 text-amber-500" />
@@ -590,7 +598,7 @@ export default function Roadmap() {
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div>
-              <label className="text-sm font-medium text-gray-700 mb-1 block">Title <span className="text-red-500">*</span></label>
+              <label className="text-sm font-medium text-foreground mb-1 block">Title <span className="text-red-500">*</span></label>
               <Input
                 placeholder="e.g. Export bookings to PDF"
                 value={newTitle}
@@ -599,7 +607,7 @@ export default function Roadmap() {
               />
             </div>
             <div>
-              <label className="text-sm font-medium text-gray-700 mb-1 block">Description <span className="text-gray-400 font-normal">(optional)</span></label>
+              <label className="text-sm font-medium text-foreground mb-1 block">Description <span className="text-muted-foreground font-normal">(optional)</span></label>
               <Textarea
                 placeholder="Describe your idea in more detail..."
                 value={newDesc}
@@ -607,15 +615,15 @@ export default function Roadmap() {
                 rows={4}
                 maxLength={2000}
               />
-              <p className="text-xs text-gray-400 mt-1 text-right">{newDesc.length}/2000</p>
+              <p className="text-xs text-muted-foreground mt-1 text-right">{newDesc.length}/2000</p>
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="portal-action-row flex-col sm:flex-row">
             <Button variant="outline" onClick={() => setShowSubmitDialog(false)}>Cancel</Button>
             <Button
               onClick={() => submitMutation.mutate({ title: newTitle.trim(), description: newDesc.trim() || undefined })}
               disabled={!newTitle.trim() || submitMutation.isPending}
-              className="bg-[#02E6D2] hover:bg-[#00c9b8] text-[#1a1a2e] font-semibold"
+              className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold"
             >
               {submitMutation.isPending ? "Submitting…" : "Submit Idea"}
             </Button>

@@ -177,10 +177,10 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
       />
     );
   return (
-    <div className="space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
+    <div className="portal-page portal-v2-page min-w-0 space-y-6">
+      <header className="portal-page-header portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap justify-between gap-4 items-stretch">
         <div>
-          <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-emerald-700">
+          <p className="min-w-0 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-emerald-700">
             <CalendarDays size={17} />
             {context.canViewTeam ? "Team diaries" : "Your own diary"}
           </p>
@@ -194,7 +194,7 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
             Times shown in {localZone()}.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-3 items-stretch">
           <Link
             href={
               context.canViewTeam ? "/admin/staff-holidays" : "/staff/holidays"
@@ -204,13 +204,13 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
             Holidays
           </Link>
           {!booking && (
-            <Button onClick={() => setBooking(true)}>Book a call</Button>
+            <Button onClick={() => setBooking(true)} className="max-w-full h-auto min-h-9 whitespace-normal">Book a call</Button>
           )}
           {user?.role === "super_admin" && !user.readOnly && (
             <Button
               variant="outline"
               aria-expanded={settingsOpen}
-              onClick={() => setSettingsOpen(value => !value)}
+              onClick={() => setSettingsOpen(value => !value)} className="max-w-full h-auto min-h-9 whitespace-normal"
             >
               Calendar settings
             </Button>
@@ -268,9 +268,11 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
         </>
       )}
       {!booking && (
-        <>
-          <section className={panel}>
-            <div className="grid gap-4 sm:grid-cols-3">
+        <div className="portal-v2-workspace grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="portal-v2-main min-w-0 space-y-5">
+          <section className={`${panel} portal-filters flex-col items-stretch`} aria-label="Diary controls">
+            <h2 className="font-semibold">Call diary</h2>
+            <div className="portal-form-grid min-w-0 grid gap-4 sm:grid-cols-3">
               <Field label={`Diary date (${localZone()})`}>
                 <input
                   className={control}
@@ -311,14 +313,14 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
                 </select>
               </Field>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-2 items-stretch">
               <Button
                 variant="outline"
                 disabled={!day}
                 onClick={() => {
                   setDay(shiftLocalDay(day, view === "week" ? -7 : -1));
                   setCursor(undefined);
-                }}
+                }} className="max-w-full h-auto min-h-9 whitespace-normal"
               >
                 Previous {view}
               </Button>
@@ -327,7 +329,7 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
                 onClick={() => {
                   setDay(localDay());
                   setCursor(undefined);
-                }}
+                }} className="max-w-full h-auto min-h-9 whitespace-normal"
               >
                 Today's calls
               </Button>
@@ -337,11 +339,75 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
                 onClick={() => {
                   setDay(shiftLocalDay(day, view === "week" ? 7 : 1));
                   setCursor(undefined);
-                }}
+                }} className="max-w-full h-auto min-h-9 whitespace-normal"
               >
                 Next {view}
               </Button>
             </div>
+          </section>
+          <QueryState query={diary} empty={!diary.data?.items.length}>
+            <QueryState query={hosts}>
+              <div
+                className={`grid gap-4 ${shownHosts.length > 1 ? "lg:grid-cols-2" : ""}`}
+              >
+                {shownHosts.map(host => (
+                  <section key={host.id} className="min-w-0 space-y-3">
+                    <h2 className="border-b pb-2 font-semibold">
+                      {host.name || `Host #${host.id}`}
+                      {host.id === context.actorId ? " · you" : ""}
+                    </h2>
+                    {diary.data?.items
+                      .filter(call => call.hostUserId === host.id)
+                      .map(call => (
+                        <FocusedCall
+                          key={call.id}
+                          call={call}
+                          context={context}
+                          focus={focus}
+                          open={() => {
+                            setCallId(call.id);
+                            setBooking(false);
+                          }}
+                        />
+                      ))}
+                    {!diary.data?.items.some(
+                      call => call.hostUserId === host.id
+                    ) && (
+                      <p className="min-w-0 rounded-xl border p-4 text-sm text-muted-foreground">
+                        No matching calls on this page. Availability must still
+                        be verified.
+                      </p>
+                    )}
+                  </section>
+                ))}
+              </div>
+            </QueryState>
+          </QueryState>
+          <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-3 items-stretch">
+            {cursor !== undefined && (
+              <Button variant="outline" onClick={() => setCursor(undefined)} className="max-w-full h-auto min-h-9 whitespace-normal">
+                First call page
+              </Button>
+            )}
+            {!diary.error && diary.data?.nextCursor && (
+              <Button
+                variant="outline"
+                disabled={diary.isFetching}
+                onClick={() => setCursor(diary.data!.nextCursor!)} className="max-w-full h-auto min-h-9 whitespace-normal"
+              >
+                Next call page
+              </Button>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Focus filters apply to the loaded page; browse additional pages
+              for all matching calls.
+            </p>
+          </div>
+
+          </div>
+          <aside className="portal-v2-rail min-w-0 space-y-4" aria-label="Diary context">
+            <section className={panel} aria-label="Diary scope and booking context">
+              <h2 className="font-semibold">Hosts & booking context</h2>
             {context.canViewTeam && (
               <QueryState query={hosts}>
                 <fieldset>
@@ -349,11 +415,11 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
                     Select authorised hosts · none selected means all team
                     diaries
                   </legend>
-                  <div className="flex flex-wrap gap-4">
+                  <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-4 items-stretch">
                     {hosts.data?.map(host => (
                       <label
                         key={host.id}
-                        className="flex items-center gap-2 text-sm"
+                        className="min-w-0 flex items-center gap-2 text-sm"
                       >
                         <input
                           type="checkbox"
@@ -386,7 +452,7 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
               Personal calendar events stay private; connected commitments block
               booking times. Use the booking form to check available slots.
             </p>
-          </section>
+            </section>
           <ApprovedLeaveBanner
             actorId={context.actorId}
             from={day}
@@ -399,64 +465,6 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
                 : [context.actorId]
             }
           />
-          <QueryState query={diary} empty={!diary.data?.items.length}>
-            <QueryState query={hosts}>
-              <div
-                className={`grid gap-4 ${shownHosts.length > 1 ? "lg:grid-cols-2 xl:grid-cols-3" : ""}`}
-              >
-                {shownHosts.map(host => (
-                  <section key={host.id} className="min-w-0 space-y-3">
-                    <h2 className="border-b pb-2 font-semibold">
-                      {host.name || `Host #${host.id}`}
-                      {host.id === context.actorId ? " · you" : ""}
-                    </h2>
-                    {diary.data?.items
-                      .filter(call => call.hostUserId === host.id)
-                      .map(call => (
-                        <FocusedCall
-                          key={call.id}
-                          call={call}
-                          context={context}
-                          focus={focus}
-                          open={() => {
-                            setCallId(call.id);
-                            setBooking(false);
-                          }}
-                        />
-                      ))}
-                    {!diary.data?.items.some(
-                      call => call.hostUserId === host.id
-                    ) && (
-                      <p className="rounded-xl border p-4 text-sm text-muted-foreground">
-                        No matching calls on this page. Availability must still
-                        be verified.
-                      </p>
-                    )}
-                  </section>
-                ))}
-              </div>
-            </QueryState>
-          </QueryState>
-          <div className="flex flex-wrap items-center gap-3">
-            {cursor !== undefined && (
-              <Button variant="outline" onClick={() => setCursor(undefined)}>
-                First call page
-              </Button>
-            )}
-            {!diary.error && diary.data?.nextCursor && (
-              <Button
-                variant="outline"
-                disabled={diary.isFetching}
-                onClick={() => setCursor(diary.data!.nextCursor!)}
-              >
-                Next call page
-              </Button>
-            )}
-            <p className="text-xs text-muted-foreground">
-              Focus filters apply to the loaded page; browse additional pages
-              for all matching calls.
-            </p>
-          </div>
           {context.canViewTeam && (
             <section className="border-t pt-4 text-sm">
               <Link
@@ -471,7 +479,8 @@ function CallWorkspace({ context }: { context: CallOutputs["context"] }) {
               </p>
             </section>
           )}
-        </>
+          </aside>
+        </div>
       )}
     </div>
   );

@@ -129,11 +129,11 @@ function UploadDialog({
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-md">
         <DialogHeader>
           <DialogTitle>Upload Remittance CSV</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4">
+        <div className="portal-form-grid grid-cols-1">
           <div>
             <Label>Batch Name</Label>
             <Input
@@ -165,7 +165,7 @@ function UploadDialog({
             <input ref={fileRef} type="file" accept=".csv" className="hidden" onChange={handleFile} />
           </div>
         </div>
-        <DialogFooter>
+        <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button
             disabled={!name || !weekOf || rows.length === 0 || uploadMutation.isPending}
@@ -270,8 +270,8 @@ function JaninesView({ batchId }: { batchId?: number }) {
 
   return (
     <div>
-      <div className="flex justify-between items-center mb-4">
-        <div className="flex items-center gap-3">
+      <div className="portal-page-header mb-4">
+        <div className="portal-action-row flex-wrap items-center">
           <p className="text-sm text-muted-foreground">
             {showAll ? `${lines.length} rows (all)` : `${unpushedCount} unpushed`}
             {!showAll && pushedCount > 0 && (
@@ -289,8 +289,8 @@ function JaninesView({ batchId }: { batchId?: number }) {
           <Download className="h-4 w-4 mr-2" />{showAll ? "Full Export" : "Export Unpushed"}
         </Button>
       </div>
-      <div className="rounded-md border overflow-x-auto">
-        <Table>
+      <div className="portal-panel portal-table-scroll rounded-md border overflow-x-auto">
+        <Table className="min-w-[48rem]">
           <TableHeader>
             <TableRow>
               <TableHead>Status</TableHead>
@@ -347,6 +347,7 @@ function JaninesView({ batchId }: { batchId?: number }) {
                 <TableCell className="text-xs">{fmt(l.pts)}</TableCell>
                 <TableCell className="text-xs font-medium">
                   <input
+                    aria-label={`VAT for ${l.clientName}`}
                     type="number"
                     min="0"
                     step="0.01"
@@ -373,7 +374,7 @@ function JaninesView({ batchId }: { batchId?: number }) {
           <p className="text-muted-foreground">
             Showing {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, allDisplayLines.length)} of {allDisplayLines.length} rows
           </p>
-          <div className="flex items-center gap-2">
+          <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center">
             <Button size="sm" variant="outline" disabled={currentPage === 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>
               Previous
             </Button>
@@ -502,7 +503,7 @@ function AgentView({ batchId, batchName }: { batchId?: number; batchName?: strin
     <div>
       {/* Push confirmation dialog */}
       <Dialog open={confirmPush} onOpenChange={setConfirmPush}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-sm">
           <DialogHeader>
             <DialogTitle>Push to Agents?</DialogTitle>
           </DialogHeader>
@@ -511,7 +512,7 @@ function AgentView({ batchId, batchName }: { batchId?: number; batchName?: strin
             {agents.filter((a) => a.lines.some((l: any) => !l.pushedToAgent)).length} agent{agents.filter((a) => a.lines.some((l: any) => !l.pushedToAgent)).length !== 1 ? "s" : ""}.
             Each agent will see their remittance breakdown in their portal dashboard.
           </p>
-          <DialogFooter>
+          <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
             <Button variant="outline" onClick={() => setConfirmPush(false)}>Cancel</Button>
             <Button onClick={confirmAndPush} disabled={pushMutation.isPending}>
               <Send className="h-4 w-4 mr-2" />
@@ -521,9 +522,9 @@ function AgentView({ batchId, batchName }: { batchId?: number; batchName?: strin
         </DialogContent>
       </Dialog>
 
-      <div className="flex justify-between items-center mb-4">
+      <div className="portal-page-header mb-4">
         <p className="text-sm text-muted-foreground">{agents.length} agents</p>
-        <div className="flex gap-2">
+        <div className="portal-action-row flex-col items-stretch sm:flex-row">
           {unpushedCount > 0 && (
             <Button
               size="sm"
@@ -557,19 +558,19 @@ function AgentView({ batchId, batchName }: { batchId?: number; batchName?: strin
           const isOpen = expanded.has(key);
           const unpushed = agent.lines.filter((l: any) => !l.pushedToAgent).length;
           return (
-            <Card key={key} className="overflow-hidden">
+            <Card key={key} className="portal-panel overflow-hidden">
               <div
-                className="flex items-center justify-between p-4 cursor-pointer hover:bg-muted/50"
+                className="portal-page-header p-4 cursor-pointer hover:bg-muted/50"
                 onClick={() => toggle(key)}
               >
-                <div className="flex items-center gap-3">
+                <div className="portal-action-row flex-wrap items-center">
                   {isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                   <div>
                     <p className="font-medium">{agent.agentName}</p>
                     <p className="text-xs text-muted-foreground">{agent.agentEmail}</p>
                   </div>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="portal-action-row flex-wrap items-center">
                   {unpushed > 0 && (
                     <Badge variant="outline" className="text-amber-600 border-amber-300">
                       {unpushed} unpushed
@@ -582,8 +583,8 @@ function AgentView({ batchId, batchName }: { batchId?: number; batchName?: strin
                 </div>
               </div>
               {isOpen && (
-                <div className="border-t">
-                  <Table>
+                <div className="portal-table-scroll border-t">
+                  <Table className="min-w-[48rem]">
                     <TableHeader>
                       <TableRow>
                         <TableHead>Client</TableHead>
@@ -668,8 +669,8 @@ function PushedLinesView({ batchId }: { batchId?: number }) {
   const totalPages = data?.totalPages ?? 1;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="min-w-0 space-y-4">
+      <div className="portal-page-header">
         <div>
           <p className="font-medium">Pushed remittance history</p>
           <p className="text-sm text-muted-foreground">
@@ -688,8 +689,8 @@ function PushedLinesView({ batchId }: { batchId?: number }) {
         </div>
       </div>
 
-      <div className="rounded-md border overflow-x-auto">
-        <Table>
+      <div className="portal-panel portal-table-scroll rounded-md border overflow-x-auto">
+        <Table className="min-w-[48rem]">
           <TableHeader>
             <TableRow>
               <TableHead>Client</TableHead>
@@ -735,7 +736,7 @@ function PushedLinesView({ batchId }: { batchId?: number }) {
             Showing {((currentPage - 1) * pageSize) + 1}–{Math.min(currentPage * pageSize, total)} of {total.toLocaleString()}
             {isFetching && " · Updating…"}
           </span>
-          <div className="flex items-center gap-2">
+          <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center">
             <Button size="sm" variant="outline" onClick={() => setPage((value) => Math.max(1, value - 1))} disabled={currentPage <= 1 || isFetching}>
               Previous
             </Button>
@@ -794,8 +795,8 @@ function NeedsReviewPanel({ batchId }: { batchId?: number }) {
           </p>
         </div>
       </div>
-      <div className="rounded-md border overflow-x-auto">
-        <Table>
+      <div className="portal-panel portal-table-scroll rounded-md border overflow-x-auto">
+        <Table className="min-w-[48rem]">
           <TableHeader>
             <TableRow>
               <TableHead>Client</TableHead>
@@ -888,8 +889,8 @@ function UnmatchedPanel({ batchId }: { batchId?: number }) {
           Manually match them below before exporting or pushing to agents.
         </p>
       </div>
-      <div className="rounded-md border overflow-x-auto">
-        <Table>
+      <div className="portal-panel portal-table-scroll rounded-md border overflow-x-auto">
+        <Table className="min-w-[48rem]">
           <TableHeader>
             <TableRow>
               <TableHead>Client</TableHead>
@@ -921,7 +922,7 @@ function UnmatchedPanel({ batchId }: { batchId?: number }) {
 
       {/* Match dialog */}
       <Dialog open={matchingId !== null} onOpenChange={() => setMatchingId(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-md">
           <DialogHeader>
             <DialogTitle>Match to Booking</DialogTitle>
           </DialogHeader>
@@ -929,7 +930,10 @@ function UnmatchedPanel({ batchId }: { batchId?: number }) {
             <p className="text-sm text-muted-foreground">
               Search for the booking by client name, PTS ref, or booking ID.
             </p>
+            <Label htmlFor="remittance-match-search" className="text-sm">Search bookings</Label>
             <Input
+              id="remittance-match-search"
+              aria-label="Search bookings to match remittance"
               placeholder="Search bookings…"
               value={searchRef}
               onChange={(e) => setSearchRef(e.target.value)}
@@ -954,7 +958,7 @@ function UnmatchedPanel({ batchId }: { batchId?: number }) {
               </div>
             )}
           </div>
-          <DialogFooter>
+          <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
             <Button variant="outline" onClick={() => setMatchingId(null)}>Cancel</Button>
           </DialogFooter>
         </DialogContent>
@@ -1012,15 +1016,15 @@ export default function RemittanceManagement() {
   const selectedBatch = batches.find((b) => b.id === selectedBatchId);
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="portal-page portal-v2-page space-y-6 p-4 sm:p-6">
+      <div className="portal-page-header">
         <div>
           <h1 className="text-2xl font-bold">PTS Remittance</h1>
           <p className="text-muted-foreground text-sm">
             Upload weekly PTS remittance CSVs, match to bookings, and push to agents.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center">
           <Button variant="outline" onClick={() => setActiveTab("pushed")}>
             <Search className="h-4 w-4 mr-2" />Search pushed history
           </Button>
@@ -1030,8 +1034,10 @@ export default function RemittanceManagement() {
         </div>
       </div>
 
+      <div className="portal-v2-workspace portal-v2-workspace-single portal-list-full-width remittance-management-workspace grid min-w-0 gap-6">
+      <section aria-label="Remittance batch context" className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
       {/* Batch selector */}
-      <Card>
+      <Card className="portal-panel">
         <CardHeader className="pb-3">
           <CardTitle className="text-base">Batches</CardTitle>
         </CardHeader>
@@ -1042,14 +1048,15 @@ export default function RemittanceManagement() {
             <p className="text-sm text-muted-foreground">No batches uploaded yet.</p>
           ) : (
             <div className="space-y-2">
-              <div className="flex items-center gap-3">
+              <div className="portal-action-row flex-wrap items-center">
                 <Select
                   value={selectedBatchId ? String(selectedBatchId) : "all"}
                   onValueChange={(v) =>
                     setSelectedBatchId(v === "all" ? undefined : parseInt(v))
                   }
                 >
-                  <SelectTrigger className="w-72">
+                  <Label className="text-sm">Select batch</Label>
+                  <SelectTrigger aria-label="Select remittance batch" className="w-full max-w-full sm:w-80">
                     <SelectValue placeholder="All batches" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1088,7 +1095,7 @@ export default function RemittanceManagement() {
                 )}
               </div>
               {selectedBatch && (
-                <div className="flex gap-4 text-sm">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
                   <span>
                     <span className="text-muted-foreground">Total:</span>{" "}
                     <span className="font-medium">£{parseFloat(String(selectedBatch.totalRemittance)).toFixed(2)}</span>
@@ -1117,11 +1124,19 @@ export default function RemittanceManagement() {
         </CardContent>
       </Card>
 
+        <section className="portal-panel self-start p-4 space-y-2">
+          <h2 className="text-sm font-semibold">Separate workflow steps</h2>
+          <p className="text-xs text-muted-foreground">Match references and review claims in the working views. Pushing remittance details to agents and processing a payment run are separate actions.</p>
+          <p className="text-xs text-muted-foreground">Only process a payment run once it has been processed. Claims remain Awaiting Payment until the agent confirms receipt.</p>
+        </section>
+      </section>
+      <section aria-label="Remittance working views" className="portal-v2-main min-w-0 space-y-4">
+        <h2 className="text-lg font-semibold">Review & distribution workspace</h2>
       {/* Views */}
       <NeedsReviewBadge batchId={selectedBatchId}>
         {(reviewCount) => (
-          <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList>
+          <Tabs className="min-w-0" value={activeTab} onValueChange={setActiveTab}>
+            <TabsList className="w-full flex-wrap h-auto justify-start gap-1">
               <TabsTrigger value="janines">Janine's View</TabsTrigger>
               <TabsTrigger value="agents">Agent View</TabsTrigger>
               <TabsTrigger value="pushed">Pushed history</TabsTrigger>
@@ -1142,24 +1157,27 @@ export default function RemittanceManagement() {
                 ) : null}
               </TabsTrigger>
             </TabsList>
-            <TabsContent value="janines" className="mt-4">
+            <TabsContent value="janines" className="min-w-0 mt-4">
               <JaninesView batchId={selectedBatchId} />
             </TabsContent>
-            <TabsContent value="agents" className="mt-4">
+            <TabsContent value="agents" className="min-w-0 mt-4">
               <AgentView batchId={selectedBatchId} batchName={selectedBatch?.name} />
             </TabsContent>
-            <TabsContent value="pushed" className="mt-4">
+            <TabsContent value="pushed" className="min-w-0 mt-4">
               <PushedLinesView batchId={selectedBatchId} />
             </TabsContent>
-            <TabsContent value="review" className="mt-4">
+            <TabsContent value="review" className="min-w-0 mt-4">
               <NeedsReviewPanel batchId={selectedBatchId} />
             </TabsContent>
-            <TabsContent value="unmatched" className="mt-4">
+            <TabsContent value="unmatched" className="min-w-0 mt-4">
               <UnmatchedPanel batchId={selectedBatchId} />
             </TabsContent>
           </Tabs>
         )}
       </NeedsReviewBadge>
+
+      </section>
+      </div>
 
       <UploadDialog
         open={uploadOpen}
@@ -1173,9 +1191,9 @@ export default function RemittanceManagement() {
 
       {/* Process payment run confirmation */}
       <Dialog open={markPaidConfirmOpen} onOpenChange={setMarkPaidConfirmOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
+            <DialogTitle className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center">
               <BadgeCheck className="h-5 w-5 text-emerald-600" />
               Process payment run — {selectedBatch?.name}
             </DialogTitle>
@@ -1198,7 +1216,7 @@ export default function RemittanceManagement() {
               ⚠ Only proceed once this payment run has been processed. Claims remain Awaiting Payment until the agent confirms receipt.
             </p>
           </div>
-          <DialogFooter>
+          <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
             <Button variant="outline" onClick={() => setMarkPaidConfirmOpen(false)}>Cancel</Button>
             <Button
               className="bg-emerald-600 hover:bg-emerald-700 text-white"

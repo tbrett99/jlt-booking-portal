@@ -29,6 +29,7 @@ import { Download } from "lucide-react";
 import { toast } from "sonner";
 import { Link } from "wouter";
 import { useAuth } from "@/_core/hooks/useAuth";
+import { canManageTrailblazer, hasTrailblazerTag, loadedCrmTags, TRAILBLAZER_TAG, TrailblazerBadge } from "./TrailblazerPresentation";
 import { DEPARTURE_REASON_OPTIONS, type DepartureReasonKey } from "@shared/departure-reasons";
 import { canLinkGoCardlessMandate } from "@shared/gocardless-mandate-status";
 import { getOffboardingChecklist } from "@shared/offboarding-checklist";
@@ -167,7 +168,7 @@ function NoteContent({ content }: { content: string }) {
           return (
             <a key={i} href={url} target="_blank" rel="noopener noreferrer"
               className="inline-flex items-center gap-1 font-medium underline underline-offset-2 hover:opacity-80"
-              style={{ color: "#02E6D2" }}
+              style={{ color: "#25736F" }}
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
               {fileName.trim()}
@@ -239,7 +240,7 @@ function CrmMultiSelect<T extends string>({ label, options, selected, onChange }
               <label key={option.value} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-muted">
                 <input
                   type="checkbox"
-                  className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:w-full max-sm:max-w-full"
                   checked={selected.includes(option.value)}
                   onChange={(event) => onChange(event.target.checked ? [...selected, option.value] : selected.filter(value => value !== option.value))}
                 />
@@ -265,6 +266,9 @@ export default function AgentCrm() {
   const [search, setSearch] = useState("");
   const [statusFilters, setStatusFilters] = useState<CrmStatusFilter[]>([]);
   const [membershipFilters, setMembershipFilters] = useState<CrmMembershipFilter[]>([]);
+  const [trailblazersOnly, setTrailblazersOnly] = useState(false);
+  const { user: recognitionUser, loading: recognitionLoading, error: recognitionError } = useAuth();
+  const canFilterTrailblazers = !recognitionLoading && !recognitionError && canManageTrailblazer(recognitionUser);
   const [page, setPage] = useState(1);
   const [selectedAgent, setSelectedAgent] = useState<AgentRow | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -280,15 +284,16 @@ export default function AgentCrm() {
     if (requested) { setSelectedAgent(requested); setSheetOpen(true); }
   }, [requestedAgentId, agents]);
 
-  const filtered = (agents as AgentRow[]).filter(agent => matchesCrmListFilters(agent, { search, memberships: membershipFilters, statuses: statusFilters }, teams));
+  const filtered = (agents as AgentRow[]).filter(agent => matchesCrmListFilters(agent, { search, memberships: membershipFilters, statuses: statusFilters }, teams)
+    && (!canFilterTrailblazers || !trailblazersOnly || hasTrailblazerTag(agent.tags)));
   const pageCount = Math.max(1, Math.ceil(filtered.length / CRM_PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
   const pageStart = (currentPage - 1) * CRM_PAGE_SIZE;
   const pagedAgents = filtered.slice(pageStart, pageStart + CRM_PAGE_SIZE);
-  const hasFilters = !!search || !!membershipFilters.length || !!statusFilters.length;
+  const hasFilters = !!search || !!membershipFilters.length || !!statusFilters.length || (canFilterTrailblazers && trailblazersOnly);
   const membershipSummary = CRM_MEMBERSHIP_OPTIONS.filter(option => membershipFilters.includes(option.value)).map(option => option.label).join(" OR ");
   const statusSummary = CRM_STATUS_OPTIONS.filter(option => statusFilters.includes(option.value)).map(option => option.label).join(" OR ");
-  const clearFilters = () => { setSearch(""); setMembershipFilters([]); setStatusFilters([]); setPage(1); };
+  const clearFilters = () => { setSearch(""); setMembershipFilters([]); setStatusFilters([]); setTrailblazersOnly(false); setPage(1); };
 
   useEffect(() => { setPage(current => Math.min(current, pageCount)); }, [pageCount]);
 
@@ -341,9 +346,10 @@ export default function AgentCrm() {
   };
 
   return (
-    <div className="p-6 space-y-5">
-      <div className="flex items-center justify-between">
+    <div className="p-4 sm:p-6 space-y-5 portal-page portal-v2-page min-w-0">
+      <div className="flex items-center justify-between portal-page-header portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
         <div>
+          <p className="portal-v2-eyebrow">People &amp; membership</p>
           <h1 className="text-2xl font-bold text-foreground">Agent CRM</h1>
           <p className="text-muted-foreground text-sm mt-0.5">{(agents as AgentRow[]).length} registered agents</p>
         </div>
@@ -354,9 +360,12 @@ export default function AgentCrm() {
         <SyncGcButton onSynced={refetch} />
       </div>
 
+      <section aria-label="Agent directory" className="portal-v2-section">
+      <div className="portal-v2-section-head"><div><h2 className="text-base font-semibold">Agent directory</h2><p className="text-sm text-muted-foreground">Find a record, then open its profile to work.</p></div></div>
+      <div className="p-4 border-b space-y-3">
       {/* Filters */}
-      <div className="flex gap-3 flex-wrap" role="search" aria-label="Filter agents">
-        <div className="relative flex-1 min-w-[220px]">
+      <div className="flex gap-3 flex-wrap portal-filters" role="search" aria-label="Filter agents">
+        <div className="relative flex-1 min-w-0">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder="Search name, email, agent ID, business name..."
@@ -368,6 +377,14 @@ export default function AgentCrm() {
         </div>
         <CrmMultiSelect label="Membership" options={CRM_MEMBERSHIP_OPTIONS} selected={membershipFilters} onChange={values => { setMembershipFilters(values); setPage(1); }} />
         <CrmMultiSelect label="Status" options={CRM_STATUS_OPTIONS} selected={statusFilters} onChange={values => { setStatusFilters(values); setPage(1); }} />
+        {canFilterTrailblazers && (
+          <label className="flex min-h-10 items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm">
+            <input type="checkbox" checked={trailblazersOnly} disabled={agentsLoading || agentsError}
+              onChange={event => { setTrailblazersOnly(event.target.checked); setPage(1); }}
+              className="h-4 w-4 accent-primary" />
+            Trailblazers only
+          </label>
+        )}
         <Button variant="ghost" disabled={!hasFilters} onClick={clearFilters}>Clear filters</Button>
       </div>
       <div className="space-y-1 text-xs text-muted-foreground">
@@ -378,10 +395,11 @@ export default function AgentCrm() {
         {teamsError && <p>Team memberships unavailable; using saved CRM memberships. <button type="button" className="underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring" onClick={() => void refetchTeams()}>Retry team memberships</button></p>}
       </div>
 
+      </div>
       {/* Table */}
-      <Card>
+      <Card className="portal-panel">
         <CardContent className="p-0">
-          <Table>
+          <div className="portal-table-scroll"><Table className="min-w-[640px]">
             <TableHeader>
               <TableRow>
                 <TableHead>Agent</TableHead>
@@ -432,6 +450,7 @@ export default function AgentCrm() {
                     <TableCell>
                       <div className="flex items-center gap-2">
                         <span className="font-medium">{agent.name ?? "—"}</span>
+                        <TrailblazerBadge tags={agent.tags} />
                         {failedPaymentUserIds.has(agent.id) && (
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-red-100 text-red-700">
                             <CreditCard size={9} /> Payment Outstanding
@@ -471,17 +490,19 @@ export default function AgentCrm() {
                 ))
               )}
             </TableBody>
-          </Table>
+          </Table></div>
         </CardContent>
       </Card>
 
       {!agentsLoading && !agentsError && pageCount > 1 && (
-        <nav aria-label="Agent list pagination" className="flex items-center justify-end gap-3">
+        <nav aria-label="Agent list pagination" className="flex items-center justify-end gap-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
           <Button variant="outline" size="sm" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Previous page</Button>
           <span className="text-sm text-muted-foreground">Page {currentPage} of {pageCount}</span>
           <Button variant="outline" size="sm" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Next page</Button>
         </nav>
       )}
+
+      </section>
 
       {selectedAgent && (
         <AgentCrmSheet
@@ -539,7 +560,7 @@ function formatCrmCurrency(value: number | string | null | undefined) {
 
 function OverviewSection({ title, description, action, children }: { title: string; description?: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="rounded-2xl border bg-card p-4 shadow-sm sm:p-5">
+    <section className="rounded-2xl border bg-card p-4 shadow-sm sm:p-5 portal-panel">
       <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h3 className="font-semibold">{title}</h3>
@@ -566,29 +587,29 @@ function SnapshotStatus({ value }: { value: string }) {
 
 function AgentCallSnapshot({ userId, onNavigate }: { userId: number; onNavigate: (section: CrmAgentRecordSection) => void }) {
   const { data, isLoading, isError, refetch } = trpc.crm.agentCrm.getCallSnapshot.useQuery({ userId });
-  if (isLoading) return <div className="mt-4 grid gap-3 md:grid-cols-4">{[1, 2, 3, 4].map((item) => <div key={item} className="h-24 animate-pulse rounded-xl bg-muted" />)}</div>;
+  if (isLoading) return <div className="mt-4 grid gap-3 md:grid-cols-4 min-w-0">{[1, 2, 3, 4].map((item) => <div key={item} className="h-24 animate-pulse rounded-xl bg-muted" />)}</div>;
   if (isError || !data) return <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><p className="font-semibold">The 1:1 call snapshot could not be loaded.</p><Button size="sm" variant="outline" className="mt-2" onClick={() => void refetch()}>Retry snapshot</Button></div>;
 
   const academy = data.academy;
   const actions = data.actions;
   const attention = academy.counts.awaitingMarking + academy.counts.feedbackPending + actions.counts.awaitingReview + actions.counts.needsRevision + data.engagement.openCases.length;
   return (
-    <section className="mt-4 rounded-2xl border border-[#70FFE8]/55 bg-gradient-to-br from-[#70FFE8]/14 via-card to-card p-4 shadow-sm sm:p-5">
+    <section className="mt-4 rounded-2xl border border-[#D9EFEC]/55 p-4 shadow-sm sm:p-5 bg-[#E6F4F1]">
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-        <div><p className="text-xs font-semibold uppercase tracking-[.16em] text-[#078f85]">1:1 call snapshot</p><h3 className="mt-1 text-lg font-bold">Learning, accountability and relationship context</h3><p className="mt-1 max-w-3xl text-sm text-muted-foreground">A concise live brief for the conversation. It shows outcomes and operational status, not assessment answers or uploaded evidence.</p></div>
+        <div><p className="text-xs font-semibold uppercase tracking-[.16em] text-[#25736F]">1:1 call snapshot</p><h3 className="mt-1 text-lg font-bold">Learning, accountability and relationship context</h3><p className="mt-1 max-w-3xl text-sm text-muted-foreground">A concise live brief for the conversation. It shows outcomes and operational status, not assessment answers or uploaded evidence.</p></div>
         <div className={`w-fit rounded-full px-3 py-1 text-xs font-bold ${attention ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-800"}`}>{attention ? `${attention} item${attention === 1 ? "" : "s"} to discuss` : "No current learning or engagement attention"}</div>
       </div>
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4 min-w-0 portal-form-grid">
         <OverviewMetric label="Academy courses" value={`${academy.counts.inProgress} in progress`} detail={`${academy.counts.completed} completed`} tone={academy.counts.inProgress ? "default" : "success"} />
         <OverviewMetric label="Assessment attention" value={academy.counts.awaitingMarking ? `${academy.counts.awaitingMarking} awaiting marking` : "No marking queue"} detail={academy.counts.feedbackPending ? `${academy.counts.feedbackPending} feedback acknowledgement${academy.counts.feedbackPending === 1 ? "" : "s"} pending` : `${academy.counts.feedbackAcknowledged} feedback item${academy.counts.feedbackAcknowledged === 1 ? "" : "s"} acknowledged`} tone={academy.counts.awaitingMarking || academy.counts.feedbackPending ? "warning" : "success"} />
         <OverviewMetric label="Academy Actions" value={actions.counts.awaitingReview ? `${actions.counts.awaitingReview} awaiting review` : `${actions.counts.completed} approved`} detail={actions.counts.needsRevision ? `${actions.counts.needsRevision} needs an update` : `${actions.counts.assigned} currently assigned`} tone={actions.counts.awaitingReview || actions.counts.needsRevision ? "warning" : "default"} />
         <OverviewMetric label="Engagement" value={data.engagement.openCases.length ? `${data.engagement.openCases.length} open case${data.engagement.openCases.length === 1 ? "" : "s"}` : "No open case"} detail={data.engagement.openCases[0]?.nextFollowUpAt ? `Next follow-up: ${formatCrmDate(data.engagement.openCases[0].nextFollowUpAt)}` : data.engagement.openCases[0]?.riskReason ?? "No current support case"} tone={data.engagement.openCases.length ? "warning" : "success"} />
       </div>
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-2">
-        <div className="rounded-xl border bg-background/90 p-4"><div className="flex items-start justify-between gap-3"><div><p className="font-semibold">Academy & accountability</p><p className="mt-0.5 text-xs text-muted-foreground">Latest assessment outcomes and Action activity.</p></div><Button size="sm" variant="ghost" onClick={() => onNavigate("academy")}>Open Academy</Button></div><div className="mt-3 space-y-2">{[...academy.recentAssessments.map((item) => ({ kind: "Assessment", title: `${item.courseTitle} · ${item.lessonTitle}`, date: item.gradedAt ?? item.takenAt, status: item.status, detail: item.score === null ? "Score awaiting staff review" : `${item.score}%${item.passed === true ? " · passed" : item.passed === false ? " · needs attention" : ""}` })), ...actions.recent.map((item) => ({ kind: "Action", title: item.title, date: item.reviewedAt ?? item.submittedAt ?? item.completedAt ?? item.dueAt, status: item.status, detail: `${item.courseTitle ? `${item.courseTitle}${item.courseWeek ? ` · Week ${item.courseWeek}` : ""} · ` : ""}${item.dueAt ? `due ${formatCrmDate(item.dueAt)}` : "no due date"}` }))].sort((a, b) => new Date(b.date ?? 0).getTime() - new Date(a.date ?? 0).getTime()).slice(0, 6).map((item, index) => <div key={`${item.kind}-${index}`} className="flex gap-3 rounded-lg border bg-muted/20 p-3"><div className="mt-0.5 rounded-md bg-muted p-1.5">{item.kind === "Assessment" ? <GraduationCap size={14} /> : <ClipboardCheck size={14} />}</div><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><p className="truncate text-sm font-medium">{item.title}</p><SnapshotStatus value={item.status} /></div><p className="mt-1 text-xs text-muted-foreground">{item.kind} · {item.detail}</p></div><p className="shrink-0 text-right text-[11px] text-muted-foreground">{formatCrmDate(item.date)}</p></div>)}{academy.recentAssessments.length === 0 && actions.recent.length === 0 && <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">No Academy assessment or Action history is recorded yet.</p>}</div></div>
-        <div className="rounded-xl border bg-background/90 p-4"><div className="flex items-start justify-between gap-3"><div><p className="font-semibold">Relationship & engagement</p><p className="mt-0.5 text-xs text-muted-foreground">Latest CRM notes and logged engagement conversations.</p></div><Button size="sm" variant="ghost" onClick={() => onNavigate("relationship")}>Open relationship</Button></div><div className="mt-3 space-y-2">{[...data.notes.map((item) => ({ kind: "CRM note", title: item.content, detail: item.authorName ?? "Staff", date: item.createdAt })), ...data.engagement.recent.map((item) => ({ kind: item.channel, title: item.summary, detail: `${item.caseStatus.replaceAll("_", " ")} · ${item.riskReason}`, date: item.occurredAt }))].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 6).map((item, index) => <div key={`${item.kind}-${index}`} className="flex gap-3 rounded-lg border bg-muted/20 p-3"><div className="mt-0.5 rounded-md bg-muted p-1.5"><HandHeart size={14} /></div><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><p className="text-xs font-semibold capitalize text-muted-foreground">{item.kind}</p><p className="shrink-0 text-[11px] text-muted-foreground">{formatCrmDate(item.date, true)}</p></div><p className="mt-1 line-clamp-2 text-sm leading-5">{item.title}</p><p className="mt-1 text-xs text-muted-foreground">{item.detail}</p></div></div>)}{data.notes.length === 0 && data.engagement.recent.length === 0 && <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">No relationship notes or engagement conversations are recorded yet.</p>}</div></div>
+      <div className="mt-4 grid gap-4 xl:grid-cols-2 min-w-0">
+        <div className="rounded-xl border bg-background/90 p-4"><div className="flex items-start justify-between gap-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch"><div><p className="font-semibold">Academy & accountability</p><p className="mt-0.5 text-xs text-muted-foreground">Latest assessment outcomes and Action activity.</p></div><Button size="sm" variant="ghost" onClick={() => onNavigate("academy")}>Open Academy</Button></div><div className="mt-3 space-y-2">{[...academy.recentAssessments.map((item) => ({ kind: "Assessment", title: `${item.courseTitle} · ${item.lessonTitle}`, date: item.gradedAt ?? item.takenAt, status: item.status, detail: item.score === null ? "Score awaiting staff review" : `${item.score}%${item.passed === true ? " · passed" : item.passed === false ? " · needs attention" : ""}` })), ...actions.recent.map((item) => ({ kind: "Action", title: item.title, date: item.reviewedAt ?? item.submittedAt ?? item.completedAt ?? item.dueAt, status: item.status, detail: `${item.courseTitle ? `${item.courseTitle}${item.courseWeek ? ` · Week ${item.courseWeek}` : ""} · ` : ""}${item.dueAt ? `due ${formatCrmDate(item.dueAt)}` : "no due date"}` }))].sort((a, b) => new Date(b.date ?? 0).getTime() - new Date(a.date ?? 0).getTime()).slice(0, 6).map((item, index) => <div key={`${item.kind}-${index}`} className="flex gap-3 rounded-lg border bg-muted/20 p-3"><div className="mt-0.5 rounded-md bg-muted p-1.5">{item.kind === "Assessment" ? <GraduationCap size={14} /> : <ClipboardCheck size={14} />}</div><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2 portal-filters"><p className="truncate text-sm font-medium">{item.title}</p><SnapshotStatus value={item.status} /></div><p className="mt-1 text-xs text-muted-foreground">{item.kind} · {item.detail}</p></div><p className="shrink-0 text-right text-[11px] text-muted-foreground">{formatCrmDate(item.date)}</p></div>)}{academy.recentAssessments.length === 0 && actions.recent.length === 0 && <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">No Academy assessment or Action history is recorded yet.</p>}</div></div>
+        <div className="rounded-xl border bg-background/90 p-4"><div className="flex items-start justify-between gap-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch"><div><p className="font-semibold">Relationship & engagement</p><p className="mt-0.5 text-xs text-muted-foreground">Latest CRM notes and logged engagement conversations.</p></div><Button size="sm" variant="ghost" onClick={() => onNavigate("relationship")}>Open relationship</Button></div><div className="mt-3 space-y-2">{[...data.notes.map((item) => ({ kind: "CRM note", title: item.content, detail: item.authorName ?? "Staff", date: item.createdAt })), ...data.engagement.recent.map((item) => ({ kind: item.channel, title: item.summary, detail: `${item.caseStatus.replaceAll("_", " ")} · ${item.riskReason}`, date: item.occurredAt }))].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 6).map((item, index) => <div key={`${item.kind}-${index}`} className="flex gap-3 rounded-lg border bg-muted/20 p-3"><div className="mt-0.5 rounded-md bg-muted p-1.5"><HandHeart size={14} /></div><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch"><p className="text-xs font-semibold capitalize text-muted-foreground">{item.kind}</p><p className="shrink-0 text-[11px] text-muted-foreground">{formatCrmDate(item.date, true)}</p></div><p className="mt-1 line-clamp-2 text-sm leading-5">{item.title}</p><p className="mt-1 text-xs text-muted-foreground">{item.detail}</p></div></div>)}{data.notes.length === 0 && data.engagement.recent.length === 0 && <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">No relationship notes or engagement conversations are recorded yet.</p>}</div></div>
       </div>
     </section>
   );
@@ -596,7 +617,7 @@ function AgentCallSnapshot({ userId, onNavigate }: { userId: number; onNavigate:
 
 function AgentOverviewTab({ agent, profile, onNavigate }: { agent: AgentRow; profile: CrmProfile | null; onNavigate: (section: CrmAgentRecordSection) => void }) {
   const { data, isLoading, isError, refetch } = trpc.crm.agentCrm.getOverview.useQuery({ userId: agent.id });
-  if (isLoading) return <div className="grid gap-4 lg:grid-cols-2">{[1, 2, 3, 4].map((item) => <div key={item} className="h-44 animate-pulse rounded-2xl bg-muted" />)}</div>;
+  if (isLoading) return <div className="grid gap-4 lg:grid-cols-2 min-w-0">{[1, 2, 3, 4].map((item) => <div key={item} className="h-44 animate-pulse rounded-2xl bg-muted" />)}</div>;
   if (isError || !data) return (
     <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center">
       <p className="font-semibold text-amber-950">The at-a-glance CRM record could not be loaded.</p>
@@ -626,28 +647,26 @@ function AgentOverviewTab({ agent, profile, onNavigate }: { agent: AgentRow; pro
 
   return (
     <div className="space-y-4 pb-8">
-      <div className="rounded-2xl border border-[#70FFE8]/55 bg-gradient-to-br from-[#70FFE8]/20 via-card to-card p-4 sm:p-5">
+      <div className="rounded-2xl border border-[#D9EFEC]/55 p-4 sm:p-5 bg-[#E6F4F1]">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[.16em] text-[#078f85]">Agent overview</p>
+            <p className="text-xs font-semibold uppercase tracking-[.16em] text-[#25736F]">Agent overview</p>
             <h2 className="mt-1 text-xl font-bold">Everything staff need first</h2>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Contact, membership health and the latest relationship context. Open a detailed section only when you need to act.</p>
           </div>
           <Button size="sm" variant="outline" className="w-fit" onClick={() => onNavigate("record-history")}><Pencil className="mr-1.5 h-3.5 w-3.5" />Edit profile</Button>
         </div>
         {attentionItems.length ? (
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="mt-4 flex flex-wrap gap-2 portal-filters">
             {attentionItems.map((item) => <span key={item.key} className={`rounded-full px-2.5 py-1 text-xs font-semibold ${item.tone === "danger" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`}>{item.label}</span>)}
           </div>
         ) : <p className="mt-4 text-sm font-medium text-emerald-800">No immediate membership, payment, engagement or training attention is recorded.</p>}
       </div>
 
-      <StaffCallCrmHistory agentId={agent.id} />
-      <AgentCallSnapshot userId={agent.id} onNavigate={onNavigate} />
-
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] min-w-0 portal-v2-workspace">
+        <div className="space-y-4 min-w-0 portal-v2-main">
         <OverviewSection title="Contact & business" description="The selected correspondence route is shown first." action={<Button size="sm" variant="ghost" onClick={() => onNavigate("record-history")}>Full profile</Button>}>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2 min-w-0 portal-form-grid">
             <OverviewMetric label="Correspondence" value={correspondenceEmail} detail={correspondenceLabel} />
             <OverviewMetric label="Mobile" value={data.contact.mobile ?? "Not recorded"} detail={data.contact.ukRegion ?? "Region not recorded"} />
             <OverviewMetric label="Business" value={profile?.businessName ?? "Not recorded"} detail={profile?.retailerCode ? `Retailer code: ${profile.retailerCode}` : "No retailer code recorded"} />
@@ -656,20 +675,8 @@ function AgentOverviewTab({ agent, profile, onNavigate }: { agent: AgentRow; pro
           {(data.contact.jltEmail || data.contact.personalEmail || data.contact.businessEmail) && <p className="mt-3 text-xs text-muted-foreground">Other saved addresses: {[data.contact.jltEmail, data.contact.personalEmail, data.contact.businessEmail].filter(Boolean).join(" · ")}</p>}
         </OverviewSection>
 
-        <OverviewSection title="Membership & payment health" description="Mandate, subscription and payment events are deliberately shown as different things." action={<Button size="sm" variant="ghost" onClick={() => onNavigate("membership-payments")}>Open payments</Button>}>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <OverviewMetric label="Membership" value={data.membership.tier ?? "Not set"} detail={data.membership.monthlySub ? `${data.membership.monthlySub} monthly subscription` : "Monthly subscription not set"} />
-            <OverviewMetric label="Direct Debit mandate" value={data.membership.paymentExempt ? "Payment exempt" : data.directDebit.mandate?.status ?? "No mandate recorded"} detail={data.directDebit.mandate?.preferredPaymentDay ? `Preferred day: ${data.directDebit.mandate.preferredPaymentDay} of month` : "A mandate is bank authority, not proof of payment"} tone={data.membership.paymentExempt ? "warning" : data.directDebit.mandate?.status === "active" ? "success" : "danger"} />
-            <OverviewMetric label="Subscription" value={data.directDebit.subscription ? `${formatCrmCurrency(Number(data.directDebit.subscription.amount) / 100)} / month` : "No active or paused subscription"} detail={data.directDebit.subscription ? `${data.directDebit.subscription.status} · recorded next charge: ${data.directDebit.subscription.nextChargeDate ?? "not available"}` : "Open Direct Debit to review history"} tone={data.directDebit.subscription?.status === "active" ? "success" : "default"} />
-            <OverviewMetric label="Latest provider event" value={paymentEvent ? `${paymentEvent.eventType.replaceAll("_", " ")}` : "No event recorded"} detail={paymentEvent ? `${formatCrmDate(paymentEvent.occurredAt, true)}${paymentEvent.amount ? ` · ${formatCrmCurrency(Number(paymentEvent.amount) / 100)}` : ""}${paymentEvent.failureDescription ? ` · ${paymentEvent.failureDescription}` : ""}` : "Payment history is available in Direct Debit"} tone={failureCount > 0 ? "danger" : "default"} />
-          </div>
-          <p className={`mt-3 rounded-lg px-3 py-2 text-xs ${(paymentState.account?.outstandingCount ?? 0) > 0 ? "bg-rose-50 text-rose-800" : "bg-muted text-muted-foreground"}`}>
-            {!paymentState.verified ? paymentState.syncError ?? "Current payment health has not yet been verified by a complete provider reconciliation." : (paymentState.account?.outstandingCount ?? 0) > 0 ? `Current unpaid payments: ${paymentState.account!.outstandingCount}. Failed attempts: ${failureCount}.` : "No unpaid membership instalments remain in the reconciled ledger. Historical failure events are preserved below; account access is managed separately."}
-          </p>
-        </OverviewSection>
-
         <OverviewSection title="Relationship context" description="Latest CRM note and any open engagement case; the two records are not artificially deduplicated." action={<Button size="sm" variant="ghost" onClick={() => onNavigate("relationship")}>Open relationship</Button>}>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2 min-w-0 portal-form-grid">
             <div className="rounded-xl border bg-muted/20 p-3">
               <p className="text-xs font-semibold text-muted-foreground">Latest CRM note</p>
               {data.latestNote ? <><p className="mt-2 line-clamp-3 text-sm leading-5">{data.latestNote.content}</p><p className="mt-2 text-xs text-muted-foreground">{data.latestNote.authorName ?? "Staff"} · {formatCrmDate(data.latestNote.createdAt, true)}</p></> : <p className="mt-2 text-sm text-muted-foreground">No CRM notes recorded yet.</p>}
@@ -681,14 +688,33 @@ function AgentOverviewTab({ agent, profile, onNavigate }: { agent: AgentRow; pro
           </div>
         </OverviewSection>
 
+        </div>
+        <aside aria-label="Membership and operational context" className="space-y-4 min-w-0 portal-v2-rail">
+        <OverviewSection title="Membership & payment health" description="Mandate, subscription and payment events are deliberately shown as different things." action={<Button size="sm" variant="ghost" onClick={() => onNavigate("membership-payments")}>Open payments</Button>}>
+          <div className="grid gap-3 sm:grid-cols-2 min-w-0 portal-form-grid">
+            <OverviewMetric label="Membership" value={data.membership.tier ?? "Not set"} detail={data.membership.monthlySub ? `${data.membership.monthlySub} monthly subscription` : "Monthly subscription not set"} />
+            <OverviewMetric label="Direct Debit mandate" value={data.membership.paymentExempt ? "Payment exempt" : data.directDebit.mandate?.status ?? "No mandate recorded"} detail={data.directDebit.mandate?.preferredPaymentDay ? `Preferred day: ${data.directDebit.mandate.preferredPaymentDay} of month` : "A mandate is bank authority, not proof of payment"} tone={data.membership.paymentExempt ? "warning" : data.directDebit.mandate?.status === "active" ? "success" : "danger"} />
+            <OverviewMetric label="Subscription" value={data.directDebit.subscription ? `${formatCrmCurrency(Number(data.directDebit.subscription.amount) / 100)} / month` : "No active or paused subscription"} detail={data.directDebit.subscription ? `${data.directDebit.subscription.status} · recorded next charge: ${data.directDebit.subscription.nextChargeDate ?? "not available"}` : "Open Direct Debit to review history"} tone={data.directDebit.subscription?.status === "active" ? "success" : "default"} />
+            <OverviewMetric label="Latest provider event" value={paymentEvent ? `${paymentEvent.eventType.replaceAll("_", " ")}` : "No event recorded"} detail={paymentEvent ? `${formatCrmDate(paymentEvent.occurredAt, true)}${paymentEvent.amount ? ` · ${formatCrmCurrency(Number(paymentEvent.amount) / 100)}` : ""}${paymentEvent.failureDescription ? ` · ${paymentEvent.failureDescription}` : ""}` : "Payment history is available in Direct Debit"} tone={failureCount > 0 ? "danger" : "default"} />
+          </div>
+          <p className={`mt-3 rounded-lg px-3 py-2 text-xs ${(paymentState.account?.outstandingCount ?? 0) > 0 ? "bg-rose-50 text-rose-800" : "bg-muted text-muted-foreground"}`}>
+            {!paymentState.verified ? paymentState.syncError ?? "Current payment health has not yet been verified by a complete provider reconciliation." : (paymentState.account?.outstandingCount ?? 0) > 0 ? `Current unpaid payments: ${paymentState.account!.outstandingCount}. Failed attempts: ${failureCount}.` : "No unpaid membership instalments remain in the reconciled ledger. Historical failure events are preserved below; account access is managed separately."}
+          </p>
+        </OverviewSection>
+
         <OverviewSection title="Team, Academy & operations" description="A concise snapshot; detailed work remains in its own section.">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-3 min-w-0">
             <OverviewMetric label="Team" value={data.team?.name ?? "Not in a team"} detail={data.team ? `${data.team.members.length} member${data.team.members.length === 1 ? "" : "s"} · ${data.team.members.map((member) => member.name ?? member.email).join(", ")}` : "Create or manage a team in Relationship"} />
             <OverviewMetric label="Academy" value={data.academy.access?.status === "active" ? data.academy.latestEnrollment?.courseTitle ?? "Access active" : data.academy.access?.status === "revoked" ? "Access revoked" : "No access record"} detail={data.academy.latestEnrollment ? `${data.academy.latestEnrollment.status.replaceAll("_", " ")}${data.academy.latestEnrollment.dueDate ? ` · due ${formatCrmDate(data.academy.latestEnrollment.dueDate)}` : ""}` : "Open Academy for learning detail"} tone={courseOverdue ? "warning" : "default"} />
             <OverviewMetric label="Portal activity" value={`${data.activity.bookingCount} booking${data.activity.bookingCount === 1 ? "" : "s"}`} detail={data.activity.lastBooking ? `Latest: ${data.activity.lastBooking.clientName ?? "Booking"} · ${formatCrmDate(data.activity.lastBooking.createdAt)}` : `No booking recorded · ${formatCrmCurrency(data.activity.commissionOutstanding)} commission outstanding`} />
           </div>
         </OverviewSection>
+        </aside>
       </div>
+      <section aria-label="Recent conversations and call preparation" className="space-y-4">
+        <StaffCallCrmHistory agentId={agent.id} />
+        <AgentCallSnapshot userId={agent.id} onNavigate={onNavigate} />
+      </section>
     </div>
   );
 }
@@ -696,7 +722,7 @@ function AgentOverviewTab({ agent, profile, onNavigate }: { agent: AgentRow; pro
 export function AgentCrmSheet({ agent, open, onClose, onRefresh, onMerged, initialSection = "overview" }: {
   agent: AgentRow; open: boolean; onClose: () => void; onRefresh: () => void; onMerged?: (primaryId: number) => void; initialSection?: CrmAgentRecordSection;
 }) {
-  const { user } = useAuth();
+  const { user, loading: recognitionLoading, error: recognitionError } = useAuth();
   const isAdmin = user?.role === "admin" || user?.role === "super_admin";
   const isSuperAdmin = user?.role === "super_admin";
   const [mergeOpen, setMergeOpen] = useState(false);
@@ -707,6 +733,9 @@ export function AgentCrmSheet({ agent, open, onClose, onRefresh, onMerged, initi
     { enabled: open, retry: 1, retryDelay: 1500, placeholderData: (prev: any) => prev }
   );
   function refresh() { refetchCrm(); onRefresh(); }
+  const detailedTagsLoaded = !crmLoading && !crmError && Array.isArray(crmData?.tags);
+  const recognitionTags = loadedCrmTags(agent.tags, crmData?.tags, detailedTagsLoaded);
+  const canWriteRecognition = !recognitionLoading && !recognitionError && canManageTrailblazer(user) && detailedTagsLoaded;
 
   const deleteRecord = trpc.crm.agentCrm.deleteRecord.useMutation({
     onSuccess: () => {
@@ -762,18 +791,19 @@ export function AgentCrmSheet({ agent, open, onClose, onRefresh, onMerged, initi
   return (
     <>
     <Sheet open={open} onOpenChange={(v) => !v && !mergeOpen && onClose()}>
-      <SheetContent side="right" className="w-full sm:max-w-6xl overflow-y-auto p-0">
+      <SheetContent side="right" className="w-full sm:max-w-6xl overflow-y-auto p-0 max-h-[100dvh] min-w-0">
         {/* Header */}
         <div className="sticky top-0 z-10 bg-background border-b px-6 py-4">
-          <div className="flex items-start justify-between gap-4">
+          <div className="flex items-start justify-between gap-4 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
             <div className="min-w-0">
               <SheetTitle className="text-xl font-bold truncate">{agent.name}</SheetTitle>
               <p className="text-sm text-muted-foreground mt-0.5 truncate">{agent.email}</p>
-              <div className="flex items-center gap-2 mt-2 flex-wrap">
+              <div className="flex items-center gap-2 mt-2 flex-wrap portal-filters">
                 {profile?.uniqueAgentId && (
                   <Badge variant="outline" className="font-mono text-xs">{profile.uniqueAgentId}</Badge>
                 )}
                 <StatusBadge status={profile?.agentStatus} />
+                <TrailblazerBadge tags={recognitionTags} />
                 {profile?.membershipTier && (
                   <Badge variant="secondary" className="text-xs">{profile.membershipTier}</Badge>
                 )}
@@ -819,14 +849,14 @@ export function AgentCrmSheet({ agent, open, onClose, onRefresh, onMerged, initi
         {/* Global record actions */}
         <div className="px-6 pt-4">
           {/* Portal access + delete actions */}
-          <div className="flex justify-between items-center mb-3">
+          <div className="flex justify-between items-center mb-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
             <div className="flex items-center gap-4">
               {/* Activate Portal Access — shown when agent is still in onboarding */}
               {isOnboarding ? (
                 <Button
                   size="sm"
                   className="h-7 text-xs gap-1.5"
-                  style={{ background: "#70FFE8", color: "#414141" }}
+                  style={{ background: "#25736F", color: "#FFFFFF" }}
                   disabled={activatePortal.isPending}
                   onClick={() => activatePortal.mutate({ userId: agent.id })}
                 >
@@ -855,7 +885,7 @@ export function AgentCrmSheet({ agent, open, onClose, onRefresh, onMerged, initi
             </div>
             {/* Delete record — admin only */}
             {isAdmin && (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 portal-filters">
               {isSuperAdmin && (
                 <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setMergeOpen(true)}>
                   Merge duplicate
@@ -873,7 +903,7 @@ export function AgentCrmSheet({ agent, open, onClose, onRefresh, onMerged, initi
               </div>
             )}
           </div>
-          <div className="mt-4 grid gap-5 pb-8 lg:grid-cols-[12rem_minmax(0,1fr)]">
+          <div className="mt-4 grid gap-5 pb-8 lg:grid-cols-[12rem_minmax(0,1fr)] min-w-0">
             <AgentRecordNavigation activeSection={activeSection} onSelect={setActiveSection} />
             <div className="min-w-0">
               {activeSection === "overview" && <AgentOverviewTab agent={agent} profile={profile} onNavigate={setActiveSection} />}
@@ -883,7 +913,7 @@ export function AgentCrmSheet({ agent, open, onClose, onRefresh, onMerged, initi
                   <RecordDetailPanel value="engagement" label="Engagement" description="Check-ins, follow-ups and at-risk support."><AgentEngagementTab userId={agent.id} /></RecordDetailPanel>
                   <RecordDetailPanel value="emails" label="Portal emails" description="Recent portal email delivery history."><AgentEmailsTab userId={agent.id} /></RecordDetailPanel>
                   <RecordDetailPanel value="team" label="Team membership" description="Team details and other members."><TeamTab userId={agent.id} profile={profile} onRefresh={refresh} /></RecordDetailPanel>
-                  <RecordDetailPanel value="tags" label="Tags" description="CRM segmentation labels."><TagsTab userId={agent.id} tags={agent.tags} onRefresh={refresh} /></RecordDetailPanel>
+                  <RecordDetailPanel value="tags" label="Tags" description="CRM segmentation labels."><TagsTab userId={agent.id} tags={recognitionTags} canWrite={canWriteRecognition} onRefresh={refresh} /></RecordDetailPanel>
                 </RecordDetailGroup>
               )}
               {activeSection === "membership-payments" && (
@@ -930,7 +960,7 @@ export function AgentCrmSheet({ agent, open, onClose, onRefresh, onMerged, initi
 
     {/* Delete confirmation dialog */}
     <Dialog open={confirmDelete} onOpenChange={(v) => !v && setConfirmDelete(false)}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-red-600">
             <Trash2 size={18} />
@@ -960,7 +990,7 @@ export function AgentCrmSheet({ agent, open, onClose, onRefresh, onMerged, initi
 
 function AgentRecordNavigation({ activeSection, onSelect }: { activeSection: CrmAgentRecordSection; onSelect: (section: CrmAgentRecordSection) => void }) {
   return (
-    <nav aria-label="Agent record sections" className="grid gap-2 sm:grid-cols-2 lg:block lg:space-y-1">
+    <nav aria-label="Agent record sections" className="grid gap-2 sm:grid-cols-2 lg:block lg:space-y-1 min-w-0 portal-form-grid">
       {CRM_AGENT_RECORD_SECTIONS.map((section) => {
         const Icon = section.icon;
         const active = section.id === activeSection;
@@ -969,7 +999,7 @@ function AgentRecordNavigation({ activeSection, onSelect }: { activeSection: Crm
             key={section.id}
             type="button"
             onClick={() => onSelect(section.id)}
-            className={`flex w-full items-start gap-2.5 rounded-xl border px-3 py-3 text-left transition-colors ${active ? "border-[#00c9b4]/50 bg-[#70FFE8]/15 text-foreground shadow-sm" : "border-transparent bg-muted/35 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground"}`}
+            className={`flex w-full items-start gap-2.5 rounded-xl border px-3 py-3 text-left transition-colors ${active ? "border-[#00c9b4]/50 bg-[#D9EFEC]/15 text-foreground shadow-sm" : "border-transparent bg-muted/35 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground"}`}
             aria-current={active ? "page" : undefined}
           >
             <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${active ? "text-[#078f85]" : ""}`} />
@@ -986,8 +1016,8 @@ function AgentRecordNavigation({ activeSection, onSelect }: { activeSection: Crm
 
 function RecordDetailGroup({ title, description, defaultValue, children }: { title: string; description: string; defaultValue?: string[]; children: React.ReactNode }) {
   return (
-    <section className="rounded-2xl border bg-card p-4 shadow-sm sm:p-5">
-      <p className="text-xs font-semibold uppercase tracking-[.15em] text-[#078f85]">Agent record</p>
+    <section className="rounded-2xl border bg-card p-4 shadow-sm sm:p-5 portal-panel">
+      <p className="text-xs font-semibold uppercase tracking-[.15em] text-[#25736F]">Agent record</p>
       <h2 className="mt-1 text-xl font-bold">{title}</h2>
       <p className="mt-1 text-sm text-muted-foreground">{description}</p>
       <Accordion type="multiple" defaultValue={defaultValue} className="mt-4 rounded-xl border bg-background px-4">
@@ -1132,7 +1162,7 @@ function ProfileTab({ userId, profile, supplierLogins = [], onRefresh }: {
     <>
       {/* ── Paused Dialog ── */}
       <Dialog open={statusDialog === "paused"} onOpenChange={(v) => !v && setStatusDialog(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">Paused</span>
@@ -1164,7 +1194,7 @@ function ProfileTab({ userId, profile, supplierLogins = [], onRefresh }: {
 
       {/* ── In Notice Dialog ── */}
       <Dialog open={statusDialog === "in_notice"} onOpenChange={(v) => !v && setStatusDialog(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-800">In Notice</span>
@@ -1180,7 +1210,7 @@ function ProfileTab({ userId, profile, supplierLogins = [], onRefresh }: {
             <div>
               <Label className="text-xs text-muted-foreground mb-2 block">Why is the agent leaving? <span className="text-destructive">*</span></Label>
               <p className="mb-2 text-xs text-muted-foreground">Select every reason that applies. These choices feed into Business Intelligence reporting.</p>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid gap-2 sm:grid-cols-2 min-w-0 portal-form-grid">
                 {DEPARTURE_REASON_OPTIONS.map((reason) => (
                   <label key={reason.key} className="flex items-start gap-2 rounded-md border bg-muted/20 px-2.5 py-2 text-xs cursor-pointer hover:bg-muted/40">
                     <Checkbox
@@ -1224,7 +1254,7 @@ function ProfileTab({ userId, profile, supplierLogins = [], onRefresh }: {
 
       {/* ── Cancelled Dialog ── */}
       <Dialog open={statusDialog === "cancelled"} onOpenChange={(v) => !v && setStatusDialog(null)}>
-        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+        <DialogContent className="max-w-lg overflow-y-auto max-h-[calc(100dvh-2rem)] min-w-0">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">Cancelled</span>
@@ -1293,7 +1323,7 @@ function ProfileTab({ userId, profile, supplierLogins = [], onRefresh }: {
 
       {/* ── Suspended Dialog ── */}
       <Dialog open={statusDialog === "suspended"} onOpenChange={(v) => !v && setStatusDialog(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800">Suspended</span>
@@ -1330,7 +1360,7 @@ function ProfileTab({ userId, profile, supplierLogins = [], onRefresh }: {
       <>
         <div className="space-y-6">
           {/* Actions */}
-          <div className="flex gap-2 justify-end">
+          <div className="flex gap-2 justify-end portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
             {!profile?.uniqueAgentId && (
               <Button size="sm" variant="outline" onClick={() => assignId.mutate({ userId })} disabled={assignId.isPending}>
                 <BadgeCheck className="h-3.5 w-3.5 mr-1.5" />Assign Agent ID
@@ -1343,13 +1373,13 @@ function ProfileTab({ userId, profile, supplierLogins = [], onRefresh }: {
 
           {/* Status & Membership */}
           <Section title="Status & Membership">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
               <Field label="Agent Status">
                 <StatusBadge status={profile?.agentStatus} />
               </Field>
               {profile?.agentStatus === "in_notice" && (
                 <Field label="Commission Hold">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 portal-filters">
                     <Badge variant="outline" className={profile.inContract ? "border-rose-500 bg-rose-50 text-rose-700" : "border-muted-foreground/30 text-muted-foreground"}>
                       {profile.inContract ? "In Contract — commission held" : "Not In Contract"}
                     </Badge>
@@ -1417,7 +1447,7 @@ function ProfileTab({ userId, profile, supplierLogins = [], onRefresh }: {
 
           {/* Contact Details */}
           <Section title="Contact Details">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
               <Field label="JLT Email" value={profile?.jltEmail} icon={<Mail className="h-3.5 w-3.5" />} />
               <Field label="Personal Email" value={profile?.personalEmail} icon={<Mail className="h-3.5 w-3.5" />} />
               <Field label="Business Email" value={profile?.businessEmail} icon={<Mail className="h-3.5 w-3.5" />} />
@@ -1444,7 +1474,7 @@ function ProfileTab({ userId, profile, supplierLogins = [], onRefresh }: {
           {/* Emergency Contact */}
           {(profile?.emergencyContactName || profile?.emergencyContactPhone) && (
             <Section title="Emergency Contact">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
                 <Field label="Name" value={profile?.emergencyContactName} icon={<User className="h-3.5 w-3.5" />} />
                 <Field label="Phone" value={profile?.emergencyContactPhone} icon={<Phone className="h-3.5 w-3.5" />} />
               </div>
@@ -1453,7 +1483,7 @@ function ProfileTab({ userId, profile, supplierLogins = [], onRefresh }: {
 
           {/* Business Details */}
           <Section title="Business Details">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
               <Field label="Business Name" value={profile?.businessName} icon={<Building2 className="h-3.5 w-3.5" />} />
               <Field label="Retailer Code" value={profile?.retailerCode} />
               <Field label="Introduced By" value={profile?.introducedBy} icon={<User className="h-3.5 w-3.5" />} />
@@ -1486,7 +1516,7 @@ function ProfileTab({ userId, profile, supplierLogins = [], onRefresh }: {
       <div className="space-y-6">
         {/* Status & Membership */}
         <Section title="Status & Membership">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
             <div>
               <Label className="text-xs text-muted-foreground mb-1.5 block">Agent Status</Label>
               <Select value={profile?.agentStatus ?? "active"} onValueChange={handleStatusChange} disabled={updateAgentStatus.isPending || updateProfile.isPending}>
@@ -1532,7 +1562,7 @@ function ProfileTab({ userId, profile, supplierLogins = [], onRefresh }: {
 
         {/* Contact Details */}
         <Section title="Contact Details">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
             <div>
               <Label className="text-xs text-muted-foreground mb-1.5 block">JLT Email</Label>
               <Input value={form.jltEmail} onChange={(e) => setForm({ ...form, jltEmail: e.target.value })} placeholder="agent@thejltgroup.co.uk" />
@@ -1573,7 +1603,7 @@ function ProfileTab({ userId, profile, supplierLogins = [], onRefresh }: {
               </Select>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-4 mt-4">
+          <div className="grid gap-4 mt-4 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
             <div className="col-span-2">
               <Label className="text-xs text-muted-foreground mb-1.5 block">Address Line 1</Label>
               <Input value={form.addressLine1} onChange={(e) => setForm({ ...form, addressLine1: e.target.value })} />
@@ -1595,7 +1625,7 @@ function ProfileTab({ userId, profile, supplierLogins = [], onRefresh }: {
 
         {/* Business Details */}
         <Section title="Business Details">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
             <div>
               <Label className="text-xs text-muted-foreground mb-1.5 block">Business Name</Label>
               <Input value={form.businessName} onChange={(e) => setForm({ ...form, businessName: e.target.value })} placeholder="Trading name" />
@@ -1621,7 +1651,7 @@ function ProfileTab({ userId, profile, supplierLogins = [], onRefresh }: {
           />
         </Section>
 
-        <div className="flex gap-2 justify-end pt-2">
+        <div className="flex gap-2 justify-end pt-2 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
           <Button variant="outline" size="sm" onClick={() => setEditing(false)}>Cancel</Button>
           <Button size="sm" onClick={() => updateProfile.mutate({
             userId,
@@ -1699,9 +1729,9 @@ function AgentEmailsTab({ userId }: { userId: number }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-4 rounded-xl border border-[#70FFE8]/40 bg-[#70FFE8]/10 px-4 py-3">
+      <div className="flex items-start justify-between gap-4 rounded-xl border border-[#D9EFEC]/40 bg-[#D9EFEC]/10 px-4 py-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
         <div className="flex min-w-0 gap-3">
-          <div className="mt-0.5 rounded-lg bg-[#02E6D2]/15 p-2 text-[#078f85]">
+          <div className="mt-0.5 rounded-lg bg-[#25736F]/15 p-2 text-[#25736F]">
             <Mail className="h-4 w-4" />
           </div>
           <div>
@@ -1730,7 +1760,7 @@ function AgentEmailsTab({ userId }: { userId: number }) {
           <p className="mt-1 text-xs">Future Portal emails will appear here automatically.</p>
         </div>
       ) : (
-        <div className="divide-y overflow-hidden rounded-xl border bg-card">
+        <div className="divide-y overflow-hidden rounded-xl border bg-card portal-panel">
           {data.rows.map((email) => (
             <div key={email.id} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/25">
               <div className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${email.status === "sent" ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>
@@ -1754,7 +1784,7 @@ function AgentEmailsTab({ userId }: { userId: number }) {
       )}
 
       <Dialog open={previewId !== null} onOpenChange={(open) => !open && setPreviewId(null)}>
-        <DialogContent className="max-h-[80vh] max-w-3xl overflow-y-auto">
+        <DialogContent className="max-w-3xl overflow-y-auto max-h-[calc(100dvh-2rem)] min-w-0">
           <DialogHeader>
             <DialogTitle className="text-base">{previewData?.subject ?? "Email preview"}</DialogTitle>
             {previewData && (
@@ -1868,7 +1898,7 @@ function BankDetailsTab({ userId, profile, onRefresh }: { userId: number; profil
           <Input value={form.bankAccountNumber} onChange={(e) => setForm({ ...form, bankAccountNumber: e.target.value })} placeholder="Leave blank to keep existing" />
         </div>
       </div>
-      <div className="flex gap-2 justify-end">
+      <div className="flex gap-2 justify-end portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
         <Button variant="outline" size="sm" onClick={() => setEditing(false)}>Cancel</Button>
         <Button size="sm" onClick={() => updateProfile.mutate({
           userId,
@@ -1911,7 +1941,7 @@ function TermsCertificateModal({ record, agentEmail, agentUserId, onClose }: { r
   };
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-2xl overflow-y-auto max-h-[calc(100dvh-2rem)] min-w-0">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><ScrollText className="h-5 w-5" />Signing Certificate</DialogTitle>
         </DialogHeader>
@@ -1924,7 +1954,7 @@ function TermsCertificateModal({ record, agentEmail, agentUserId, onClose }: { r
           <div className="border-l-4 border-foreground pl-4 py-2 bg-muted/30 italic text-sm mb-5">
             This certificate confirms that the individual named below has reviewed and electronically accepted the JLT Group Agent Agreement and Terms &amp; Conditions in the version stated. This record constitutes a legally binding electronic signature under the Electronic Communications Act 2000.
           </div>
-          <div className="grid grid-cols-2 gap-x-6 gap-y-4 mb-5">
+          <div className="grid gap-x-6 gap-y-4 mb-5 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
             <div><label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">Full Name (as signed)</label><span className="text-base font-medium">{record.signedName}</span></div>
             <div><label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">Account Email</label><span className="text-base">{agentEmail}</span></div>
             <div><label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">Terms Version</label><span className="text-base font-medium">{record.versionLabel}</span></div>
@@ -1975,7 +2005,7 @@ function DocsTab({ userId, profile, contractData, onRefresh }: { userId: number;
         <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Signed Contract</h3>
         {contractData ? (
           <div className="rounded-lg border p-4 space-y-3">
-            <div className="flex items-start justify-between gap-4">
+            <div className="flex items-start justify-between gap-4 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
               <div className="min-w-0">
                 <p className="text-sm font-medium">Membership Contract</p>
                 {contractData.contractSignedAt && (
@@ -2068,7 +2098,7 @@ function DocsTab({ userId, profile, contractData, onRefresh }: { userId: number;
           <div className="space-y-3">
             {termsHistory.map((record) => (
               <div key={record.id} className="rounded-lg border p-4 space-y-3">
-                <div className="flex items-start justify-between gap-4">
+                <div className="flex items-start justify-between gap-4 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                   <div className="min-w-0">
                     <p className="text-sm font-medium">{record.versionLabel}</p>
                     {record.signedAt && (
@@ -2146,7 +2176,7 @@ function DocUploadRow({ label, description, url, inputRef, onUpload, loading }: 
   inputRef: React.RefObject<HTMLInputElement | null>; onUpload: (f: File) => void; loading: boolean;
 }) {
   return (
-    <div className="flex items-start justify-between gap-4">
+    <div className="flex items-start justify-between gap-4 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
       <div className="min-w-0">
         <p className="text-sm font-medium">{label}</p>
         <p className="text-xs text-muted-foreground mt-0.5">{description}</p>
@@ -2168,7 +2198,7 @@ function DocUploadRow({ label, description, url, inputRef, onUpload, loading }: 
 
 // ─── Tags Tab ─────────────────────────────────────────────────────────────────
 
-function TagsTab({ userId, tags, onRefresh }: { userId: number; tags: string[]; onRefresh: () => void; }) {
+export function TagsTab({ userId, tags, canWrite = false, onRefresh }: { userId: number; tags: readonly string[]; canWrite?: boolean; onRefresh: () => void; }) {
   const [customTag, setCustomTag] = useState("");
   const addTag = trpc.crm.agentCrm.addTag.useMutation({
     onSuccess: () => { onRefresh(); setCustomTag(""); },
@@ -2179,7 +2209,7 @@ function TagsTab({ userId, tags, onRefresh }: { userId: number; tags: string[]; 
     onError: (e) => toast.error(e.message),
   });
 
-  const PRESET_TAGS = ["agent", "core team", "cancelled", "inactive", "vip", "new", "prospect"];
+  const PRESET_TAGS = ["agent", "core team", "cancelled", "inactive", "vip", "new", "prospect", TRAILBLAZER_TAG];
 
   return (
     <div className="space-y-5">
@@ -2187,13 +2217,13 @@ function TagsTab({ userId, tags, onRefresh }: { userId: number; tags: string[]; 
         {tags.length === 0 ? (
           <p className="text-sm text-muted-foreground">No tags assigned</p>
         ) : (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 portal-filters">
             {tags.map((tag) => (
               <Badge key={tag} variant="secondary" className="gap-1.5 pr-1.5">
-                {tag}
-                <button onClick={() => removeTag.mutate({ userId, tag })} className="hover:text-destructive transition-colors">
+                {tag === TRAILBLAZER_TAG ? "Trailblazer" : tag}
+                {(tag !== TRAILBLAZER_TAG || canWrite) && <button aria-label={`Remove ${tag}`} disabled={removeTag.isPending || addTag.isPending} onClick={() => removeTag.mutate({ userId, tag })} className="hover:text-destructive transition-colors">
                   <X className="h-3 w-3" />
-                </button>
+                </button>}
               </Badge>
             ))}
           </div>
@@ -2201,32 +2231,36 @@ function TagsTab({ userId, tags, onRefresh }: { userId: number; tags: string[]; 
       </Section>
 
       <Section title="Quick Add">
-        <div className="flex flex-wrap gap-2">
-          {PRESET_TAGS.filter(t => !tags.includes(t)).map((tag) => (
+        <div className="flex flex-wrap gap-2 portal-filters">
+          {PRESET_TAGS.filter(t => !tags.includes(t) && (t !== TRAILBLAZER_TAG || canWrite)).map((tag) => (
             <button
               key={tag}
+              disabled={addTag.isPending || removeTag.isPending}
               onClick={() => addTag.mutate({ userId, tag })}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-dashed border-muted-foreground/40 text-xs text-muted-foreground hover:border-primary hover:text-primary transition-colors"
             >
-              <Plus className="h-3 w-3" />{tag}
+              <Plus className="h-3 w-3" />{tag === TRAILBLAZER_TAG ? "Trailblazer" : tag}
             </button>
           ))}
         </div>
       </Section>
 
       <Section title="Custom Tag">
-        <div className="flex gap-2">
+        <div className="portal-action-row flex flex-col sm:flex-row gap-2">
+          <label className="min-w-0 flex-1 text-sm"><span className="mb-1 block">Custom tag</span>
           <Input
             value={customTag}
             onChange={(e) => setCustomTag(e.target.value)}
             placeholder="Type a custom tag..."
-            onKeyDown={(e) => { if (e.key === "Enter" && customTag.trim()) addTag.mutate({ userId, tag: customTag.trim() }); }}
+            onKeyDown={(e) => { if (e.key === "Enter" && customTag.trim() && (customTag.trim() !== TRAILBLAZER_TAG || canWrite)) addTag.mutate({ userId, tag: customTag.trim() }); }}
           />
-          <Button size="sm" onClick={() => { if (customTag.trim()) addTag.mutate({ userId, tag: customTag.trim() }); }} disabled={!customTag.trim() || addTag.isPending}>
+          </label>
+          <Button size="sm" onClick={() => { if (customTag.trim() && (customTag.trim() !== TRAILBLAZER_TAG || canWrite)) addTag.mutate({ userId, tag: customTag.trim() }); }} disabled={!customTag.trim() || addTag.isPending || (customTag.trim() === TRAILBLAZER_TAG && !canWrite)}>
             Add
           </Button>
         </div>
       </Section>
+      {!canWrite && <p className="text-xs text-muted-foreground">Trailblazer changes require an authorised writable administrator and a loaded agent record.</p>}
     </div>
   );
 }
@@ -2277,7 +2311,7 @@ function AcademyTab({ userId }: { userId: number }) {
   const activeAccess = data.access?.status === "active";
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 rounded-xl border bg-gradient-to-r from-[#70FFE8]/15 to-card p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between bg-[#E6F4F1]">
         <div className="flex items-center gap-3">
           <span className="rounded-xl bg-background p-2 text-primary"><GraduationCap size={20} /></span>
           <div>
@@ -2293,7 +2327,7 @@ function AcademyTab({ userId }: { userId: number }) {
       {data.enrolments.length ? (
         <div className="space-y-3">
           {data.enrolments.map((item: any) => (
-            <article key={item.enrollment.id} className="rounded-xl border bg-card p-4">
+            <article key={item.enrollment.id} className="rounded-xl border bg-card p-4 portal-panel">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                   <p className="font-semibold">{item.course.title}</p>
@@ -2306,7 +2340,7 @@ function AcademyTab({ userId }: { userId: number }) {
                   {item.enrollment.status.replaceAll("_", " ")}
                 </span>
               </div>
-              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              <div className="mt-4 grid gap-3 sm:grid-cols-3 min-w-0">
                 <div>
                   <p className="text-xs text-muted-foreground">Progress</p>
                   <p className="mt-1 font-semibold">{item.completion.percentage}% · {item.completion.completedRequiredLessons}/{item.completion.requiredLessons} required</p>
@@ -2337,8 +2371,8 @@ function AcademyTab({ userId }: { userId: number }) {
         </div>
       )}
 
-      <section className="rounded-xl border bg-card p-4">
-        <div className="flex items-center justify-between gap-3">
+      <section className="rounded-xl border bg-card p-4 portal-panel">
+        <div className="flex items-center justify-between gap-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
           <div>
             <p className="font-semibold">Recent Academy activity</p>
             <p className="mt-1 text-xs text-muted-foreground">Latest recorded Academy events for this agent.</p>
@@ -2348,7 +2382,7 @@ function AcademyTab({ userId }: { userId: number }) {
         {data.recentActivity.length ? (
           <div className="mt-4 space-y-3">
             {data.recentActivity.map((event: any) => (
-              <div key={event.id} className="border-l-2 border-[#70FFE8] pl-3">
+              <div key={event.id} className="border-l-2 border-[#D9EFEC] pl-3">
                 <p className="text-sm leading-5">{event.summary}</p>
                 <p className="mt-1 text-xs text-muted-foreground">{formatDateTime(event.createdAt)}</p>
               </div>
@@ -2376,25 +2410,25 @@ function ActivityTab({ userId }: { userId: number }) {
   return (
     <div className="space-y-6">
       {/* Summary cards */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-lg border bg-card p-4 space-y-1">
+      <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
+        <div className="rounded-lg border bg-card p-4 space-y-1 portal-panel">
           <p className="text-xs text-muted-foreground">Total Bookings</p>
           <p className="text-2xl font-bold">{data.bookings.total}</p>
           <p className="text-xs text-muted-foreground">{data.bookings.active} active</p>
         </div>
-        <div className="rounded-lg border bg-card p-4 space-y-1">
+        <div className="rounded-lg border bg-card p-4 space-y-1 portal-panel">
           <p className="text-xs text-muted-foreground">Booking Value</p>
           <p className="text-2xl font-bold">{fmt(data.bookings.totalValue)}</p>
           {data.bookings.lastBookingDate && (
             <p className="text-xs text-muted-foreground">Last: {new Date(data.bookings.lastBookingDate).toLocaleDateString("en-GB")}</p>
           )}
         </div>
-        <div className="rounded-lg border bg-card p-4 space-y-1">
+        <div className="rounded-lg border bg-card p-4 space-y-1 portal-panel">
           <p className="text-xs text-muted-foreground">Commission Paid</p>
           <p className="text-2xl font-bold">{fmt(data.commissions.totalPaid)}</p>
           <p className="text-xs text-amber-600 dark:text-amber-400">{fmt(data.commissions.outstanding)} outstanding</p>
         </div>
-        <div className="rounded-lg border bg-card p-4 space-y-1">
+        <div className="rounded-lg border bg-card p-4 space-y-1 portal-panel">
           <p className="text-xs text-muted-foreground">Reimbursements</p>
           <p className="text-2xl font-bold">{fmt(data.reimbursements.paid)}</p>
           <p className="text-xs text-muted-foreground">{fmt(data.reimbursements.pending)} pending</p>
@@ -2403,7 +2437,7 @@ function ActivityTab({ userId }: { userId: number }) {
 
       {/* Refunds row */}
       {data.refunds.total > 0 && (
-        <div className="rounded-lg border bg-card p-4 flex items-center justify-between">
+        <div className="rounded-lg border bg-card p-4 flex items-center justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch portal-panel">
           <div>
             <p className="text-xs text-muted-foreground">Refund Requests</p>
             <p className="text-lg font-semibold">{data.refunds.total} total</p>
@@ -2421,7 +2455,7 @@ function ActivityTab({ userId }: { userId: number }) {
           <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Recent Bookings</h3>
           <div className="space-y-2">
             {data.recentBookings.map((b: any) => (
-              <div key={b.id} className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
+              <div key={b.id} className="flex items-center justify-between rounded-md border px-3 py-2 text-sm portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                 <div>
                   <p className="font-medium">{b.clientName}</p>
                   <p className="text-xs text-muted-foreground">{b.bookingType} · {new Date(b.createdAt).toLocaleDateString("en-GB")}</p>
@@ -2520,10 +2554,10 @@ function TeamTab({ userId, profile, onRefresh }: { userId: number; profile: CrmP
   if (teamData) {
     return (
       <div className="space-y-5">
-        <div className="flex items-start justify-between">
+        <div className="flex items-start justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
           <div>
             <h3 className="font-semibold text-base">{teamData.name}</h3>
-            <div className="flex gap-2 mt-1 flex-wrap">
+            <div className="flex gap-2 mt-1 flex-wrap portal-filters">
               {teamData.membershipTier && <Badge variant="secondary">{teamData.membershipTier}</Badge>}
               {teamData.monthlySub && <Badge variant="outline">£{teamData.monthlySub}/mo</Badge>}
             </div>
@@ -2535,7 +2569,7 @@ function TeamTab({ userId, profile, onRefresh }: { userId: number; profile: CrmP
         </div>
 
         <div>
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between mb-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
             <p className="text-sm font-medium text-muted-foreground uppercase tracking-wide">Team Members ({teamData.members.length})</p>
             <Button size="sm" variant="outline" onClick={() => setShowAddDialog(true)}>
               <Plus className="h-3 w-3 mr-1" /> Add Member
@@ -2543,7 +2577,7 @@ function TeamTab({ userId, profile, onRefresh }: { userId: number; profile: CrmP
           </div>
           <div className="space-y-2">
             {teamData.members.map(m => (
-              <div key={m.userId} className="flex items-center justify-between p-3 rounded-lg border bg-card">
+              <div key={m.userId} className="flex items-center justify-between p-3 rounded-lg border bg-card portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch portal-panel">
                 <div>
                   <p className="text-sm font-medium">{m.name}</p>
                   <p className="text-xs text-muted-foreground">{m.email}</p>
@@ -2569,7 +2603,7 @@ function TeamTab({ userId, profile, onRefresh }: { userId: number; profile: CrmP
         {/* Add member dialog */}
         {showAddDialog && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-            <div className="bg-background rounded-xl shadow-xl p-6 w-full max-w-md mx-4">
+            <div className="portal-panel bg-white rounded-xl shadow-xl p-4 sm:p-6 w-full max-w-md mx-4 max-h-[calc(100dvh-2rem)] overflow-y-auto">
               <h3 className="font-semibold mb-4">Add Team Member</h3>
               <input
                 className="w-full border rounded-lg px-3 py-2 text-sm mb-3 bg-background"
@@ -2588,7 +2622,7 @@ function TeamTab({ userId, profile, onRefresh }: { userId: number; profile: CrmP
                 ))}
                 {filteredAgents.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No unassigned agents found</p>}
               </div>
-              <div className="flex justify-end mt-4">
+              <div className="flex justify-end mt-4 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                 <Button variant="outline" size="sm" onClick={() => { setShowAddDialog(false); setSearchQuery(""); }}>Cancel</Button>
               </div>
             </div>
@@ -2613,7 +2647,7 @@ function TeamTab({ userId, profile, onRefresh }: { userId: number; profile: CrmP
       {/* Create team dialog */}
       {showCreateDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="bg-background rounded-xl shadow-xl p-6 w-full max-w-md mx-4 max-h-[90vh] overflow-y-auto">
+          <div className="bg-background rounded-xl shadow-xl p-6 w-full max-w-md mx-4 max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <h3 className="font-semibold mb-4">Create New Team</h3>
             <div className="space-y-3">
               <div>
@@ -2682,7 +2716,7 @@ function TeamTab({ userId, profile, onRefresh }: { userId: number; profile: CrmP
                 </div>
               </div>
             </div>
-            <div className="flex justify-end gap-2 mt-4">
+            <div className="flex justify-end gap-2 mt-4 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
               <Button variant="outline" size="sm" onClick={() => { setShowCreateDialog(false); setSelectedPartnerIds([]); setCreateSearchQuery(""); }}>Cancel</Button>
               <Button size="sm" disabled={!teamName.trim() || createTeam.isPending}
                 onClick={() => createTeam.mutate({ name: teamName, membershipTier: teamTier || undefined, monthlySub: teamSub || undefined, notes: teamNotes || undefined, memberUserIds: [userId, ...selectedPartnerIds] })}>
@@ -2766,9 +2800,9 @@ function StatusHistoryTab({ userId }: { userId: number }) {
             </div>
 
             {/* Content */}
-            <div className="flex-1 min-w-0 bg-card border border-border rounded-lg p-3 shadow-sm">
+            <div className="flex-1 min-w-0 bg-card border border-border rounded-lg p-3 shadow-sm portal-panel">
               {/* Header row */}
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap portal-filters">
                 <StatusPill status={event.fromStatus} />
                 <ArrowRight className="h-3 w-3 text-muted-foreground flex-shrink-0" />
                 <StatusPill status={event.toStatus} />
@@ -3015,7 +3049,7 @@ function DirectDebitTabForAgent({ userId, paymentExempt: initialPaymentExempt, p
           <div role="status" className="rounded-lg border p-4 text-sm text-muted-foreground">Loading Portal Direct Debit status…</div>
         ) : mandate ? (
           <div className="rounded-lg border p-4 space-y-2 text-sm">
-            <div className="flex justify-between">
+            <div className="flex justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
               <span className="text-muted-foreground">Status</span>
               <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
                 mandate.status === "active" ? "bg-teal-100 text-teal-800" :
@@ -3029,19 +3063,19 @@ function DirectDebitTabForAgent({ userId, paymentExempt: initialPaymentExempt, p
               <p className="text-amber-800">Consumed mandate — cannot be reused.</p>
             )}
             {mandate.mandateId && (
-              <div className="flex justify-between">
+              <div className="flex justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                 <span className="text-muted-foreground">Mandate ID</span>
                 <span className="font-mono text-xs">{mandate.mandateId}</span>
               </div>
             )}
             {mandate.preferredPaymentDay && (
-              <div className="flex justify-between">
+              <div className="flex justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                 <span className="text-muted-foreground">Preferred Payment Day</span>
                 <span>{mandate.preferredPaymentDay}{["st","nd","rd"][mandate.preferredPaymentDay - 1] ?? "th"} of month</span>
               </div>
             )}
             {mandate.joiningFeePaidAt && (
-              <div className="flex justify-between">
+              <div className="flex justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                 <span className="text-muted-foreground">Joining Fee Paid</span>
                 <span>{new Date(mandate.joiningFeePaidAt).toLocaleDateString()}</span>
               </div>
@@ -3068,7 +3102,7 @@ function DirectDebitTabForAgent({ userId, paymentExempt: initialPaymentExempt, p
           </div>
         )}
         <div className="mt-3 rounded-lg border border-dashed border-amber-300 bg-amber-50/60 p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 portal-action-row max-sm:flex-col max-sm:items-stretch">
             <div>
               <p className="text-sm font-medium text-amber-950">Agent has changed the bank account for Direct Debit?</p>
               <p className="mt-0.5 text-xs text-amber-900/80">Request a new GoCardless authorisation, or link one they have already completed. Historic mandate and payment records stay intact.</p>
@@ -3190,7 +3224,7 @@ function DirectDebitTabForAgent({ userId, paymentExempt: initialPaymentExempt, p
           setShowReplaceMandate(open);
           if (!open) setReplacementConfirmed(false);
         }}>
-          <DialogContent className="sm:max-w-lg">
+          <DialogContent className="sm:max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
             <DialogHeader>
               <DialogTitle>Replace Direct Debit mandate</DialogTitle>
               <DialogDescription>
@@ -3198,7 +3232,7 @@ function DirectDebitTabForAgent({ userId, paymentExempt: initialPaymentExempt, p
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-1">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid gap-2 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
                 <Button type="button" variant={replacementMode === "send_link" ? "default" : "outline"} onClick={() => setReplacementMode("send_link")}>Email secure link</Button>
                 <Button type="button" variant={replacementMode === "link_existing" ? "default" : "outline"} onClick={() => setReplacementMode("link_existing")}>Link completed mandate</Button>
               </div>
@@ -3249,21 +3283,21 @@ function DirectDebitTabForAgent({ userId, paymentExempt: initialPaymentExempt, p
             Subscription
           </h3>
           <div className="rounded-lg border p-4 space-y-2 text-sm">
-            <div className="flex justify-between">
+            <div className="flex justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
               <span className="text-muted-foreground">Amount</span>
               <span>{new Intl.NumberFormat("en-GB", { style: "currency", currency: subscription.currency || "GBP" }).format(subscription.amount / 100)} / month</span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
               <span className="text-muted-foreground">Start Date</span>
               <span>{subscription.startDate}</span>
             </div>
             {subscription.nextChargeDate && (
-              <div className="flex justify-between">
+              <div className="flex justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                 <span className="text-muted-foreground">Next Charge</span>
                 <span>{subscription.nextChargeDate}</span>
               </div>
             )}
-            <div className="flex justify-between">
+            <div className="flex justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
               <span className="text-muted-foreground">Subscription ID</span>
               <span className="font-mono text-xs">{subscription.subscriptionId}</span>
             </div>
@@ -3273,7 +3307,7 @@ function DirectDebitTabForAgent({ userId, paymentExempt: initialPaymentExempt, p
 
       {/* Live GoCardless collection schedule */}
       <div>
-        <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="mb-3 flex items-center justify-between gap-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
           <h3 className="text-sm font-semibold flex items-center gap-2">
             <Calendar size={14} />
             Payment schedule
@@ -3304,7 +3338,7 @@ function DirectDebitTabForAgent({ userId, paymentExempt: initialPaymentExempt, p
           <div className="space-y-2">
             {paymentSchedule.items.slice(0, 6).map((item) => (
               <div key={`${item.chargeDate}-${item.amount}-${item.paymentId ?? item.source}`} className="rounded-lg border p-3 text-sm">
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start justify-between gap-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                   <div>
                     <p className="font-medium">
                       {new Intl.DateTimeFormat("en-GB", {
@@ -3417,7 +3451,7 @@ function DirectDebitTabForAgent({ userId, paymentExempt: initialPaymentExempt, p
 
       {/* Payment Event History */}
       <div>
-        <div className="mb-3 flex items-start justify-between gap-3">
+        <div className="mb-3 flex items-start justify-between gap-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
           <h3 className="text-sm font-semibold flex items-center gap-2">
             <Clock size={14} />
             Payment Event History
@@ -3434,7 +3468,7 @@ function DirectDebitTabForAgent({ userId, paymentExempt: initialPaymentExempt, p
           </div>
         ) : (
           <div className="rounded-lg border overflow-hidden">
-            <Table>
+            <div className="portal-table-scroll"><Table className="min-w-[640px]">
               <TableHeader>
                 <TableRow>
                   <TableHead className="text-xs">Date</TableHead>
@@ -3461,13 +3495,13 @@ function DirectDebitTabForAgent({ userId, paymentExempt: initialPaymentExempt, p
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
+            </Table></div>
           </div>
         )}
       </div>
       {/* Payment Exemption */}
       <div className="rounded-lg border p-4 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
           <div>
             <h3 className="text-sm font-semibold flex items-center gap-2">
               <ShieldOff size={14} />
@@ -3639,7 +3673,7 @@ function AdminOnboardingChecklistTab({ userId, agentName, agentEmail, paymentExe
       {/* Pending invite banner */}
       {pendingInvite && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-700 p-4">
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start justify-between gap-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold text-amber-800 dark:text-amber-400 flex items-center gap-2">
                 <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
@@ -3669,7 +3703,7 @@ function AdminOnboardingChecklistTab({ userId, agentName, agentEmail, paymentExe
 
       {/* Progress header */}
       <div className={`rounded-xl p-4 ${allComplete ? "bg-emerald-50 border border-emerald-200" : "bg-muted/50 border border-border"}`}>
-        <div className="flex items-center justify-between mb-2">
+        <div className="flex items-center justify-between mb-2 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
           <h3 className="text-sm font-semibold flex items-center gap-2">
             {allComplete
               ? <CheckCircle2 size={15} className="text-emerald-600" />
@@ -3767,7 +3801,7 @@ function AdminOnboardingChecklistTab({ userId, agentName, agentEmail, paymentExe
                     <div className="ml-7 mt-3 space-y-2">
                       {/* Mandate status row */}
                       {mandate ? (
-                        <div className="flex items-center gap-2 flex-wrap">
+                        <div className="flex items-center gap-2 flex-wrap portal-filters">
                           <span className="text-xs text-muted-foreground">Mandate:</span>
                           <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${mandateStatusColor[mandate.status] ?? "text-gray-600 bg-gray-50"}`}>
                             {mandate.status}
@@ -3802,10 +3836,10 @@ function AdminOnboardingChecklistTab({ userId, agentName, agentEmail, paymentExe
                           <Plus size={12} /> Create Subscription
                         </Button>
                       ) : mandate && canLinkGoCardlessMandate(mandate.status) && showSubForm ? (
-                        <div className="flex items-center gap-2 flex-wrap">
+                        <div className="flex items-center gap-2 flex-wrap portal-filters">
                           <span className="text-xs text-muted-foreground">Payment day:</span>
                           <Select value={subPaymentDay} onValueChange={setSubPaymentDay}>
-                            <SelectTrigger className="h-7 w-28 text-xs">
+                            <SelectTrigger className="h-7 w-28 text-xs max-sm:w-full max-sm:max-w-full">
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -3883,7 +3917,7 @@ function AgentNotesTab({ userId }: { userId: number }) {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) handleSubmit();
           }}
         />
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
           <span className="text-xs text-muted-foreground">Ctrl+Enter to submit</span>
           <Button
             size="sm"
@@ -3936,7 +3970,7 @@ function AgentEngagementTab({ userId }: { userId: number }) {
   if (isLoading) return <p className="py-6 text-center text-sm text-muted-foreground">Loading engagement history…</p>;
   if (!cases.length) return <div className="rounded-xl border border-dashed p-8 text-center"><p className="font-medium">No engagement case is open for this agent.</p><p className="mt-1 text-sm text-muted-foreground">Open and manage proactive check-ins from the Agent Engagement Hub.</p><Link href="/admin/agent-engagement" className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">Open Agent Engagement <ArrowRight size={14} /></Link></div>;
 
-  return <div className="space-y-4">{cases.map((caseRecord: any) => <div key={caseRecord.id} className="rounded-xl border p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${caseRecord.status === "active" ? "bg-rose-100 text-rose-800" : caseRecord.status === "waiting" ? "bg-amber-100 text-amber-800" : caseRecord.status === "monitoring" ? "bg-blue-100 text-blue-800" : "bg-muted text-muted-foreground"}`}>{caseRecord.status}</span><span className="text-xs text-muted-foreground">Opened {new Date(caseRecord.openedAt).toLocaleDateString("en-GB")}</span></div><p className="mt-3 text-sm font-semibold">Engagement reason</p><p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{caseRecord.riskReason}</p></div>{caseRecord.nextFollowUpAt && <div className="rounded-lg bg-muted px-3 py-2 text-xs"><span className="block text-muted-foreground">Next follow-up</span><strong>{new Date(caseRecord.nextFollowUpAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</strong></div>}</div><div className="mt-4 border-t pt-4"><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Contact history</p>{caseRecord.interactions.length ? <div className="mt-3 space-y-3">{caseRecord.interactions.map((interaction: any) => <div key={interaction.id} className="rounded-lg bg-muted/35 p-3"><p className="text-xs font-semibold capitalize">{interaction.channel} <span className="font-normal text-muted-foreground">· {new Date(interaction.occurredAt).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</span></p><p className="mt-1 whitespace-pre-line text-sm">{interaction.summary}</p>{interaction.outcome && <p className="mt-2 text-xs text-muted-foreground"><strong>Outcome:</strong> {interaction.outcome}</p>}</div>)}</div> : <p className="mt-2 text-sm text-muted-foreground">No check-ins have been logged yet.</p>}</div><Link href="/admin/agent-engagement" className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">Manage in Engagement Hub <ArrowRight size={14} /></Link></div>)}</div>;
+  return <div className="space-y-4">{cases.map((caseRecord: any) => <div key={caseRecord.id} className="rounded-xl border p-4"><div className="flex flex-wrap items-start justify-between gap-3 portal-action-row max-sm:flex-col max-sm:items-stretch"><div><div className="flex items-center gap-2"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${caseRecord.status === "active" ? "bg-rose-100 text-rose-800" : caseRecord.status === "waiting" ? "bg-amber-100 text-amber-800" : caseRecord.status === "monitoring" ? "bg-blue-100 text-blue-800" : "bg-muted text-muted-foreground"}`}>{caseRecord.status}</span><span className="text-xs text-muted-foreground">Opened {new Date(caseRecord.openedAt).toLocaleDateString("en-GB")}</span></div><p className="mt-3 text-sm font-semibold">Engagement reason</p><p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{caseRecord.riskReason}</p></div>{caseRecord.nextFollowUpAt && <div className="rounded-lg bg-muted px-3 py-2 text-xs"><span className="block text-muted-foreground">Next follow-up</span><strong>{new Date(caseRecord.nextFollowUpAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</strong></div>}</div><div className="mt-4 border-t pt-4"><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Contact history</p>{caseRecord.interactions.length ? <div className="mt-3 space-y-3">{caseRecord.interactions.map((interaction: any) => <div key={interaction.id} className="rounded-lg bg-muted/35 p-3"><p className="text-xs font-semibold capitalize">{interaction.channel} <span className="font-normal text-muted-foreground">· {new Date(interaction.occurredAt).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</span></p><p className="mt-1 whitespace-pre-line text-sm">{interaction.summary}</p>{interaction.outcome && <p className="mt-2 text-xs text-muted-foreground"><strong>Outcome:</strong> {interaction.outcome}</p>}</div>)}</div> : <p className="mt-2 text-sm text-muted-foreground">No check-ins have been logged yet.</p>}</div><Link href="/admin/agent-engagement" className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">Manage in Engagement Hub <ArrowRight size={14} /></Link></div>)}</div>;
 }
 
 
@@ -3974,9 +4008,9 @@ function FnfVoucherAdminTab({ userId, agentName }: { userId: number; agentName: 
   return (
     <div className="space-y-5">
       {/* Balance summary */}
-      <Card>
+      <Card className="portal-panel">
         <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center justify-between">
+          <CardTitle className="text-base flex items-center justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
             <span className="flex items-center gap-2">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="#db2777" stroke="#db2777" strokeWidth="0"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
               Friends &amp; Family Vouchers
@@ -3998,7 +4032,7 @@ function FnfVoucherAdminTab({ userId, agentName }: { userId: number; agentName: 
               No active allocation. Use "Add Vouchers" to create one.
             </div>
           ) : (
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid gap-3 grid-cols-1 sm:grid-cols-3 min-w-0">
               <div className="rounded-lg p-3 text-center" style={{ background: '#fce7f3' }}>
                 <p className="text-2xl font-bold" style={{ color: '#db2777' }}>{balance.totalGranted}</p>
                 <p className="text-xs text-muted-foreground mt-0.5">Total granted</p>
@@ -4023,7 +4057,7 @@ function FnfVoucherAdminTab({ userId, agentName }: { userId: number; agentName: 
           {showTopUp && (
             <div className="rounded-lg border p-4 space-y-3 mt-2" style={{ background: '#fdf2f8', borderColor: '#f9a8d4' }}>
               <p className="text-sm font-semibold" style={{ color: '#9d174d' }}>Add Vouchers</p>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
                 <div>
                   <label className="text-xs text-muted-foreground">Number of vouchers</label>
                   <Input
@@ -4076,7 +4110,7 @@ function FnfVoucherAdminTab({ userId, agentName }: { userId: number; agentName: 
       </Card>
 
       {/* Use log */}
-      <Card>
+      <Card className="portal-panel">
         <CardHeader className="pb-3">
           <CardTitle className="text-sm">Voucher Use History</CardTitle>
         </CardHeader>
@@ -4089,7 +4123,7 @@ function FnfVoucherAdminTab({ userId, agentName }: { userId: number; agentName: 
             <div className="space-y-2">
               {(log as any[]).map((use) => (
                 <div key={use.id} className="rounded-lg border p-3 text-xs space-y-1" style={{ background: use.removedAt ? '#f9fafb' : '#fdf2f8', borderColor: use.removedAt ? '#e5e7eb' : '#f9a8d4' }}>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                     <span className="font-semibold">
                       {use.clientName ?? `Booking #${use.bookingId}`}
                       {use.topdogRef ? ` · ${use.topdogRef}` : ""}

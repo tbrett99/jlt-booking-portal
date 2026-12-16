@@ -61,7 +61,12 @@ Keep your records up to date.`);
   });
 
   it("uses explicit Academy lesson styles rather than optional Typography utilities", () => {
-    expect(courseSource).toContain('className="academy-lesson-content max-w-none text-[15px] leading-7 text-foreground"');
+    const renderer = courseSource.match(/<div\s+className="([^"]*)"\s+dangerouslySetInnerHTML=\{\{\s*__html:\s*normaliseAcademyLessonContent\(selectedLesson\.contentHtml\)/);
+    expect(renderer).not.toBeNull();
+    const classes = renderer![1].split(/\s+/);
+    for (const token of ["academy-lesson-content", "max-w-none", "text-[15px]", "leading-7", "text-foreground"]) {
+      expect(classes).toContain(token);
+    }
     expect(courseSource).not.toContain("prose-ul:list-disc");
     expect(portalCss).toContain(".academy-lesson-content p");
     expect(portalCss).toContain(".academy-lesson-content ul { list-style-type: disc !important; }");

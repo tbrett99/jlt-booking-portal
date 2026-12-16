@@ -170,7 +170,7 @@ export default function AdminRefundKanban() {
   if (isRefundsLoading) {
     return (
       <div className="p-6">
-        <Card className="max-w-xl border-sky-200 bg-sky-50/60">
+        <Card className="portal-panel max-w-xl border-sky-200 bg-sky-50/60">
           <CardContent className="flex items-center gap-3 p-5 text-sm text-sky-950">
             <Loader2 className="h-5 w-5 animate-spin text-sky-700" />
             <span>Loading Refund Pipeline…</span>
@@ -183,11 +183,11 @@ export default function AdminRefundKanban() {
   if (isRefundsError) {
     return (
       <div className="p-6">
-        <Card className="max-w-2xl border-rose-200 bg-rose-50/60" role="alert">
-          <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
+        <Card className="portal-panel max-w-6xl border-rose-200 bg-rose-50/60" role="alert">
+          <CardContent className="min-w-0 flex-wrap flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="portal-page-header flex items-start gap-3">
               <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-700" />
-              <div>
+              <div className="space-y-1">
                 <h1 className="font-semibold text-rose-950">Refund Pipeline could not be loaded</h1>
                 <p className="mt-1 text-sm text-rose-900/80">No refund records have been removed. Please retry the data load.</p>
               </div>
@@ -202,32 +202,36 @@ export default function AdminRefundKanban() {
   }
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        <div>
+    <div className="portal-page portal-v2-page min-w-0 p-3 sm:p-6 space-y-6 break-words">
+      <div className="portal-page-header flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="space-y-1">
           <h1 className="text-2xl font-bold text-foreground">Refund Pipeline</h1>
           <p className="text-muted-foreground text-sm mt-1">Track refund requests from submission through to completion</p>
         </div>
-        <div className="sm:ml-auto flex items-center gap-3">
+        <div className="flex min-w-0 flex-col items-start gap-3 lg:ml-auto lg:items-end">
           {pendingCount > 0 && (
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium" style={{ background: '#fce7f3', color: '#9d174d' }}>
               <Clock size={14} />
               {pendingCount} pending
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-52">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <div className="portal-filters flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-52">
+              <label htmlFor="refund-pipeline-search" className="mb-1 block text-xs font-medium">Client or booking reference</label>
+              <Search size={14} className="absolute left-3 bottom-2 text-muted-foreground" />
               <Input
+                id="refund-pipeline-search"
                 placeholder="Client, PTS ref, Topdog ref..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-9 h-8 text-sm"
               />
             </div>
-            <div className="relative w-40">
-              <Building2 size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <div className="relative w-full sm:w-40">
+              <label htmlFor="refund-supplier-search" className="mb-1 block text-xs font-medium">Supplier</label>
+              <Building2 size={14} className="absolute left-3 bottom-2 text-muted-foreground" />
               <Input
+                id="refund-supplier-search"
                 placeholder="Supplier name..."
                 value={supplierSearch}
                 onChange={(e) => setSupplierSearch(e.target.value)}
@@ -236,9 +240,11 @@ export default function AdminRefundKanban() {
             </div>
             <div className="flex items-center gap-1">
               <div className="relative w-24">
-                <PoundSterling size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <label htmlFor="refund-amount-min" className="mb-1 block text-xs font-medium">Minimum (£)</label>
+                <PoundSterling size={12} className="absolute left-2 bottom-2.5 text-muted-foreground" />
                 <Input
                   type="number"
+                  id="refund-amount-min"
                   placeholder="Min"
                   value={amountMin}
                   onChange={(e) => setAmountMin(e.target.value)}
@@ -249,9 +255,11 @@ export default function AdminRefundKanban() {
               </div>
               <span className="text-muted-foreground text-xs">–</span>
               <div className="relative w-24">
-                <PoundSterling size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <label htmlFor="refund-amount-max" className="mb-1 block text-xs font-medium">Maximum (£)</label>
+                <PoundSterling size={12} className="absolute left-2 bottom-2.5 text-muted-foreground" />
                 <Input
                   type="number"
+                  id="refund-amount-max"
                   placeholder="Max"
                   value={amountMax}
                   onChange={(e) => setAmountMax(e.target.value)}
@@ -275,10 +283,10 @@ export default function AdminRefundKanban() {
         </div>
       </div>
 
-      <Card className="border-amber-200 bg-amber-50/40">
+      <Card className="portal-panel border-amber-200 bg-amber-50/40">
         <CardHeader className="px-4 pb-3 pt-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div>
+            <div className="portal-page-header">
               <h2 className="flex items-center gap-2 text-base font-semibold text-amber-950">
                 <Calendar className="h-4 w-4 text-amber-700" />
                 Expected refund-date review
@@ -303,7 +311,7 @@ export default function AdminRefundKanban() {
               No active refunds have an expected date yet. Set one on a refund card once the supplier provides it.
             </p>
           ) : (
-            <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+            <div className="grid-cols-1 portal-form-grid grid gap-2 md:grid-cols-2 xl:grid-cols-3">
               {scheduledForChase.slice(0, 9).map((refund) => {
                 const timing = refundChaseTiming(refund.expectedRefundDate);
                 const isDue = timing === "overdue" || timing === "today";
@@ -332,10 +340,10 @@ export default function AdminRefundKanban() {
       </Card>
 
       {/* Horizontal scroll for 6 columns */}
-      <div className="overflow-x-auto pb-4">
-        <div className="flex gap-4 min-w-max">
+      <div className="portal-table-scroll overflow-x-auto pb-4">
+        <div className="flex flex-col gap-4 min-w-0 sm:flex-row sm:min-w-max">
           {STAGES.map((stage) => (
-            <div key={stage} className="w-72 space-y-3 flex-shrink-0">
+            <div key={stage} className="min-w-0 w-full sm:w-72 space-y-3 flex-shrink-0">
               <div className={`flex items-center justify-between px-3 py-2 rounded-lg border ${STAGE_COLORS[stage]}`}>
                 <span className="font-semibold text-xs leading-tight flex items-center gap-1">
                   {stage === "Query" && <MessageSquare size={11} />}
@@ -366,7 +374,7 @@ export default function AdminRefundKanban() {
 
               {/* Pagination controls */}
               {byStagePagedCount(stage) > PAGE_SIZE && (
-                <div className="flex items-center justify-between pt-1">
+                <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex items-center justify-between pt-1">
                   <Button
                     variant="outline"
                     size="sm"
@@ -393,7 +401,7 @@ export default function AdminRefundKanban() {
 
       {/* Delete Confirmation Dialog */}
       <Dialog open={deleteDialog !== null} onOpenChange={(open) => { if (!open) setDeleteDialog(null); }}>
-        <DialogContent>
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Delete Refund?</DialogTitle>
           </DialogHeader>
@@ -415,7 +423,7 @@ export default function AdminRefundKanban() {
 
       {/* Query Dialog */}
       <Dialog open={!!queryDialog} onOpenChange={(open) => { if (!open) { setQueryDialog(null); setQueryMessage(""); } }}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <MessageSquare size={18} className="text-purple-600" />
@@ -492,12 +500,12 @@ function RefundCard({
   };
 
   return (
-    <Card className={`shadow-sm hover:shadow-md transition-shadow border-l-4 ${stage === "Query" ? "border-l-purple-400" : "border-l-[#FFC3BC]"}`}>
+    <Card className={`portal-panel shadow-sm hover:shadow-md transition-shadow border-l-4 ${stage === "Query" ? "border-l-purple-400" : "border-l-[#FFC3BC]"}`}>
       <CardHeader className="pb-2 pt-3 px-4">
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-wrap flex-1">
             <Link href={`/bookings/${refund.bookingId}?from=refunds`}>
-              <span className="font-semibold text-sm text-foreground hover:text-[#02E6D2] cursor-pointer block truncate">
+              <span className="font-semibold text-sm text-foreground hover:text-[#25736F] cursor-pointer block truncate">
                 {refund.clientName ?? `Booking #${refund.bookingId}`}
               </span>
             </Link>
@@ -565,12 +573,12 @@ function RefundCard({
             <Calendar className="h-3 w-3 text-amber-700" />
             Expected refund date
           </label>
-          <div className="flex items-center gap-1.5">
+          <div className="min-w-0 flex-wrap flex items-center gap-1.5 portal-action-row max-sm:flex-col max-sm:items-stretch">
             <Input
               type="date"
               value={expectedDateInput}
               onChange={(event) => setExpectedDateInput(event.target.value)}
-              className="h-7 min-w-0 flex-1 bg-white text-xs"
+              className="min-w-0 flex-wrap h-7 flex-1 bg-white text-xs"
               aria-label={`Expected refund date for ${refund.clientName ?? `booking ${refund.bookingId}`}`}
             />
             <Button

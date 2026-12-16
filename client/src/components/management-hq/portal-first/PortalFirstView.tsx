@@ -59,11 +59,11 @@ export function PortalFirstView(props: PortalFirstViewProps) {
   ].some(state => state.refreshing);
   return (
     <main
-      className="min-w-0 bg-[#f7f8f7] text-slate-900"
+      className="portal-page min-w-0 bg-[#F4F7F9] text-[#24343D]"
       aria-label="Management HQ Portal-first"
     >
       <div className="mx-auto max-w-[1600px] space-y-6 px-4 py-6 sm:px-7 sm:py-8 lg:px-9">
-        <header className="flex flex-wrap items-start justify-between gap-4">
+        <header className="portal-page-header flex flex-wrap items-start justify-between gap-4 max-sm:flex-col max-sm:items-start">
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-teal-700">
               Business command centre
@@ -75,7 +75,7 @@ export function PortalFirstView(props: PortalFirstViewProps) {
               A clearer view of the business. A sharper focus for the team.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
             <button
               type="button"
               className={`${control} inline-flex items-center gap-2 !border-slate-200 !bg-transparent !text-xs`}
@@ -99,7 +99,7 @@ export function PortalFirstView(props: PortalFirstViewProps) {
         </header>
         <section
           aria-label="Reporting period"
-          className={`${panel} flex flex-wrap items-center justify-between gap-4 !rounded-xl px-4 py-3`}
+          className={`${panel} portal-filters flex flex-col items-stretch justify-between gap-4 !rounded-xl px-4 py-3 sm:flex-row sm:items-center`}
         >
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
@@ -129,8 +129,8 @@ export function PortalFirstView(props: PortalFirstViewProps) {
               </button>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="sr-only" htmlFor="hq-month">
+          <div className="portal-filters flex flex-wrap items-center gap-2">
+            <label className="text-xs font-medium text-muted-foreground" htmlFor="hq-month">
               Reporting month
             </label>
             <select
@@ -150,7 +150,7 @@ export function PortalFirstView(props: PortalFirstViewProps) {
                 </option>
               ))}
             </select>
-            <label className="sr-only" htmlFor="hq-year">
+            <label className="text-xs font-medium text-muted-foreground" htmlFor="hq-year">
               Reporting year
             </label>
             <select
@@ -173,7 +173,7 @@ export function PortalFirstView(props: PortalFirstViewProps) {
           </div>
         </section>
         <nav
-          className="flex min-w-0 gap-1 overflow-x-auto border-b border-slate-200"
+          className="portal-table-scroll flex min-w-0 gap-1 overflow-x-auto border-b border-slate-200"
           aria-label="Management HQ areas"
           role="tablist"
         >
@@ -215,7 +215,7 @@ export function PortalFirstView(props: PortalFirstViewProps) {
             aria-label="Data and targets"
             className={`${panel} p-5 sm:p-6`}
           >
-            <div className="mb-5 flex items-center justify-between gap-3">
+            <div className="mb-5 flex items-center justify-between gap-3 max-sm:flex-col max-sm:items-start">
               <div>
                 <h2 className="text-lg font-semibold">Data & targets</h2>
                 <p className="mt-1 text-xs text-slate-500">
@@ -239,7 +239,7 @@ export function PortalFirstView(props: PortalFirstViewProps) {
             )}
           </section>
         )}
-        <div className="flex flex-wrap items-end justify-between gap-2">
+        <div className="flex flex-wrap items-end justify-between gap-2 max-sm:flex-col max-sm:items-start">
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">
               {tab === "overview"
@@ -267,7 +267,7 @@ export function PortalFirstView(props: PortalFirstViewProps) {
           role="tabpanel"
           aria-labelledby={`hq-tab-${tab}`}
           tabIndex={0}
-          className="space-y-7 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
+          className="space-y-7 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25736F]"
         >
           {tab === "overview" && (
             <>
@@ -282,7 +282,7 @@ export function PortalFirstView(props: PortalFirstViewProps) {
                     if (open) props.onLoadWeekly?.();
                   }}
                 >
-                  <summary className="cursor-pointer text-sm font-semibold text-slate-800 focus-visible:ring-2 focus-visible:ring-teal-600">
+                  <summary className="cursor-pointer text-sm font-semibold text-slate-800 focus-visible:ring-2 focus-visible:ring-[#25736F]">
                     Weekly management scorecard
                     <span className="ml-2 text-xs font-normal text-slate-500">
                       Last completed week · operations & actions
@@ -300,13 +300,13 @@ export function PortalFirstView(props: PortalFirstViewProps) {
                   )}
                 </details>
               )}
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between max-sm:flex-col max-sm:items-start">
                 <h2 className="text-lg font-semibold tracking-tight">
                   People & growth
                 </h2>
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1 rounded text-xs font-semibold text-teal-800 focus-visible:ring-2 focus-visible:ring-teal-600"
+                  className="inline-flex items-center gap-1 rounded text-xs font-semibold text-teal-800 focus-visible:ring-2 focus-visible:ring-[#25736F]"
                   onClick={() => selectTab(1)}
                 >
                   Explore people

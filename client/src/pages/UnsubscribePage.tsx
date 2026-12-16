@@ -37,34 +37,34 @@ export default function UnsubscribePage() {
 
   return (
     <div
-      style={{ fontFamily: "'Poppins', Arial, sans-serif" }}
-      className="min-h-screen flex flex-col items-center justify-center bg-[#f5f5f5] px-4"
+      style={{ fontFamily: "'Manrope', Arial, sans-serif" }}
+      className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen flex flex-col items-center justify-center bg-[#F4F7F9] px-4 relative isolate py-6"
     >
       {/* Header */}
       <div className="mb-8 text-center">
         <div
           className="inline-flex items-center justify-center px-6 py-3 rounded-xl mb-4"
-          style={{ backgroundColor: "#70FFE8" }}
+          style={{ backgroundColor: "#D9EFEC" }}
         >
-          <span className="text-xl font-bold" style={{ color: "#414141" }}>
+          <span className="text-xl font-bold" style={{ color: "#24343D" }}>
             JLT Group
           </span>
         </div>
       </div>
 
       {/* Card */}
-      <div className="bg-white rounded-2xl shadow-md p-10 max-w-md w-full text-center">
+      <div className="portal-panel bg-white rounded-2xl shadow-md p-5 sm:p-10 max-w-md w-full text-center">
         {state === "loading" && (
           <div className="flex flex-col items-center gap-4">
-            <Loader2 className="h-10 w-10 animate-spin text-[#02E6D2]" />
-            <p className="text-[#414141] font-medium">Processing your request…</p>
+            <Loader2 className="h-10 w-10 animate-spin text-[#25736F]" />
+            <p className="text-[#24343D] font-medium">Processing your request…</p>
           </div>
         )}
 
         {state === "success" && (
-          <div className="flex flex-col items-center gap-4">
-            <CheckCircle className="h-12 w-12 text-[#02E6D2]" />
-            <h1 className="text-xl font-bold text-[#414141]">You've been unsubscribed</h1>
+          <div className="portal-page-header flex-col items-start flex items-center gap-4">
+            <CheckCircle className="h-12 w-12 text-[#25736F]" />
+            <h1 className="text-xl font-bold text-[#24343D]">You've been unsubscribed</h1>
             <p className="text-sm text-gray-500 leading-relaxed">
               {email ? (
                 <>
@@ -81,7 +81,7 @@ export default function UnsubscribePage() {
               <a
                 href="mailto:jointheteam@thejltgroup.co.uk"
                 className="underline"
-                style={{ color: "#02E6D2" }}
+                style={{ color: "#25736F" }}
               >
                 Contact us
               </a>{" "}
@@ -91,9 +91,9 @@ export default function UnsubscribePage() {
         )}
 
         {state === "invalid" && (
-          <div className="flex flex-col items-center gap-4">
+          <div className="portal-page-header flex-col items-start flex items-center gap-4">
             <XCircle className="h-12 w-12 text-gray-300" />
-            <h1 className="text-xl font-bold text-[#414141]">Invalid link</h1>
+            <h1 className="text-xl font-bold text-[#24343D]">Invalid link</h1>
             <p className="text-sm text-gray-500 leading-relaxed">
               This unsubscribe link is invalid or has already been used.
               <br />
@@ -101,7 +101,7 @@ export default function UnsubscribePage() {
               <a
                 href="mailto:jointheteam@thejltgroup.co.uk"
                 className="underline"
-                style={{ color: "#02E6D2" }}
+                style={{ color: "#25736F" }}
               >
                 contact us directly
               </a>
@@ -111,15 +111,15 @@ export default function UnsubscribePage() {
         )}
 
         {state === "error" && (
-          <div className="flex flex-col items-center gap-4">
+          <div className="portal-page-header flex-col items-start flex items-center gap-4">
             <XCircle className="h-12 w-12 text-red-400" />
-            <h1 className="text-xl font-bold text-[#414141]">Something went wrong</h1>
+            <h1 className="text-xl font-bold text-[#24343D]">Something went wrong</h1>
             <p className="text-sm text-gray-500 leading-relaxed">
               We couldn't process your unsubscribe request. Please try again or{" "}
               <a
                 href="mailto:jointheteam@thejltgroup.co.uk"
                 className="underline"
-                style={{ color: "#02E6D2" }}
+                style={{ color: "#25736F" }}
               >
                 contact us
               </a>

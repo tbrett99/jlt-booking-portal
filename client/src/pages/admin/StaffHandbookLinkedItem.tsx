@@ -63,7 +63,7 @@ export function StaffHandbookLinkedItem({
 
   return (
     <section
-      className="space-y-2 rounded-md bg-muted/30 p-3 text-sm"
+      className="portal-panel min-w-0 space-y-2 rounded-md bg-muted/30 p-3 text-sm"
       aria-label={`Linked ${itemLabel}`}
     >
       {query.isError ? (
@@ -72,7 +72,7 @@ export function StaffHandbookLinkedItem({
             The linked {itemLabel} could not be loaded. No cached title is
             shown.
           </p>
-          <Button
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
             type="button"
             size="sm"
             variant="outline"
@@ -90,7 +90,7 @@ export function StaffHandbookLinkedItem({
           <p className="text-xs text-muted-foreground">
             {selected.category} · {stateLabel}
           </p>
-          <Button
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
             type="button"
             size="sm"
             variant="outline"

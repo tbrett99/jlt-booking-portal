@@ -326,9 +326,9 @@ export function StaffHandbookImport({ userId, onClose, onGuide }: Props) {
       data-handbook-import
       aria-label="Import guides"
     >
-      <div className="flex flex-wrap justify-between gap-2">
+      <div className="min-w-0 portal-action-row flex flex-wrap justify-between gap-2 flex-col items-stretch sm:flex-row sm:items-center">
         <h2 className="font-semibold">Import guides</h2>
-        <Button
+        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
           type="button"
           size="sm"
           variant="outline"
@@ -337,31 +337,8 @@ export function StaffHandbookImport({ userId, onClose, onGuide }: Props) {
           Back to guides
         </Button>
       </div>
-      <p className="text-sm text-muted-foreground">
-        Import creates drafts only — never published guides. Review and publish
-        them using the usual handbook workflow. Changed content for an existing
-        external reference is not supported; edit the existing guide instead.
-        Add attachments manually after importing.
-      </p>
-      <p className="text-xs text-muted-foreground">
-        UTF-8 CSV · up to 5 MiB · up to {HANDBOOK_IMPORT_MAX_ROWS} data rows.
-        Template examples are placeholders, not approved JLT guidance.
-      </p>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        disabled={pending === "commit"}
-        onClick={() => {
-          if (authorized())
-            downloadHandbookCsv(
-              handbookImportTemplate(),
-              "staff-handbook-import-template.csv"
-            );
-        }}
-      >
-        Download CSV template
-      </Button>
+      <div className="portal-learning-workspace grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="portal-v2-main min-w-0 space-y-4" aria-label="Import staging and preview">
       <Field label="CSV file">
         <input
           type="file"
@@ -378,8 +355,8 @@ export function StaffHandbookImport({ userId, onClose, onGuide }: Props) {
       {fileName && (
         <p className="text-sm break-all">Selected file: {fileName}</p>
       )}
-      <div className="flex flex-wrap gap-2">
-        <Button
+      <div className="min-w-0 portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
           type="button"
           size="sm"
           disabled={Boolean(pending) || !csv}
@@ -391,7 +368,7 @@ export function StaffHandbookImport({ userId, onClose, onGuide }: Props) {
               ? "Previewing…"
               : "Preview"}
         </Button>
-        <Button
+        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
           type="button"
           size="sm"
           variant="outline"
@@ -419,8 +396,8 @@ export function StaffHandbookImport({ userId, onClose, onGuide }: Props) {
                 key={row.rowNumber}
                 className="rounded-lg border p-3 space-y-2"
               >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <label className="flex items-start gap-2 text-sm">
+                <div className="min-w-0 flex flex-wrap items-start justify-between gap-2">
+                  <label className="min-w-0 flex items-start gap-2 text-sm">
                     <input
                       type="checkbox"
                       className="mt-1"
@@ -456,7 +433,7 @@ export function StaffHandbookImport({ userId, onClose, onGuide }: Props) {
                   </p>
                 ))}
                 {canonicalGuideUrl(row.articleId) && (
-                  <Button
+                  <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                     type="button"
                     size="sm"
                     variant="outline"
@@ -493,7 +470,7 @@ export function StaffHandbookImport({ userId, onClose, onGuide }: Props) {
             ))}
           </ul>
           {hasWarnings && (
-            <label className="flex gap-2 text-sm">
+            <label className="min-w-0 flex gap-2 text-sm">
               <input
                 type="checkbox"
                 aria-label="Acknowledge selected row warnings"
@@ -508,7 +485,7 @@ export function StaffHandbookImport({ userId, onClose, onGuide }: Props) {
             {selected.length} draft{selected.length === 1 ? "" : "s"} selected.
             Invalid, conflicting and already imported rows are not selected.
           </p>
-          <Button
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
             type="button"
             size="sm"
             disabled={
@@ -567,7 +544,7 @@ export function StaffHandbookImport({ userId, onClose, onGuide }: Props) {
               </li>
             ))}
           </ul>
-          <Button
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
             type="button"
             size="sm"
             variant="outline"
@@ -577,6 +554,35 @@ export function StaffHandbookImport({ userId, onClose, onGuide }: Props) {
           </Button>
         </div>
       )}
+      </div>
+      <aside className="portal-v2-rail min-w-0 space-y-4 rounded-xl border bg-muted/20 p-4" aria-label="Import policy and CSV template">
+      <p className="text-sm text-muted-foreground">
+        Import creates drafts only — never published guides. Review and publish
+        them using the usual handbook workflow. Changed content for an existing
+        external reference is not supported; edit the existing guide instead.
+        Add attachments manually after importing.
+      </p>
+      <p className="text-xs text-muted-foreground">
+        UTF-8 CSV · up to 5 MiB · up to {HANDBOOK_IMPORT_MAX_ROWS} data rows.
+        Template examples are placeholders, not approved JLT guidance.
+      </p>
+      <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={pending === "commit"}
+        onClick={() => {
+          if (authorized())
+            downloadHandbookCsv(
+              handbookImportTemplate(),
+              "staff-handbook-import-template.csv"
+            );
+        }}
+      >
+        Download CSV template
+      </Button>
+      </aside>
+      </div>
     </section>
   );
 }

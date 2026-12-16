@@ -139,7 +139,7 @@ function PlanCards({
   const tiers: MembershipTier[] = ["business_class", "first_class"];
 
   return (
-    <div className="space-y-4">
+    <div className="grid w-full min-w-0 gap-4 md:grid-cols-2">
       {tiers.map((tier) => {
         const tierData = pricing?.tiers.find((t: any) => t.tier === tier);
         const typeData = tierData?.types.find((t: any) => t.type === selectedType);
@@ -152,7 +152,7 @@ function PlanCards({
 
         return (
           <div key={tier} className={`rounded-xl border-2 transition-all ${
-            isSelected ? "border-[#70FFE8] bg-[#70FFE8]/8" : "border-gray-200"
+            isSelected ? "border-[#D9EFEC] bg-[#D9EFEC]/8" : "border-gray-200"
           }`}>
             {/* Card header — clickable to select */}
             <button
@@ -163,15 +163,15 @@ function PlanCards({
               <div className="flex items-start justify-between gap-3">
                 <div className="flex-1">
                   <div className="flex items-center gap-2 mb-0.5">
-                    <span className="font-bold text-[#414141] text-lg">{tierData?.label ?? tier}</span>
+                    <span className="font-bold text-[#24343D] text-lg">{tierData?.label ?? tier}</span>
                     {isFirst && (
-                      <span className="inline-flex items-center gap-1 text-[10px] bg-[#FFC3BC] text-[#414141] px-2 py-0.5 rounded-full font-semibold">
+                      <span className="inline-flex items-center gap-1 text-[10px] bg-[#FFC3BC] text-[#24343D] px-2 py-0.5 rounded-full font-semibold">
                         <Star size={9} fill="currentColor" /> Most Popular
                       </span>
                     )}
                   </div>
                   <div className="flex items-baseline gap-1">
-                    <span className="text-2xl font-bold text-[#414141]">{formatPounds(monthlyPence)}</span>
+                    <span className="text-2xl font-bold text-[#24343D]">{formatPounds(monthlyPence)}</span>
                     <span className="text-sm text-gray-500">/month</span>
                     {selectedType !== "solo" && (
                       <span className="text-xs text-gray-400 ml-1">· covers your whole team</span>
@@ -180,9 +180,9 @@ function PlanCards({
                 </div>
                 {/* Selection indicator */}
                 <div className={`mt-1 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                  isSelected ? "border-[#02E6D2] bg-[#02E6D2]" : "border-gray-300"
+                  isSelected ? "border-[#25736F] bg-[#25736F]" : "border-gray-300"
                 }`}>
-                  {isSelected && <div className="w-2 h-2 rounded-full bg-white" />}
+                  {isSelected && <div className="portal-panel w-2 h-2 rounded-full bg-white" />}
                 </div>
               </div>
 
@@ -190,7 +190,7 @@ function PlanCards({
               <div className="mt-3 grid grid-cols-1 gap-1">
                 {highlights.map((h) => (
                   <div key={h} className="text-xs text-gray-600 flex items-start gap-1.5">
-                    <CheckCircle2 size={12} className="text-[#02E6D2] shrink-0 mt-0.5" />
+                    <CheckCircle2 size={12} className="text-[#25736F] shrink-0 mt-0.5" />
                     <span>{h}</span>
                   </div>
                 ))}
@@ -200,7 +200,7 @@ function PlanCards({
             {/* Expand toggle */}
             <button
               type="button"
-              className="w-full px-5 pb-4 flex items-center gap-1.5 text-xs text-[#02E6D2] font-medium hover:text-[#414141] transition-colors"
+              className="w-full px-5 pb-4 flex items-center gap-1.5 text-xs text-[#25736F] font-medium hover:text-[#24343D] transition-colors"
               onClick={(e) => { e.stopPropagation(); setExpanded(isExpanded ? null : tier); }}
             >
               {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
@@ -212,13 +212,13 @@ function PlanCards({
               <div className="px-5 pb-5 border-t border-gray-100 pt-4 space-y-4">
                 {fullDetails.map((group) => (
                   <div key={group.section}>
-                    <div className="text-xs font-semibold text-[#414141] uppercase tracking-wide mb-2">{group.section}</div>
+                    <div className="text-xs font-semibold text-[#24343D] uppercase tracking-wide mb-2">{group.section}</div>
                     <div className="space-y-1">
                       {group.items.map((item) => (
                         <div key={item} className={`text-xs flex items-start gap-1.5 ${
                           item.startsWith("  ") ? "ml-4 text-gray-400" : "text-gray-600"
                         }`}>
-                          {!item.startsWith("  ") && <CheckCircle2 size={11} className="text-[#02E6D2] shrink-0 mt-0.5" />}
+                          {!item.startsWith("  ") && <CheckCircle2 size={11} className="text-[#25736F] shrink-0 mt-0.5" />}
                           <span>{item.trimStart()}</span>
                         </div>
                       ))}
@@ -260,7 +260,7 @@ function PlanStep({
   if (pricingLoading) {
     return (
       <div className="flex items-center justify-center py-20">
-        <Loader2 className="animate-spin text-[#70FFE8]" size={32} />
+        <Loader2 className="animate-spin text-[#25736F]" size={32} />
       </div>
     );
   }
@@ -268,17 +268,19 @@ function PlanStep({
   const joiningFee = pricing?.joiningFees?.[selectedType] ?? pricing?.joiningFeePence ?? 29700;
 
   return (
-    <div className="space-y-8">
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] space-y-8">
       {/* Header */}
-      <div className="text-center">
-        <h1 className="text-3xl font-bold text-[#414141] mb-2">Join JLT Group</h1>
+      <div className="portal-page-header flex-col items-center text-center">
+        <h1 className="text-3xl font-bold text-[#24343D] mb-2">Join JLT Group</h1>
         <p className="text-gray-500 text-sm">Choose your membership type and plan to get started.</p>
       </div>
 
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]" data-account-workspace>
+      <section className="min-w-0 space-y-6" aria-label="Membership selection">
       {/* Step 1: Solo or Team */}
-      <div>
-        <h2 className="text-lg font-semibold text-[#414141] mb-3">1. Will you be joining solo or as a team?</h2>
-        <div className="grid grid-cols-3 gap-3">
+      <div className="portal-page-header flex-col">
+        <h2 className="text-lg font-semibold text-[#24343D] mb-3">1. Will you be joining solo or as a team?</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {(["solo", "duo", "trio"] as MembershipType[]).map((type) => {
             const icons = { solo: <User size={20} />, duo: <Users size={20} />, trio: <Users size={20} /> };
             const labels = { solo: "Solo", duo: "Duo", trio: "Trio" };
@@ -293,29 +295,29 @@ function PlanStep({
                 onClick={() => setSelectedType(type)}
                 className={`p-4 rounded-xl border-2 text-left transition-all ${
                   selectedType === type
-                    ? "border-[#70FFE8] bg-[#70FFE8]/10"
+                    ? "border-[#D9EFEC] bg-[#D9EFEC]/10"
                     : "border-gray-200 hover:border-gray-300"
                 }`}
               >
-                <div className={`mb-2 ${selectedType === type ? "text-[#02E6D2]" : "text-gray-400"}`}>
+                <div className={`mb-2 ${selectedType === type ? "text-[#25736F]" : "text-gray-400"}`}>
                   {icons[type]}
                 </div>
-                <div className="font-semibold text-[#414141] text-sm">{labels[type]}</div>
+                <div className="font-semibold text-[#24343D] text-sm">{labels[type]}</div>
                 <div className="text-xs text-gray-500">{descs[type]}</div>
               </button>
             );
           })}
         </div>
         {selectedType !== "solo" && (
-          <p className="mt-2 text-xs text-[#02E6D2] bg-[#70FFE8]/10 rounded-lg px-3 py-2">
+          <p className="mt-2 text-xs text-[#25736F] bg-[#D9EFEC]/10 rounded-lg px-3 py-2">
             As team leader, you pay the joining fee and monthly subscription. Team members will receive an email invite to sign their contract.
           </p>
         )}
       </div>
 
       {/* Step 2: Plan */}
-      <div>
-        <h2 className="text-lg font-semibold text-[#414141] mb-3">2. Choose your plan</h2>
+      <div className="portal-page-header flex-col items-start">
+        <h2 className="text-lg font-semibold text-[#24343D] mb-3">2. Choose your plan</h2>
         <PlanCards
           pricing={pricing}
           selectedTier={selectedTier}
@@ -324,15 +326,17 @@ function PlanStep({
         />
       </div>
 
+      </section>
+      <aside className="min-w-0 space-y-5 rounded-xl border bg-white p-5" aria-label="Joining fee and account email">
       {/* Joining fee notice */}
-      <div className="bg-[#FFF6ED] rounded-xl p-4 text-sm text-[#414141]">
+      <div className="bg-[#F4F7F9] rounded-xl p-4 text-sm text-[#24343D]">
         <div className="font-semibold mb-1">One-time joining fee: {formatPounds(joiningFee)}</div>
         <div className="text-gray-500 text-xs">Paid securely via Instant Bank Pay. Your Direct Debit mandate will be set up at the same time for your monthly subscription.</div>
       </div>
 
       {/* Email */}
-      <div>
-        <h2 className="text-lg font-semibold text-[#414141] mb-3">3. Your email address</h2>
+      <div className="portal-page-header flex-col">
+        <h2 className="text-lg font-semibold text-[#24343D] mb-3">3. Your email address</h2>
         <div className="space-y-1">
           <Label htmlFor="email" className="text-sm text-gray-600">Email address</Label>
           <Input
@@ -350,11 +354,13 @@ function PlanStep({
 
       <Button
         onClick={handleNext}
-        className="w-full h-12 text-base font-semibold"
-        style={{ background: "#70FFE8", color: "#414141" }}
+        className="w-full h-12 text-base font-semibold max-w-full whitespace-normal"
+        style={{ background: "#25736F", color: "#FFFFFF" }}
       >
         Continue to Contract <ChevronRight size={18} className="ml-1" />
       </Button>
+      </aside>
+      </div>
     </div>
   );
 }
@@ -422,21 +428,24 @@ function ContractStep({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] space-y-6">
       <div className="flex items-center gap-3">
         <button onClick={onBack} className="text-gray-400 hover:text-gray-600 transition-colors">
           <ArrowLeft size={20} />
         </button>
-        <div>
-          <h1 className="text-2xl font-bold text-[#414141]">Sign Your Contract</h1>
+        <div className="portal-page-header flex-col items-start">
+          <h1 className="text-2xl font-bold text-[#24343D]">Sign Your Contract</h1>
           <p className="text-gray-500 text-sm">Please read the contract and sign below.</p>
         </div>
       </div>
 
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" data-account-workspace>
+      <section className="min-w-0 space-y-4" aria-label="Membership contract document">
+        <h2 className="text-base font-semibold">1. Read your contract</h2>
       {/* PDF Viewer */}
       {templateLoading ? (
         <div className="flex items-center justify-center h-48 bg-gray-50 rounded-xl">
-          <Loader2 className="animate-spin text-[#70FFE8]" size={28} />
+          <Loader2 className="animate-spin text-[#25736F]" size={28} />
         </div>
       ) : template ? (
         <div className="rounded-xl overflow-hidden border border-gray-200">
@@ -446,7 +455,7 @@ function ContractStep({
               href={template.pdfUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-xs text-[#02E6D2] hover:underline flex items-center gap-1"
+              className="text-xs text-[#25736F] hover:underline flex items-center gap-1"
             >
               Open full screen ↗
             </a>
@@ -464,19 +473,22 @@ function ContractStep({
         </div>
       )}
 
+      </section>
+      <section className="min-w-0 space-y-5 rounded-xl border bg-white p-5" aria-label="Membership contract signature">
+        <h2 className="text-base font-semibold">2. Your details & signature</h2>
       {/* Signature pad */}
       <div>
-        <Label className="text-sm font-semibold text-[#414141] mb-2 block">
+        <Label className="text-sm font-semibold text-[#24343D] mb-2 block">
           Draw your signature <span className="text-red-500">*</span>
         </Label>
         <div
-          className={`border-2 rounded-xl overflow-hidden bg-white ${
+          className={"portal-panel " + (`border-2 rounded-xl overflow-hidden bg-white ${
             errors.signature ? "border-red-400" : "border-gray-300"
-          }`}
+          }`)}
         >
           <SignatureCanvas
             ref={sigRef}
-            canvasProps={{ width: 600, height: 160, className: "w-full" }}
+            canvasProps={{ width: 600, height: 160, className: "w-full max-w-full touch-none" }}
             penColor="#414141"
             onBegin={() => setHasDrawn(true)}
           />
@@ -498,7 +510,7 @@ function ContractStep({
 
       {/* Full name */}
       <div>
-        <Label htmlFor="signerName" className="text-sm font-semibold text-[#414141] mb-1 block">
+        <Label htmlFor="signerName" className="text-sm font-semibold text-[#24343D] mb-1 block">
           Full legal name <span className="text-red-500">*</span>
         </Label>
         <Input
@@ -513,7 +525,7 @@ function ContractStep({
 
       {/* Address */}
       <div>
-        <Label htmlFor="signerAddress" className="text-sm font-semibold text-[#414141] mb-1 block">
+        <Label htmlFor="signerAddress" className="text-sm font-semibold text-[#24343D] mb-1 block">
           Home address <span className="text-red-500">*</span>
         </Label>
         <Textarea
@@ -527,15 +539,15 @@ function ContractStep({
         {errors.address && <p className="text-xs text-red-500 mt-1">{errors.address}</p>}
       </div>
 
-      <div className="bg-[#FFF6ED] rounded-xl p-4 text-xs text-gray-500">
+      <div className="bg-[#F4F7F9] rounded-xl p-4 text-xs text-gray-500">
         By signing above, you confirm you have read and agree to the JLT Group Membership Agreement. Your signature and details will be stored securely for audit purposes.
       </div>
 
       <Button
         onClick={handleSign}
         disabled={signMutation.isPending}
-        className="w-full h-12 text-base font-semibold"
-        style={{ background: "#70FFE8", color: "#414141" }}
+        className="w-full h-12 text-base font-semibold max-w-full whitespace-normal"
+        style={{ background: "#25736F", color: "#FFFFFF" }}
       >
         {signMutation.isPending ? (
           <><Loader2 className="animate-spin mr-2" size={18} /> Saving...</>
@@ -543,6 +555,8 @@ function ContractStep({
           <>Sign & Continue to Payment <ChevronRight size={18} className="ml-1" /></>
         )}
       </Button>
+      </section>
+      </div>
     </div>
   );
 }
@@ -597,22 +611,25 @@ function PaymentStep({
   const displayFee = appliedCode ? appliedCode.resolvedFeePence : standardFee;
 
   return (
-    <div className="space-y-6">
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] space-y-6">
       <div className="flex items-center gap-3">
         <button onClick={onBack} className="text-gray-400 hover:text-gray-600 transition-colors">
           <ArrowLeft size={20} />
         </button>
-        <div>
-          <h1 className="text-2xl font-bold text-[#414141]">Payment</h1>
+        <div className="portal-page-header flex-col items-start">
+          <h1 className="text-2xl font-bold text-[#24343D]">Payment</h1>
           <p className="text-gray-500 text-sm">Complete your joining fee and set up your Direct Debit.</p>
         </div>
       </div>
 
+      <div className="grid items-start gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" data-account-workspace>
+      <section className="min-w-0 space-y-4" aria-label="Joining payment summary">
+        <h2 className="text-base font-semibold">Your joining payment</h2>
       {/* Fee summary */}
-      <div className="bg-[#FFF6ED] rounded-xl p-5 space-y-2">
+      <div className="bg-[#F4F7F9] rounded-xl p-5 space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-sm text-gray-600 font-medium">Joining fee</span>
-          <span className="text-lg font-bold text-[#414141]">{formatPounds(displayFee)}</span>
+          <span className="text-lg font-bold text-[#24343D]">{formatPounds(displayFee)}</span>
         </div>
         {appliedCode && (
           <div className="flex items-center justify-between text-emerald-600 text-sm">
@@ -626,13 +643,16 @@ function PaymentStep({
         <p className="text-xs text-gray-400 pt-1">You'll also set up your monthly Direct Debit in the same secure step.</p>
       </div>
 
+      </section>
+      <section className="min-w-0 space-y-5 rounded-xl border bg-white p-5" aria-label="Payment options and secure handoff">
+        <h2 className="text-base font-semibold">Continue securely</h2>
       {/* Discount code input — only show if no code applied yet */}
       {!appliedCode && (
         <div className="space-y-2">
           <Label htmlFor="discount-code" className="text-sm font-medium text-gray-700">
             Have a discount code?
           </Label>
-          <div className="flex gap-2">
+          <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex gap-2">
             <Input
               id="discount-code"
               value={discountInput}
@@ -646,7 +666,7 @@ function PaymentStep({
               variant="outline"
               onClick={handleApplyCode}
               disabled={applyCodeMutation.isPending || !discountInput.trim()}
-              className="shrink-0"
+              className="shrink-0 max-w-full whitespace-normal"
             >
               {applyCodeMutation.isPending ? <Loader2 className="animate-spin" size={16} /> : "Apply"}
             </Button>
@@ -668,8 +688,8 @@ function PaymentStep({
       <Button
         onClick={handlePay}
         disabled={payMutation.isPending || redirecting}
-        className="w-full h-12 text-base font-semibold"
-        style={{ background: "#70FFE8", color: "#414141" }}
+        className="w-full h-12 text-base font-semibold max-w-full whitespace-normal"
+        style={{ background: "#25736F", color: "#FFFFFF" }}
       >
         {payMutation.isPending || redirecting ? (
           <><Loader2 className="animate-spin mr-2" size={18} /> Redirecting to GoCardless...</>
@@ -681,6 +701,8 @@ function PaymentStep({
       <p className="text-xs text-center text-gray-400">
         Secured by GoCardless. You'll be redirected to complete payment.
       </p>
+      </section>
+      </div>
     </div>
   );
 }
@@ -750,91 +772,52 @@ function CompleteStep({ sessionToken }: { sessionToken: string }) {
   };
 
   return (
-    <div className="space-y-6 text-center">
-      <div className="w-20 h-20 rounded-full mx-auto flex items-center justify-center" style={{ background: "#70FFE8" }}>
-        <CheckCircle2 size={40} className="text-[#414141]" />
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] space-y-6 text-center">
+      <div className="w-20 h-20 rounded-full mx-auto flex items-center justify-center" style={{ background: "#D9EFEC" }}>
+        <CheckCircle2 size={40} className="text-[#24343D]" />
       </div>
-      <div>
-        <h1 className="text-3xl font-bold text-[#414141] mb-2">Welcome to JLT Group!</h1>
+      <div className="portal-page-header flex-col items-start">
+        <h1 className="text-3xl font-bold text-[#24343D] mb-2">Welcome to JLT Group!</h1>
         <p className="text-gray-500">
           Your joining fee has been paid and your Direct Debit is being set up. The JLT team will activate your portal access shortly.
         </p>
       </div>
 
-      {/* Team invites */}
-      {isTeam && session?.userId && (
-        <Card>
-          <CardContent className="pt-5 space-y-4">
-            <div className="text-left">
-              <h2 className="font-semibold text-[#414141] mb-1">Invite your team members</h2>
-              <p className="text-sm text-gray-500">
-                Send invitations to your team members ({maxInvites - invitesSent.length} remaining).
-                They'll sign their own contract — no payment required.
-              </p>
-            </div>
-            {invitesSent.map((email) => (
-              <div key={email} className="flex items-center gap-2 text-sm text-[#02E6D2]">
-                <CheckCircle2 size={16} /> {email}
-              </div>
-            ))}
-            {invitesSent.length < maxInvites && (
-              <div className="space-y-2">
-                <div className="flex gap-2">
-                  <Input
-                    placeholder="team.member@example.com"
-                    value={inviteEmail}
-                    onChange={(e) => setInviteEmail(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && handleSendInvite()}
-                    className={inviteError ? "border-red-400" : ""}
-                  />
-                  <Button
-                    onClick={handleSendInvite}
-                    disabled={inviteMutation.isPending}
-                    style={{ background: "#70FFE8", color: "#414141" }}
-                  >
-                    {inviteMutation.isPending ? <Loader2 className="animate-spin" size={16} /> : "Send"}
-                  </Button>
-                </div>
-                {inviteError && <p className="text-xs text-red-500 text-left">{inviteError}</p>}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]" data-account-workspace>
+      <section className="min-w-0 space-y-5" aria-label="Portal password setup">
       {/* Set password + complete profile */}
-      <div className="rounded-xl p-5 text-white text-left space-y-4" style={{ background: "linear-gradient(135deg, #0d1a26 0%, #1a3a4a 100%)" }}>
+      <div className="rounded-xl p-5 text-[#24343D] text-left space-y-4" style={{ background: "#D9EFEC" }}>
         <div>
           <h3 className="font-semibold mb-1">Set your portal password</h3>
-          <p className="text-sm text-white/70">
+          <p className="text-sm text-[#52636D]">
             Create a password to access your portal and complete your profile — bank details, emergency contact, and preferred payment date.
           </p>
         </div>
         {passwordSet ? (
-          <div className="flex items-center gap-2 text-[#70FFE8] text-sm font-medium">
+          <div className="flex items-center gap-2 text-[#25736F] text-sm font-medium">
             <CheckCircle2 size={18} /> Password set! Redirecting to onboarding...
           </div>
         ) : (
           <div className="space-y-3">
             <div className="space-y-1">
-              <Label className="text-white/80 text-xs">Password</Label>
+              <Label className="text-[#52636D] text-xs">Password</Label>
               <Input
                 type="password"
                 placeholder="At least 8 characters"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="bg-white/10 border-white/20 text-white placeholder:text-white/40"
+                className="bg-white/10 border-white/20 text-[#24343D] placeholder:text-[#52636D]"
                 onKeyDown={(e) => e.key === "Enter" && handleSetPassword()}
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-white/80 text-xs">Confirm password</Label>
+              <Label className="text-[#52636D] text-xs">Confirm password</Label>
               <Input
                 type="password"
                 placeholder="Repeat your password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                className="bg-white/10 border-white/20 text-white placeholder:text-white/40"
+                className="bg-white/10 border-white/20 text-[#24343D] placeholder:text-[#52636D]"
                 onKeyDown={(e) => e.key === "Enter" && handleSetPassword()}
               />
             </div>
@@ -844,8 +827,8 @@ function CompleteStep({ sessionToken }: { sessionToken: string }) {
             <Button
               onClick={handleSetPassword}
               disabled={setPasswordMutation.isPending || !password || !confirmPassword}
-              className="w-full font-semibold"
-              style={{ background: "#70FFE8", color: "#0d1a26" }}
+              className="w-full font-semibold max-w-full whitespace-normal"
+              style={{ background: "#25736F", color: "#FFFFFF" }}
             >
               {setPasswordMutation.isPending ? (
                 <><Loader2 className="animate-spin mr-2" size={16} /> Setting password...</>
@@ -857,19 +840,62 @@ function CompleteStep({ sessionToken }: { sessionToken: string }) {
         )}
       </div>
 
-      <div className="bg-[#FFF6ED] rounded-xl p-5 text-left space-y-3">
-        <h3 className="font-semibold text-[#414141]">What happens after that?</h3>
+      </section>
+      <aside className="min-w-0 space-y-5 text-left" aria-label="Team invitations and next steps">
+      {/* Team invites */}
+      {isTeam && session?.userId && (
+        <Card className="portal-panel">
+          <CardContent className="pt-5 space-y-4">
+            <div className="portal-page-header flex-col items-start text-left">
+              <h2 className="font-semibold text-[#24343D] mb-1">Invite your team members</h2>
+              <p className="text-sm text-gray-500">
+                Send invitations to your team members ({maxInvites - invitesSent.length} remaining).
+                They'll sign their own contract — no payment required.
+              </p>
+            </div>
+            {invitesSent.map((email) => (
+              <div key={email} className="flex items-center gap-2 text-sm text-[#25736F]">
+                <CheckCircle2 size={16} /> {email}
+              </div>
+            ))}
+            {invitesSent.length < maxInvites && (
+              <div className="space-y-2">
+                <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex gap-2">
+                  <Input
+                    placeholder="team.member@example.com"
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && handleSendInvite()}
+                    className={inviteError ? "border-red-400" : ""}
+                  />
+                  <Button
+                    onClick={handleSendInvite}
+                    disabled={inviteMutation.isPending}
+                    style={{ background: "#25736F", color: "#FFFFFF" }}
+                  >
+                    {inviteMutation.isPending ? <Loader2 className="animate-spin" size={16} /> : "Send"}
+                  </Button>
+                </div>
+                {inviteError && <p className="text-xs text-red-500 text-left">{inviteError}</p>}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      <div className="bg-[#F4F7F9] rounded-xl p-5 text-left space-y-3">
+        <h3 className="font-semibold text-[#24343D]">What happens after that?</h3>
         <div className="space-y-2 text-sm text-gray-600">
           <div className="flex items-start gap-2">
-            <Badge className="mt-0.5 shrink-0 text-xs" style={{ background: "#70FFE8", color: "#414141" }}>1</Badge>
+            <Badge className="mt-0.5 shrink-0 text-xs" style={{ background: "#D9EFEC", color: "#24343D" }}>1</Badge>
             <span>Complete your profile in the portal (bank details, ID documents, emergency contact, payment date).</span>
           </div>
           <div className="flex items-start gap-2">
-            <Badge className="mt-0.5 shrink-0 text-xs" style={{ background: "#70FFE8", color: "#414141" }}>2</Badge>
+            <Badge className="mt-0.5 shrink-0 text-xs" style={{ background: "#D9EFEC", color: "#24343D" }}>2</Badge>
             <span>The JLT team will review and activate your full portal access.</span>
           </div>
           <div className="flex items-start gap-2">
-            <Badge className="mt-0.5 shrink-0 text-xs" style={{ background: "#70FFE8", color: "#414141" }}>3</Badge>
+            <Badge className="mt-0.5 shrink-0 text-xs" style={{ background: "#D9EFEC", color: "#24343D" }}>3</Badge>
             <span>You'll receive your training portal login details by email — your journey begins!</span>
           </div>
         </div>
@@ -877,10 +903,12 @@ function CompleteStep({ sessionToken }: { sessionToken: string }) {
 
       <p className="text-xs text-gray-400">
         Questions? Email us at{" "}
-        <a href="mailto:memberships@thejltgroup.co.uk" className="text-[#02E6D2] underline">
+        <a href="mailto:memberships@thejltgroup.co.uk" className="text-[#25736F] underline">
           memberships@thejltgroup.co.uk
         </a>
       </p>
+      </aside>
+      </div>
     </div>
   );
 }
@@ -968,15 +996,15 @@ export default function JoinFlow() {
   const stepIndex = steps.findIndex((s) => s.key === step);
 
   return (
-    <div className="min-h-screen" style={{ background: "#FFF6ED" }}>
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen relative isolate py-6" style={{ background: "#F4F7F9" }}>
       {/* Header */}
       <div className="border-b border-gray-200 bg-white px-6 py-4">
-        <div className="max-w-xl mx-auto flex items-center justify-between">
+        <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-full flex items-center justify-center" style={{ background: "#70FFE8" }}>
-              <span className="font-bold text-[#414141] text-xs">JLT</span>
+            <div className="w-9 h-9 rounded-full flex items-center justify-center" style={{ background: "#D9EFEC" }}>
+              <span className="font-bold text-[#24343D] text-xs">JLT</span>
             </div>
-            <span className="font-semibold text-[#414141]">JLT Group</span>
+            <span className="font-semibold text-[#24343D]">JLT Group</span>
           </div>
           <div className="text-xs text-gray-400">Secure sign-up</div>
         </div>
@@ -985,7 +1013,7 @@ export default function JoinFlow() {
       {/* Progress bar */}
       {step !== "complete" && (
         <div className="bg-white border-b border-gray-100 px-6 py-3">
-          <div className="max-w-xl mx-auto">
+          <div className="max-w-7xl mx-auto">
             <div className="flex items-center gap-2">
               {steps.slice(0, 3).map((s, i) => (
                 <React.Fragment key={s.key}>
@@ -993,9 +1021,9 @@ export default function JoinFlow() {
                     <div
                       className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold transition-all ${
                         i < stepIndex
-                          ? "bg-[#02E6D2] text-white"
+                          ? "bg-[#25736F] text-white"
                           : i === stepIndex
-                          ? "bg-[#70FFE8] text-[#414141]"
+                          ? "bg-[#D9EFEC] text-[#24343D]"
                           : "bg-gray-100 text-gray-400"
                       }`}
                     >
@@ -1003,14 +1031,14 @@ export default function JoinFlow() {
                     </div>
                     <span
                       className={`text-xs font-medium ${
-                        i === stepIndex ? "text-[#414141]" : "text-gray-400"
+                        i === stepIndex ? "text-[#24343D]" : "text-gray-400"
                       }`}
                     >
                       {s.label}
                     </span>
                   </div>
                   {i < 2 && (
-                    <div className={`flex-1 h-0.5 ${i < stepIndex ? "bg-[#02E6D2]" : "bg-gray-200"}`} />
+                    <div className={`flex-1 h-0.5 ${i < stepIndex ? "bg-[#25736F]" : "bg-gray-200"}`} />
                   )}
                 </React.Fragment>
               ))}
@@ -1020,10 +1048,10 @@ export default function JoinFlow() {
       )}
 
       {/* Content */}
-      <div className={`mx-auto px-6 py-8 ${step === "contract" ? "max-w-3xl" : "max-w-xl"}`}>
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8">
         {startSessionMutation.isPending && step === "plan" ? (
           <div className="flex items-center justify-center py-20">
-            <Loader2 className="animate-spin text-[#70FFE8]" size={32} />
+            <Loader2 className="animate-spin text-[#25736F]" size={32} />
           </div>
         ) : step === "plan" ? (
           <PlanStep onNext={handlePlanNext} />

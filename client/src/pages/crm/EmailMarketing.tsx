@@ -243,10 +243,10 @@ function CampaignFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-4xl overflow-y-auto max-h-[calc(100dvh-2rem)] min-w-0">
         <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
             <div>
               <Label>Campaign Name</Label>
               <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="e.g. April Newsletter" />
@@ -265,7 +265,7 @@ function CampaignFormDialog({
 
           {form.audienceType === "prospect" && (
             <div>
-              <div className="flex items-center justify-between mb-1.5">
+              <div className="flex items-center justify-between mb-1.5 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                 <Label>Filter by Pipeline Stage <span className="text-muted-foreground font-normal">(leave empty for all prospects)</span></Label>
                 {form.stages.length > 0 && (
                   <div className="flex items-center gap-1 text-xs border rounded-full overflow-hidden">
@@ -286,7 +286,7 @@ function CampaignFormDialog({
                   </div>
                 )}
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 portal-filters">
                 {PROSPECT_STAGES.map((s) => (
                   <button
                     key={s.value}
@@ -330,7 +330,7 @@ function CampaignFormDialog({
 
               <div>
                 <Label className="text-xs">Membership Tier</Label>
-                <div className="flex flex-wrap gap-2 mt-1">
+                <div className="flex flex-wrap gap-2 mt-1 portal-filters">
                   {MEMBERSHIP_TIERS.map((t) => (
                     <button key={t} type="button"
                       onClick={() => setForm((f) => ({ ...f, membershipTiers: f.membershipTiers.includes(t) ? f.membershipTiers.filter((x) => x !== t) : [...f.membershipTiers, t] }))}
@@ -343,7 +343,7 @@ function CampaignFormDialog({
 
               <div>
                 <Label className="text-xs">Training Stage</Label>
-                <div className="flex flex-wrap gap-2 mt-1">
+                <div className="flex flex-wrap gap-2 mt-1 portal-filters">
                   {TRAINING_STAGES.map((t) => (
                     <button key={t} type="button"
                       onClick={() => setForm((f) => ({ ...f, trainingStages: f.trainingStages.includes(t) ? f.trainingStages.filter((x) => x !== t) : [...f.trainingStages, t] }))}
@@ -356,7 +356,7 @@ function CampaignFormDialog({
 
               <div>
                 <Label className="text-xs">Agent Status <span className="text-muted-foreground">(default: active only)</span></Label>
-                <div className="flex flex-wrap gap-2 mt-1">
+                <div className="flex flex-wrap gap-2 mt-1 portal-filters">
                   {AGENT_STATUSES.map((s) => (
                     <button key={s} type="button"
                       onClick={() => setForm((f) => ({ ...f, agentStatus: f.agentStatus.includes(s) ? f.agentStatus.filter((x) => x !== s) : [...f.agentStatus, s] }))}
@@ -370,7 +370,7 @@ function CampaignFormDialog({
               {agentTagOptions.length > 0 && (
                 <div>
                   <Label className="text-xs">Tags</Label>
-                  <div className="flex flex-wrap gap-2 mt-1">
+                  <div className="flex flex-wrap gap-2 mt-1 portal-filters">
                     {agentTagOptions.map((t: string) => (
                       <button key={t} type="button"
                         onClick={() => setForm((f) => ({ ...f, agentTags: f.agentTags.includes(t) ? f.agentTags.filter((x) => x !== t) : [...f.agentTags, t] }))}
@@ -384,7 +384,7 @@ function CampaignFormDialog({
 
               <div>
                 <Label className="text-xs">Direct Debit (GoCardless Mandate)</Label>
-                <div className="flex flex-wrap gap-2 mt-1">
+                <div className="flex flex-wrap gap-2 mt-1 portal-filters">
                   {([{ label: "Has Active Mandate", value: true }, { label: "No Active Mandate", value: false }] as const).map(({ label, value }) => (
                     <button key={label} type="button"
                       onClick={() => setForm((f) => ({ ...f, hasActiveMandate: f.hasActiveMandate === value ? null : value }))}
@@ -430,14 +430,14 @@ function CampaignFormDialog({
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center justify-between mb-2 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
               <Label>Email Body</Label>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => setPreviewMode(false)}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                    !previewMode ? "text-[#0d1a26] bg-[#70FFE8]" : "text-muted-foreground hover:bg-muted"
+                    !previewMode ? "text-[#0d1a26] bg-[#D9EFEC]" : "text-muted-foreground hover:bg-muted"
                   }`}
                 >
                   <Edit3 size={12} /> Edit
@@ -446,7 +446,7 @@ function CampaignFormDialog({
                   type="button"
                   onClick={() => setPreviewMode(true)}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                    previewMode ? "text-[#0d1a26] bg-[#70FFE8]" : "text-muted-foreground hover:bg-muted"
+                    previewMode ? "text-[#0d1a26] bg-[#D9EFEC]" : "text-muted-foreground hover:bg-muted"
                   }`}
                 >
                   <Eye size={12} /> Preview
@@ -505,10 +505,10 @@ function TemplateFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-4xl overflow-y-auto max-h-[calc(100dvh-2rem)] min-w-0">
         <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
             <div>
               <Label>Template Name</Label>
               <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="e.g. Welcome Email" />
@@ -529,14 +529,14 @@ function TemplateFormDialog({
             <Input value={form.subject} onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))} placeholder="Your email subject…" />
           </div>
           <div>
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center justify-between mb-2 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
               <Label>Email Body</Label>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => setPreviewMode(false)}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                    !previewMode ? "text-[#0d1a26] bg-[#70FFE8]" : "text-muted-foreground hover:bg-muted"
+                    !previewMode ? "text-[#0d1a26] bg-[#D9EFEC]" : "text-muted-foreground hover:bg-muted"
                   }`}
                 >
                   <Edit3 size={12} /> Edit
@@ -545,7 +545,7 @@ function TemplateFormDialog({
                   type="button"
                   onClick={() => setPreviewMode(true)}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                    previewMode ? "text-[#0d1a26] bg-[#70FFE8]" : "text-muted-foreground hover:bg-muted"
+                    previewMode ? "text-[#0d1a26] bg-[#D9EFEC]" : "text-muted-foreground hover:bg-muted"
                   }`}
                 >
                   <Eye size={12} /> Preview
@@ -638,11 +638,11 @@ function DripWorkflowDetail({ workflowId, onBack }: { workflowId: number; onBack
 
       <div className="space-y-3">
         {steps.map((step) => (
-          <Card key={step.stepOrder} className="border">
+          <Card key={step.stepOrder} className="border portal-panel">
             <CardContent className="p-4">
               {editingStep === step.stepOrder ? (
                 <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
                     <div>
                       <Label className="text-xs">Delay (days after previous step)</Label>
                       <Input type="number" min={0} value={stepForm.delayDays} onChange={(e) => setStepForm((f) => ({ ...f, delayDays: Number(e.target.value) }))} />
@@ -662,7 +662,7 @@ function DripWorkflowDetail({ workflowId, onBack }: { workflowId: number; onBack
                   </div>
                 </div>
               ) : (
-                <div className="flex items-start justify-between">
+                <div className="flex items-start justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                   <div className="flex items-start gap-3">
                     <div className="flex-shrink-0 w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-sm font-bold text-primary">
                       {step.stepOrder}
@@ -736,7 +736,7 @@ function CampaignRecipientsPanel({
   return (
     <div className="mt-4 border-t pt-4 space-y-3 min-w-0" aria-label="Campaign recipient attempts">
       {/* Summary bar */}
-      <div className="flex items-center gap-4 flex-wrap">
+      <div className="flex items-center gap-4 flex-wrap portal-filters">
         <div className="flex gap-3 text-sm">
           <span className="flex items-center gap-1 text-green-700">
             <MailOpen className="h-3.5 w-3.5" /> {openedCount} opened
@@ -791,7 +791,7 @@ function CampaignRecipientsPanel({
         <p className="text-xs text-muted-foreground py-2">No recipients match this filter.</p>
       ) : (
         <div className="rounded-lg border overflow-x-auto max-w-full" role="region" aria-label="Recipient attempt details" tabIndex={0}>
-          <table className="w-full min-w-[700px] text-xs">
+          <div className="portal-table-scroll"><table className="w-full min-w-[700px] text-xs">
             <thead>
               <tr className="bg-muted/50 border-b">
                 <th className="text-left px-3 py-2 font-medium">Recipient</th>
@@ -842,7 +842,7 @@ function CampaignRecipientsPanel({
                 );
               })}
             </tbody>
-          </table>
+          </table></div>
         </div>
       )}
     </div>
@@ -982,16 +982,16 @@ export default function EmailMarketing() {
   }
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className=" p-4 sm:p-6 space-y-6 portal-page min-w-0">
+      <div className="flex items-center justify-between portal-page-header portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
         <div>
           <h1 className="text-2xl font-bold">Email Marketing</h1>
           <p className="text-muted-foreground text-sm mt-0.5">Send campaigns, manage templates, and automate drip sequences</p>
         </div>
       </div>
 
-      <Tabs value={tab} onValueChange={setTab}>
-        <TabsList className="h-auto min-h-9 max-w-full flex-wrap justify-start">
+      <Tabs value={tab} onValueChange={setTab} className="grid gap-5 xl:grid-cols-[13rem_minmax(0,1fr)] items-start">
+        <TabsList aria-label="Email marketing workspaces" className="h-auto min-h-9 max-w-full flex-wrap justify-start xl:flex-col xl:items-stretch xl:w-full xl:sticky xl:top-4">
           <TabsTrigger value="campaigns" className="flex items-center gap-1.5">
             <Send className="h-4 w-4" /> Campaigns
           </TabsTrigger>
@@ -1013,8 +1013,8 @@ export default function EmailMarketing() {
         </TabsList>
 
         {/* ── Campaigns ── */}
-        <TabsContent value="campaigns" className="mt-4">
-          <div className="flex flex-wrap gap-3 justify-between items-center mb-4">
+        <TabsContent value="campaigns" className="min-w-0 mt-0 xl:col-start-2 xl:row-start-1">
+          <div className="flex justify-between items-center gap-3 mb-4 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
             <p className="text-sm text-muted-foreground">{campaigns.length} campaign{campaigns.length !== 1 ? "s" : ""}</p>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" disabled={campaignsRefreshing} onClick={refreshDelivery}>
@@ -1080,11 +1080,11 @@ export default function EmailMarketing() {
                 const delivery: CampaignDeliverySummary | undefined = c.delivery;
                 const isExpanded = expandedCampaignId === c.id;
                 return (
-                  <Card key={c.id} aria-label={`Campaign ${c.name}`}>
+                  <Card className="portal-panel" key={c.id} aria-label={`Campaign ${c.name}`}>
                     <CardContent className="p-4">
-                      <div className="flex flex-wrap sm:flex-nowrap items-start justify-between gap-4">
+                      <div className="flex items-start justify-between gap-4 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
+                          <div className="flex items-center gap-2 flex-wrap portal-filters">
                             <span className="font-medium">{c.name}</span>
                             {statusBadge(delivery?.status ?? "unavailable")}
                             <Badge variant="outline" className="text-xs">
@@ -1169,8 +1169,8 @@ export default function EmailMarketing() {
         </TabsContent>
 
         {/* ── Templates ── */}
-        <TabsContent value="templates" className="mt-4">
-          <div className="flex justify-between items-center mb-4">
+        <TabsContent value="templates" className="min-w-0 mt-0 xl:col-start-2 xl:row-start-1">
+          <div className="flex justify-between items-center mb-4 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
             <p className="text-sm text-muted-foreground">{templates.length} template{templates.length !== 1 ? "s" : ""}</p>
             <Button onClick={() => setTemplateDialog("create")}>
               <Plus className="h-4 w-4 mr-2" /> New Template
@@ -1184,11 +1184,11 @@ export default function EmailMarketing() {
               <p className="text-sm">Create reusable email templates to speed up campaign creation</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 min-w-0 portal-form-grid">
               {templates.map((t: any) => (
-                <Card key={t.id} className="hover:shadow-md transition-shadow">
+                <Card key={t.id} className="hover:shadow-md transition-shadow portal-panel">
                   <CardHeader className="pb-2">
-                    <div className="flex items-start justify-between">
+                    <div className="flex items-start justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                       <CardTitle className="text-base">{t.name}</CardTitle>
                       <Badge variant="outline" className="text-xs ml-2 flex-shrink-0">
                         {t.audienceType === "agent" ? "Agents" : "Prospects"}
@@ -1218,12 +1218,12 @@ export default function EmailMarketing() {
         </TabsContent>
 
         {/* ── Drip Workflows ── */}
-        <TabsContent value="drip" className="mt-4">
+        <TabsContent value="drip" className="min-w-0 mt-0 xl:col-start-2 xl:row-start-1">
           {dripDetail !== null ? (
             <DripWorkflowDetail workflowId={dripDetail} onBack={() => { setDripDetail(null); refetchWorkflows(); }} />
           ) : (
             <>
-              <div className="flex justify-between items-center mb-4">
+              <div className="flex justify-between items-center mb-4 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                 <p className="text-sm text-muted-foreground">{workflows.length} workflow{workflows.length !== 1 ? "s" : ""}</p>
                 <Button onClick={() => setCreateWorkflowDialog(true)}>
                   <Plus className="h-4 w-4 mr-2" /> New Workflow
@@ -1239,8 +1239,8 @@ export default function EmailMarketing() {
               ) : (
                 <div className="space-y-3">
                   {workflows.map((w: any) => (
-                    <Card key={w.id} className="hover:shadow-md transition-shadow cursor-pointer" onClick={() => setDripDetail(w.id)}>
-                      <CardContent className="p-4 flex items-center justify-between">
+                    <Card key={w.id} className="hover:shadow-md transition-shadow cursor-pointer portal-panel" onClick={() => setDripDetail(w.id)}>
+                      <CardContent className="p-4 flex items-center justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                         <div>
                           <div className="flex items-center gap-2">
                             <span className="font-medium">{w.name}</span>
@@ -1271,17 +1271,17 @@ export default function EmailMarketing() {
         </TabsContent>
 
         {/* ── Email Branding ── */}
-        <TabsContent value="branding" className="mt-4">
+        <TabsContent value="branding" className="min-w-0 mt-0 xl:col-start-2 xl:row-start-1">
           <EmailBrandingEditor />
         </TabsContent>
 
         {/* ── Analytics ── */}
-        <TabsContent value="analytics" className="mt-4">
+        <TabsContent value="analytics" className="min-w-0 mt-0 xl:col-start-2 xl:row-start-1">
           <EmailAnalyticsTab campaigns={campaigns} />
         </TabsContent>
 
         {/* ── Unsubscribes ── */}
-        <TabsContent value="unsubscribes" className="mt-4">
+        <TabsContent value="unsubscribes" className="min-w-0 mt-0 xl:col-start-2 xl:row-start-1">
           <EmailUnsubscribesTab />
         </TabsContent>
       </Tabs>
@@ -1335,7 +1335,7 @@ export default function EmailMarketing() {
 
       {/* Send Confirm Dialog */}
       <Dialog open={!!sendConfirm} onOpenChange={(v) => !v && setSendConfirm(null)}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader><DialogTitle>Confirm Send</DialogTitle></DialogHeader>
           <p className="text-sm text-muted-foreground">
             You are about to send <strong>"{sendConfirm?.name}"</strong> to{" "}
@@ -1370,7 +1370,7 @@ export default function EmailMarketing() {
 
       {/* Preview Dialog */}
       <Dialog open={!!previewCampaign} onOpenChange={(v) => !v && setPreviewCampaign(null)}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-3xl overflow-y-auto max-h-[calc(100dvh-2rem)] min-w-0">
           <DialogHeader>
             <DialogTitle>Preview: {previewCampaign?.name}</DialogTitle>
           </DialogHeader>
@@ -1401,7 +1401,7 @@ export default function EmailMarketing() {
 
       {/* Create Workflow Dialog */}
       <Dialog open={createWorkflowDialog} onOpenChange={setCreateWorkflowDialog}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader><DialogTitle>New Drip Workflow</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div>
@@ -1498,14 +1498,14 @@ function EmailAnalyticsTab({ campaigns }: { campaigns: any[] }) {
 
       {selectedCampaignId && delivery && delivery.status !== "unavailable" && (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="grid sm:grid-cols-4 gap-4 grid-cols-1 min-w-0">
             {[
               { label: "Total attempts", value: delivery.total, icon: Send, color: "text-blue-500" },
               { label: "Accepted by provider", value: delivery.accepted, icon: Mail, color: "text-blue-500" },
               { label: "Confirmed delivered", value: delivery.delivered, icon: CheckCircle, color: "text-green-500" },
               { label: "Failed", value: delivery.failed, icon: AlertCircle, color: "text-red-500" },
             ].map(({ label, value, icon: Icon, color }) => (
-              <Card key={label}>
+              <Card className="portal-panel" key={label}>
                 <CardContent className="pt-4 pb-3">
                   <div className="flex items-center gap-2 mb-1">
                     <Icon className={`h-4 w-4 ${color}`} />
@@ -1525,13 +1525,13 @@ function EmailAnalyticsTab({ campaigns }: { campaigns: any[] }) {
       )}
 
       {!!selectedCampaignId && recipientsData && recipientsData.length > 0 && (
-            <Card>
+            <Card className="portal-panel">
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm">Recipient attempts</CardTitle>
               </CardHeader>
               <CardContent className="p-0 min-w-0">
-                <div className="overflow-x-auto max-w-full" role="region" aria-label="Analytics recipient attempt details" tabIndex={0}>
-                  <table className="w-full min-w-[850px] text-xs">
+                <div className="overflow-x-auto max-w-full portal-table-scroll" role="region" aria-label="Analytics recipient attempt details" tabIndex={0}>
+                  <div className="portal-table-scroll"><table className="w-full min-w-[850px] text-xs">
                     <thead>
                       <tr className="border-b bg-muted/30">
                         <th className="text-left px-4 py-2 font-medium">Email</th>
@@ -1562,7 +1562,7 @@ function EmailAnalyticsTab({ campaigns }: { campaigns: any[] }) {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                 </div>
               </CardContent>
             </Card>
@@ -1601,7 +1601,7 @@ function EmailUnsubscribesTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex items-center justify-between gap-4 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
         <div className="flex items-center gap-2">
           <Input
             placeholder="Search by email…"
@@ -1611,7 +1611,7 @@ function EmailUnsubscribesTab() {
               clearTimeout((window as any)._unsubSearchTimer);
               (window as any)._unsubSearchTimer = setTimeout(() => setDebouncedSearch(e.target.value), 400);
             }}
-            className="w-64"
+            className="w-64 max-sm:w-full max-sm:max-w-full"
           />
         </div>
         <p className="text-sm text-muted-foreground">{total} unsubscribe{total !== 1 ? "s" : ""}</p>
@@ -1623,10 +1623,10 @@ function EmailUnsubscribesTab() {
           <p className="font-medium">No unsubscribes{debouncedSearch ? " matching your search" : ""}</p>
         </div>
       ) : (
-        <Card>
+        <Card className="portal-panel">
           <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
+            <div className="overflow-x-auto portal-table-scroll">
+              <div className="portal-table-scroll"><table className="w-full text-xs min-w-[640px]">
                 <thead>
                   <tr className="border-b bg-muted/30">
                     <th className="text-left px-4 py-2 font-medium">Email</th>
@@ -1658,7 +1658,7 @@ function EmailUnsubscribesTab() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             </div>
           </CardContent>
         </Card>
@@ -1742,7 +1742,7 @@ function ResendAgentsModal({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col">
+      <DialogContent className="max-w-2xl flex flex-col max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <RefreshCw className="h-4 w-4" />
@@ -1798,7 +1798,7 @@ function ResendAgentsModal({ onClose }: { onClose: () => void }) {
               <button
                 type="button"
                 onClick={() => setShowFilters((v) => !v)}
-                className="w-full flex items-center justify-between px-3 py-2 text-sm font-medium bg-muted/30 hover:bg-muted/50 transition-colors"
+                className="w-full flex items-center justify-between px-3 py-2 text-sm font-medium bg-muted/30 hover:bg-muted/50 transition-colors portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch"
               >
                 <span className="flex items-center gap-2">
                   <Users className="h-3.5 w-3.5" />

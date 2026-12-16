@@ -224,8 +224,8 @@ function ClaimTable({
 }: ClaimTableProps) {
   const selectableRows = getSelectableCommissionRows(rows);
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+    <div className="portal-table-scroll overflow-x-auto">
+      <table className="w-full min-w-[48rem] text-sm">
         <thead>
           <tr className="border-b border-border text-muted-foreground">
             {showSelect && (
@@ -330,6 +330,7 @@ function ClaimTable({
                 <td className="py-3 px-4 align-top"><OrbitFinancialSummary snapshot={c.booking?.orbitFinancialSnapshot} /></td>
                 <td className="py-3 px-4">
                   <input
+                    aria-label={`VAT for ${c.booking?.clientName ?? c.agentName}`}
                     type="number"
                     min="0"
                     step="0.01"
@@ -338,7 +339,7 @@ function ClaimTable({
                     onChange={(e) => setVatEditing((prev) => ({ ...prev, [c.id]: e.target.value }))}
                     onBlur={() => handleVatBlur(c.id)}
                     onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
-                    className="w-24 h-7 px-2 text-sm border border-border rounded bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-[#02E6D2]"
+                    className="w-24 h-7 px-2 text-sm border border-border rounded bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-[#25736F]"
                   />
                 </td>
                 <td className="py-3 px-4 capitalize">{c.bookingType ?? "—"}</td>
@@ -379,7 +380,7 @@ function ClaimTable({
                   )}
                 </td>
                 <td className="py-3 px-4">
-                  <div className="flex items-center gap-1">
+                  <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center">
                     <Button
                       variant="ghost"
                       size="sm"
@@ -819,25 +820,101 @@ export default function AdminCommissions() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <Loader2 className="h-8 w-8 animate-spin text-[#02E6D2]" />
+        <Loader2 className="h-8 w-8 animate-spin text-[#25736F]" />
       </div>
     );
   }
 
   return (
-    <div className="p-6">
-      <div className="mb-6 flex items-center justify-between flex-wrap gap-4">
+    <div className="portal-page portal-v2-page space-y-6 p-4 sm:p-6">
+      <div className="portal-page-header mb-6">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Commission Management</h1>
           <p className="text-muted-foreground mt-1">Review and process agent commission claims.</p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+      </div>
+
+      {/* Summary */}
+      <div className="portal-v2-metrics grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-6 gap-3">
+        <Card className="portal-panel border-yellow-400">
+          <CardContent className="pt-4 pb-4">
+            <div className="portal-action-row flex-wrap items-center">
+              <Clock className="h-4 w-4 text-yellow-500" />
+              <div>
+                <p className="text-2xl font-bold text-yellow-500">{pendingReview.length}</p>
+                <p className="text-xs text-muted-foreground">Pending Review</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="portal-panel border-red-400">
+          <CardContent className="pt-4 pb-4">
+            <div className="portal-action-row flex-wrap items-center">
+              <TrendingDown className="h-4 w-4 text-red-500" />
+              <div>
+                <p className="text-2xl font-bold text-red-500">{topUpRequired.length}</p>
+                <p className="text-xs text-muted-foreground">Top-Up Required</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="portal-panel border-amber-400">
+          <CardContent className="pt-4 pb-4">
+            <div className="portal-action-row flex-wrap items-center">
+              <Clock className="h-4 w-4 text-amber-500" />
+              <div>
+                <p className="text-2xl font-bold text-orange-500">{processing.length}</p>
+                <p className="text-xs text-muted-foreground">Processing</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="portal-panel border-blue-400">
+          <CardContent className="pt-4 pb-4">
+            <div className="portal-action-row flex-wrap items-center">
+              <CheckCircle className="h-4 w-4 text-blue-500" />
+              <div>
+                <p className="text-2xl font-bold text-blue-500">{claimed.length}</p>
+                <p className="text-xs text-muted-foreground">Due for Payment</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="portal-panel border-emerald-400">
+          <CardContent className="pt-4 pb-4">
+            <div className="portal-action-row flex-wrap items-center">
+              <CheckCircle className="h-4 w-4 text-emerald-500" />
+              <div>
+                <p className="text-2xl font-bold text-emerald-500">{paid.length}</p>
+                <p className="text-xs text-muted-foreground">Paid</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="portal-panel border-border">
+          <CardContent className="pt-4 pb-4">
+            <div className="portal-action-row flex-wrap items-center">
+              <Banknote className="h-4 w-4 text-muted-foreground" />
+              <div>
+                <p className="text-2xl font-bold">{filteredClaims.length}</p>
+                <p className="text-xs text-muted-foreground">{hasCommissionFilters ? "Matching Claims" : "Total Claims"}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="portal-v2-workspace portal-v2-workspace-single grid min-w-0 gap-6">
+      <section aria-label="Commission processing tools" className="min-w-0">
+        <section className="portal-v2-section portal-panel p-4 space-y-3">
+          <h2 className="text-sm font-semibold">Processing tools</h2>
+        <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center">
+          <label className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
             Order
             <select
               value={sortOrder}
               onChange={(e) => { setSortOrder(e.target.value as "oldest" | "newest"); setPaidPage(1); }}
-              className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground"
+              className="h-9 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm text-foreground"
             >
               <option value="oldest">Oldest claim first</option>
               <option value="newest">Newest claim first</option>
@@ -847,7 +924,7 @@ export default function AdminCommissions() {
             variant="outline"
             size="sm"
             onClick={() => { setVatImportOpen(true); setVatPreviewRows([]); setVatCsvRows([]); }}
-            className="gap-2 border-[#02E6D2] text-[#02E6D2] hover:bg-[#02E6D2]/10"
+            className="gap-2 border-[#25736F] text-[#25736F] hover:bg-[#E6F4F1]"
           >
             <FileSpreadsheet className="h-4 w-4" />
             Import VAT from CSV
@@ -867,10 +944,13 @@ export default function AdminCommissions() {
             </Button>
           )}
         </div>
-      </div>
-
-      <div className="mb-6 rounded-xl border border-border bg-card p-4 shadow-sm">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
+          <p className="text-xs text-muted-foreground">Review approval, processing in PTS, and agent payment receipt remain separate steps. Use the selected queue to review each file and its holds.</p>
+        </section>
+      </section>
+      <section aria-label="Commission working queue" className="portal-v2-main min-w-0 space-y-4">
+        <h2 className="text-lg font-semibold">Claim working queue</h2>
+      <div className="portal-panel mb-6 p-4">
+        <div className="portal-filters flex-col flex-wrap items-stretch lg:flex-row lg:items-end">
           <label className="block flex-1">
             <span className="mb-1.5 block text-sm font-medium text-foreground">Search commission work</span>
             <span className="relative block">
@@ -889,7 +969,7 @@ export default function AdminCommissions() {
             <select
               value={agentFilter}
               onChange={(event) => setAgentFilter(event.target.value)}
-              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[#02E6D2]"
+              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[#25736F]"
               aria-label="Filter commission claims by agent"
             >
               <option value="all">All agents</option>
@@ -914,77 +994,7 @@ export default function AdminCommissions() {
         </p>
       </div>
 
-      {/* Summary */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-        <Card className="border-yellow-400">
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-2">
-              <Clock className="h-4 w-4 text-yellow-500" />
-              <div>
-                <p className="text-2xl font-bold text-yellow-500">{pendingReview.length}</p>
-                <p className="text-xs text-muted-foreground">Pending Review</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-red-400">
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-2">
-              <TrendingDown className="h-4 w-4 text-red-500" />
-              <div>
-                <p className="text-2xl font-bold text-red-500">{topUpRequired.length}</p>
-                <p className="text-xs text-muted-foreground">Top-Up Required</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-amber-400">
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-2">
-              <Clock className="h-4 w-4 text-amber-500" />
-              <div>
-                <p className="text-2xl font-bold text-orange-500">{processing.length}</p>
-                <p className="text-xs text-muted-foreground">Processing</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-blue-400">
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-2">
-              <CheckCircle className="h-4 w-4 text-blue-500" />
-              <div>
-                <p className="text-2xl font-bold text-blue-500">{claimed.length}</p>
-                <p className="text-xs text-muted-foreground">Due for Payment</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-emerald-400">
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-2">
-              <CheckCircle className="h-4 w-4 text-emerald-500" />
-              <div>
-                <p className="text-2xl font-bold text-emerald-500">{paid.length}</p>
-                <p className="text-xs text-muted-foreground">Paid</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-border">
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-2">
-              <Banknote className="h-4 w-4 text-muted-foreground" />
-              <div>
-                <p className="text-2xl font-bold">{filteredClaims.length}</p>
-                <p className="text-xs text-muted-foreground">{hasCommissionFilters ? "Matching Claims" : "Total Claims"}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <Tabs defaultValue="processing">
+      <Tabs className="min-w-0" defaultValue="processing">
         <TabsList className="mb-4 flex-wrap h-auto gap-1">
           <TabsTrigger value="agent_ready">
             Agent-ready, unclaimed
@@ -1029,9 +1039,9 @@ export default function AdminCommissions() {
             <TabsTrigger value="paid">Paid</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="agent_ready">
-          <Card>
-            <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 pb-3">
+        <TabsContent value="agent_ready" className="min-w-0">
+          <Card className="portal-panel">
+            <CardHeader className="portal-page-header flex-col pb-3 sm:flex-row">
               <div>
                 <CardTitle className="text-base">Agent-ready, not yet claimed</CardTitle>
                 <p className="mt-1 text-sm text-muted-foreground">
@@ -1058,8 +1068,8 @@ export default function AdminCommissions() {
               {filteredAgentReadyUnclaimed.length === 0 ? (
                 <div className="py-12 text-center text-muted-foreground text-sm">No agent-ready unclaimed files match the current filters.</div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
+                <div className="portal-table-scroll overflow-x-auto">
+                  <table className="w-full min-w-[48rem] text-sm">
                     <thead>
                       <tr className="border-b border-border text-muted-foreground">
                         <th className="py-3 px-4 text-left font-medium">Client</th>
@@ -1105,10 +1115,10 @@ export default function AdminCommissions() {
         </TabsContent>
 
         {/* NOTICE PERIOD TAB */}
-        <TabsContent value="notice_hold">
-          <Card>
+        <TabsContent value="notice_hold" className="min-w-0">
+          <Card className="portal-panel">
             <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
+              <div className="portal-page-header">
                 <div>
                   <CardTitle className="text-base">Notice Period Claims</CardTitle>
                   <p className="text-sm text-muted-foreground mt-1">These claims were submitted by agents serving notice. Claims marked <strong>In Contract — Hold</strong> remain blocked only until that booking’s departure date has passed.</p>
@@ -1119,8 +1129,8 @@ export default function AdminCommissions() {
               {noticeHold.length === 0 ? (
                 <div className="py-12 text-center text-muted-foreground text-sm">No notice period claims.</div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
+                <div className="portal-table-scroll overflow-x-auto">
+                  <table className="w-full min-w-[48rem] text-sm">
                     <thead>
                       <tr className="border-b border-border text-muted-foreground">
                         <th className="py-3 px-4 text-left">Client</th>
@@ -1167,7 +1177,7 @@ export default function AdminCommissions() {
                             <td className="py-3 px-4 align-top"><OrbitFinancialSummary snapshot={c.booking?.orbitFinancialSnapshot} /></td>
                             <td className="py-3 px-4 text-muted-foreground">{formatDate(c.claimedAt)}</td>
                             <td className="py-3 px-4">
-                              <div className="flex items-center gap-2">
+                              <div className="portal-action-row flex-wrap items-center">
                                 {c.inContractHold ? (
                                   <span className="max-w-[190px] text-xs font-medium leading-4 text-rose-700">
                                     In Contract — held until the booking’s departure date has passed
@@ -1204,9 +1214,9 @@ export default function AdminCommissions() {
         </TabsContent>
 
         {/* TOP-UP REQUIRED TAB */}
-        <TabsContent value="top_up">
-          <Card>
-            <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 pb-3">
+        <TabsContent value="top_up" className="min-w-0">
+          <Card className="portal-panel">
+            <CardHeader className="portal-page-header flex-col pb-3 sm:flex-row">
               <div>
                 <CardTitle className="text-base">Top-Up Required — Awaiting agent action</CardTitle>
                 <p className="mt-1 text-sm text-muted-foreground">Files move here immediately when marked in minus. No future supplier payment date is needed.</p>
@@ -1225,8 +1235,8 @@ export default function AdminCommissions() {
               {topUpRequired.length === 0 ? (
                 <div className="py-12 text-center text-muted-foreground text-sm">No files awaiting top-up.</div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
+                <div className="portal-table-scroll overflow-x-auto">
+                  <table className="w-full min-w-[48rem] text-sm">
                     <thead>
                       <tr className="border-b border-border text-muted-foreground">
                         <th className="py-3 px-4 text-left">Client</th>
@@ -1265,7 +1275,7 @@ export default function AdminCommissions() {
                           <td className="py-3 px-4 text-muted-foreground text-xs">{formatDate(c.topUpRequestedAt ?? c.claimedAt)}</td>
                           <td className="py-3 px-4 text-muted-foreground text-xs">{c.topUpNotifiedAt ? format(new Date(c.topUpNotifiedAt), "dd/MM/yyyy HH:mm") : "Not emailed"}</td>
                           <td className="py-3 px-4">
-                            <div className="flex items-center gap-2">
+                            <div className="portal-action-row flex-wrap items-center">
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -1287,12 +1297,12 @@ export default function AdminCommissions() {
         </TabsContent>
 
         {/* PROCESSING TAB */}
-        <TabsContent value="processing">
-          <Card>
+        <TabsContent value="processing" className="min-w-0">
+          <Card className="portal-panel">
             <CardHeader className="pb-2">
-              <CardTitle className="text-base flex items-center justify-between">
+              <CardTitle className="portal-page-header text-base">
                 <span>Processing — Claim in PTS to advance</span>
-                <div className="flex items-center gap-2">
+                <div className="portal-action-row flex-wrap items-center">
                   {processing.length > 0 && selectedIds.size === 0 && (
                     <Button variant="outline" size="sm" onClick={() => toggleSelectAll(processing)} disabled={!processing.some((claim) => !claim.inContractHold)} className="text-xs">
                       Select All
@@ -1312,10 +1322,10 @@ export default function AdminCommissions() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="claimed">
-          <Card>
+        <TabsContent value="claimed" className="min-w-0">
+          <Card className="portal-panel">
             <CardHeader className="pb-2">
-              <CardTitle className="text-base flex items-center justify-between">
+              <CardTitle className="portal-page-header text-base">
                 <span>Commission Due for Payment</span>
                 {claimed.length > 0 && (
                   <Button variant="outline" size="sm" onClick={() => exportCSV(claimed, `commissions-claimed-${format(new Date(), "yyyy-MM-dd")}.csv`)} className="text-xs gap-1">
@@ -1330,10 +1340,10 @@ export default function AdminCommissions() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="paid">
-          <Card>
+        <TabsContent value="paid" className="min-w-0">
+          <Card className="portal-panel">
             <CardHeader className="pb-2">
-              <CardTitle className="text-base flex items-center justify-between">
+              <CardTitle className="portal-page-header text-base">
                 <span>Paid — Confirmed by Agent</span>
                 {paid.length > 0 && (
                   <Button variant="outline" size="sm" onClick={() => exportCSV(paid, `commissions-paid-${format(new Date(), "yyyy-MM-dd")}.csv`)} className="text-xs gap-1">
@@ -1345,11 +1355,11 @@ export default function AdminCommissions() {
             <CardContent className="p-0">
               <ClaimTable rows={pagedPaid} {...tableProps} />
               {paid.length > PAID_CLAIMS_PER_PAGE && (
-                <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 text-sm">
+                <div className="portal-action-row flex-col items-stretch justify-between border-t border-border px-4 py-3 text-sm sm:flex-row sm:items-center">
                   <span className="text-muted-foreground">
                     Showing {(safePaidPage - 1) * PAID_CLAIMS_PER_PAGE + 1}–{Math.min(safePaidPage * PAID_CLAIMS_PER_PAGE, paid.length)} of {paid.length} paid claims
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="portal-action-row flex-wrap items-center">
                     <Button variant="outline" size="sm" disabled={safePaidPage === 1} onClick={() => setPaidPage((page) => Math.max(1, page - 1))}>
                       Previous
                     </Button>
@@ -1364,10 +1374,12 @@ export default function AdminCommissions() {
           </Card>
         </TabsContent>
       </Tabs>
+      </section>
+      </div>
 
       {/* Mark Claimable confirmation dialog */}
       <AlertDialog open={!!markClaimableTarget} onOpenChange={(open) => { if (!open) { setMarkClaimableTarget(null); setConfirmClaimOutstandingActions(false); } }}>
-        <AlertDialogContent>
+        <AlertDialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
           <AlertDialogHeader>
             <AlertDialogTitle>Mark as Claimable</AlertDialogTitle>
             <AlertDialogDescription>
@@ -1394,7 +1406,7 @@ export default function AdminCommissions() {
               </span>
             </label>
           )}
-          <AlertDialogFooter>
+          <AlertDialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               className="bg-emerald-500 hover:bg-emerald-600 text-white"
@@ -1423,7 +1435,7 @@ export default function AdminCommissions() {
       </AlertDialog>
 
       <AlertDialog open={agentReadyReminderConfirmOpen} onOpenChange={setAgentReadyReminderConfirmOpen}>
-        <AlertDialogContent>
+        <AlertDialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
           <AlertDialogHeader>
             <AlertDialogTitle>Send commission claim reminders?</AlertDialogTitle>
             <AlertDialogDescription className="space-y-3">
@@ -1435,7 +1447,7 @@ export default function AdminCommissions() {
               </span>
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
+          <AlertDialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
             <AlertDialogCancel disabled={sendAgentReadyRemindersMutation.isPending}>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={(event) => {
@@ -1454,9 +1466,9 @@ export default function AdminCommissions() {
 
       {/* Request Top-Up dialog */}
       <Dialog open={!!topUpTarget} onOpenChange={(open) => { if (!open) { setTopUpTarget(null); setTopUpAmount(""); setTopUpNote(""); } }}>
-        <DialogContent>
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
+            <DialogTitle className="portal-action-row flex-wrap items-center">
               <TrendingDown className="h-5 w-5 text-red-500" />
               File in Minus — Request Top-Up
             </DialogTitle>
@@ -1490,7 +1502,7 @@ export default function AdminCommissions() {
               />
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
             <Button variant="outline" onClick={() => { setTopUpTarget(null); setTopUpAmount(""); setTopUpNote(""); }}>Cancel</Button>
             <Button
               onClick={() => {
@@ -1511,7 +1523,7 @@ export default function AdminCommissions() {
 
       {/* Delete confirmation dialog */}
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
-        <AlertDialogContent>
+        <AlertDialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Commission Claim</AlertDialogTitle>
             <AlertDialogDescription>
@@ -1521,7 +1533,7 @@ export default function AdminCommissions() {
               <em>Commission Claimable</em> so the agent can re-claim if needed.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
+          <AlertDialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               className="bg-red-600 hover:bg-red-700 text-white"
@@ -1536,10 +1548,10 @@ export default function AdminCommissions() {
 
       {/* Import VAT from CSV dialog */}
       <Dialog open={vatImportOpen} onOpenChange={(open) => { if (!open) { setVatImportOpen(false); setVatPreviewRows([]); setVatCsvRows([]); } }}>
-        <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-4xl">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <FileSpreadsheet className="h-5 w-5 text-[#02E6D2]" />
+            <DialogTitle className="portal-action-row flex-wrap items-center">
+              <FileSpreadsheet className="h-5 w-5 text-[#25736F]" />
               Import VAT from CSV
             </DialogTitle>
           </DialogHeader>
@@ -1552,10 +1564,10 @@ export default function AdminCommissions() {
             </p>
 
             <div
-              className="border-2 border-dashed border-[#02E6D2]/40 rounded-lg p-6 text-center cursor-pointer hover:border-[#02E6D2] transition-colors"
+              className="border-2 border-dashed border-[#25736F]/40 rounded-lg p-6 text-center cursor-pointer hover:border-[#25736F] transition-colors"
               onClick={() => fileInputRef.current?.click()}
             >
-              <FileSpreadsheet className="h-8 w-8 mx-auto mb-2 text-[#02E6D2]" />
+              <FileSpreadsheet className="h-8 w-8 mx-auto mb-2 text-[#25736F]" />
               <p className="text-sm font-medium">Click to select CSV file</p>
               <p className="text-xs text-muted-foreground mt-1">Expects columns: Booking Ref, Client Name, VAT</p>
               <input
@@ -1598,8 +1610,8 @@ export default function AdminCommissions() {
                 {matchedRows.length > 0 && (
                   <div>
                     <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">Matched — will be updated</p>
-                    <div className="rounded-md border border-border overflow-hidden">
-                      <table className="w-full text-sm">
+                    <div className="portal-panel portal-table-scroll rounded-md border border-border overflow-x-auto">
+                      <table className="w-full min-w-[48rem] text-sm">
                         <thead className="bg-muted/40">
                           <tr>
                             <th className="py-2 px-3 text-left font-medium text-muted-foreground">Booking Ref</th>
@@ -1638,8 +1650,8 @@ export default function AdminCommissions() {
                 {(noBookingRows.length > 0 || noClaimRows.length > 0) && (
                   <div>
                     <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">Unmatched — will be skipped</p>
-                    <div className="rounded-md border border-border overflow-hidden">
-                      <table className="w-full text-sm">
+                    <div className="portal-panel portal-table-scroll rounded-md border border-border overflow-x-auto">
+                      <table className="w-full min-w-[48rem] text-sm">
                         <thead className="bg-muted/40">
                           <tr>
                             <th className="py-2 px-3 text-left font-medium text-muted-foreground">Booking Ref</th>
@@ -1670,7 +1682,7 @@ export default function AdminCommissions() {
             )}
           </div>
 
-          <DialogFooter className="gap-2 pt-2">
+          <DialogFooter className="portal-action-row flex-col items-stretch pt-2 sm:flex-row sm:justify-end">
             <Button variant="outline" onClick={() => { setVatImportOpen(false); setVatPreviewRows([]); setVatCsvRows([]); }}>
               Cancel
             </Button>
@@ -1678,7 +1690,7 @@ export default function AdminCommissions() {
               <Button
                 onClick={handleApplyVat}
                 disabled={applyVatMutation.isPending || vatApplying}
-                className="bg-[#02E6D2] hover:bg-[#02E6D2]/90 text-black font-semibold gap-2"
+                className="bg-[#25736F] hover:bg-[#1D5C59] text-white font-semibold gap-2"
               >
                 {applyVatMutation.isPending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />

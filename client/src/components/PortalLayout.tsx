@@ -6,6 +6,8 @@ import { useStaffAccess } from "@/pages/staff/StaffWorkspace";
 import { BusinessStaffPortalLayout, useBusinessStaffPortalAuthority } from "@/pages/business/BusinessStaffPortalLayout";
 import { trpc } from "@/lib/trpc";
 import { useViewMode } from "@/contexts/ViewModeContext";
+import { AgentMomentumIndicator } from "@/components/portal-redesign/AgentMomentumIndicator";
+import { usePortalNavigationDrawer } from "@/components/portal-redesign/usePortalNavigationDrawer";
 import {
   Bell, BookOpen, Building2, CalendarDays, ChevronLeft, ChevronRight, ChevronDown,
   FileText, Home, LayoutDashboard, LogOut, Menu, Users, X,
@@ -13,7 +15,7 @@ import {
   MessageSquare, BarChart2, CheckSquare, BellRing, PoundSterling, ClipboardList, Bot,
   RefreshCw, Sparkles, FileUp, Mail, Settings, UserSearch, Megaphone, UserCheck, CreditCard, FileSpreadsheet, Plane, UserX, UserPlus, Key, Shield, ExternalLink, FileSignature, Calculator, TrendingUp, Zap, Newspaper, Activity, Rocket, Trophy, Globe2, GraduationCap, ClipboardCheck, PlayCircle
 } from "lucide-react";
-import { createContext, useContext, useState, useCallback, useEffect } from "react";
+import { createContext, useContext, useState, useCallback, useEffect, useRef } from "react";
 import { Link, useLocation } from "wouter";
 import { formatDistanceToNow } from "date-fns";
 
@@ -112,8 +114,9 @@ function OpenCrmButton({ collapsed }: { collapsed: boolean }) {
         onClick={handleClick}
         disabled={generateToken.isPending}
         title="Open Orbit"
+        aria-label="Open Orbit"
         className={`flex items-center gap-2.5 w-full px-2.5 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-60 ${collapsed ? "justify-center" : ""}`}
-        style={{ color: "#70FFE8", background: "rgba(112,255,232,0.08)" }}
+        style={{ color: "var(--primary)", background: "var(--secondary)" }}
       >
         {generateToken.isPending ? (
           <RefreshCw size={16} className="animate-spin" />
@@ -236,15 +239,10 @@ export function SidebarGroup({
         <button
           onClick={toggleGroup}
           aria-expanded={open}
-          className={`group flex items-center gap-2.5 w-full rounded-lg border px-2.5 py-2 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring ${
-            open || isAnyActive
-              ? "border-[#70FFE8]/35 bg-[#70FFE8]/10 text-white shadow-sm"
-              : "border-white/10 bg-black/10 text-white/85 hover:border-[#70FFE8]/30 hover:bg-white/5 hover:text-white"
-          }`}
+          data-open={open || isAnyActive}
+          className="portal-nav-group group flex items-center gap-2.5 w-full rounded-lg border px-2.5 py-2 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
-          <span className={`flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md ${
-            open || isAnyActive ? "bg-[#70FFE8]/20 text-[#70FFE8]" : "bg-white/8 text-white/75 group-hover:text-[#70FFE8]"
-          }`}>
+          <span className="portal-nav-group-icon flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md">
             {group.icon}
           </span>
           <span className="flex-1 text-left text-[11px] font-extrabold uppercase tracking-[0.12em] leading-tight">{group.label}</span>
@@ -253,7 +251,7 @@ export function SidebarGroup({
               {(unreadMessageCount ?? 0) > 99 ? '99+' : unreadMessageCount}
             </span>
           )}
-          <ChevronDown size={14} className={`flex-shrink-0 text-[#70FFE8] transition-transform duration-150 ${open ? "rotate-180" : ""}`} />
+          <ChevronDown size={14} className={`portal-nav-chevron flex-shrink-0 transition-transform duration-150 ${open ? "rotate-180" : ""}`} />
         </button>
       )}
       {(group.pinned || open) && (
@@ -338,8 +336,15 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   // Agents arrive on a focused home page. They can expand the full navigation
   // whenever they want it, without the sidebar competing with the content.
-  const [collapsed, setCollapsed] = useState(() => user?.role === "agent");
+  const [desktopCollapsed, setDesktopCollapsed] = useState(() => user?.role === "agent");
+  const collapsed = desktopCollapsed && !sidebarOpen;
   const [notifOpen, setNotifOpen] = useState(false);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const closeSidebar = useCallback(() => setSidebarOpen(false), []);
+  usePortalNavigationDrawer({ open: sidebarOpen, onClose: closeSidebar, sidebarRef, contentRef, openerRef, closeButtonRef });
 
   const isAdminUser = user?.role === "admin" || user?.role === "super_admin";
   const isAgent = user?.role === "agent";
@@ -710,7 +715,7 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
   };
 
   const roleBadgeStyle = (role?: string) => {
-    if (role === "super_admin") return { background: "#70FFE8", color: "#414141" };
+    if (role === "super_admin") return { background: "var(--sidebar-primary)", color: "var(--foreground)" };
     if (role === "admin") return { background: "#FFC3BC", color: "#414141" };
     return { background: "#FFF6ED", color: "#414141" };
   };
@@ -725,19 +730,22 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
     <div className="flex min-h-screen bg-background">
       {/* Mobile overlay */}
       {sidebarOpen && (
-        <div className="fixed inset-0 bg-black/50 z-20 lg:hidden" onClick={() => setSidebarOpen(false)} />
+        <button type="button" aria-label="Close navigation overlay" tabIndex={-1} className="fixed inset-0 bg-black/50 z-20 lg:hidden" onClick={closeSidebar} />
       )}
 
       {/* Notifications overlay */}
       {notifOpen && (
         <div className="fixed inset-0 z-40" onClick={() => setNotifOpen(false)} />
       )}
-      {/* Notifications dropdown portal — rendered outside header to avoid stacking-context clip */}
 
       {/* Sidebar */}
       <aside
+        id="portal-sidebar"
+        ref={sidebarRef}
+        tabIndex={-1}
+        aria-label="Portal navigation"
         className={`
-          fixed lg:relative z-30 flex flex-col h-screen transition-all duration-300
+          portal-sidebar fixed lg:sticky lg:top-0 z-30 flex flex-col h-screen transition-all duration-300
           ${collapsed ? "w-14" : "w-56"}
           ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}
         `}
@@ -747,7 +755,7 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
         <div className="flex items-center gap-2.5 px-3 py-4 border-b border-sidebar-border">
           <div
             className="flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs"
-            style={{ background: "#70FFE8", color: "#414141" }}
+            style={{ background: "var(--primary)", color: "var(--primary-foreground)" }}
           >
             JLT
           </div>
@@ -758,12 +766,16 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
             </div>
           )}
           <button
-            onClick={() => setCollapsed(!collapsed)}
+            type="button"
+            aria-label={desktopCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!desktopCollapsed}
+            aria-controls="portal-sidebar"
+            onClick={() => setDesktopCollapsed(!desktopCollapsed)}
             className="hidden lg:flex p-1 rounded hover:bg-sidebar-accent text-sidebar-foreground opacity-60 hover:opacity-100 flex-shrink-0"
           >
             {collapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
           </button>
-          <button onClick={() => setSidebarOpen(false)} className="lg:hidden p-1 rounded hover:bg-sidebar-accent text-sidebar-foreground">
+          <button ref={closeButtonRef} type="button" aria-label="Close navigation" onClick={closeSidebar} className="portal-menu-button lg:hidden p-1 rounded hover:bg-sidebar-accent text-sidebar-foreground">
             <X size={14} />
           </button>
         </div>
@@ -777,7 +789,7 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
                 {roleLabel(user?.role)}
               </span>
               {isAdminUser && isAgentView && (
-                <span className="inline-block text-[10px] px-1.5 py-0.5 rounded-full font-medium border" style={{ background: "transparent", color: "#70FFE8", borderColor: "#70FFE8" }}>
+                <span className="inline-block text-[10px] px-1.5 py-0.5 rounded-full font-medium border" style={{ background: "transparent", color: "var(--primary)", borderColor: "var(--primary)" }}>
                   Agent View
                 </span>
               )}
@@ -810,8 +822,9 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
             <button
               onClick={handleSwitchView}
               title={isAgentView ? "Switch to Admin View" : "My Agent View"}
+              aria-label={isAgentView ? "Switch to Admin View" : "My Agent View"}
               className={`flex items-center gap-2.5 w-full px-2.5 py-2 rounded-lg text-sm font-medium transition-colors ${collapsed ? "justify-center" : ""}`}
-              style={{ color: "#70FFE8", background: "rgba(112,255,232,0.08)" }}
+              style={{ color: "var(--primary)", background: "var(--secondary)" }}
             >
               <ArrowLeftRight size={16} />
               {!collapsed && <span>{isAgentView ? "Switch to Admin View" : "My Agent View"}</span>}
@@ -823,6 +836,8 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
         <div className="px-2 py-2 border-t border-sidebar-border space-y-0.5">
           <Link
             href="/profile"
+            title="My Profile"
+            aria-label="My Profile"
             className={`flex items-center gap-2.5 w-full px-2.5 py-2 rounded-lg text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent opacity-70 hover:opacity-100 transition-colors ${collapsed ? "justify-center" : ""}`}
             onClick={() => setSidebarOpen(false)}
           >
@@ -855,6 +870,7 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
           </Link>
           <button
             onClick={logout}
+            aria-label="Sign Out"
             className={`flex items-center gap-2.5 w-full px-2.5 py-2 rounded-lg text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent opacity-70 hover:opacity-100 transition-colors ${collapsed ? "justify-center" : ""}`}
           >
             <LogOut size={16} />
@@ -864,31 +880,36 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Main content */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div ref={contentRef} className="flex-1 flex flex-col min-w-0">
         {/* Top bar */}
-        <header className="sticky top-0 z-50 bg-card border-b border-border shadow-sm">
+        <header className={`portal-header sticky top-0 ${notifOpen ? "z-50" : "z-10"} bg-card border-b border-border shadow-sm`}>
           {/* Primary row */}
-          <div className="flex items-center gap-3 px-4 py-2.5">
-            <button onClick={() => setSidebarOpen(true)} className="lg:hidden p-2 rounded-lg hover:bg-muted">
+          <div className="flex flex-wrap items-center gap-3 px-4 py-2.5">
+            <button ref={openerRef} type="button" aria-label="Open navigation" aria-expanded={sidebarOpen} aria-controls="portal-sidebar" onClick={() => { setNotifOpen(false); setSidebarOpen(true); }} className="portal-menu-button lg:hidden p-2 rounded-lg hover:bg-muted">
               <Menu size={18} />
             </button>
 
             {collapsed && isAgentNavigation && (
-              <button onClick={() => setCollapsed(false)} className="hidden lg:flex items-center gap-2 rounded-lg border border-[#a7f3e8] bg-[#f0fffb] px-3 py-2 text-xs font-bold text-[#065f46] transition-colors hover:bg-[#e5fff9]">
+              <button type="button" aria-label="Expand sidebar" onClick={() => setDesktopCollapsed(false)} className="hidden lg:flex items-center gap-2 rounded-lg border border-sidebar-border bg-secondary px-3 py-2 text-xs font-bold text-primary transition-colors hover:bg-sidebar-accent">
                 <Menu size={16} /> Explore portal
               </button>
             )}
 
             {isAdminUser && isAgentView && (
-              <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium" style={{ background: "rgba(112,255,232,0.15)", color: "#02E6D2", border: "1px solid rgba(2,230,210,0.3)" }}>
+              <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium" style={{ background: "var(--secondary)", color: "var(--primary)", border: "1px solid var(--sidebar-border)" }}>
                 <ArrowLeftRight size={11} />
                 My Agent View
               </div>
             )}
 
-            <div className="flex-1 flex items-center justify-center px-2">
+            <div className="portal-shell-brand hidden md:flex">
+              <strong>JLT Portal</strong>
+              <span>{isOnboardingAgent ? "Getting started" : isAgentNavigation ? "Your agent workspace" : "Team workspace"}</span>
+            </div>
+            <div className="flex-1 flex min-w-0 items-center justify-end px-2">
               <GlobalSearch />
             </div>
+            <AgentMomentumIndicator user={user} profile={myProfile} readOnly={readOnly} />
 
             {/* Notification bell */}
             <div className="relative">
@@ -896,12 +917,13 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
                 onClick={handleBellClick}
                 className="relative p-2 rounded-lg hover:bg-muted"
                 aria-label="Notifications"
+                aria-expanded={notifOpen}
               >
                 <Bell size={18} />
                 {unreadCount > 0 && (
                   <span
                     className="absolute -top-1 -right-1 w-4 h-4 rounded-full text-[10px] flex items-center justify-center font-bold"
-                    style={{ background: "#02E6D2", color: "#414141" }}
+                    style={{ background: "var(--primary)", color: "var(--primary-foreground)" }}
                   >
                     {unreadCount > 9 ? "9+" : unreadCount}
                   </span>
@@ -916,7 +938,7 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
                 >
                   <div className="flex items-center justify-between px-4 py-3 border-b">
                     <h3 className="font-semibold text-sm">Notifications</h3>
-                    <button onClick={() => setNotifOpen(false)} className="p-1 rounded hover:bg-muted">
+                    <button type="button" aria-label="Close notifications" onClick={() => setNotifOpen(false)} className="p-1 rounded hover:bg-muted">
                       <X size={14} />
                     </button>
                   </div>
@@ -934,7 +956,7 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
                             (n as any).isUrgent
                               ? "bg-orange-50 border-l-2 border-l-orange-500"
                               : !n.isRead
-                              ? "bg-[#70FFE8]/5 border-l-2 border-l-[#70FFE8]"
+                              ? "bg-secondary border-l-2 border-l-primary"
                               : ""
                           }`}
                         >
@@ -989,7 +1011,7 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
         {!readOnly && <TermsSigningBanner />}
 
         {/* Page content */}
-        <main data-portal-primary-scroll-root className="flex-1 p-4 md:p-6 overflow-auto">
+        <main data-portal-primary-scroll-root className="portal-main flex-1 p-4 md:p-6 overflow-auto">
           {children}
         </main>
       </div>

@@ -216,7 +216,7 @@ export function FinanceOverview({
           onEdit={onEditCosts}
         />
       )}
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="min-w-0 grid gap-4 lg:grid-cols-3">
         <Headline
           label="GoCardless recorded payouts"
           value={
@@ -287,7 +287,7 @@ export function FinanceOverview({
           >
             <SourceBadge>Not cash · not business profit</SourceBadge>
           </PanelHeader>
-          <div className="mt-5 grid gap-5 md:grid-cols-3">
+          <div className="min-w-0 mt-5 grid gap-5 md:grid-cols-3">
             {(["grossSales", "bookingCount", "grossProfit"] as const).map(
               key => {
                 const cell = selectedManual?.[key];
@@ -321,7 +321,7 @@ export function FinanceOverview({
                 return (
                   <article
                     key={key}
-                    className="min-w-0 rounded-xl border border-slate-200 bg-stone-50/60 p-4"
+                    className="portal-panel min-w-0 rounded-xl border border-slate-200 bg-stone-50/60 p-4"
                   >
                     <h3 className="text-xs font-medium text-slate-500">
                       {metrics[key]}
@@ -339,7 +339,7 @@ export function FinanceOverview({
                           : "Saved manual cell is blank"}
                     </p>
                     <div className="mt-4 space-y-2 border-t border-slate-200 pt-3 text-[11px]">
-                      <p className="flex flex-wrap justify-between gap-1 text-slate-500">
+                      <p className="flex flex-wrap justify-between gap-1 text-slate-500 max-sm:flex-col max-sm:items-start">
                         <span>Monthly target</span>
                         <span className="font-medium tabular-nums text-slate-700">
                           {target === null || target === undefined
@@ -415,7 +415,7 @@ export function FinanceOverview({
               </button>
             </div>
           </PanelHeader>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 max-sm:flex-col max-sm:items-start">
             {basis === "cash" ? (
               <div
                 className="flex flex-wrap gap-4"
@@ -507,8 +507,8 @@ export function FinanceOverview({
             </p>
           )}
           {table ? (
-            <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200">
-              <table className="w-full min-w-[540px] text-left text-xs">
+            <div className="portal-table-scroll mt-4 overflow-x-auto rounded-lg border border-slate-200">
+              <div className="portal-table-scroll min-w-0"><table className="w-full min-w-[540px] text-left text-xs">
                 <caption className="sr-only">
                   {period.year} monthly{" "}
                   {basis === "cash"
@@ -571,7 +571,7 @@ export function FinanceOverview({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             </div>
           ) : (
             <figure
@@ -689,7 +689,7 @@ export function FinanceOverview({
                   </div>
                 )}
               </div>
-              <figcaption className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+              <figcaption className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 max-sm:flex-col max-sm:items-start">
                 <span>
                   Gaps are missing data, not zero. Lines never bridge missing
                   months.
@@ -776,11 +776,11 @@ function Headline({
   const amount = numeric(change);
   return (
     <article
-      className={`min-w-0 rounded-2xl border p-5 sm:p-6 ${dark ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white shadow-sm shadow-slate-200/30"}`}
+      className={`portal-panel min-w-0 rounded-2xl border p-5 sm:p-6 ${dark ? "border-[#B6DDD8] bg-white text-[#24343D]" : "border-[#DCE5E8] bg-white shadow-sm"}`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-2 max-sm:flex-col max-sm:items-start">
         <h2
-          className={`text-xs font-medium ${dark ? "text-slate-300" : "text-slate-500"}`}
+          className={`text-xs font-medium ${dark ? "text-[#25736F]" : "text-[#52636D]"}`}
         >
           {label}
         </h2>
@@ -790,12 +790,12 @@ function Headline({
         {value}
       </p>
       <p
-        className={`mt-2 text-[11px] leading-relaxed ${dark ? "text-slate-400" : "text-slate-500"}`}
+        className={`mt-2 text-[11px] leading-relaxed ${dark ? "text-[#52636D]" : "text-[#52636D]"}`}
       >
         {note}
       </p>
       <div
-        className={`mt-4 border-t pt-3 text-[11px] ${dark ? "border-slate-700 text-slate-400" : "border-slate-100 text-slate-400"}`}
+        className={`mt-4 border-t pt-3 text-[11px] ${dark ? "border-[#DCE5E8] text-[#52636D]" : "border-[#DCE5E8] text-[#52636D]"}`}
       >
         {amount !== null && comparison ? (
           <span

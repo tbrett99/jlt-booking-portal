@@ -263,13 +263,13 @@ export default function AdHocCallTime({
   return (
     <section
       aria-label="Ad-hoc call time"
-      className="space-y-3 rounded-xl border bg-muted/20 p-3"
+      className="min-w-0 space-y-3 rounded-xl border bg-muted/20 p-3"
     >
       <p className="text-sm text-muted-foreground">
         Manual 1:1 time · {minutes ?? "unavailable"} minutes · {localZone()}.
         Check this exact time before booking.
       </p>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="portal-form-grid min-w-0 grid gap-3 sm:grid-cols-2">
         <Field label={`Ad-hoc date (${localZone()})`}>
           <input
             type="date"
@@ -312,7 +312,7 @@ export default function AdHocCallTime({
         variant="outline"
         size="sm"
         disabled={!enabled || disabled || pending || !startAt || !endAt}
-        onClick={() => void check()}
+        onClick={() => void check()} className="max-w-full h-auto min-h-9 whitespace-normal"
       >
         {pending ? "Checking time…" : "Check time"}
       </Button>
@@ -330,14 +330,14 @@ export default function AdHocCallTime({
       {checked?.status === "confirmation_required" && (
         <div
           role="alert"
-          className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"
+          className="min-w-0 space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"
         >
           <p>
             This time may overlap an existing appointment. Booking anyway
             creates an overlapping call; the existing appointment will not be
             moved or cancelled.
           </p>
-          <label className="flex items-start gap-2">
+          <label className="min-w-0 flex items-start gap-2">
             <input
               type="checkbox"
               checked={consent}

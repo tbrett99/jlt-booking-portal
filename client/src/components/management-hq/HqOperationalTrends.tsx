@@ -186,13 +186,13 @@ export function HqOperationalTrends({
   return (
     <section
       aria-label="Operational trends"
-      className="mt-5 min-w-0 space-y-4 border-t border-border pt-5"
+      className="portal-panel min-w-0 mt-5 space-y-4 border-t border-border pt-5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 max-sm:flex-col max-sm:items-start">
         <h3 className="text-base font-semibold">Operational trends</h3>
         <Link
           href="/super-admin?view=workload"
-          className="rounded text-xs font-medium text-emerald-700 underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-emerald-400"
+          className="rounded text-xs font-medium text-emerald-700 underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-[#25736F] dark:text-emerald-400"
         >
           Open full workload report
         </Link>
@@ -235,7 +235,7 @@ export function HqOperationalTrends({
                   </span>{" "}
                   · scale: 0 to {count(max)} requests
                 </p>
-                <div className="mt-3 overflow-x-auto">
+                <div className="portal-table-scroll mt-3 overflow-x-auto">
                   <div
                     role="img"
                     aria-label={`Received and completed requests by ${trend.monthly ? "calendar month" : "London day"}; zero baseline, maximum ${max}. Exact counts in the table below.`}
@@ -295,7 +295,7 @@ export function HqOperationalTrends({
                   <summary className="cursor-pointer font-medium">
                     View exact {trend.monthly ? "monthly" : "daily"} counts
                   </summary>
-                  <div className="mt-2 max-h-64 overflow-auto">
+                  <div className="portal-table-scroll mt-2 max-h-64 overflow-auto">
                     <table className="w-full min-w-[390px] text-left text-xs">
                       <caption className="py-2 text-left">
                         {trend.monthly ? "Calendar-month" : "Daily"} activity
@@ -349,7 +349,7 @@ export function HqOperationalTrends({
             Reimbursement completion means processed in PTS (scheduled), not
             payment or bank settlement.
           </p>
-          <div className="overflow-x-auto rounded-lg border border-border">
+          <div className="portal-table-scroll overflow-x-auto rounded-lg border border-border">
             <table className={tableClass}>
               <caption className="p-3 text-left font-medium">
                 Activity and queue age by work type
@@ -443,7 +443,7 @@ export function HqOperationalTrends({
               complete measure of work performed.
             </p>
           )}
-          <details className="rounded-lg border border-border p-3 text-xs">
+          <details className="portal-panel min-w-0 rounded-lg border border-border p-3 text-xs">
             <summary className="cursor-pointer font-medium">
               Staff recorded activity ·{" "}
               {staff
@@ -458,7 +458,7 @@ export function HqOperationalTrends({
             </p>
             {staff ? (
               staff.length ? (
-                <div className="mt-3 overflow-x-auto">
+                <div className="portal-table-scroll mt-3 overflow-x-auto">
                   <table className={tableClass}>
                     <caption className="py-2 text-left">
                       Named recorded completions · selected activity period

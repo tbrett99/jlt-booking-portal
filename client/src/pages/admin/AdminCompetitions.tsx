@@ -158,7 +158,7 @@ function CompetitionFormDialog({
           <Button size="sm" className="gap-2"><Plus className="w-4 h-4" /> New Competition</Button>
         )}
       </DialogTrigger>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="portal-panel w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto max-w-lg">
         <DialogHeader>
           <DialogTitle>{existing ? "Edit Competition" : "Create Competition"}</DialogTitle>
         </DialogHeader>
@@ -180,7 +180,7 @@ function CompetitionFormDialog({
               rows={2}
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>Start Date</Label>
               <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
@@ -283,15 +283,15 @@ function EntriesPanel({ competition, onBack }: { competition: Competition; onBac
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3">
+      <header className="portal-v2-hero flex flex-col gap-3 sm:flex-row sm:items-center">
         <Button variant="ghost" size="sm" onClick={onBack} className="gap-1">
           <ChevronLeft className="w-4 h-4" /> Back
         </Button>
         <div>
-          <h2 className="font-semibold">{competition.title}</h2>
+          <p className="portal-v2-eyebrow">Entry verification</p><h1 className="text-xl font-bold">{competition.title}</h1>
           <p className="text-xs text-muted-foreground">{allEntries.length} total entries · {pendingEntries.length} pending</p>
         </div>
-        <div className="ml-auto flex gap-2">
+        <div className="portal-action-row w-full sm:w-auto sm:ml-auto">
           {selectedIds.length > 0 && (
             <Button size="sm" variant="outline" className="gap-1 text-emerald-700 border-emerald-300"
               onClick={() => bulkApprove.mutate({ entryIds: selectedIds })}
@@ -304,8 +304,8 @@ function EntriesPanel({ competition, onBack }: { competition: Competition; onBac
             <Download className="w-3.5 h-3.5" /> Export Draw List
           </Button>
         </div>
-      </div>
-
+      </header>
+      <section aria-label="Competition entry review" className="space-y-4"><div className="portal-v2-summary flex flex-col gap-2 sm:flex-row sm:justify-between p-4"><div><h2 className="font-semibold">Booking entries</h2><p className="text-sm text-muted-foreground">{formatDate(competition.startDate)} – {formatDate(competition.endDate)}</p></div><p className="text-sm text-muted-foreground">Select pending entries for approval, or review each row individually.</p></div>
       {isLoading ? (
         <div className="animate-pulse space-y-2">
           {[1, 2, 3].map((i) => <div key={i} className="h-12 bg-muted rounded" />)}
@@ -313,8 +313,8 @@ function EntriesPanel({ competition, onBack }: { competition: Competition; onBac
       ) : allEntries.length === 0 ? (
         <div className="text-center py-12 text-muted-foreground text-sm">No entries yet.</div>
       ) : (
-        <div className="rounded-lg border overflow-hidden">
-          <Table>
+        <div className="portal-panel portal-table-scroll">
+          <Table className="min-w-[780px]">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-8">
@@ -365,7 +365,7 @@ function EntriesPanel({ competition, onBack }: { competition: Competition; onBac
                     </div>
                   </TableCell>
                   <TableCell className="text-right">
-                    <div className="flex items-center justify-end gap-1">
+                    <div className="portal-action-row justify-end gap-1">
                       {entry.verifiedStatus === "pending" && (
                         <>
                           <Button
@@ -410,6 +410,7 @@ function EntriesPanel({ competition, onBack }: { competition: Competition; onBac
           </Table>
         </div>
       )}
+      </section>
     </div>
   );
 }
@@ -422,28 +423,29 @@ export default function AdminCompetitions() {
 
   if (viewingComp) {
     return (
-      <div className="container py-6 max-w-5xl">
+      <div className="portal-page portal-v2-page container py-4 sm:py-6 max-w-7xl">
         <EntriesPanel competition={viewingComp} onBack={() => setViewingComp(null)} />
       </div>
     );
   }
 
   return (
-    <div className="container py-6 max-w-5xl">
-      <div className="flex items-center justify-between mb-6">
+    <div className="portal-page portal-v2-page container py-4 sm:py-6 max-w-7xl">
+      <div className="portal-v2-hero flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
         <div className="flex items-center gap-3">
           <Trophy className="w-6 h-6 text-amber-500" />
-          <h1 className="text-2xl font-bold">Competitions</h1>
+          <div><p className="portal-v2-eyebrow">Community administration</p><h1 className="text-2xl font-bold">Competitions</h1><p className="mt-1 text-sm text-muted-foreground">Manage competition windows and review submitted bookings.</p></div>
         </div>
         <CompetitionFormDialog onSuccess={refetch} />
       </div>
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_280px]"><section aria-label="Competition directory" className="min-w-0">
 
       {isLoading ? (
         <div className="animate-pulse space-y-3">
           {[1, 2].map((i) => <div key={i} className="h-24 bg-muted rounded-lg" />)}
         </div>
       ) : !competitions || competitions.length === 0 ? (
-        <Card>
+        <Card className="portal-panel">
           <CardContent className="py-16 text-center text-muted-foreground">
             <Trophy className="w-10 h-10 mx-auto mb-3 opacity-30" />
             <p className="font-medium">No competitions yet</p>
@@ -451,17 +453,17 @@ export default function AdminCompetitions() {
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-3">
+        <div className="grid items-start gap-4 md:grid-cols-2">
           {competitions.map((comp) => (
-            <Card key={comp.id} className="hover:shadow-sm transition-shadow">
+            <Card key={comp.id} className="portal-panel overflow-hidden hover:shadow-sm transition-shadow">
               <CardContent className="py-4 px-5">
-                <div className="flex items-start justify-between gap-4">
+                <div className="space-y-4">
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
+                    <div className="flex flex-col items-start gap-2 mb-3">
                       {statusBadge(comp.status)}
-                      <span className="font-semibold truncate">{comp.title}</span>
+                      <h2 className="font-semibold text-lg">{comp.title}</h2>
                     </div>
-                    <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                    <div className="flex flex-col items-start gap-2 text-sm text-muted-foreground">
                       <span className="flex items-center gap-1">
                         <Trophy className="w-3.5 h-3.5 text-amber-500" />
                         {comp.prizeDescription}
@@ -469,10 +471,10 @@ export default function AdminCompetitions() {
                       <span>{formatDate(comp.startDate)} – {formatDate(comp.endDate)}</span>
                     </div>
                     {comp.description && (
-                      <p className="text-xs text-muted-foreground mt-1 truncate">{comp.description}</p>
+                      <p className="text-sm leading-6 text-muted-foreground mt-2">{comp.description}</p>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="portal-action-row justify-between border-t pt-3">
                     <Button
                       size="sm"
                       variant="outline"
@@ -489,6 +491,7 @@ export default function AdminCompetitions() {
           ))}
         </div>
       )}
+      </section><aside className="portal-panel p-4" aria-label="Competition management context"><h2 className="font-semibold">From setup to draw</h2><ol className="mt-3 space-y-3 text-sm leading-6 text-muted-foreground"><li><strong className="text-foreground">Set up the window.</strong> Use Edit to check prize details, dates and publication status.</li><li><strong className="text-foreground">Review bookings.</strong> Open Entries for the verification queue and individual decisions.</li><li><strong className="text-foreground">Export the draw list.</strong> The existing export includes approved entries.</li></ol></aside></div>
     </div>
   );
 }

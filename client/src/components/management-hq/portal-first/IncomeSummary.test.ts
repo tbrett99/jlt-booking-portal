@@ -536,3 +536,21 @@ describe("recorded JLT income summary", () => {
     }
   );
 });
+
+describe("pale-teal recorded income presentation", () => {
+  it("contains the complete exact income table in panel-local overflow", () => {
+    const { host } = mount();
+    click(host, "View income data");
+    expect(host.querySelector("table")?.closest(".portal-table-scroll")).not.toBeNull();
+    expect(host.querySelectorAll("thead th")).toHaveLength(5);
+    expect([...host.querySelectorAll("th, td")].every(node => !/hidden|table-cell/.test(node.className))).toBe(true);
+    expect(cells(host, "May")).toEqual(["£100.04", "£16.03", "£116.07", "£834.65"]);
+  });
+  it("retains the explicit summary grid and scoped white panel", () => {
+    const { host } = mount();
+    expect(host.querySelector("section")?.className).toContain("portal-panel");
+    expect(host.querySelector("dl")?.className).toContain("sm:grid-cols-[1.3fr_1fr]");
+    expect(host.querySelector(".portal-action-row")).not.toBeNull();
+    expect(stat(host, "May income")).toBe("£116.07");
+  });
+});

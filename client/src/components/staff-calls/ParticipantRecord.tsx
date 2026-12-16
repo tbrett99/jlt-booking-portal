@@ -154,8 +154,8 @@ export default function ParticipantRecord({
     setSaved("");
   }
   return (
-    <article className={panel}>
-      <header className="flex flex-wrap items-center justify-between gap-3">
+    <article className={`${panel} @container`}>
+      <header className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap justify-between gap-3 items-stretch">
         <div>
           <h3 className="font-semibold">
             Record for {participant.name || "this agent"}
@@ -165,7 +165,7 @@ export default function ParticipantRecord({
           </p>
         </div>
         {showBriefing && (
-          <Button variant="outline" size="sm" onClick={showBriefing}>
+          <Button variant="outline" size="sm" onClick={showBriefing} className="max-w-full h-auto min-h-9 whitespace-normal">
             View permitted briefing
           </Button>
         )}
@@ -175,7 +175,7 @@ export default function ParticipantRecord({
         being opened.
       </p>
       {changedElsewhere && (
-        <section className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+        <section className="min-w-0 space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           <p>
             The server now has version {participant.version}. Your draft is
             unchanged; review the new saved record before adopting its version.
@@ -189,15 +189,16 @@ export default function ParticipantRecord({
               {participant.sharedAt ? participant.sharedSummary : "not shared"}.
             </p>
           </details>
-          <Button variant="outline" onClick={reloadVersion}>
+          <Button variant="outline" onClick={reloadVersion} className="max-w-full h-auto min-h-9 whitespace-normal">
             Keep draft and adopt reviewed version
           </Button>
         </section>
       )}
-      <fieldset disabled={pending || changedElsewhere} className="space-y-4">
-        <section className="space-y-3 rounded-lg border p-4">
+      <fieldset disabled={pending || changedElsewhere} className="min-w-0 space-y-4">
+        <legend className="sr-only">Participant outcomes and next steps</legend>
+        <section className="min-w-0 space-y-3 rounded-lg border p-4">
           <h4 className="font-semibold">Internal record · private</h4>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="portal-form-grid min-w-0 grid gap-3 sm:grid-cols-2">
             <Field label={`Attendance for agent #${participant.agentId}`}>
               <select
                 className={control}
@@ -269,12 +270,13 @@ export default function ParticipantRecord({
               !attendance ||
               !outcome
             }
-            onClick={() => void saveNotes()}
+            onClick={() => void saveNotes()} className="max-w-full h-auto min-h-9 whitespace-normal"
           >
             Save private call record
           </Button>
         </section>
-        <details className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50/40 p-4">
+        <div className="min-w-0 grid items-start gap-4 @[42rem]:grid-cols-2">
+        <details className="min-w-0 space-y-3 rounded-lg border border-emerald-200 bg-emerald-50/40 p-4">
           <summary className="cursor-pointer font-semibold">
             Shared recap · this agent only
           </summary>
@@ -307,7 +309,7 @@ export default function ParticipantRecord({
             </p>
           )}
           {shareConfirm ? (
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <p className="text-sm">
                 Make only this recap visible to agent #{participant.agentId}?
                 Private notes remain private.
@@ -337,12 +339,12 @@ export default function ParticipantRecord({
                   } catch {
                     setSaved("");
                   }
-                }}
+                }} className="max-w-full h-auto min-h-9 whitespace-normal"
               >
                 Confirm share with this agent
               </Button>
               <Button
-                className="ml-2"
+                className="mt-2 ml-0 h-auto min-h-9 w-full whitespace-normal sm:mt-0 sm:ml-2 sm:w-auto max-w-full h-auto min-h-9 whitespace-normal"
                 variant="ghost"
                 onClick={() => setShareConfirm(false)}
               >
@@ -353,17 +355,17 @@ export default function ParticipantRecord({
             <Button
               variant="outline"
               disabled={!recap.trim() || !hasSavedRecord}
-              onClick={() => setShareConfirm(true)}
+              onClick={() => setShareConfirm(true)} className="max-w-full h-auto min-h-9 whitespace-normal"
             >
               Share recap explicitly
             </Button>
           )}
         </details>
-        <details className="rounded-lg border p-4">
+        <details className="min-w-0 rounded-lg border p-4">
           <summary className="cursor-pointer font-semibold">
             Academy next steps · create a draft separately
           </summary>
-          <div className="mt-4 space-y-3">
+          <div className="min-w-0 mt-4 space-y-3">
             <p className="text-sm text-muted-foreground">
               Optional and linked to this participant's call. Draft creation
               does not assign work, publish or complete a lesson.
@@ -438,7 +440,7 @@ export default function ParticipantRecord({
                 } catch {
                   setSaved("");
                 }
-              }}
+              }} className="max-w-full h-auto min-h-9 whitespace-normal"
             >
               Create separate Academy Action draft
             </Button>
@@ -457,6 +459,7 @@ export default function ParticipantRecord({
             )}
           </div>
         </details>
+        </div>
       </fieldset>
       <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer">

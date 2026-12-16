@@ -103,7 +103,7 @@ function AuthorizedMergeDialog({
       }}
     >
       <DialogContent
-        className="max-h-[90vh] overflow-y-auto sm:max-w-4xl"
+        className="overflow-y-auto sm:max-w-4xl max-h-[calc(100dvh-2rem)] min-w-0"
         showCloseButton={!executing}
         onEscapeKeyDown={event => {
           if (executing) event.preventDefault();
@@ -177,7 +177,7 @@ function AuthorizedMergeDialog({
               {results.map(account => (
                 <div
                   key={account.id}
-                  className={`flex flex-wrap items-center justify-between gap-2 rounded-md p-2 ${primary?.id === account.id ? "bg-primary/10" : "bg-muted/40"}`}
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-md p-2 portal-action-row max-sm:flex-col max-sm:items-stretch ${primary?.id === account.id ? "bg-primary/10" : "bg-muted/40"}`}
                 >
                   <div className="min-w-0 text-sm">
                     <p className="font-medium">
@@ -427,7 +427,7 @@ function SelectedMergePreview({
 
   return (
     <div className="space-y-4 border-t pt-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 portal-action-row max-sm:flex-col max-sm:items-stretch">
         <h3 className="font-semibold">
           Review merge into {primary.name ?? "Unnamed agent"} (#{primary.id})
         </h3>
@@ -488,7 +488,7 @@ function SelectedMergePreview({
         </p>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2 min-w-0 portal-form-grid">
             <AccountSummary
               account={preview.source}
               title="SOURCE — duplicate to archive"
@@ -534,7 +534,7 @@ function SelectedMergePreview({
               provenance remain accessible in the read-only merge-history dialog.
             </p>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2 min-w-0 portal-form-grid">
             <section className="rounded-lg border p-3 text-sm">
               <h4 className="font-semibold">Records moving to primary</h4>
               <ul className="mt-2 space-y-1">
@@ -706,7 +706,7 @@ function SelectedMergePreview({
           </fieldset>
         </>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3 portal-action-row max-sm:flex-col max-sm:items-stretch">
         <p className="text-xs text-muted-foreground">
           {execute.isPending
             ? "Merging and refreshing records. Keep this dialog open."

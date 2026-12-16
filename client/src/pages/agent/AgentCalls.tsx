@@ -108,8 +108,8 @@ function OwnAppointments({ actorId }: { actorId: number }) {
       />
     );
   return (
-    <div className="space-y-6">
-      <header>
+    <div className="portal-page portal-v2-page min-w-0 space-y-6">
+      <header className="portal-page-header flex-col items-stretch">
         <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">
           Your appointments
         </p>
@@ -124,27 +124,16 @@ function OwnAppointments({ actorId }: { actorId: number }) {
           explicitly shared recaps appear here.
         </p>
       </header>
-      {!booking && (
-        <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-100 bg-emerald-50/60 p-5">
-          <div className="space-y-1">
-            <h2 className="font-semibold">Need a little support?</h2>
-            <p className="text-sm text-muted-foreground">
-              Book a support call at a time that works for you.
-            </p>
-          </div>
-          <Button onClick={() => setBooking(true)}>Book a call</Button>
-        </section>
-      )}
       {booking &&
         (hosts.isFetching ? (
           <p role="status">Checking booking hosts…</p>
         ) : hosts.error ? (
           <Notice title="Booking hosts unavailable">
             <p>{hosts.error.message}</p>
-            <Button variant="outline" onClick={() => void hosts.refetch()}>
+            <Button variant="outline" onClick={() => void hosts.refetch()} className="max-w-full h-auto min-h-9 whitespace-normal">
               Retry booking hosts
             </Button>
-            <Button variant="ghost" onClick={() => setBooking(false)}>
+            <Button variant="ghost" onClick={() => setBooking(false)} className="max-w-full h-auto min-h-9 whitespace-normal">
               Back to my appointments
             </Button>
           </Notice>
@@ -180,7 +169,8 @@ function OwnAppointments({ actorId }: { actorId: number }) {
           </>
         ))}
       {!booking && (
-        <section className="space-y-5" aria-label="Your existing appointments">
+        <div className="portal-v2-workspace grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <section className="portal-v2-main min-w-0 space-y-5" aria-label="Your existing appointments">
           <div>
             <h2 className="text-xl font-semibold">Your appointments</h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -188,7 +178,61 @@ function OwnAppointments({ actorId }: { actorId: number }) {
               any recap shared with you.
             </p>
           </div>
-          <section className={panel}>
+          <QueryState
+            query={{
+              ...mine,
+              isLoading: mine.isLoading || (!mine.error && !bound),
+            }}
+          >
+            {bound && !mine.data?.items.length && (
+              <Notice title="No matching call records">
+                No appointments in this date range. Try another date, or book a
+                support call when you need one.
+              </Notice>
+            )}
+            <div className="min-w-0 grid gap-4 md:grid-cols-2">
+              {bound &&
+                mine.data?.items.map(call => (
+                  <CallCard
+                    key={call.id}
+                    call={call}
+                    reasons={[...STAFF_CALL_REASONS]}
+                    showCount={false}
+                    open={() => setCallId(call.id)}
+                  />
+                ))}
+            </div>
+          </QueryState>
+          <div className="portal-action-row flex-col sm:flex-row min-w-0 flex gap-3 items-stretch">
+            {cursor !== undefined && (
+              <Button variant="outline" onClick={() => setCursor(undefined)} className="max-w-full h-auto min-h-9 whitespace-normal">
+                First appointments page
+              </Button>
+            )}
+            {bound && !mine.error && mine.data?.nextCursor && (
+              <Button
+                variant="outline"
+                disabled={mine.isFetching}
+                onClick={() => setCursor(mine.data!.nextCursor!)} className="max-w-full h-auto min-h-9 whitespace-normal"
+              >
+                Next appointments page
+              </Button>
+            )}
+          </div>
+        </section>
+        <aside className="portal-v2-rail min-w-0 space-y-4" aria-label="Appointment planning">
+      {!booking && (
+        <section className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap justify-between gap-4 rounded-2xl border border-emerald-100 bg-emerald-50/60 p-5 items-stretch">
+          <div className="min-w-0 space-y-1">
+            <h2 className="font-semibold">Need a little support?</h2>
+            <p className="text-sm text-muted-foreground">
+              Book a support call at a time that works for you.
+            </p>
+          </div>
+          <Button onClick={() => setBooking(true)} className="max-w-full h-auto min-h-9 whitespace-normal">Book a call</Button>
+        </section>
+      )}
+          <section className={`${panel} portal-filters flex-col items-stretch`}>
             <Field label={`Appointments from (${localZone()})`}>
               <input
                 type="date"
@@ -204,14 +248,14 @@ function OwnAppointments({ actorId }: { actorId: number }) {
               31 days from the selected date, including retained cancelled
               appointments.
             </p>
-            <div className="flex flex-wrap gap-2">
+            <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-2 items-stretch">
               <Button
                 variant="outline"
                 disabled={!day}
                 onClick={() => {
                   setDay(shiftLocalDay(day, -31));
                   setCursor(undefined);
-                }}
+                }} className="max-w-full h-auto min-h-9 whitespace-normal"
               >
                 Earlier appointments
               </Button>
@@ -220,7 +264,7 @@ function OwnAppointments({ actorId }: { actorId: number }) {
                 onClick={() => {
                   setDay(localDay());
                   setCursor(undefined);
-                }}
+                }} className="max-w-full h-auto min-h-9 whitespace-normal"
               >
                 From today
               </Button>
@@ -230,54 +274,14 @@ function OwnAppointments({ actorId }: { actorId: number }) {
                 onClick={() => {
                   setDay(shiftLocalDay(day, 31));
                   setCursor(undefined);
-                }}
+                }} className="max-w-full h-auto min-h-9 whitespace-normal"
               >
                 Later appointments
               </Button>
             </div>
           </section>
-          <QueryState
-            query={{
-              ...mine,
-              isLoading: mine.isLoading || (!mine.error && !bound),
-            }}
-          >
-            {bound && !mine.data?.items.length && (
-              <Notice title="No matching call records">
-                No appointments in this date range. Try another date, or book a
-                support call when you need one.
-              </Notice>
-            )}
-            <div className="grid gap-4 md:grid-cols-2">
-              {bound &&
-                mine.data?.items.map(call => (
-                  <CallCard
-                    key={call.id}
-                    call={call}
-                    reasons={[...STAFF_CALL_REASONS]}
-                    showCount={false}
-                    open={() => setCallId(call.id)}
-                  />
-                ))}
-            </div>
-          </QueryState>
-          <div className="flex gap-3">
-            {cursor !== undefined && (
-              <Button variant="outline" onClick={() => setCursor(undefined)}>
-                First appointments page
-              </Button>
-            )}
-            {bound && !mine.error && mine.data?.nextCursor && (
-              <Button
-                variant="outline"
-                disabled={mine.isFetching}
-                onClick={() => setCursor(mine.data!.nextCursor!)}
-              >
-                Next appointments page
-              </Button>
-            )}
-          </div>
-        </section>
+        </aside>
+        </div>
       )}
     </div>
   );
@@ -304,14 +308,14 @@ function OwnCall({
     : [];
   const invitation = own?.length === 1 ? own[0] : null;
   return (
-    <div className="space-y-5">
-      <Button variant="outline" onClick={close}>
+    <div className="portal-page min-w-0 space-y-5">
+      <Button variant="outline" onClick={close} className="max-w-full h-auto min-h-9 whitespace-normal">
         ← Back to my appointments
       </Button>
       <QueryState query={query}>
         {query.data && invitation ? (
           <>
-            <header className={panel}>
+            <header className={`${panel} portal-page-header flex-col items-stretch`}>
               <h1 className="text-2xl font-semibold">
                 {reasonLabel(query.data.call.reasonKey, [
                   ...STAFF_CALL_REASONS,
@@ -352,17 +356,7 @@ function OwnCall({
                 controls, contact your host.
               </p>
             </header>
-            {query.data.call.format === "one_to_one" &&
-              invitation.status === "active" && (
-                <SelfCallScheduling
-                  key={`${actorId}:${callId}`}
-                  actorId={actorId}
-                  call={query.data.call}
-                  refresh={() => {
-                    void query.refetch();
-                  }}
-                />
-              )}
+            <div className="grid min-w-0 items-start gap-5 xl:[&:has(>aside>section)]:grid-cols-[minmax(0,1fr)_22rem]">
             <section className={panel}>
               <h2 className="font-semibold">Your shared call recap</h2>
               <p className="text-xs text-muted-foreground">
@@ -390,6 +384,20 @@ function OwnCall({
                 My assigned Academy Actions →
               </a>
             </section>
+            <aside className="portal-v2-rail min-w-0 empty:hidden" aria-label="Appointment actions">
+            {query.data.call.format === "one_to_one" &&
+              invitation.status === "active" && (
+                <SelfCallScheduling
+                  key={`${actorId}:${callId}`}
+                  actorId={actorId}
+                  call={query.data.call}
+                  refresh={() => {
+                    void query.refetch();
+                  }}
+                />
+              )}
+            </aside>
+            </div>
           </>
         ) : (
           <Notice title="Appointment unavailable">

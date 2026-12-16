@@ -10,7 +10,7 @@ const competitions = readFileSync(fileURLToPath(new URL("../../components/Compet
 describe("agent home journey", () => {
   it("makes booking support request-led, with an on-demand booking search", () => {
     expect(bookings).toContain("Bookings &amp; requests");
-    expect(bookings).toContain("What would you like to do?");
+    expect(bookings).toContain("Your portal actions");
     expect(bookings).toContain("Search only when you need a file");
     expect(bookings).toContain("Request an amendment");
     expect(bookings).toContain("Request flights");

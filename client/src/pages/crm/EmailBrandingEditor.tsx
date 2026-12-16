@@ -20,7 +20,7 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
         type="color"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-10 h-10 rounded-lg border cursor-pointer flex-shrink-0"
+        className="w-10 h-10 rounded-lg border cursor-pointer flex-shrink-0 max-sm:w-full max-sm:max-w-full"
         title={label}
       />
       <div className="flex-1 min-w-0">
@@ -40,7 +40,7 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
 function EmailPreview({ settings }: { settings: BrandingForm }) {
   const previewHtml = buildPreviewHtml(settings);
   return (
-    <div className="border rounded-xl overflow-hidden shadow-sm bg-white">
+    <div className="border rounded-xl overflow-hidden shadow-sm bg-white portal-panel">
       <div className="px-4 py-2 border-b bg-muted/30 flex items-center gap-2">
         <div className="w-3 h-3 rounded-full bg-red-400" />
         <div className="w-3 h-3 rounded-full bg-yellow-400" />
@@ -257,9 +257,9 @@ export default function EmailBrandingEditor() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 portal-page min-w-0">
       {/* Page header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between portal-page-header portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
         <div>
           <h2 className="text-lg font-semibold text-foreground">Email Branding</h2>
           <p className="text-sm text-muted-foreground mt-0.5">
@@ -270,19 +270,20 @@ export default function EmailBrandingEditor() {
           onClick={handleSave}
           disabled={updateMutation.isPending || !isDirty}
           className="gap-2"
-          style={{ background: "#70FFE8", color: "#414141" }}
+          style={{ background: "#25736F", color: "#FFFFFF" }}
         >
           {updateMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           Save Changes
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+      <div className="portal-v2-workspace grid grid-cols-1 xl:grid-cols-[minmax(0,1.25fr)_minmax(20rem,1fr)] gap-6 min-w-0">
         {/* ── Left panel: controls ── */}
-        <div className="space-y-6">
-
+        <div className="portal-v2-main min-w-0 space-y-5">
+          <section aria-label="Email identity" className="space-y-4"><h3 className="font-semibold">Identity &amp; sender presentation</h3>
+          <div className="grid gap-4 2xl:grid-cols-2 items-start">
           {/* Logo */}
-          <div className="border rounded-xl p-5 bg-card space-y-4">
+          <div className="border rounded-xl p-5 bg-card space-y-4 portal-panel">
             <div className="flex items-center gap-2 mb-1">
               <ImageIcon className="h-4 w-4 text-muted-foreground" />
               <h3 className="font-medium text-sm">Logo</h3>
@@ -292,7 +293,7 @@ export default function EmailBrandingEditor() {
                 <img
                   src={form.logoUrl}
                   alt="Logo"
-                  className="h-16 max-w-[180px] object-contain rounded-lg border bg-white p-2"
+                  className="h-16 max-w-[180px] object-contain rounded-lg border bg-white p-2 portal-panel"
                 />
                 <div className="flex flex-col gap-2">
                   <Button
@@ -345,7 +346,7 @@ export default function EmailBrandingEditor() {
           </div>
 
           {/* Company info */}
-          <div className="border rounded-xl p-5 bg-card space-y-4">
+          <div className="border rounded-xl p-5 bg-card space-y-4 portal-panel">
             <div className="flex items-center gap-2 mb-1">
               <Type className="h-4 w-4 text-muted-foreground" />
               <h3 className="font-medium text-sm">Company Info</h3>
@@ -369,8 +370,12 @@ export default function EmailBrandingEditor() {
             </div>
           </div>
 
+          </div>
+          </section>
+          <section aria-label="Email appearance and links" className="space-y-4"><h3 className="font-semibold">Appearance &amp; contact links</h3>
+          <div className="grid gap-4 2xl:grid-cols-2 items-start">
           {/* Colours */}
-          <div className="border rounded-xl p-5 bg-card space-y-4">
+          <div className="border rounded-xl p-5 bg-card space-y-4 portal-panel">
             <div className="flex items-center gap-2 mb-1">
               <Palette className="h-4 w-4 text-muted-foreground" />
               <h3 className="font-medium text-sm">Colours</h3>
@@ -382,8 +387,9 @@ export default function EmailBrandingEditor() {
             <ColorField label="Accent / button colour" value={form.accentColor} onChange={(v) => update("accentColor", v)} />
           </div>
 
+          <div className="space-y-4">
           {/* Footer */}
-          <div className="border rounded-xl p-5 bg-card space-y-4">
+          <div className="border rounded-xl p-5 bg-card space-y-4 portal-panel">
             <h3 className="font-medium text-sm">Footer</h3>
             <div>
               <Label className="text-xs text-muted-foreground">Footer text (leave blank for default copyright)</Label>
@@ -398,7 +404,7 @@ export default function EmailBrandingEditor() {
           </div>
 
           {/* Social links */}
-          <div className="border rounded-xl p-5 bg-card space-y-4">
+          <div className="border rounded-xl p-5 bg-card space-y-4 portal-panel">
             <h3 className="font-medium text-sm">Social Links</h3>
             <div className="space-y-3">
               {[
@@ -420,11 +426,14 @@ export default function EmailBrandingEditor() {
               ))}
             </div>
           </div>
+          </div>
+          </div>
+          </section>
         </div>
 
         {/* ── Right panel: live preview ── */}
-        <div className="sticky top-6 self-start">
-          <div className="flex items-center justify-between mb-3">
+        <aside aria-label="Live email preview" className="portal-v2-rail min-w-0 xl:sticky xl:top-6 self-start">
+          <div className="flex items-center justify-between mb-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
             <h3 className="font-medium text-sm text-muted-foreground">Live Preview</h3>
             <Button
               variant="ghost"
@@ -442,7 +451,7 @@ export default function EmailBrandingEditor() {
               You have unsaved changes — click Save Changes to apply.
             </p>
           )}
-        </div>
+        </aside>
       </div>
     </div>
   );

@@ -203,7 +203,7 @@ function Metric({
       {note && <p className="mt-1 text-xs text-muted-foreground">{note}</p>}
       {detailsNote && (
         <details className="mt-2 text-xs text-muted-foreground">
-          <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+          <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25736F]">
             Definition and coverage
           </summary>
           <p className="mt-1">{detailsNote}</p>
@@ -227,10 +227,10 @@ function Section({
   if (disclosure)
     return (
       <details
-        className="min-w-0 rounded-xl border border-border bg-card p-5"
+        className="portal-panel min-w-0 rounded-xl border border-border bg-card p-5"
         data-overview-detail={title}
       >
-        <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+        <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25736F]">
           <h2 className="inline text-lg font-semibold">{title}</h2>
         </summary>
         <div className="mt-4">
@@ -240,8 +240,8 @@ function Section({
       </details>
     );
   return (
-    <section className="min-w-0 rounded-xl border border-border bg-card p-5">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <section className="portal-panel min-w-0 rounded-xl border border-border bg-card p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 max-sm:flex-col max-sm:items-start">
         <h2 className="text-lg font-semibold">{title}</h2>
         {action}
       </div>
@@ -675,9 +675,9 @@ export function HqBusinessOverview({
         ? `Completed calendar ${month ? "month" : "year"} · actuals against full-period targets.`
         : `Progress toward full-${month ? "month" : "year"} goal — pace not assessed.`;
   return (
-    <div className="space-y-5" aria-label="HQ business overview">
-      <header className="flex flex-col justify-between gap-4 sm:flex-row">
-        <div>
+    <div className="portal-page space-y-5" aria-label="HQ business overview">
+      <header className="portal-page-header flex flex-col justify-between gap-4 sm:flex-row max-sm:flex-col max-sm:items-start">
+        <div className="portal-page-header">
           <h1 className="mt-1 text-3xl font-semibold tracking-tight">
             Business overview
           </h1>
@@ -783,7 +783,7 @@ export function HqBusinessOverview({
               </p>
             )}
             <dl
-              className="grid gap-3 sm:grid-cols-3"
+              className="min-w-0 grid gap-3 sm:grid-cols-3"
               aria-label="Commercial headline"
             >
               {(["grossSales", "bookingCount", "grossProfit"] as const).map(
@@ -807,7 +807,7 @@ export function HqBusinessOverview({
               )}
             </dl>
             <dl
-              className="mt-4 grid gap-4 border-t pt-4 sm:grid-cols-2"
+              className="min-w-0 mt-4 grid gap-4 border-t pt-4 sm:grid-cols-2"
               aria-label="Commercial supporting driver"
             >
               <Metric
@@ -843,10 +843,10 @@ export function HqBusinessOverview({
               </Metric>
             </dl>
             <details
-              className="mt-5 border-t pt-3 text-xs text-muted-foreground"
+              className="portal-panel min-w-0 mt-5 border-t pt-3 text-xs text-muted-foreground"
               aria-label="Data details"
             >
-              <summary className="cursor-pointer rounded font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+              <summary className="cursor-pointer rounded font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25736F]">
                 Data details
               </summary>
               <div className="mt-3 space-y-3">
@@ -944,7 +944,7 @@ export function HqBusinessOverview({
         )}
         <div
           id="hq-targets"
-          className="mt-5 scroll-mt-6 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm"
+          className="mt-5 scroll-mt-6 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm max-sm:flex-col max-sm:items-start"
         >
           {(targetsLoading ||
             targetsError ||
@@ -959,7 +959,7 @@ export function HqBusinessOverview({
             </p>
           )}
           <details>
-            <summary className="cursor-pointer rounded font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+            <summary className="cursor-pointer rounded font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25736F]">
               Reporting limits
             </summary>
             <p className="mt-2 text-xs text-muted-foreground">
@@ -1043,7 +1043,7 @@ export function HqBusinessOverview({
                 difference has been invented.
               </p>
             ) : (
-              <dl className="grid gap-3 sm:grid-cols-3">
+              <dl className="min-w-0 grid gap-3 sm:grid-cols-3">
                 <Metric
                   label={financialLabel(
                     `${year - 1} gross sales`,
@@ -1088,13 +1088,13 @@ export function HqBusinessOverview({
       {commercialInsights}
       {!manualBlocked && (report || hasManual) && (
         <details
-          className="min-w-0 rounded-xl border border-border bg-card p-5"
+          className="portal-panel min-w-0 rounded-xl border border-border bg-card p-5"
           data-overview-detail="Monthly commercial trend"
         >
-          <summary className="cursor-pointer rounded text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+          <summary className="cursor-pointer rounded text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25736F]">
             Monthly commercial detail
           </summary>
-          <div className="mt-5 overflow-x-auto">
+          <div className="portal-table-scroll mt-5 overflow-x-auto">
             <table className="w-full min-w-[520px] text-left text-sm">
               <caption className="mb-3 text-left font-medium">
                 Monthly commercial trend ·{" "}
@@ -1196,7 +1196,7 @@ export function HqBusinessOverview({
           Open a section for details.
         </p>
       )}
-      <div className="grid items-start gap-6 lg:grid-cols-2">
+      <div className="min-w-0 grid items-start gap-6 lg:grid-cols-2">
         <Section
           title="Money and membership"
           disclosure
@@ -1209,7 +1209,7 @@ export function HqBusinessOverview({
             {income =>
               income.available ? (
                 <>
-                  <dl className="grid gap-3 sm:grid-cols-2">
+                  <dl className="min-w-0 grid gap-3 sm:grid-cols-2">
                     <Metric
                       label="Recorded gross income"
                       value={minorMoney(income.grossIncomeMinor)}
@@ -1246,7 +1246,7 @@ export function HqBusinessOverview({
           <PortalSection section="membership" state={portal.membership}>
             {members => (
               <>
-                <dl className="grid gap-3 sm:grid-cols-2">
+                <dl className="min-w-0 grid gap-3 sm:grid-cols-2">
                   <Metric
                     label="Active memberships"
                     value={count(members.active)}
@@ -1276,7 +1276,7 @@ export function HqBusinessOverview({
           </PortalSection>
         </Section>
         <Section title="People and growth" disclosure>
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex items-center justify-between max-sm:flex-col max-sm:items-start">
             <h3 className="text-sm font-medium">
               Recruitment · selected-period recorded events
             </h3>
@@ -1285,7 +1285,7 @@ export function HqBusinessOverview({
           <PortalSection section="recruitment" state={portal.recruitment}>
             {recruit => (
               <>
-                <dl className="grid gap-3 sm:grid-cols-3">
+                <dl className="min-w-0 grid gap-3 sm:grid-cols-3">
                   <Metric label="Enquiries" value={count(recruit.enquiries)} />
                   <Metric
                     label="Application submissions"
@@ -1307,7 +1307,7 @@ export function HqBusinessOverview({
               </>
             )}
           </PortalSection>
-          <div className="mb-3 mt-5 flex items-center justify-between">
+          <div className="mb-3 mt-5 flex items-center justify-between max-sm:flex-col max-sm:items-start">
             <h3 className="text-sm font-medium">
               Academy · current learner position
             </h3>
@@ -1316,7 +1316,7 @@ export function HqBusinessOverview({
           <PortalSection section="academy" state={portal.academy}>
             {learning => (
               <>
-                <dl className="grid gap-3 sm:grid-cols-2">
+                <dl className="min-w-0 grid gap-3 sm:grid-cols-2">
                   <Metric
                     label="Enrolments / unique learners"
                     value={`${count(learning.enrolments.total)} / ${count(learning.enrolments.uniqueLearners)}`}
@@ -1347,7 +1347,7 @@ export function HqBusinessOverview({
         </Section>
       </div>
       <Section title="Operational pressure now" disclosure>
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="min-w-0 grid gap-6 lg:grid-cols-2">
           <div>
             <h3 className="mb-3 text-sm font-medium">
               Workload · current queues and selected-period activity
@@ -1387,7 +1387,7 @@ export function HqBusinessOverview({
                         <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                           Work waiting now
                         </p>
-                        <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2">
+                        <dl className="min-w-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2">
                           <dt>Outstanding now</dt>
                           <dd className="text-right font-semibold tabular-nums">
                             {count(row.outstanding)}
@@ -1436,7 +1436,7 @@ export function HqBusinessOverview({
                           <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                             Work recorded in the activity period
                           </p>
-                          <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2">
+                          <dl className="min-w-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2">
                             <dt>Received</dt>
                             <dd className="text-right font-semibold tabular-nums">
                               {count(row.received)}
@@ -1480,7 +1480,7 @@ export function HqBusinessOverview({
             </div>
           </div>
           <div>
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex items-center justify-between max-sm:flex-col max-sm:items-start">
               <h3 className="text-sm font-medium">
                 Calls · full selected calendar period, scheduled basis
               </h3>
@@ -1489,7 +1489,7 @@ export function HqBusinessOverview({
             <PortalSection section="calls" state={portal.calls}>
               {call => (
                 <>
-                  <dl className="grid gap-3 sm:grid-cols-2">
+                  <dl className="min-w-0 grid gap-3 sm:grid-cols-2">
                     <Metric
                       label="Scheduled sessions"
                       value={count(call.counts.sessions)}

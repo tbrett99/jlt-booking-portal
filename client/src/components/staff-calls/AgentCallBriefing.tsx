@@ -21,7 +21,7 @@ const excerpt = (value: string, length = 240) =>
   value.length > length ? `${value.slice(0, length)}…` : value;
 const quiet = "text-xs leading-5 text-muted-foreground";
 const card =
-  "min-w-0 space-y-3 rounded-xl border bg-card p-4 text-card-foreground";
+  "portal-panel min-w-0 space-y-3 rounded-xl border bg-card p-4 text-card-foreground";
 const list =
   "divide-y divide-border/60 text-sm [&>li]:py-2.5 [&>li:first-child]:pt-0 [&>li:last-child]:pb-0";
 
@@ -69,7 +69,7 @@ export default function AgentCallBriefing({
         <Button
           variant="outline"
           size="sm"
-          onClick={() => void briefing.refetch()}
+          onClick={() => void briefing.refetch()} className="max-w-full h-auto min-h-9 whitespace-normal"
         >
           Reload agent context
         </Button>
@@ -94,9 +94,9 @@ export default function AgentCallBriefing({
   return (
     <section
       aria-label="Agent context"
-      className="space-y-3 break-words [overflow-wrap:anywhere]"
+      className="min-w-0 space-y-3 break-words [overflow-wrap:anywhere]"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap justify-between gap-2 items-stretch">
         <div>
           <h3 className="text-lg font-semibold">Agent context</h3>
           <p className={quiet}>
@@ -104,11 +104,11 @@ export default function AgentCallBriefing({
             {admin ? "administrator view" : "permitted engagement view"}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-3 items-stretch">
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => void briefing.refetch()}
+            onClick={() => void briefing.refetch()} className="max-w-full h-auto min-h-9 whitespace-normal"
           >
             Reload agent context
           </Button>
@@ -126,7 +126,7 @@ export default function AgentCallBriefing({
         className="min-w-0 space-y-2 rounded-xl border border-emerald-100 bg-emerald-50/40 px-4 py-3 text-sm"
         aria-label="Membership and status"
       >
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap justify-between gap-x-4 gap-y-1 items-stretch">
           <h4 className="font-semibold">Membership & agent status</h4>
           <p className={quiet}>
             Last Portal sign-in: {callTime(data.agent.lastSignedIn)}
@@ -134,14 +134,14 @@ export default function AgentCallBriefing({
         </div>
         {admin && data.membership ? (
           <>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-x-4 gap-y-2 items-stretch">
               <strong className="text-base text-emerald-900">
                 {data.membership.label}
               </strong>
-              <span className="rounded-full border bg-background px-2 py-0.5 text-xs">
+              <span className="min-w-0 rounded-full border bg-background px-2 py-0.5 text-xs">
                 Lifecycle: {readable(data.membership.status)}
               </span>
-              <dl className="flex flex-wrap gap-x-4 gap-y-1">
+              <dl className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-x-4 gap-y-1 items-stretch">
                 <div>
                   <dt className="inline text-muted-foreground">Training: </dt>
                   <dd className="inline">
@@ -183,78 +183,8 @@ export default function AgentCallBriefing({
           </p>
         )}
       </section>
-      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+      <div className="min-w-0 space-y-3">
         <div className="min-w-0 space-y-3">
-          <section
-            className={`${card} border-emerald-100`}
-            aria-label="Academy learning"
-          >
-            <div className="space-y-1">
-              <h4 className="font-semibold text-emerald-900">
-                Last lesson completed
-              </h4>
-              {lastLesson ? (
-                <>
-                  <p className="text-base font-semibold">
-                    {lastLesson.lessonTitle}
-                  </p>
-                  <p className="text-sm">
-                    Completed{" "}
-                    <time
-                      dateTime={new Date(lastLesson.completedAt).toISOString()}
-                    >
-                      {callTime(lastLesson.completedAt)}
-                    </time>
-                  </p>
-                  <p className={quiet}>
-                    Course: {lastLesson.courseTitle} · Module:{" "}
-                    {lastLesson.moduleTitle}
-                  </p>
-                </>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  No completed Academy lessons recorded.
-                </p>
-              )}
-            </div>
-            <details className="border-t pt-2">
-              <summary className="cursor-pointer text-xs font-semibold">
-                Academy context · {data.academy.enrollments.length} enrollments
-                · {data.academy.actions.length} actions
-              </summary>
-              <div className="mt-3 space-y-3 text-sm">
-                <div>
-                  <h5 className="mb-1 font-medium">Enrollments</h5>
-                  {data.academy.enrollments.length ? (
-                    <ul className="space-y-1">
-                      {data.academy.enrollments.slice(0, 5).map(item => (
-                        <li key={item.id}>
-                          {item.courseTitle} · {readable(item.status)}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className={quiet}>No Academy enrollments recorded.</p>
-                  )}
-                </div>
-                <div>
-                  <h5 className="mb-1 font-medium">Actions</h5>
-                  {data.academy.actions.length ? (
-                    <ul className="space-y-1">
-                      {data.academy.actions.slice(0, 5).map(item => (
-                        <li key={item.id}>
-                          {item.title} · {readable(item.status)} · Due{" "}
-                          {callTime(item.dueAt)}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className={quiet}>No Academy actions recorded.</p>
-                  )}
-                </div>
-              </div>
-            </details>
-          </section>
           <section className={card} aria-label="Previous calls">
             <h4 className="font-semibold">
               Previous calls{" "}
@@ -266,7 +196,7 @@ export default function AgentCallBriefing({
               <ul className={list}>
                 {data.previousCalls.slice(0, 5).map(item => (
                   <li key={item.id}>
-                    <div className="flex flex-wrap justify-between gap-2">
+                    <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap justify-between gap-2 items-stretch">
                       <span className="font-medium">
                         {reasonLabel(item.reasonKey, context.reasons)}
                       </span>
@@ -304,6 +234,76 @@ export default function AgentCallBriefing({
                 No previous calls are recorded in your permitted scope.
               </p>
             )}
+          </section>
+          <section
+            className={`${card} border-emerald-100`}
+            aria-label="Academy learning"
+          >
+            <div className="min-w-0 space-y-1">
+              <h4 className="font-semibold text-emerald-900">
+                Last lesson completed
+              </h4>
+              {lastLesson ? (
+                <>
+                  <p className="text-base font-semibold">
+                    {lastLesson.lessonTitle}
+                  </p>
+                  <p className="text-sm">
+                    Completed{" "}
+                    <time
+                      dateTime={new Date(lastLesson.completedAt).toISOString()}
+                    >
+                      {callTime(lastLesson.completedAt)}
+                    </time>
+                  </p>
+                  <p className={quiet}>
+                    Course: {lastLesson.courseTitle} · Module:{" "}
+                    {lastLesson.moduleTitle}
+                  </p>
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  No completed Academy lessons recorded.
+                </p>
+              )}
+            </div>
+            <details className="border-t pt-2">
+              <summary className="cursor-pointer text-xs font-semibold">
+                Academy context · {data.academy.enrollments.length} enrollments
+                · {data.academy.actions.length} actions
+              </summary>
+              <div className="min-w-0 mt-3 space-y-3 text-sm">
+                <div>
+                  <h5 className="mb-1 font-medium">Enrollments</h5>
+                  {data.academy.enrollments.length ? (
+                    <ul className="min-w-0 space-y-1">
+                      {data.academy.enrollments.slice(0, 5).map(item => (
+                        <li key={item.id}>
+                          {item.courseTitle} · {readable(item.status)}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className={quiet}>No Academy enrollments recorded.</p>
+                  )}
+                </div>
+                <div>
+                  <h5 className="mb-1 font-medium">Actions</h5>
+                  {data.academy.actions.length ? (
+                    <ul className="min-w-0 space-y-1">
+                      {data.academy.actions.slice(0, 5).map(item => (
+                        <li key={item.id}>
+                          {item.title} · {readable(item.status)} · Due{" "}
+                          {callTime(item.dueAt)}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className={quiet}>No Academy actions recorded.</p>
+                  )}
+                </div>
+              </div>
+            </details>
           </section>
         </div>
         <div className="min-w-0 space-y-3">
@@ -395,7 +395,7 @@ export default function AgentCallBriefing({
             ? ` · ${Math.min(data.communications.emails.length, 5)} shown`
             : ""}
         </summary>
-        <div className="mt-2 space-y-2">
+        <div className="min-w-0 mt-2 space-y-2">
           {admin && data.communications.emails ? (
             data.communications.emails.length ? (
               <ul className={`${list} text-xs`}>

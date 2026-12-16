@@ -296,7 +296,7 @@ function FailureNotificationControls({
       aria-label="Failed-payment emails"
       className="border-t pt-3 text-xs space-y-2"
     >
-      <div className="flex items-center justify-between gap-3 flex-wrap">
+      <div className="flex items-center justify-between gap-3 flex-wrap portal-action-row max-sm:flex-col max-sm:items-stretch">
         <div className="flex items-center gap-2">
           <h3 className="font-semibold">Failed-payment emails</h3>
           <Badge
@@ -429,7 +429,7 @@ function PaymentControls({
             ? `Admin fee policy: ${money(health.feeAmountPence)} · ${health.feeCollectionMode === "staff_approval" ? "staff approval required; no automatic collection" : "collection mode needs review"}.`
             : "Admin fee amount pending policy approval. No amount has been approved; no automatic charge is authorised."}
       </p>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 portal-filters">
         {isStaff && (
           <Button
             size="sm"
@@ -496,7 +496,7 @@ function PaymentControls({
             if (!open && !pending) setDialog(null);
           }}
         >
-          <DialogContent className="max-w-lg">
+          <DialogContent className="max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
             <DialogHeader>
               <DialogTitle>
                 {dialog === "fee"
@@ -579,7 +579,7 @@ function PaymentControls({
                   {(automation.error ?? approveFee.error)?.message}
                 </p>
               )}
-              <div className="flex justify-end gap-2">
+              <div className="flex justify-end gap-2 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                 <Button
                   type="button"
                   variant="outline"
@@ -725,7 +725,7 @@ function ReceiptDialog({
       }}
     >
       <DialogContent
-        className="max-w-lg max-h-[85dvh] overflow-y-auto"
+        className="max-w-lg overflow-y-auto max-h-[calc(100dvh-2rem)] min-w-0"
         showCloseButton={!pending}
         onEscapeKeyDown={event => {
           if (pending) event.preventDefault();
@@ -871,7 +871,7 @@ function ReceiptDialog({
               {resolution.error}
             </p>
           )}
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2 portal-action-row max-sm:flex-col max-sm:items-stretch">
             <Button
               type="button"
               variant="outline"
@@ -938,7 +938,7 @@ function IgnorePaymentDialog({
       }}
     >
       <DialogContent
-        className="max-w-lg max-h-[85dvh] overflow-y-auto"
+        className="max-w-lg overflow-y-auto max-h-[calc(100dvh-2rem)] min-w-0"
         showCloseButton={!pending}
         onEscapeKeyDown={event => {
           if (pending) event.preventDefault();
@@ -1032,7 +1032,7 @@ function IgnorePaymentDialog({
               {resolution.error}
             </p>
           )}
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2 portal-action-row max-sm:flex-col max-sm:items-stretch">
             <Button
               type="button"
               variant="outline"
@@ -1082,7 +1082,7 @@ function AccountReview({
           if (!open) onClose();
         }}
       >
-        <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
+        <DialogContent className="max-w-4xl overflow-y-auto max-h-[calc(100dvh-2rem)] min-w-0">
           <DialogHeader>
             <DialogTitle>
               Payment account review
@@ -1143,7 +1143,7 @@ function AccountReview({
               </div>
               <section aria-label="Payment references" className="space-y-2">
                 <h3 className="font-semibold text-sm">Payment references</h3>
-                <Table>
+                <div className="portal-table-scroll"><Table className="min-w-[640px]">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Payment ID</TableHead>
@@ -1210,7 +1210,7 @@ function AccountReview({
                           {stamp(payment.lastEventAt)}
                         </TableCell>
                         <TableCell className="text-right">
-                          <div className="flex flex-wrap justify-end gap-2">
+                          <div className="flex flex-wrap justify-end gap-2 portal-action-row max-sm:flex-col max-sm:items-stretch">
                             {canRecordPaymentSettlement(
                               user?.role,
                               payment
@@ -1258,7 +1258,7 @@ function AccountReview({
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
+                </Table></div>
                 {data.payments.length === 0 && (
                   <p className="text-xs text-muted-foreground">
                     No recorded payment references; this is not proof of
@@ -1273,7 +1273,7 @@ function AccountReview({
               </section>
               <section aria-label="Fee references" className="space-y-2">
                 <h3 className="font-semibold text-sm">Fee references</h3>
-                <Table>
+                <div className="portal-table-scroll"><Table className="min-w-[640px]">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Run / trigger event</TableHead>
@@ -1322,7 +1322,7 @@ function AccountReview({
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
+                </Table></div>
                 {data.fees.length === 0 && (
                   <p className="text-xs text-muted-foreground">
                     No fee records.
@@ -1336,7 +1336,7 @@ function AccountReview({
               </section>
               <section aria-label="Mail references" className="space-y-2">
                 <h3 className="font-semibold text-sm">Mail references</h3>
-                <Table>
+                <div className="portal-table-scroll"><Table className="min-w-[640px]">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Kind / event</TableHead>
@@ -1371,7 +1371,7 @@ function AccountReview({
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
+                </Table></div>
                 {data.mail.length === 0 && (
                   <p className="text-xs text-muted-foreground">
                     No mail records.
@@ -1563,8 +1563,8 @@ export default function MembershipPaymentIssues() {
     );
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+    <div className="space-y-5 portal-page min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 portal-page-header">
         <div>
           <h2 className="font-semibold text-lg">
             Payment &amp; Direct Debit Issues
@@ -1592,140 +1592,6 @@ export default function MembershipPaymentIssues() {
         </Button>
       </div>
 
-      <Card className="border-amber-200 dark:border-amber-900">
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <CardTitle className="text-sm flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4" /> Payment automation health
-            </CardTitle>
-            <Badge
-              variant={
-                schemaRequired || !health?.enabled ? "outline" : "secondary"
-              }
-            >
-              {schemaRequired
-                ? "Schema update required"
-                : error
-                  ? "Health unavailable"
-                  : overview.isLoading
-                    ? "Checking health…"
-                    : !health
-                      ? "Health unavailable"
-                      : health.lastError
-                        ? "Provider recovery needs review"
-                        : !health.enabled
-                          ? "Automation paused"
-                          : "Automation enabled — not health confirmation"}
-            </Badge>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <FailureNotificationControls
-            health={health}
-            unavailable={
-              Boolean(overview.error) ||
-              overview.isLoading ||
-              overview.isFetching
-            }
-          />
-          {recoveryHealth && !error && !overview.isLoading && (
-            <section
-              aria-label="Provider event recovery"
-              className="rounded-lg border bg-muted/30 p-3 text-xs space-y-3"
-            >
-              <div className="flex items-center justify-between gap-3 flex-wrap">
-                <h3 className="font-semibold">Provider event recovery</h3>
-                <Badge variant="outline">{recoveryLabel(recoveryHealth)}</Badge>
-              </div>
-              <dl className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <dt className="text-muted-foreground">Pending events</dt>
-                  <dd className="font-medium mt-1">
-                    {recoveryHealth.pendingEvents ?? "Not recorded"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">
-                    Events requiring review
-                  </dt>
-                  <dd className="font-medium mt-1">
-                    {recoveryHealth.failedEvents ?? "Not recorded"}
-                  </dd>
-                </div>
-              </dl>
-              <p className="text-muted-foreground">
-                Pending events are awaiting recovery, not a failed
-                reconciliation. Partial progress is not a healthy, complete
-                ledger scan and does not enable payment rules.
-              </p>
-            </section>
-          )}
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
-            <div>
-              <p className="text-muted-foreground">
-                Last completed ledger reconciliation
-              </p>
-              <p className="font-medium mt-1">{stamp(health?.lastSuccessAt)}</p>
-            </div>
-            <div>
-              <p className="text-muted-foreground">Last provider event sync</p>
-              <p className="font-medium mt-1">
-                {stamp(health?.lastEventSyncAt)}
-              </p>
-            </div>
-            <div>
-              <p className="text-muted-foreground">
-                Reviewed historical issues
-              </p>
-              <p className="font-medium mt-1">
-                {!counts
-                  ? "Review state unavailable"
-                  : counts.historicalReviewRequiredAgents > 0
-                    ? `${counts.historicalReviewRequiredAgents} agent(s) need historical review`
-                    : "No historical review flags; not audit confirmation"}
-              </p>
-            </div>
-            <div>
-              <p className="text-muted-foreground">View last read</p>
-              <p className="font-medium mt-1">{stamp(overview.data?.readAt)}</p>
-            </div>
-          </div>
-          {health?.stale && (
-            <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400">
-              <Clock className="h-3.5 w-3.5" /> The last completed ledger
-              reconciliation is over 15 minutes old or has not completed yet.
-              Provider event sync may still be progressing. This is not a live
-              balance.
-            </p>
-          )}
-          {health && !health.controlPresent && (
-            <p className="text-xs text-amber-700 dark:text-amber-400">
-              Automation paused: singleton control record is not initialised.
-              Run provider reconciliation before first activation.
-            </p>
-          )}
-          {health?.lastError && (
-            <p className="text-xs text-destructive break-words">
-              Provider sync error: {health.lastError}
-            </p>
-          )}
-          <p className="text-xs text-muted-foreground">
-            Last provider event sync records provider reads, not completion of
-            ledger recovery. Last completed ledger reconciliation records a
-            complete successful scan, not proof of collection or email delivery.
-            View last read is only a stored-record read timestamp, not provider
-            last success. Refresh view does not sync the provider or collect
-            payments. Manual suspensions remain unchanged.
-          </p>
-          <PaymentControls
-            health={health}
-            unavailable={
-              Boolean(error) || overview.isLoading || overview.isFetching
-            }
-          />
-        </CardContent>
-      </Card>
-
       {error && (
         <Alert variant="destructive">
           <AlertTriangle />
@@ -1745,7 +1611,7 @@ export default function MembershipPaymentIssues() {
       )}
 
       {!error && !refreshing && counts && (
-        <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 lg:grid-cols-4 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
           {[
             {
               title: "Outstanding payments",
@@ -1768,7 +1634,7 @@ export default function MembershipPaymentIssues() {
               sub: `${counts.mailAcceptedCount} accepted by provider — not delivery confirmed`,
             },
           ].map(stat => (
-            <Card key={stat.title}>
+            <Card className="portal-panel" key={stat.title}>
               <CardContent className="p-4">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">
                   {stat.title}
@@ -1781,8 +1647,11 @@ export default function MembershipPaymentIssues() {
         </div>
       )}
 
-      <Card>
+      <div className="portal-v2-workspace grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <section aria-label="Current payment issue queue" className="portal-v2-main min-w-0">
+      <Card className="portal-panel">
         <CardHeader className="pb-3">
+          <CardTitle className="text-base">Current account working queue</CardTitle>
           <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
             <form
               className="flex gap-2 flex-1 max-w-xl"
@@ -1847,7 +1716,7 @@ export default function MembershipPaymentIssues() {
           {metadataUnavailable && (
             <div
               role="alert"
-              className="flex flex-wrap items-center justify-between gap-2 border-b p-3 text-xs"
+              className="flex flex-wrap items-center justify-between gap-2 border-b p-3 text-xs portal-action-row max-sm:flex-col max-sm:items-stretch"
             >
               <p>
                 Some follow-up details are unavailable. Payment records below
@@ -1891,7 +1760,7 @@ export default function MembershipPaymentIssues() {
             </div>
           ) : (
             <>
-              <Table>
+              <div className="portal-table-scroll"><Table className="min-w-[640px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Agent / membership</TableHead>
@@ -2031,11 +1900,11 @@ export default function MembershipPaymentIssues() {
                     </TableRow>
                   ))}
                 </TableBody>
-              </Table>
+              </Table></div>
             </>
           )}
           {!error && issues.data && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-xs text-muted-foreground portal-action-row max-sm:flex-col max-sm:items-stretch">
               <p>
                 {issues.data.total} matching agent(s) · Page {issues.data.page}{" "}
                 of {issues.data.totalPages} · 25 per page
@@ -2067,7 +1936,145 @@ export default function MembershipPaymentIssues() {
           )}
         </CardContent>
       </Card>
+      </section>
+      <aside aria-label="Payment health and staff reminders" className="portal-v2-rail min-w-0 space-y-4">
+      <Card className="border-amber-200 dark:border-amber-900 portal-panel">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-3 flex-wrap portal-action-row max-sm:flex-col max-sm:items-stretch">
+            <CardTitle className="text-sm flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4" /> Payment automation health
+            </CardTitle>
+            <Badge
+              variant={
+                schemaRequired || !health?.enabled ? "outline" : "secondary"
+              }
+            >
+              {schemaRequired
+                ? "Schema update required"
+                : error
+                  ? "Health unavailable"
+                  : overview.isLoading
+                    ? "Checking health…"
+                    : !health
+                      ? "Health unavailable"
+                      : health.lastError
+                        ? "Provider recovery needs review"
+                        : !health.enabled
+                          ? "Automation paused"
+                          : "Automation enabled — not health confirmation"}
+            </Badge>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <FailureNotificationControls
+            health={health}
+            unavailable={
+              Boolean(overview.error) ||
+              overview.isLoading ||
+              overview.isFetching
+            }
+          />
+          {recoveryHealth && !error && !overview.isLoading && (
+            <section
+              aria-label="Provider event recovery"
+              className="rounded-lg border bg-muted/30 p-3 text-xs space-y-3"
+            >
+              <div className="flex items-center justify-between gap-3 flex-wrap portal-action-row max-sm:flex-col max-sm:items-stretch">
+                <h3 className="font-semibold">Provider event recovery</h3>
+                <Badge variant="outline">{recoveryLabel(recoveryHealth)}</Badge>
+              </div>
+              <dl className="grid gap-3 sm:grid-cols-2 min-w-0 portal-form-grid">
+                <div>
+                  <dt className="text-muted-foreground">Pending events</dt>
+                  <dd className="font-medium mt-1">
+                    {recoveryHealth.pendingEvents ?? "Not recorded"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">
+                    Events requiring review
+                  </dt>
+                  <dd className="font-medium mt-1">
+                    {recoveryHealth.failedEvents ?? "Not recorded"}
+                  </dd>
+                </div>
+              </dl>
+              <p className="text-muted-foreground">
+                Pending events are awaiting recovery, not a failed
+                reconciliation. Partial progress is not a healthy, complete
+                ledger scan and does not enable payment rules.
+              </p>
+            </section>
+          )}
+          <div className="grid gap-3 sm:grid-cols-2 text-xs min-w-0 portal-form-grid">
+            <div>
+              <p className="text-muted-foreground">
+                Last completed ledger reconciliation
+              </p>
+              <p className="font-medium mt-1">{stamp(health?.lastSuccessAt)}</p>
+            </div>
+            <div>
+              <p className="text-muted-foreground">Last provider event sync</p>
+              <p className="font-medium mt-1">
+                {stamp(health?.lastEventSyncAt)}
+              </p>
+            </div>
+            <div>
+              <p className="text-muted-foreground">
+                Reviewed historical issues
+              </p>
+              <p className="font-medium mt-1">
+                {!counts
+                  ? "Review state unavailable"
+                  : counts.historicalReviewRequiredAgents > 0
+                    ? `${counts.historicalReviewRequiredAgents} agent(s) need historical review`
+                    : "No historical review flags; not audit confirmation"}
+              </p>
+            </div>
+            <div>
+              <p className="text-muted-foreground">View last read</p>
+              <p className="font-medium mt-1">{stamp(overview.data?.readAt)}</p>
+            </div>
+          </div>
+          {health?.stale && (
+            <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+              <Clock className="h-3.5 w-3.5" /> The last completed ledger
+              reconciliation is over 15 minutes old or has not completed yet.
+              Provider event sync may still be progressing. This is not a live
+              balance.
+            </p>
+          )}
+          {health && !health.controlPresent && (
+            <p className="text-xs text-amber-700 dark:text-amber-400">
+              Automation paused: singleton control record is not initialised.
+              Run provider reconciliation before first activation.
+            </p>
+          )}
+          {health?.lastError && (
+            <p className="text-xs text-destructive break-words">
+              Provider sync error: {health.lastError}
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            Last provider event sync records provider reads, not completion of
+            ledger recovery. Last completed ledger reconciliation records a
+            complete successful scan, not proof of collection or email delivery.
+            View last read is only a stored-record read timestamp, not provider
+            last success. Refresh view does not sync the provider or collect
+            payments. Manual suspensions remain unchanged.
+          </p>
+          <PaymentControls
+            health={health}
+            unavailable={
+              Boolean(error) || overview.isLoading || overview.isFetching
+            }
+          />
+        </CardContent>
+      </Card>
+
       <PaymentFollowupDigestControls />
+      </aside>
+      </div>
       {reviewUserId !== null && (
         <AccountReview
           userId={reviewUserId}

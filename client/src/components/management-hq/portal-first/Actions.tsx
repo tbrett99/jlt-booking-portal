@@ -104,8 +104,8 @@ export function PortalActions({
     }
   }
   return (
-    <section aria-label="Management actions" className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <section aria-label="Management actions" className="portal-page space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3 max-sm:flex-col max-sm:items-start">
         <div>
           <h2 className="text-xl font-semibold tracking-tight text-slate-900">
             Turn attention into action.
@@ -117,7 +117,7 @@ export function PortalActions({
         <button
           type="button"
           disabled={!onCreate || !staff.length || disabled}
-          className={`${control} inline-flex items-center gap-2 !border-slate-900 !bg-slate-900 !text-white hover:!bg-slate-700`}
+          className={`${control} inline-flex items-center gap-2 !border-[#25736F] !bg-[#25736F] !text-white hover:!bg-[#1D5C59]`}
           onClick={() => setAdding(!adding)}
           aria-expanded={adding}
         >
@@ -135,7 +135,7 @@ export function PortalActions({
           }}
         >
           <PanelHeader title="Create an action" />
-          <fieldset disabled={disabled} className="grid gap-4 md:grid-cols-2">
+          <fieldset disabled={disabled} className="portal-form-grid grid-cols-1 min-w-0 grid gap-4 md:grid-cols-2">
             <legend className="sr-only">Action details</legend>
             <label className="space-y-1 text-xs font-medium text-slate-600 md:col-span-2">
               <span className="block">Title</span>
@@ -271,7 +271,7 @@ export function PortalActions({
               </label>
             )}
           </fieldset>
-          <div className="flex gap-2">
+          <div className="portal-action-row flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
             <button
               type="submit"
               className={control}
@@ -305,7 +305,7 @@ export function PortalActions({
       )}
       <section className={`${panel} p-5`}>
         <PanelHeader title="The action board">
-          <label className="flex items-center gap-2 text-xs text-slate-500">
+          <label className="portal-filters flex flex-wrap items-center gap-2 text-xs text-slate-500">
             Show
             <select
               aria-label="Filter actions"
@@ -370,7 +370,7 @@ function ActionRow({
   const [outcome, setOutcome] = useState(row.outcome);
   return (
     <li className="py-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3 max-sm:flex-col max-sm:items-start">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-slate-800">{row.title}</h3>
           <p className="mt-1 text-xs text-slate-500">
@@ -383,7 +383,7 @@ function ActionRow({
             </p>
           )}
         </div>
-        <label className="sr-only" htmlFor={`action-status-${row.id}`}>
+        <label className="block text-xs font-medium text-muted-foreground" htmlFor={`action-status-${row.id}`}>
           Status for {row.title}
         </label>
         <select

@@ -50,7 +50,7 @@ export default function AgentPicker({
     onChange,
   ]);
   return (
-    <section className="space-y-3">
+    <section className="min-w-0 space-y-3">
       <Field label="Search exact Portal agents">
         <input
           className={control}
@@ -79,7 +79,7 @@ export default function AgentPicker({
           Select another exact record.
         </p>
       )}
-      <div aria-label="Selected agents" className="flex flex-wrap gap-2">
+      <div aria-label="Selected agents" className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-2 items-stretch">
         {selected.map(agent => (
           <Button
             type="button"
@@ -88,7 +88,7 @@ export default function AgentPicker({
             disabled={disabled}
             onClick={() =>
               onChange(selected.filter(item => item.id !== agent.id))
-            }
+            } className="max-w-full h-auto min-h-9 whitespace-normal"
           >
             Remove {agent.name || "Agent"} · #{agent.id}
           </Button>
@@ -96,9 +96,9 @@ export default function AgentPicker({
       </div>
       {!disabled && (
         <QueryState query={agents}>
-          <div className="max-h-48 space-y-2 overflow-auto rounded-lg border p-3">
+          <div className="min-w-0 max-h-48 space-y-2 overflow-auto rounded-lg border p-3">
             {agents.data?.items.map(agent => (
-              <label className="flex items-center gap-2 text-sm" key={agent.id}>
+              <label className="min-w-0 flex items-center gap-2 text-sm" key={agent.id}>
                 <input
                   type="checkbox"
                   checked={selected.some(item => item.id === agent.id)}
@@ -123,7 +123,7 @@ export default function AgentPicker({
             !lookupId && (
               <Button
                 type="button"
-                className="mt-2"
+                className="mt-2 max-w-full h-auto min-h-9 whitespace-normal"
                 variant="outline"
                 onClick={() => setCursor(agents.data!.nextCursor!)}
               >
@@ -133,7 +133,7 @@ export default function AgentPicker({
           {cursor !== undefined && !lookupId && (
             <Button
               type="button"
-              className="mt-2 ml-2"
+              className="mt-2 ml-2 max-w-full h-auto min-h-9 whitespace-normal"
               variant="ghost"
               onClick={() => setCursor(undefined)}
             >

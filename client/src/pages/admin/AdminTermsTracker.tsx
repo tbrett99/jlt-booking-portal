@@ -78,7 +78,7 @@ function SigningCertificate({
 
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="portal-panel max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-2xl max-h-[90vh]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ScrollText className="h-5 w-5" />
@@ -89,7 +89,7 @@ function SigningCertificate({
         {/* Certificate content */}
         <div ref={certRef} className="font-serif text-sm text-foreground">
           {/* Header */}
-          <div className="cert-header text-center border-b-2 border-foreground pb-5 mb-6">
+          <div className="portal-page-header flex-col items-center cert-header text-center border-b-2 border-foreground pb-5 mb-6">
             <h1 className="text-xl font-bold tracking-tight">ELECTRONIC SIGNING CERTIFICATE</h1>
             <p className="text-muted-foreground text-xs mt-1">JLT Group — Agent Agreement & Terms and Conditions</p>
           </div>
@@ -107,7 +107,7 @@ function SigningCertificate({
           </div>
 
           {/* Fields */}
-          <div className="grid grid-cols-2 gap-x-6 gap-y-4 mb-5 cert-grid">
+          <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 mb-5 cert-grid">
             <div className="cert-field">
               <label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">Full Name (as signed)</label>
               <span className="text-base font-medium">{agent.signedName}</span>
@@ -160,9 +160,9 @@ function SigningCertificate({
           </div>
         </div>
 
-        <DialogFooter className="flex gap-2 mt-4">
+        <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end [&>button]:w-full sm:[&>button]:w-auto flex gap-2 mt-4">
           <Button variant="outline" onClick={onClose}>Close</Button>
-          <Button onClick={handlePrint} className="gap-2">
+          <Button onClick={handlePrint} className="gap-2 max-w-full whitespace-normal">
             <Printer className="h-4 w-4" />
             Print / Save as PDF
           </Button>
@@ -255,15 +255,15 @@ export default function AdminTermsTracker() {
     : 0;
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] space-y-6">
+      <div className="portal-page-header flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="portal-page-header flex-col items-start">
           <h1 className="text-2xl font-bold">Terms & Contract Signing</h1>
           <p className="text-muted-foreground text-sm mt-1">
             Manage term versions and track agent signatures.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex gap-2">
           <Button asChild variant="outline" size="sm">
             <Link href="/admin/terms-review">Terms revision review</Link>
           </Button>
@@ -285,49 +285,14 @@ export default function AdminTermsTracker() {
         </div>
       </div>
 
-      {/* Active version summary */}
-      {data?.activeVersion ? (
-        <Card>
-          <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle className="text-base flex items-center gap-2">
-                  <FileSignature className="h-4 w-4 text-primary" />
-                  Active: {data.activeVersion.versionLabel}
-                </CardTitle>
-                <CardDescription className="mt-1">
-                  Sent {data.activeVersion.sentAt
-                    ? format(new Date(data.activeVersion.sentAt), "d MMMM yyyy 'at' HH:mm")
-                    : "—"}
-                  {data.activeVersion.deadline && (
-                    <> · Deadline: <strong>{format(new Date(data.activeVersion.deadline), "d MMMM yyyy")}</strong></>
-                  )}
-                </CardDescription>
-              </div>
-              <Badge variant={signedPct === 100 ? "default" : "secondary"}>
-                {data.signedCount} / {data.totalCount} signed
-              </Badge>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <Progress value={signedPct} className="h-2" />
-            <p className="text-xs text-muted-foreground mt-1.5">{signedPct}% of active agents have signed</p>
-          </CardContent>
-        </Card>
-      ) : (
-        <Card className="border-dashed">
-          <CardContent className="py-8 text-center text-muted-foreground">
-            <AlertTriangle className="h-8 w-8 mx-auto mb-2 opacity-40" />
-            <p className="text-sm">No active terms version. Click "Activate Terms for Signing" to push terms to agents.</p>
-          </CardContent>
-        </Card>
-      )}
-
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_310px]" data-account-workspace>
+      <main className="min-w-0 space-y-4" aria-label="Agent signing queue">
+        <h2 className="text-base font-semibold">Agent signing records</h2>
       {/* Tracker table */}
       {data?.activeVersion && (
-        <Card>
+        <Card className="portal-panel">
           <CardHeader className="pb-3">
-            <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="portal-filters flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex gap-2">
                 {(["all", "signed", "unsigned"] as const).map((f) => (
                   <Button
@@ -335,20 +300,21 @@ export default function AdminTermsTracker() {
                     variant={filter === f ? "default" : "outline"}
                     size="sm"
                     onClick={() => setFilter(f)}
-                    className="capitalize"
+                    className="capitalize max-w-full whitespace-normal"
                   >
                     {f === "all" ? `All (${data.totalCount})` : f === "signed" ? `Signed (${data.signedCount})` : `Unsigned (${data.totalCount - data.signedCount})`}
                   </Button>
                 ))}
               </div>
-              <div className="flex gap-2 items-center">
+              <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex gap-2">
                 <div className="relative">
                   <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
                   <Input
+                    aria-label="Search agents"
                     placeholder="Search agents…"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    className="pl-8 h-8 w-48 text-sm"
+                    className="pl-8 h-10 w-full sm:w-48 text-sm"
                   />
                 </div>
                 <Button variant="outline" size="sm" onClick={handleExportCsv}>
@@ -358,8 +324,8 @@ export default function AdminTermsTracker() {
               </div>
             </div>
           </CardHeader>
-          <CardContent className="p-0">
-            <Table>
+          <CardContent className="portal-table-scroll p-0">
+            <Table className="min-w-[640px]">
               <TableHeader>
                 <TableRow>
                   <TableHead>Agent</TableHead>
@@ -414,7 +380,7 @@ export default function AdminTermsTracker() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="h-7 text-xs gap-1"
+                            className="h-7 text-xs gap-1 max-w-full whitespace-normal"
                             onClick={() => setSelectedAgent(agent)}
                           >
                             <ScrollText className="h-3.5 w-3.5" />
@@ -431,6 +397,48 @@ export default function AdminTermsTracker() {
         </Card>
       )}
 
+      </main>
+      <aside className="min-w-0 space-y-4" aria-label="Active terms version">
+      {/* Active version summary */}
+      {data?.activeVersion ? (
+        <Card className="portal-panel">
+          <CardHeader className="pb-3">
+            <div className="flex flex-col items-start gap-3">
+              <div>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <FileSignature className="h-4 w-4 text-primary" />
+                  Active: {data.activeVersion.versionLabel}
+                </CardTitle>
+                <CardDescription className="mt-1">
+                  Sent {data.activeVersion.sentAt
+                    ? format(new Date(data.activeVersion.sentAt), "d MMMM yyyy 'at' HH:mm")
+                    : "—"}
+                  {data.activeVersion.deadline && (
+                    <> · Deadline: <strong>{format(new Date(data.activeVersion.deadline), "d MMMM yyyy")}</strong></>
+                  )}
+                </CardDescription>
+              </div>
+              <Badge variant={signedPct === 100 ? "default" : "secondary"}>
+                {data.signedCount} / {data.totalCount} signed
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <Progress value={signedPct} className="h-2" />
+            <p className="text-xs text-muted-foreground mt-1.5">{signedPct}% of active agents have signed</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <Card className="portal-panel border-dashed">
+          <CardContent className="py-8 text-center text-muted-foreground">
+            <AlertTriangle className="h-8 w-8 mx-auto mb-2 opacity-40" />
+            <p className="text-sm">No active terms version. Click "Activate Terms for Signing" to push terms to agents.</p>
+          </CardContent>
+        </Card>
+      )}
+
+      </aside>
+      </div>
       {/* Signing Certificate Modal */}
       {selectedAgent && data?.activeVersion && (
         <SigningCertificate
@@ -442,7 +450,7 @@ export default function AdminTermsTracker() {
 
       {/* Send/Activate dialog */}
       <Dialog open={sendDialogOpen} onOpenChange={setSendDialogOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="portal-panel max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-md">
           <DialogHeader>
             <DialogTitle>Activate Terms for Signing</DialogTitle>
           </DialogHeader>
@@ -481,7 +489,7 @@ export default function AdminTermsTracker() {
               <strong>Note:</strong> Activating will immediately show the signing banner to all active agents. Any previously active version will be deactivated.
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end [&>button]:w-full sm:[&>button]:w-auto">
             <Button variant="ghost" onClick={() => setSendDialogOpen(false)}>Cancel</Button>
             <Button onClick={handleSend} disabled={sendVersionMutation.isPending}>
               {sendVersionMutation.isPending ? "Activating…" : "Activate & Send"}

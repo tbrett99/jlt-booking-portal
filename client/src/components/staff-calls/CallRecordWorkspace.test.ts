@@ -303,7 +303,8 @@ describe("agent-first call record", () => {
   it("puts who above reason, with host, agenda, local zone, exact appointment type and a preserved meeting link", async () => {
     await render(workspace());
     const hero = container.querySelector("header")!;
-    expect(hero.querySelector("h2")?.textContent).toBe("Matt Spencer");
+    expect(container.querySelectorAll("h1")).toHaveLength(1);
+    expect(hero.querySelector("h1")?.textContent).toBe("Matt Spencer");
     expect(hero.textContent!.indexOf("Matt Spencer")).toBeLessThan(
       hero.textContent!.indexOf("Reason: Onboarding")
     );
@@ -321,7 +322,7 @@ describe("agent-first call record", () => {
     expect(
       container.querySelector('a[href="https://meet.example.test/session"]')
     ).toBeTruthy();
-    expect(container.querySelector("details > summary")?.textContent).toContain(
+    expect(container.querySelector('[aria-label="Academy learning"] details > summary')?.textContent).toContain(
       "Academy context"
     );
     expect(mock.mutations).toEqual([]);
@@ -541,13 +542,14 @@ describe("compact call briefing", () => {
     expect(learning.textContent).toContain(
       "Course: Getting started · Module: Supporting your first clients"
     );
-    for (const label of ["Previous calls", "Recent bookings"]) {
-      expect(
-        learning.compareDocumentPosition(
-          container.querySelector(`[aria-label="${label}"]`)!
-        ) & Node.DOCUMENT_POSITION_FOLLOWING
-      ).toBeTruthy();
-    }
+    // Preserve this test identity, but follow the authorized recent-context-first
+    // order: calls, visible completion, then bookings. Learning remains outside
+    // its closed disclosure rather than disappearing with the Academy detail.
+    const sections = [...container.querySelectorAll('section[aria-label]')];
+    const calls = container.querySelector('[aria-label="Previous calls"]')!;
+    const bookings = container.querySelector('[aria-label="Recent bookings"]')!;
+    expect(sections.indexOf(calls)).toBeLessThan(sections.indexOf(learning));
+    expect(sections.indexOf(learning)).toBeLessThan(sections.indexOf(bookings));
     await act(async () => disclosure.querySelector("summary")!.click());
     expect(disclosure.open).toBe(true);
     expect(disclosure.textContent).toContain("Getting started · enrolled");
@@ -673,15 +675,16 @@ describe("compact call briefing", () => {
     expect(columns.children).toHaveLength(2);
     expect(main.children).toHaveLength(2);
     expect(secondary.children).toHaveLength(2);
-    expect(columns.className).toContain("items-start");
-    expect(columns.className).toContain(
-      "lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]"
-    );
-    for (const stack of [main, secondary]) {
+    // These are content groups in one rail, not a second desktop grid nested
+    // inside that rail. Retain the no-equal-height contract at every level.
+    for (const stack of [columns, main, secondary]) {
       expect(stack.className).toContain("space-y-3");
       expect(stack.className).toContain("min-w-0");
-      expect(stack.className).not.toMatch(/grid|h-full|auto-rows|grid-rows/);
+      expect(stack.className).not.toMatch(/grid|h-full|min-h|auto-rows|grid-rows/);
     }
+    expect([...columns.querySelectorAll('section[aria-label]')]).toEqual([
+      calls, learning, bookings, contacts,
+    ]);
     for (const section of [learning, calls, bookings, contacts])
       expect(section.className).not.toMatch(/h-full|min-h|row-span/);
     expect(columns.previousElementSibling?.getAttribute("aria-label")).toBe(

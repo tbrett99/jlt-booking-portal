@@ -83,9 +83,9 @@ export function HqComparisons({
   return (
     <section
       aria-label="Imported cohort comparisons"
-      className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5"
+      className="portal-panel min-w-0 space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 max-sm:flex-col max-sm:items-start">
         <h2 className="text-lg font-semibold">
           Weekly and monthly comparisons
         </h2>
@@ -192,7 +192,7 @@ export function HqComparisons({
             return (
               <section
                 key={pair.id}
-                className="space-y-3 border-t pt-4"
+                className="portal-panel min-w-0 space-y-3 border-t pt-4"
                 aria-label={pair.label}
               >
                 <h3 className="font-semibold">{title}</h3>
@@ -207,8 +207,8 @@ export function HqComparisons({
                       : "The selected month has not started. Differences are withheld."}
                   </p>
                 )}
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[560px] text-left text-sm">
+                <div className="portal-table-scroll overflow-x-auto">
+                  <div className="portal-table-scroll min-w-0"><table className="w-full min-w-[560px] text-left text-sm">
                     <caption className="sr-only">
                       {pair.label}: exact GBP values and imported-cohort
                       differences
@@ -270,7 +270,7 @@ export function HqComparisons({
                         );
                       })}
                     </tbody>
-                  </table>
+                  </table></div>
                 </div>
                 <details className="text-xs text-muted-foreground">
                   <summary className="cursor-pointer font-medium">

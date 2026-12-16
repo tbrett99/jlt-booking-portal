@@ -127,8 +127,8 @@ export default function AgentApplicationForm() {
 
   if (submitted) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#1a2a3a] to-[#0d1a26] p-4">
-        <div className="bg-white rounded-2xl shadow-xl p-8 max-w-md w-full text-center space-y-4">
+      <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen flex items-center justify-center bg-[#F4F7F9] p-4 relative isolate py-6">
+        <div className="portal-page-header flex-col portal-panel bg-white rounded-2xl shadow-xl p-4 sm:p-8 max-w-md w-full text-center space-y-4 items-center">
           <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mx-auto">
             <CheckCircle size={32} className="text-green-600" />
           </div>
@@ -140,15 +140,16 @@ export default function AgentApplicationForm() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#1a2a3a] to-[#0d1a26] p-4 flex items-start justify-center py-12">
-      <div className="bg-white rounded-2xl shadow-xl max-w-2xl w-full overflow-hidden">
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen bg-[#F4F7F9] p-4 flex items-start justify-center py-12 relative isolate py-6">
+      <div className="portal-panel bg-white rounded-2xl shadow-xl max-w-6xl w-full overflow-hidden grid items-start lg:grid-cols-[300px_minmax(0,1fr)]">
+        <aside className="min-w-0 bg-[#E6F4F1]" aria-label="Application step context">
         {/* Progress bar */}
         <div className="h-1.5 bg-gray-100">
-          <div className="h-full bg-[#70FFE8] transition-all duration-300" style={{ width: `${((section + 1) / SECTIONS.length) * 100}%`, background: "#10b981" }} />
+          <div className="h-full bg-[#D9EFEC] transition-all duration-300" style={{ width: `${((section + 1) / SECTIONS.length) * 100}%`, background: "#10b981" }} />
         </div>
 
         {/* Header */}
-        <div className="px-8 pt-8 pb-4">
+        <div className="portal-page-header flex-col px-4 sm:px-8 pt-8 pb-4">
           <div className="flex items-center justify-between mb-1">
             <span className="text-xs font-medium text-muted-foreground">Step {section + 1} of {SECTIONS.length}</span>
             <span className="text-xs font-medium text-muted-foreground">{Math.round(((section + 1) / SECTIONS.length) * 100)}% complete</span>
@@ -157,8 +158,10 @@ export default function AgentApplicationForm() {
           <p className="text-muted-foreground text-sm">{currentSection.subtitle}</p>
         </div>
 
+        </aside>
+        <section className="min-w-0 pt-6" aria-label="Application questions and declaration">
         {/* Fields */}
-        <div className="px-8 pb-6 space-y-5">
+        <div className="px-4 sm:px-8 pb-6 space-y-5">
           {currentSection.fields.map((field) => (
             <div key={field.key} className="space-y-1.5">
               <Label className="text-sm font-medium">{field.label}{(field as any).required && <span className="text-destructive ml-0.5">*</span>}</Label>
@@ -185,7 +188,7 @@ export default function AgentApplicationForm() {
         </div>
 
         {/* Navigation */}
-        <div className="px-8 pb-8 flex justify-between">
+        <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto px-4 sm:px-8 pb-8 flex justify-between">
           <Button variant="outline" onClick={() => setSection((s) => s - 1)} disabled={isFirst}>
             <ChevronLeft size={14} className="mr-1" />Back
           </Button>
@@ -202,6 +205,7 @@ export default function AgentApplicationForm() {
             </Button>
           )}
         </div>
+        </section>
       </div>
     </div>
   );

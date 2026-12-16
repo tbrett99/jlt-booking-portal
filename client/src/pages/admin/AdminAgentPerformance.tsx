@@ -91,51 +91,36 @@ export default function AdminAgentPerformance() {
   const totalCommission = agentStats.reduce((s, a) => s + a.totalCommission, 0);
 
   return (
-    <div className="space-y-6">
-      <div>
+    <div className="portal-page portal-v2-page space-y-5">
+      <div className="portal-page-header flex-col items-start gap-1">
         <h1 className="text-2xl font-bold">Agent Performance</h1>
         <p className="text-sm text-muted-foreground">Overview of all agent activity and commission</p>
       </div>
 
-      {/* Summary stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          { label: "Total Agents", value: agents.length, icon: Users, color: "#FFC3BC" },
-          { label: "Total Bookings", value: totalBookings, icon: TrendingUp, color: "#70FFE8" },
-          { label: "Total Commission", value: `£${totalCommission.toFixed(0)}`, icon: Award, color: "#d1fae5" },
-          { label: "Avg per Agent", value: agents.length ? `£${(totalCommission / agents.length).toFixed(0)}` : "—", icon: Award, color: "#e0e7ff" },
-        ].map(({ label, value, icon: Icon, color }) => (
-          <Card key={label}>
-            <CardContent className="p-4 flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: color }}>
-                <Icon size={16} style={{ color: "#414141" }} />
-              </div>
-              <div>
-                <p className="text-xl font-bold leading-none">{value}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">{label}</p>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
+      <div className="portal-v2-workspace grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_230px]">
+        <section className="portal-v2-main min-w-0" aria-label="Agent performance directory">
       {/* Agent table */}
-      <Card>
+      <Card className="portal-panel min-w-0">
         <CardHeader className="pb-3">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="flex flex-col xl:flex-row xl:items-center gap-3">
             <CardTitle className="text-base">Agent Breakdown</CardTitle>
-            <div className="sm:ml-auto flex items-center gap-2">
-              <div className="relative w-52">
-                <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <div className="portal-filters sm:ml-auto flex flex-col items-stretch gap-2 sm:flex-row sm:items-end">
+              <div className="relative w-full sm:w-52">
+                <label htmlFor="management-agent-search" className="mb-1 block text-xs font-medium text-muted-foreground">Search agents</label>
+                <Search size={13} className="absolute left-3 bottom-2.5 text-muted-foreground" />
                 <Input
+                  id="management-agent-search"
                   placeholder="Search agents..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="pl-8 h-8 text-sm"
                 />
               </div>
+              <div className="w-full sm:w-auto">
+              <label htmlFor="management-agent-sort" className="mb-1 block text-xs font-medium text-muted-foreground">Sort agents</label>
               <select
-                className="h-8 text-xs border rounded px-2 bg-background"
+                id="management-agent-sort"
+                className="h-8 w-full text-xs border rounded px-2 bg-white"
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
               >
@@ -143,6 +128,7 @@ export default function AdminAgentPerformance() {
                 <option value="commission">Sort: Most commission</option>
                 <option value="name">Sort: Name A–Z</option>
               </select>
+              </div>
             </div>
           </div>
         </CardHeader>
@@ -152,24 +138,24 @@ export default function AdminAgentPerformance() {
               <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: '#70FFE8' }} />
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+            <div className="portal-table-scroll overflow-x-auto">
+              <div className="portal-table-scroll min-w-0"><table className="w-full min-w-[780px] text-sm">
                 <thead>
                   <tr className="border-b text-left">
                     <th className="pb-3 font-semibold text-muted-foreground">Agent</th>
                     <th className="pb-3 font-semibold text-muted-foreground text-right">Total</th>
                     <th className="pb-3 font-semibold text-muted-foreground text-right">Active</th>
-                    <th className="pb-3 font-semibold text-muted-foreground text-right hidden sm:table-cell">This Month</th>
-                    <th className="pb-3 font-semibold text-muted-foreground text-right hidden md:table-cell">Commission</th>
-                    <th className="pb-3 font-semibold text-muted-foreground text-right hidden lg:table-cell">Claimable</th>
-                    <th className="pb-3 font-semibold text-muted-foreground hidden xl:table-cell">Last Booking</th>
+                    <th className="pb-3 font-semibold text-muted-foreground text-right">This Month</th>
+                    <th className="pb-3 font-semibold text-muted-foreground text-right">Commission</th>
+                    <th className="pb-3 font-semibold text-muted-foreground text-right">Claimable</th>
+                    <th className="pb-3 font-semibold text-muted-foreground">Last Booking</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
                   {filtered.map((a, idx) => (
                     <tr key={a.id} className="hover:bg-muted/30 transition-colors">
                       <td className="py-3">
-                        <div className="flex items-center gap-2">
+                        <div className="portal-filters flex flex-wrap items-center gap-2">
                           {idx < 3 && a.totalBookings > 0 && (
                             <span className="text-sm">{["🥇","🥈","🥉"][idx]}</span>
                           )}
@@ -183,7 +169,7 @@ export default function AdminAgentPerformance() {
                       <td className="py-3 text-right">
                         <Badge variant="outline" className="text-xs">{a.activeBookings}</Badge>
                       </td>
-                      <td className="py-3 text-right hidden sm:table-cell">
+                      <td className="py-3 text-right">
                         {a.thisMonthBookings > 0 ? (
                           <span className="text-xs font-medium px-1.5 py-0.5 rounded" style={{ background: '#d1fae5', color: '#065f46' }}>
                             +{a.thisMonthBookings}
@@ -192,21 +178,21 @@ export default function AdminAgentPerformance() {
                           <span className="text-xs text-muted-foreground">—</span>
                         )}
                       </td>
-                      <td className="py-3 text-right hidden md:table-cell font-medium">
+                      <td className="py-3 text-right font-medium">
                         {a.totalCommission > 0 ? `£${a.totalCommission.toFixed(0)}` : "—"}
                       </td>
-                      <td className="py-3 text-right hidden lg:table-cell">
+                      <td className="py-3 text-right">
                         {a.pendingCommission > 0 ? (
                           <span className="text-xs font-medium" style={{ color: '#02E6D2' }}>£{a.pendingCommission.toFixed(0)}</span>
                         ) : "—"}
                       </td>
-                      <td className="py-3 text-xs text-muted-foreground hidden xl:table-cell">
+                      <td className="py-3 text-xs text-muted-foreground">
                         {a.lastBookingDate ? format(a.lastBookingDate, "dd MMM yyyy") : "Never"}
                       </td>
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
               {filtered.length === 0 && (
                 <p className="text-center py-8 text-muted-foreground">No agents found</p>
               )}
@@ -214,6 +200,33 @@ export default function AdminAgentPerformance() {
           )}
         </CardContent>
       </Card>
+        </section>
+        <aside className="portal-v2-rail min-w-0 space-y-3" aria-label="Agent performance summary">
+          <h2 className="text-sm font-semibold">Portfolio summary</h2>
+      {/* Summary stats */}
+      <div className="min-w-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
+        {[
+          { label: "Total Agents", value: agents.length, icon: Users, color: "#FFC3BC" },
+          { label: "Total Bookings", value: totalBookings, icon: TrendingUp, color: "#70FFE8" },
+          { label: "Total Commission", value: `£${totalCommission.toFixed(0)}`, icon: Award, color: "#d1fae5" },
+          { label: "Avg per Agent", value: agents.length ? `£${(totalCommission / agents.length).toFixed(0)}` : "—", icon: Award, color: "#e0e7ff" },
+        ].map(({ label, value, icon: Icon, color }) => (
+          <Card key={label} className="portal-panel min-w-0">
+            <CardContent className="p-4 flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: color }}>
+                <Icon size={16} style={{ color: "#414141" }} />
+              </div>
+              <div>
+                <p className="text-xl font-bold leading-none">{value}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">{label}</p>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+        </aside>
+      </div>
     </div>
   );
 }

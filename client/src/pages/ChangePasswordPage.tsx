@@ -41,18 +41,18 @@ export default function ChangePasswordPage() {
 
   return (
     <div
-      className="min-h-screen flex items-center justify-center p-4"
-      style={{ background: "linear-gradient(135deg, #414141 0%, #2a2a2a 100%)" }}
+      className="min-h-screen flex items-center justify-center p-4 text-slate-800"
+      style={{ background: "linear-gradient(135deg, #F4F7F9 0%, #E6F4F1 100%)" }}
     >
       {/* Background decoration */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         <div
           className="absolute -top-32 -right-32 w-96 h-96 rounded-full opacity-10"
-          style={{ background: "#70FFE8" }}
+          style={{ background: "#D9EFEC" }}
         />
         <div
           className="absolute -bottom-32 -left-32 w-96 h-96 rounded-full opacity-10"
-          style={{ background: "#FFC3BC" }}
+          style={{ background: "#B6DDD8" }}
         />
       </div>
 
@@ -61,22 +61,22 @@ export default function ChangePasswordPage() {
         <div className="text-center mb-8">
           <div
             className="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-4 font-bold text-xl"
-            style={{ background: "#70FFE8", color: "#414141" }}
+            style={{ background: "#D9EFEC", color: "#244342" }}
           >
             JLT
           </div>
-          <h1 className="text-2xl font-bold text-white">JLT Group</h1>
-          <p className="text-white/60 text-sm mt-1">Booking Portal</p>
+          <h1 className="text-2xl font-bold text-slate-800">JLT Group</h1>
+          <p className="text-slate-600 text-sm mt-1">Booking Portal</p>
         </div>
 
-        <Card className="shadow-2xl border-0">
+        <Card className="portal-panel shadow-sm border border-slate-200">
           <CardHeader className="pb-2">
             <div className="flex flex-col items-center gap-2 text-center">
               <div
                 className="w-10 h-10 rounded-full flex items-center justify-center"
-                style={{ background: "#70FFE8" }}
+                style={{ background: "#D9EFEC" }}
               >
-                <ShieldCheck size={20} style={{ color: "#414141" }} />
+                <ShieldCheck size={20} style={{ color: "#244342" }} />
               </div>
               <h2 className="text-lg font-semibold">Set a new password</h2>
               <p className="text-sm text-muted-foreground">
@@ -135,7 +135,7 @@ export default function ChangePasswordPage() {
               <Button
                 type="submit"
                 className="w-full font-semibold"
-                style={{ background: "#70FFE8", color: "#414141" }}
+                style={{ background: "#D9EFEC", color: "#244342" }}
                 disabled={changeMutation.isPending}
               >
                 {changeMutation.isPending ? (
@@ -151,7 +151,7 @@ export default function ChangePasswordPage() {
           </CardContent>
         </Card>
 
-        <p className="text-center text-white/40 text-xs mt-6">
+        <p className="text-center text-slate-500 text-xs mt-6">
           © {new Date().getFullYear()} JLT Group. All rights reserved.
         </p>
       </div>

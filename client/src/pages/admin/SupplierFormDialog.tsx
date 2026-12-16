@@ -21,11 +21,13 @@ import {
 } from "@/components/ui/select";
 import { Sparkles, Video, Loader2, Upload, X, Paperclip, ImageIcon, KeyRound, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
+import { SUPPLIER_CATEGORIES, TRAVEL_TYPES } from "@shared/supplier-taxonomy";
 
 type Supplier = {
   id: number;
   name: string;
   categories: string | null;
+  travelTypes?: string | null;
   commission: string | null;
   loginUsername: string | null;
   credentialStage: number;
@@ -92,6 +94,7 @@ const EMPTY_FORM = {
   video4: "",
   video5: "",
   categories: "",
+  travelTypes: "",
   locations: "",
   imageUrl: "",
   adminUsername: "",
@@ -167,6 +170,7 @@ export function SupplierFormDialog({
         video4: editSupplier.video4 ?? "",
         video5: editSupplier.video5 ?? "",
         categories: editSupplier.categories ?? "",
+        travelTypes: editSupplier.travelTypes ?? "",
         locations: editSupplier.locations ?? "",
         imageUrl: editSupplier.imageUrl ?? "",
         adminUsername: editSupplier.adminUsername ?? "",
@@ -366,6 +370,7 @@ export function SupplierFormDialog({
       video4: form.video4 || undefined,
       video5: form.video5 || undefined,
       categories: form.categories || undefined,
+      travelTypes: form.travelTypes.split(";").map((tag) => tag.trim()).filter(Boolean).join(";") || null,
       locations: form.locations || undefined,
       imageUrl: form.imageUrl || undefined,
       adminUsername: form.adminUsername || undefined,
@@ -393,13 +398,17 @@ export function SupplierFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="portal-panel min-w-0 max-w-6xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{editSupplier ? "Edit Supplier" : "Add Supplier"}</DialogTitle>
         </DialogHeader>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0 space-y-5">
+        <section className="portal-v2-form-section min-w-0 rounded-xl border p-4" aria-label="Supplier identity and websites">
+        <h3 className="mb-4 font-semibold">Supplier profile and websites</h3>
+        <div className="min-w-0 portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Name */}
-          <div className="col-span-2 space-y-1">
+          <div className="col-span-full space-y-1">
             <Label>Supplier Name *</Label>
             <Input
               value={form.name}
@@ -409,7 +418,7 @@ export function SupplierFormDialog({
           </div>
 
           {/* Description */}
-          <div className="col-span-2 space-y-1">
+          <div className="col-span-full space-y-1">
             <Label>Description</Label>
             <Textarea
               value={form.description}
@@ -420,13 +429,13 @@ export function SupplierFormDialog({
 
           {/* Websites */}
           <div className="space-y-1">
-            <div className="flex items-center justify-between">
+            <div className="min-w-0 portal-action-row flex flex-wrap items-center justify-between flex-col items-stretch sm:flex-row sm:items-center">
               <Label>Public Website</Label>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-6 text-xs gap-1 text-primary"
+                className="break-words max-w-full whitespace-normal h-auto min-h-9  text-xs gap-1 text-primary"
                 disabled={!form.publicWebsite || scrapeWebsiteMutation.isPending}
                 onClick={() => scrapeWebsiteMutation.mutate({ url: form.publicWebsite })}
               >
@@ -480,7 +489,7 @@ export function SupplierFormDialog({
               placeholder="https://instagram.com/..."
             />
           </div>
-          <div className="col-span-2 space-y-1">
+          <div className="col-span-full space-y-1">
             <Label>Media Assets URL</Label>
             <Input
               value={form.mediaAssetsUrl}
@@ -489,6 +498,11 @@ export function SupplierFormDialog({
             />
           </div>
 
+        </div>
+        </section>
+        <section className="portal-v2-form-section min-w-0 rounded-xl border p-4" aria-label="Commercial details and agent access">
+        <h3 className="mb-4 font-semibold">Commercial details and agent access</h3>
+        <div className="min-w-0 portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Commission */}
           <div className="space-y-1">
             <Label>Commission</Label>
@@ -543,6 +557,11 @@ export function SupplierFormDialog({
             />
           </div>
 
+        </div>
+        </section>
+        <section className="portal-v2-form-section min-w-0 rounded-xl border p-4" aria-label="Supplier contacts and urgent support">
+        <h3 className="mb-4 font-semibold">Contacts and urgent support</h3>
+        <div className="min-w-0 portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Account Manager */}
           <div className="space-y-1">
             <Label>Account Manager</Label>
@@ -569,8 +588,8 @@ export function SupplierFormDialog({
           </div>
 
           {/* Emergency & out-of-hours support */}
-          <div className="col-span-2 rounded-lg border border-amber-300 bg-amber-50/70 p-4 space-y-3">
-            <div className="flex items-start gap-2">
+          <div className="col-span-full rounded-lg border border-amber-300 bg-amber-50/70 p-4 space-y-3">
+            <div className="min-w-0 flex items-start gap-2">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
               <div>
                 <h4 className="text-sm font-semibold text-amber-950">Emergency &amp; Out-of-Hours Support</h4>
@@ -579,7 +598,7 @@ export function SupplierFormDialog({
                 </p>
               </div>
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="portal-form-grid min-w-0 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label>Contact or Team</Label>
                 <Input
@@ -618,18 +637,84 @@ export function SupplierFormDialog({
             </div>
           </div>
 
-          {/* Categories */}
-          <div className="col-span-2 space-y-1">
-            <Label>Categories (semicolon-separated)</Label>
-            <Input
-              value={form.categories}
-              onChange={(e) => setForm((f) => ({ ...f, categories: e.target.value }))}
-              placeholder="Tour Operator;Cruise;Hotel"
-            />
-          </div>
+        </div>
+        </section>
+        <section className="portal-v2-form-section min-w-0 rounded-xl border p-4" aria-label="Supplier categorisation and resources">
+        <h3 className="mb-4 font-semibold">Discovery and training resources</h3>
+        <div className="min-w-0 portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {/* Keep supplier categories independent from optional travel-type tags. */}
+          <section className="col-span-full min-w-0 rounded-lg border border-teal-200 bg-teal-50/50 p-4 space-y-4" aria-label="Supplier classification">
+            <h4 className="text-sm font-semibold text-teal-950">Supplier classification</h4>
+            <div className="space-y-2">
+              <Label htmlFor="supplier-categories">Supplier categories (semicolon-separated)</Label>
+              <p id="supplier-categories-help" className="text-xs text-muted-foreground">
+                What kind of supplier is this? Existing categories stay editable, including custom entries. Keep holiday styles in Travel types below.
+              </p>
+              <Input
+                id="supplier-categories"
+                aria-describedby="supplier-categories-help"
+                value={form.categories}
+                onChange={(e) => setForm((f) => ({ ...f, categories: e.target.value }))}
+                placeholder="Tour Operator;Cruise;Hotel"
+              />
+              <div className="flex min-w-0 flex-wrap gap-2" role="group" aria-label="Suggested supplier categories">
+                {SUPPLIER_CATEGORIES.map((category) => (
+                  <Button
+                    key={category}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-auto min-h-9 max-w-full whitespace-normal break-words text-xs"
+                    disabled={form.categories.split(";").some((tag) => tag.trim().toLowerCase() === category.toLowerCase())}
+                    onClick={() => setForm((f) => ({
+                      ...f,
+                      categories: `${f.categories}${f.categories && !f.categories.endsWith(";") ? ";" : ""}${category}`,
+                    }))}
+                  >
+                    {category}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-2 border-t border-teal-200 pt-4">
+              <Label htmlFor="supplier-travel-types">Travel types (optional, semicolon-separated)</Label>
+              <p id="supplier-travel-types-help" className="text-xs text-muted-foreground">
+                Holiday styles this supplier offers, separate from supplier categories. Add multiple tags using semicolons or the suggestions below. Only add types you have verified; leave blank if unknown. Clear this field to remove all travel types.
+              </p>
+              <Input
+                id="supplier-travel-types"
+                aria-describedby="supplier-travel-types-help"
+                value={form.travelTypes}
+                onChange={(e) => setForm((f) => ({ ...f, travelTypes: e.target.value }))}
+                placeholder="Add one or more verified travel types"
+              />
+              <div className="flex min-w-0 flex-wrap gap-2" role="group" aria-label="Suggested travel types">
+                {TRAVEL_TYPES.map((travelType) => (
+                  <Button
+                    key={travelType}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-auto min-h-9 max-w-full whitespace-normal break-words text-xs aria-pressed:border-teal-600 aria-pressed:bg-teal-100 aria-pressed:text-teal-950"
+                    aria-pressed={form.travelTypes.split(";").some((tag) => tag.trim().toLowerCase() === travelType.toLowerCase())}
+                    onClick={() => setForm((f) => {
+                      const tags = f.travelTypes.split(";").map((tag) => tag.trim()).filter(Boolean);
+                      const selected = tags.some((tag) => tag.toLowerCase() === travelType.toLowerCase());
+                      return {
+                        ...f,
+                        travelTypes: (selected ? tags.filter((tag) => tag.toLowerCase() !== travelType.toLowerCase()) : [...tags, travelType]).join(";"),
+                      };
+                    })}
+                  >
+                    {travelType}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          </section>
 
           {/* Locations */}
-          <div className="col-span-2 space-y-1">
+          <div className="col-span-full space-y-1">
             <Label>Locations (semicolon-separated)</Label>
             <Input
               value={form.locations}
@@ -639,24 +724,24 @@ export function SupplierFormDialog({
           </div>
 
           {/* Logo Upload */}
-          <div className="col-span-2 space-y-2">
+          <div className="col-span-full space-y-2">
             <Label>Supplier Logo</Label>
-            <div className="flex items-start gap-4">
+            <div className="min-w-0 flex flex-col sm:flex-row sm:items-start gap-4">
               {/* Preview */}
-              <div className="w-20 h-20 rounded-lg border-2 border-dashed border-border flex items-center justify-center bg-muted/30 overflow-hidden flex-shrink-0">
+              <div className="min-w-0 w-20 h-20 rounded-lg border-2 border-dashed border-border flex items-center justify-center bg-muted/30 overflow-hidden flex-shrink-0">
                 {logoPreview ? (
                   <img src={logoPreview} alt="Logo preview" className="w-full h-full object-contain p-1" />
                 ) : (
                   <ImageIcon className="h-8 w-8 text-muted-foreground" />
                 )}
               </div>
-              <div className="flex-1 space-y-2">
+              <div className="min-w-0 portal-action-row flex flex-wrap-1 space-y-2 flex-col items-stretch sm:flex-row sm:items-center">
                 {/* Upload button */}
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="gap-2"
+                  className="break-words max-w-full whitespace-normal h-auto min-h-9 gap-2"
                   disabled={logoUploading || uploadLogoMutation.isPending}
                   onClick={() => logoInputRef.current?.click()}
                 >
@@ -678,7 +763,7 @@ export function SupplierFormDialog({
                   PNG, JPG, SVG, WebP — max 10MB. Auto-compressed to WebP (~15–50KB).
                 </p>
                 {/* Or paste URL */}
-                <div className="flex items-center gap-2">
+                <div className="min-w-0 flex items-center gap-2">
                   <span className="text-xs text-muted-foreground">or paste URL:</span>
                   <Input
                     value={form.imageUrl}
@@ -695,7 +780,7 @@ export function SupplierFormDialog({
           </div>
 
           {/* General Notes */}
-          <div className="col-span-2 space-y-1">
+          <div className="col-span-full space-y-1">
             <Label>General Notes</Label>
             <Textarea
               value={form.generalNotes}
@@ -705,8 +790,8 @@ export function SupplierFormDialog({
           </div>
 
           {/* Videos — 5 Loom URL fields */}
-          <div className="col-span-2 space-y-3">
-            <div className="flex items-center justify-between">
+          <div className="col-span-full space-y-3">
+            <div className="min-w-0 flex items-center justify-between">
               <Label>Training Videos (Loom URLs)</Label>
             </div>
             {([
@@ -717,14 +802,14 @@ export function SupplierFormDialog({
               { key: "video5", label: "Video 5", showAnalyse: false },
             ] as const).map(({ key, label, showAnalyse }) => (
               <div key={key} className="space-y-1">
-                <div className="flex items-center justify-between">
+                <div className="min-w-0 flex items-center justify-between">
                   <span className="text-sm text-muted-foreground">{label}</span>
                   {showAnalyse && (
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-6 text-xs gap-1 text-primary"
+                      className="break-words max-w-full whitespace-normal h-auto min-h-9  text-xs gap-1 text-primary"
                       disabled={!form[key] || analyseVideoMutation.isPending}
                       onClick={() => analyseVideoMutation.mutate({ videoUrl: form[key], supplierId: editSupplier?.id })}
                     >
@@ -748,14 +833,14 @@ export function SupplierFormDialog({
 
           {/* Attachments — only shown when editing an existing supplier */}
           {editSupplier && (
-            <div className="col-span-2 space-y-3 border-t pt-4">
-              <div className="flex items-center justify-between">
+            <div className="col-span-full space-y-3 border-t pt-4">
+              <div className="min-w-0 portal-action-row flex flex-wrap items-center justify-between flex-col items-stretch sm:flex-row sm:items-center">
                 <Label>Attachments</Label>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="gap-2"
+                  className="break-words max-w-full whitespace-normal h-auto min-h-9 gap-2"
                   disabled={attachmentUploading || uploadAttachmentMutation.isPending}
                   onClick={() => attachmentInputRef.current?.click()}
                 >
@@ -778,13 +863,13 @@ export function SupplierFormDialog({
                 PDF, Word, Excel, PowerPoint, images, ZIP — max 50MB per file.
               </p>
               {attachmentsQuery.isLoading ? (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <div className="min-w-0 flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" /> Loading attachments…
                 </div>
               ) : attachmentsQuery.data && attachmentsQuery.data.length > 0 ? (
                 <div className="space-y-2">
                   {attachmentsQuery.data.map((att) => (
-                    <div key={att.id} className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
+                    <div key={att.id} className="min-w-0 portal-action-row flex flex-wrap items-center justify-between rounded-md border px-3 py-2 text-sm flex-col items-stretch sm:flex-row sm:items-center">
                       <div className="flex items-center gap-2 min-w-0">
                         <Paperclip className="h-4 w-4 text-muted-foreground flex-shrink-0" />
                         <a
@@ -805,7 +890,7 @@ export function SupplierFormDialog({
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="h-6 w-6 p-0 text-destructive hover:text-destructive"
+                        className="whitespace-normal h-auto min-h-9  w-6 p-0 text-destructive hover:text-destructive"
                         onClick={() => deleteAttachmentMutation.mutate({ id: att.id })}
                         disabled={deleteAttachmentMutation.isPending}
                       >
@@ -820,13 +905,18 @@ export function SupplierFormDialog({
             </div>
           )}
 
+        </div>
+        </section>
+        </div>
+        <aside className="portal-v2-rail min-w-0 space-y-5 rounded-xl border bg-muted/20 p-4" aria-label="Supplier access policy and staff context">
+          <h3 className="font-semibold">Access policy and staff context</h3>
           {/* Personal Login Request */}
-          <div className="col-span-2 border-t pt-4 space-y-3">
-            <div className="flex items-center gap-2">
+          <div className="col-span-full border-t pt-4 space-y-3">
+            <div className="min-w-0 flex items-center gap-2">
               <KeyRound className="h-4 w-4 text-muted-foreground" />
               <h4 className="text-sm font-semibold">Personal Login Request</h4>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="min-w-0 flex items-center gap-3">
               <input
                 type="checkbox"
                 id="requiresLoginRequest"
@@ -852,12 +942,12 @@ export function SupplierFormDialog({
           </div>
 
           {/* Preferred Partner */}
-          <div className="col-span-2 border-t pt-4 space-y-3">
-            <div className="flex items-center gap-2">
+          <div className="col-span-full border-t pt-4 space-y-3">
+            <div className="min-w-0 flex items-center gap-2">
               <span className="text-base">⭐</span>
               <h4 className="text-sm font-semibold text-amber-600">Preferred Partner</h4>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="min-w-0 flex items-center gap-3">
               <input
                 type="checkbox"
                 id="isPreferredPartner"
@@ -883,9 +973,9 @@ export function SupplierFormDialog({
           </div>
 
           {/* Admin credentials */}
-          <div className="col-span-2 border-t pt-4 space-y-3">
+          <div className="col-span-full border-t pt-4 space-y-3">
             <h4 className="text-sm font-semibold text-amber-600">Admin-Only Credentials</h4>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="min-w-0 portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1">
                 <Label>Admin Username</Label>
                 <Input
@@ -900,7 +990,7 @@ export function SupplierFormDialog({
                   onChange={(e) => setForm((f) => ({ ...f, adminPassword: e.target.value }))}
                 />
               </div>
-              <div className="col-span-2 space-y-1">
+              <div className="col-span-full space-y-1">
                 <Label>Admin Notes</Label>
                 <Textarea
                   value={form.adminNotes}
@@ -910,12 +1000,13 @@ export function SupplierFormDialog({
               </div>
             </div>
           </div>
+        </aside>
         </div>
-        <DialogFooter className="mt-4">
-          <Button variant="outline" onClick={onClose}>
+        <DialogFooter className="portal-action-row flex-col sm:flex-row mt-4">
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
             onClick={handleSave}
             disabled={!form.name || createMutation.isPending || updateMutation.isPending}
           >

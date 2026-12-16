@@ -228,9 +228,9 @@ export default function AdminReimbursements() {
   const followUpOverdue = allItems.filter(isFollowUpOverdue);
 
   return (
-    <div className="space-y-6">
+    <div className="portal-page portal-v2-page portal-list-full-width space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="portal-page-header">
         <div>
           <h1 className="text-2xl font-bold">Reimbursements</h1>
           <p className="text-sm text-muted-foreground">Track and manage all agent reimbursements</p>
@@ -246,27 +246,10 @@ export default function AdminReimbursements() {
           Export CSV
         </Button>
       </div>
-      <p className="text-sm" role="status">
-        {attention ? (
-          <>
-            HQ attention preset:{" "}
-            {attention === "followup"
-              ? "Follow-ups due before now · pending or awaiting agent"
-              : attention === "unassigned"
-                ? "Unassigned · pending or awaiting agent"
-                : "At least 7 elapsed days since recorded intake · pending or awaiting agent"}
-            . Ordinary filters below further narrow this preset. Queue counts
-            can change after the HQ snapshot.
-          </>
-        ) : (
-          "Normal reimbursement view: no HQ attention preset applied."
-        )}
-      </p>
-
       {/* Summary cards */}
       {!isLoading && !unavailable && <>
       <p className="text-xs text-muted-foreground">Summary cards show overall reimbursement item counts and amounts before the HQ preset and ordinary filters, not matching results. Ordinary follow-up overdue means awaiting-agent items due before today (local midnight), not all HQ follow-ups due before now.</p>
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-6 gap-3">
         <button
           onClick={() => setStatusFilter("pending")}
           className={`text-left rounded-xl p-4 border-2 transition-all ${statusFilter === "pending" ? "border-amber-400 shadow-sm" : "border-transparent"}`}
@@ -353,13 +336,17 @@ export default function AdminReimbursements() {
       </div>
       </>}
 
+      <div className="portal-v2-workspace portal-v2-workspace-single portal-reimbursements-workspace grid min-w-0 gap-6">
+      <section aria-label="Reimbursement status and scope" className="min-w-0 space-y-3">
+        <section className="portal-panel p-3 space-y-2">
+          <h2 className="text-sm font-semibold">Queue status</h2>
       {/* Filter tabs */}
-      <div className="flex gap-2 flex-wrap">
+      <div className="portal-filters flex-wrap">
         {(["all", "pending", "awaiting_agent", "follow_up_overdue", "scheduled", "overdue_scheduled", "paid"] as StatusFilter[]).map(f => (
           <button
             key={f}
             onClick={() => setStatusFilter(f)}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${statusFilter === f ? "border-[#70FFE8] bg-[#70FFE8]/20 text-[#414141]" : "border-border text-muted-foreground hover:bg-muted"}`}
+            className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${statusFilter === f ? "border-[#B6DDD8] bg-[#E6F4F1] text-[#24343D]" : "border-border text-muted-foreground hover:bg-muted"}`}
           >
             {f === "all"
               ? "All statuses"
@@ -380,25 +367,51 @@ export default function AdminReimbursements() {
         </button>
       </div>
 
+        </section>
+        <section className="portal-panel p-3 space-y-2">
+          <h2 className="text-sm font-semibold">Current scope</h2>
+      <p className="text-sm" role="status">
+        {attention ? (
+          <>
+            HQ attention preset:{" "}
+            {attention === "followup"
+              ? "Follow-ups due before now · pending or awaiting agent"
+              : attention === "unassigned"
+                ? "Unassigned · pending or awaiting agent"
+                : "At least 7 elapsed days since recorded intake · pending or awaiting agent"}
+            . Ordinary filters below further narrow this preset. Queue counts
+            can change after the HQ snapshot.
+          </>
+        ) : (
+          "Normal reimbursement view: no HQ attention preset applied."
+        )}
+      </p>
+
+        </section>
+      </section>
+      <section aria-label="Reimbursement working queue" className="portal-v2-main min-w-0 space-y-4">
+        <h2 className="text-lg font-semibold">Reimbursement queue</h2>
       {/* Extra filters */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="portal-panel portal-filters flex-wrap flex-col items-stretch sm:flex-row sm:items-center p-4">
+        <label htmlFor="reimbursement-client-search" className="w-full text-sm font-medium sm:w-auto">Search client</label>
         <Search size={13} className="text-muted-foreground" />
         <Input
+          id="reimbursement-client-search"
           value={clientSearch}
           onChange={(e) => setClientSearch(e.target.value)}
           placeholder="Search client name…"
           aria-label="Search reimbursements by client name"
-          className="h-7 w-44 text-xs"
+          className="h-10 w-full text-sm sm:w-44"
         />
         <Clock size={13} className="text-muted-foreground" />
         <span className="text-xs text-muted-foreground">Sort:</span>
-        <select value={sortOrder} onChange={(e) => setSortOrder(e.target.value as ReimbursementSort)} className="h-7 text-xs border rounded-md px-2 bg-background">
+        <select aria-label="Sort reimbursements" value={sortOrder} onChange={(e) => setSortOrder(e.target.value as ReimbursementSort)} className="h-10 w-full rounded-md border bg-background px-2 text-sm sm:w-auto">
           <option value="oldest">Oldest first</option>
           <option value="newest">Newest first</option>
         </select>
         <CreditCard size={13} className="text-muted-foreground" />
         <span className="text-xs text-muted-foreground">Card:</span>
-        <select value={cardFilter} onChange={(e) => setCardFilter(e.target.value as CardFilter)} className="h-7 text-xs border rounded-md px-2 bg-background">
+        <select aria-label="Filter reimbursements by card" value={cardFilter} onChange={(e) => setCardFilter(e.target.value as CardFilter)} className="h-10 w-full rounded-md border bg-background px-2 text-sm sm:w-auto">
           <option value="all">All</option>
           <option value="jlt">JLT Company Card</option>
           <option value="agent">Agent Card</option>
@@ -406,7 +419,7 @@ export default function AdminReimbursements() {
         <span className="text-xs text-muted-foreground ml-2">Agent:</span>
         <Popover open={agentPickerOpen} onOpenChange={setAgentPickerOpen}>
           <PopoverTrigger asChild>
-            <Button variant="outline" role="combobox" className="h-7 text-xs w-44 justify-between font-normal">
+            <Button variant="outline" role="combobox" className="h-10 w-full justify-between text-sm font-normal sm:w-44">
               {agentFilter === "all" ? "All agents" : agentFilter}
               <ChevronsUpDown size={11} className="ml-1 opacity-50 shrink-0" />
             </Button>
@@ -433,9 +446,11 @@ export default function AdminReimbursements() {
           </PopoverContent>
         </Popover>
         <span className="text-xs text-muted-foreground ml-2">Amount:</span>
-        <Input type="number" placeholder="Min £" value={minAmount} onChange={(e) => setMinAmount(e.target.value)} className="h-7 text-xs w-20" />
+        <label htmlFor="reimbursement-minimum" className="text-xs text-muted-foreground">Minimum (£)</label>
+        <Input id="reimbursement-minimum" aria-label="Minimum reimbursement amount" type="number" placeholder="Min £" value={minAmount} onChange={(e) => setMinAmount(e.target.value)} className="h-10 w-full text-sm sm:w-24" />
         <span className="text-xs text-muted-foreground">–</span>
-        <Input type="number" placeholder="Max £" value={maxAmount} onChange={(e) => setMaxAmount(e.target.value)} className="h-7 text-xs w-20" />
+        <label htmlFor="reimbursement-maximum" className="text-xs text-muted-foreground">Maximum (£)</label>
+        <Input id="reimbursement-maximum" aria-label="Maximum reimbursement amount" type="number" placeholder="Max £" value={maxAmount} onChange={(e) => setMaxAmount(e.target.value)} className="h-10 w-full text-sm sm:w-24" />
         {hasActiveFilters && (
           <>
             <button
@@ -456,7 +471,7 @@ export default function AdminReimbursements() {
 
       {/* Table */}
       {unavailable ? (
-        <Card>
+        <Card className="portal-panel">
           <CardContent className="py-12 text-center space-y-3">
             <p role="alert">
               Reimbursements unavailable. No reimbursement records or counts are
@@ -479,7 +494,7 @@ export default function AdminReimbursements() {
           ))}
         </div>
       ) : filteredItems.length === 0 ? (
-        <Card>
+        <Card className="portal-panel">
           <CardContent className="py-12 text-center">
             <PoundSterling size={32} className="mx-auto text-muted-foreground mb-3" />
             <p className="text-muted-foreground">
@@ -492,9 +507,9 @@ export default function AdminReimbursements() {
           </CardContent>
         </Card>
       ) : (
-        <div className="rounded-xl border overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+        <div className="portal-panel overflow-hidden">
+          <div className="portal-table-scroll overflow-x-auto">
+            <table className="w-full min-w-[64rem] text-sm">
               <thead>
                 <tr className="border-b bg-muted/40">
                   <th className="text-left px-4 py-3 font-semibold text-muted-foreground">Client</th>
@@ -537,7 +552,7 @@ export default function AdminReimbursements() {
                           {(r as any).jltCompanyCard && (
                             <span
                               className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
-                              style={{ background: "#70FFE8", color: "#1a4a44" }}
+                              style={{ background: "#E6F4F1", color: "#25736F" }}
                               title="Paid on JLT company card — funds return to JLT"
                             >
                               <CreditCard size={10} />
@@ -583,6 +598,7 @@ export default function AdminReimbursements() {
                       <td className="px-4 py-3">
                         <select
                           className="text-xs border rounded px-1.5 py-1 bg-white min-w-[120px]"
+                          aria-label={`Assign reimbursement for ${r.clientName ?? r.supplierName}`}
                           value={(r as any).assignedToId ?? ""}
                           onChange={(e) => assignReimb.mutate({ id: r.id, assignedToId: e.target.value ? Number(e.target.value) : null })}
                         >
@@ -593,7 +609,7 @@ export default function AdminReimbursements() {
                         </select>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="flex items-center justify-end gap-2 flex-wrap">
+                        <div className="portal-action-row flex-col items-stretch justify-end sm:flex-row sm:items-center">
                           {r.status === "pending" && r.isLate && (
                             <Button size="sm" variant="outline" className="text-xs h-7" disabled={updateStatus.isPending} onClick={() => handleSchedule(r.id)}>
                               Mark Scheduled
@@ -622,7 +638,7 @@ export default function AdminReimbursements() {
                               <Button
                                 size="sm"
                                 className="h-7 text-xs font-semibold"
-                                style={{ background: "#70FFE8", color: "#414141" }}
+                                style={{ background: "#25736F", color: "#FFFFFF" }}
                                 disabled={updateStatus.isPending}
                                 onClick={() => handleSchedule(r.id)}
                               >
@@ -642,7 +658,7 @@ export default function AdminReimbursements() {
                               >
                                 Reset to Pending
                               </Button>
-                              <Button size="sm" className="text-xs h-7 font-semibold" style={{ background: "#70FFE8", color: "#414141" }} disabled={updateStatus.isPending} onClick={() => handlePaid(r.id)}>
+                              <Button size="sm" className="text-xs h-7 font-semibold" style={{ background: "#25736F", color: "#FFFFFF" }} disabled={updateStatus.isPending} onClick={() => handlePaid(r.id)}>
                                 Mark Paid
                               </Button>
                             </>
@@ -712,6 +728,8 @@ export default function AdminReimbursements() {
           </div>
         </div>
       )}
+      </section>
+      </div>
       <ReimbursementAwaitingAgentDialog
         open={!!awaitingTarget}
         target={awaitingTarget ? {

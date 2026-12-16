@@ -95,21 +95,21 @@ export function IncomePerformance({
   return (
     <div
       aria-label="Income performance"
-      className="mt-5 grid gap-4 border-t border-slate-100 pt-4 lg:grid-cols-2"
+      className="min-w-0 mt-5 grid gap-4 border-t border-slate-100 pt-4 lg:grid-cols-2"
     >
       {targets && (
         <div
           className="min-w-0 rounded-xl bg-slate-50/80 p-4"
           aria-label="Monthly income target"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 max-sm:flex-col max-sm:items-start">
             <h3 className="text-xs font-semibold text-slate-700">
               {MONTHS[period.month - 1]} income target
             </h3>
             {onEditIncomeTarget && (
               <button
                 type="button"
-                className="rounded text-[11px] font-semibold text-teal-800 underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-teal-600 disabled:text-slate-400"
+                className="rounded text-[11px] font-semibold text-teal-800 underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-[#25736F] disabled:text-slate-400"
                 disabled={!plan || targetPending}
                 onClick={onEditIncomeTarget}
               >
@@ -117,7 +117,7 @@ export function IncomePerformance({
               </button>
             )}
           </div>
-          <dl className="mt-3 grid grid-cols-2 gap-3 text-xs">
+          <dl className="min-w-0 mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div>
               <dt className="text-slate-500">Full-month target</dt>
               <dd className="mt-1 text-lg font-semibold tabular-nums text-slate-900">
@@ -201,7 +201,7 @@ export function IncomePerformance({
           </p>
           <dl className="mt-3 space-y-2 text-[11px]">
             {measures.slice(0, 2).map(([key, label]) => (
-              <div key={key} className="flex flex-wrap justify-between gap-2">
+              <div key={key} className="flex flex-wrap justify-between gap-2 max-sm:flex-col max-sm:items-start">
                 <dt className="text-slate-500">{label} change</dt>
                 <dd
                   className={`font-semibold tabular-nums ${tone(comparison.change[key])}`}
@@ -215,7 +215,7 @@ export function IncomePerformance({
           </dl>
           <button
             type="button"
-            className="mt-3 rounded text-[11px] font-semibold text-teal-800 underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-teal-600"
+            className="mt-3 rounded text-[11px] font-semibold text-teal-800 underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-[#25736F]"
             aria-expanded={details}
             aria-controls={detailsId}
             onClick={() => setDetails(!details)}
@@ -227,9 +227,9 @@ export function IncomePerformance({
       {comparison && details && (
         <div
           id={detailsId}
-          className="min-w-0 overflow-x-auto rounded-xl border border-slate-200 lg:col-span-2"
+          className="portal-table-scroll min-w-0 overflow-x-auto rounded-xl border border-slate-200 lg:col-span-2"
         >
-          <table className="w-full min-w-[600px] text-left text-xs">
+          <div className="portal-table-scroll min-w-0"><table className="w-full min-w-[600px] text-left text-xs">
             <caption className="p-3 text-left text-[11px] leading-relaxed text-slate-500">
               Recorded GBP income ·{" "}
               {comparison.basis === "matched_elapsed_time"
@@ -290,7 +290,7 @@ export function IncomePerformance({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </div>
       )}
     </div>

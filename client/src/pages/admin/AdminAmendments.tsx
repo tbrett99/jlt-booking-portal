@@ -69,8 +69,8 @@ export default function AdminAmendments() {
       <div key={a.id} data-amendment-id={a.id} className="p-4 rounded-lg border" style={state === "pending" ? { background: "#fefce8", borderColor: "#fde68a" } : state === "rejected" ? { background: "#fef2f2", borderColor: "#fecaca" } : { background: "#f0fdf4", borderColor: "#bbf7d0" }}>
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div className="flex-1 min-w-0 space-y-2">
-            <div className="flex items-center gap-2 flex-wrap">
-              <Link href={`/bookings/${a.bookingId}?from=amendments`}><span className="font-semibold text-sm hover:underline cursor-pointer text-[#02BFAE]">{a.clientName || `Booking #${a.bookingId}`}</span></Link>
+            <div className="min-w-0 flex-wrap flex items-center gap-2">
+              <Link href={`/bookings/${a.bookingId}?from=amendments`}><span className="font-semibold text-sm hover:underline cursor-pointer text-[#25736F]">{a.clientName || `Booking #${a.bookingId}`}</span></Link>
               <Badge variant="outline" className="text-[10px] px-1.5">{amendmentStage(a) === "rejected" ? "Rejected" : amendmentStage(a)}</Badge>
               <Badge variant="outline" className={`text-[10px] px-1.5 ${urgent ? "border-amber-400 text-amber-900 bg-amber-50" : "text-muted-foreground"}`}>{amendmentDepartureLabel(a, now)}</Badge>
             </div>
@@ -88,30 +88,36 @@ export default function AdminAmendments() {
             <p className="text-sm text-foreground whitespace-pre-wrap">{a.details}</p>
             {state === "rejected" && a.rejectionReason && <p className="text-xs text-red-800 whitespace-pre-wrap">Reason: {a.rejectionReason}</p>}
           </div>
-          <div className="flex sm:flex-col gap-2 shrink-0">
+          <div className="min-w-0 flex-wrap flex sm:flex-col gap-2 shrink-0 portal-action-row max-sm:flex-col max-sm:items-stretch">
             <Link href="/amendments/pipeline"><Button size="sm" variant="outline" className="gap-1 text-xs h-7 w-full">View in Pipeline <ChevronRight size={11} /></Button></Link>
-            {state === "pending" && <Button size="sm" onClick={() => handleMarkActioned(a.id, a.bookingId)} disabled={isPending} style={{ background: "#70FFE8", color: "#414141" }} className="gap-1">{isPending ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}Mark Actioned</Button>}
+            {state === "pending" && <Button size="sm" onClick={() => handleMarkActioned(a.id, a.bookingId)} disabled={isPending} style={{ background: "#25736F", color: "#FFFFFF" }} className="gap-1">{isPending ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}Mark Actioned</Button>}
           </div>
         </div>
       </div>
     );
   }
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h1 className="text-2xl font-bold">Amendments</h1><p className="text-sm text-muted-foreground">{query.isError ? "Amendments unavailable" : query.isLoading ? "Loading amendments" : `Overall before filters: ${totalPending} pending, ${totalActioned} actioned${totalRejected ? `, ${totalRejected} rejected` : ""} amendments`}</p></div>
-        <Link href="/amendments/pipeline"><Button style={{ background: "#70FFE8", color: "#414141" }} className="gap-1.5 text-sm">Amendment Pipeline <ArrowRight size={14} /></Button></Link>
+    <div className="portal-page portal-v2-page min-w-0 space-y-6 break-words">
+      <div className="portal-page-header min-w-0 flex-wrap flex items-center justify-between gap-3">
+        <div className="space-y-1"><h1 className="text-2xl font-bold">Amendments</h1><p className="text-sm text-muted-foreground">{query.isError ? "Amendments unavailable" : query.isLoading ? "Loading amendments" : `Overall before filters: ${totalPending} pending, ${totalActioned} actioned${totalRejected ? `, ${totalRejected} rejected` : ""} amendments`}</p></div>
+        <Link href="/amendments/pipeline"><Button style={{ background: "#25736F", color: "#FFFFFF" }} className="gap-1.5 text-sm">Amendment Pipeline <ArrowRight size={14} /></Button></Link>
       </div>
-      {query.isLoading ? <div className="flex justify-center py-12" role="status"><Loader2 className="animate-spin h-8 w-8 text-[#02BFAE]" /><span className="sr-only">Loading amendments</span></div> : query.isError ? (
-        <Card><CardContent className="py-8 text-center space-y-3"><p role="alert">Could not load amendments. No amendment records are being shown.</p><Button variant="outline" onClick={() => query.refetch()}>Retry amendments</Button></CardContent></Card>
+      {query.isLoading ? <div className="flex justify-center py-12" role="status"><Loader2 className="animate-spin h-8 w-8 text-[#25736F]" /><span className="sr-only">Loading amendments</span></div> : query.isError ? (
+        <Card className="portal-panel"><CardContent className="py-8 text-center space-y-3"><p role="alert">Could not load amendments. No amendment records are being shown.</p><Button variant="outline" onClick={() => query.refetch()}>Retry amendments</Button></CardContent></Card>
       ) : <>
         <p className="text-sm" role="status">{attention === "urgent" ? "HQ attention preset: outstanding departures today through 7 days ahead, inclusive (London). Ordinary filters below further narrow this preset. Clear filters also removes the preset and its initial pending-stage selection." : attention === "unassigned" ? "Opened with HQ attention preset: unassigned pending amendments. Stage and assignment selections below control the current scope. Clear filters also removes the preset and its initial selections." : "Normal amendment view: no HQ attention preset applied."}</p>
         <AmendmentListFilters filters={filters} onChange={setFilters} onClear={clearFilters} hasExternalFilters={!!attention} rows={amendments} currentUserId={user?.id} matchedCount={visible.length} totalCount={amendments.length} />
         <p className="text-xs text-muted-foreground">Section badges count matching amendments after all applied filters, not the overall counts above.</p>
-        {!visible.length ? <Card><CardContent className="py-10 text-center text-muted-foreground"><p className="font-medium">{amendments.length ? "No amendments match these filters" : "No amendments yet"}</p><p className="text-sm mt-1">{amendments.length ? "Adjust or clear the filters to see other requests." : "New requests will appear here."}</p></CardContent></Card> : <>
-          {(filters.stage === "all" || filters.stage === "pending" || filters.stage === "To Do" || filters.stage === "In Progress") && <Card><CardHeader><CardTitle className="text-base flex items-center gap-2"><Clock size={16} className="text-amber-600" />Pending Amendments <Badge variant="outline">{pending.length}</Badge></CardTitle></CardHeader><CardContent><div className="space-y-3">{pending.length ? pending.map(a => rowCard(a, "pending")) : <p className="text-sm text-muted-foreground py-4">No pending amendments match these filters</p>}</div></CardContent></Card>}
-          {(filters.stage === "all" || filters.stage === "Actioned") && <Card><CardHeader><CardTitle className="text-base flex items-center gap-2"><CheckCircle size={16} className="text-emerald-600" />Actioned Amendments <Badge variant="outline">{actioned.length}</Badge></CardTitle></CardHeader><CardContent><div className="space-y-3">{actioned.length ? actioned.map(a => rowCard(a, "actioned")) : <p className="text-sm text-muted-foreground py-4">No actioned amendments match these filters</p>}</div></CardContent></Card>}
-          {rejected.length > 0 && <Card><CardHeader><CardTitle className="text-base flex items-center gap-2"><XCircle size={16} className="text-red-600" />Rejected Amendments <Badge variant="outline">{rejected.length}</Badge></CardTitle></CardHeader><CardContent><div className="space-y-3">{rejected.map(a => rowCard(a, "rejected"))}</div></CardContent></Card>}
+        {!visible.length ? <Card className="portal-panel"><CardContent className="py-10 text-center text-muted-foreground"><p className="font-medium">{amendments.length ? "No amendments match these filters" : "No amendments yet"}</p><p className="text-sm mt-1">{amendments.length ? "Adjust or clear the filters to see other requests." : "New requests will appear here."}</p></CardContent></Card> : <>
+<div className="portal-v2-workspace portal-v2-workspace-single grid items-start gap-6">
+<main aria-label="Outstanding amendments" className="portal-v2-main min-w-0 space-y-4">          {(filters.stage === "all" || filters.stage === "pending" || filters.stage === "To Do" || filters.stage === "In Progress") && <Card className="portal-panel"><CardHeader><CardTitle className="text-base flex items-center gap-2"><Clock size={16} className="text-amber-600" />Pending Amendments <Badge variant="outline">{pending.length}</Badge></CardTitle></CardHeader><CardContent><div className="space-y-3">{pending.length ? pending.map(a => rowCard(a, "pending")) : <p className="text-sm text-muted-foreground py-4">No pending amendments match these filters</p>}</div></CardContent></Card>}
+</main>
+<section aria-label="Actioned and rejected amendments" className="min-w-0 space-y-4">
+          {(filters.stage === "all" || filters.stage === "Actioned") && <Card className="portal-panel"><CardHeader><CardTitle className="text-base flex items-center gap-2"><CheckCircle size={16} className="text-emerald-600" />Actioned Amendments <Badge variant="outline">{actioned.length}</Badge></CardTitle></CardHeader><CardContent><div className="space-y-3">{actioned.length ? actioned.map(a => rowCard(a, "actioned")) : <p className="text-sm text-muted-foreground py-4">No actioned amendments match these filters</p>}</div></CardContent></Card>}
+          {rejected.length > 0 && <Card className="portal-panel"><CardHeader><CardTitle className="text-base flex items-center gap-2"><XCircle size={16} className="text-red-600" />Rejected Amendments <Badge variant="outline">{rejected.length}</Badge></CardTitle></CardHeader><CardContent><div className="space-y-3">{rejected.map(a => rowCard(a, "rejected"))}</div></CardContent></Card>}
+
+</section>
+</div>
         </>}
       </>}
     </div>

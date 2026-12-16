@@ -269,8 +269,8 @@ describe("staff booking workspace UX", () => {
     expect(sections).toEqual(
       expect.arrayContaining([
         "1. People & call type",
-        "2. Find an available time",
-        "3. What’s the call about?",
+        "2. What’s the call about?",
+        "3. Find an available time",
       ])
     );
     expect(
@@ -286,7 +286,10 @@ describe("staff booking workspace UX", () => {
       field("Required call reason")
         .closest("section")
         ?.getAttribute("aria-label")
-    ).toBe("3. What’s the call about?");
+    ).toBe("2. What’s the call about?");
+    const timePicker = container.querySelector('section[aria-label="Choose an available time"]');
+    expect(timePicker).toBeTruthy();
+    expect(timePicker!.parentElement?.closest("section")?.getAttribute("aria-label")).toBe("3. Find an available time");
     const group = container.querySelector('[aria-label="Call type"]');
     expect(
       [...group!.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map(

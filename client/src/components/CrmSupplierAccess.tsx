@@ -208,7 +208,7 @@ export function CrmSupplierAccess({ userId, supplierLogins, onRefresh }: {
       <p className="text-sm text-muted-foreground">
         Record which supplier portals this agent has access to. Changes update CRM records only; they do not create or revoke supplier accounts.
       </p>
-      <div role="group" aria-label="Agent supplier access" className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+      <div role="group" aria-label="Agent supplier access" className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-w-0 portal-form-grid">
         {options.map(({ name: supplier, identity }) => {
           const rows = rowsByIdentity.get(identity) ?? [];
           const multiple = rows.length > 1;
@@ -218,7 +218,7 @@ export function CrmSupplierAccess({ userId, supplierLogins, onRefresh }: {
           const detailId = `${checkboxId}-detail`;
           const usernames = identity === supplierAccessIdentity("Aviate") ? rows.filter(row => row.username) : [];
           return (
-            <div key={identity} className={`flex items-center justify-between gap-3 rounded-lg border p-3.5 transition-colors ${checked ? "border-primary/40 bg-primary/5" : "border-border bg-muted/20"}`}>
+            <div key={identity} className={`flex items-center justify-between gap-3 rounded-lg border p-3.5 transition-colors portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch ${checked ? "border-primary/40 bg-primary/5" : "border-border bg-muted/20"}`}>
               <div className="flex min-w-0 items-start gap-3">
                 <input
                   id={checkboxId}
@@ -227,7 +227,7 @@ export function CrmSupplierAccess({ userId, supplierLogins, onRefresh }: {
                   disabled={pendingAccess !== null || multiple}
                   onChange={() => { void toggle(supplier, identity); }}
                   aria-describedby={multiple || usernames.length > 0 ? detailId : undefined}
-                  className="mt-0.5 h-5 w-5 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed"
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed max-sm:w-full max-sm:max-w-full"
                 />
                 <div className="min-w-0">
                   <label htmlFor={checkboxId} className="cursor-pointer break-words text-sm font-medium">{supplier}</label>

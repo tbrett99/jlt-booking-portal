@@ -62,7 +62,7 @@ export async function assertBusinessStaffRouteAllowed(user: BusinessStaffActor |
   if (path.startsWith("myAgreements.")) return; // Existing self-owned signing history; no signing campaign.
   if (authority.active && authority.membership?.permissions.resourceAccess && [
     "library.browse", "library.article", "library.webinar", "library.recordView", "library.markCompleted",
-    "suppliers.list", "suppliers.get", "suppliers.categories", "suppliers.locations", "suppliers.preferredPartners", "suppliers.listAttachments",
+    "suppliers.list", "suppliers.get", "suppliers.categories", "suppliers.locations", "suppliers.travelTypes", "suppliers.preferredPartners", "suppliers.listAttachments",
   ].includes(path)) return;
   const bookingReads = [
     "bookings.myBookings", "bookings.quickSearch", "bookings.byId", "bookings.listReimbDocs",

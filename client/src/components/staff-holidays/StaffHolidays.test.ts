@@ -3,6 +3,12 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Link, Route, Switch } from "wouter";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import {
+  missingSupportContracts,
+  supportOperationalContract,
+} from "./regression-workspace-ops.ast-test-helper";
 
 const mock = vi.hoisted(() => ({
   user: {} as any,
@@ -260,6 +266,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  expect(fetch).not.toHaveBeenCalled();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -1495,4 +1502,95 @@ describe("New/Edit event types cannot bypass leave approval", () => {
       expect(mock.mutations).toEqual([]);
     }
   );
+});
+
+describe("restored support pale-teal presentation safeguards", () => {
+  it("stacks inclusive leave dates while retaining labels, controls and approval actions", async () => {
+    max();
+    await render();
+    expect(container.querySelector(".portal-page")).toBeTruthy();
+    expect(container.querySelector(".portal-page-header")).toBeTruthy();
+    expect(container.querySelector(".portal-panel")).toBeTruthy();
+    const start = field("Start date");
+    expect(start.closest(".portal-form-grid")?.className).toContain("sm:grid-cols-2");
+    expect(start.className).toContain("max-w-full");
+    expect(field("End date (inclusive)")).toBeTruthy();
+    expect(button("Approve")).toBeTruthy();
+    expect(button("Decline")).toBeTruthy();
+    expect(mock.mutations).toEqual([]);
+  });
+  it("keeps month and week as keyboard-focusable local overflow panels without hiding calendar modes", async () => {
+    await render(React.createElement(AdminCalendar));
+    let calendar = container.querySelector<HTMLElement>('[aria-label="Scrollable team calendar"]')!;
+    expect(calendar.className).toContain("portal-table-scroll");
+    expect(calendar.tabIndex).toBe(0);
+    expect(calendar.querySelector('[class*="min-w-[720px]"]')).toBeTruthy();
+    await click("week");
+    calendar = container.querySelector<HTMLElement>('[aria-label="Scrollable team calendar"]')!;
+    expect(calendar.className).toContain("overflow-x-auto");
+    expect(calendar.querySelector('[class*="min-w-[720px]"]')).toBeTruthy();
+    expect(button("month")).toBeTruthy();
+    expect(button("agenda")).toBeTruthy();
+    expect(container.querySelector('a[href="/admin/staff-holidays?request=1#request-leave"]')).toBeTruthy();
+    expect(button("New event")).toBeTruthy();
+    expect(mock.mutations).toEqual([]);
+  });
+  it("parses all 27 support sources and matches the untouched original outside presentation attributes/constants", () => {
+    const candidate = path.resolve(import.meta.dirname, "../../../..");
+    // Exercise the audit itself: layout changes are permitted, changing access,
+    // disabled inheritance, payload, callback or hook order must be detected.
+    const fixture = `function Example() {
+      const first = api.first.useQuery({ id: actorId }, { enabled: allowed });
+      const second = api.second.useMutation();
+      return <section>{allowed && <form onSubmit={submit}><fieldset disabled={busy}>
+        <input value={draft} onChange={change} />{privateRecord.name}
+      </fieldset></form>}</section>;
+    }`;
+    const contract = supportOperationalContract(fixture, "audit-fixture.tsx");
+    expect(supportOperationalContract(fixture.replace("<section>", '<aside className="layout">').replace("</section>", "</aside>"), "audit-fixture.tsx")).toEqual(contract);
+    for (const changed of [
+      fixture.replace("{allowed &&", "{true &&"),
+      fixture.replace("disabled={busy}", "disabled={false}"),
+      fixture.replace("onChange={change}", "onChange={ignore}"),
+      fixture.replace("{privateRecord.name}", "{otherRecord.name}"),
+    ]) {
+      const altered = supportOperationalContract(changed, "audit-fixture.tsx");
+      expect([
+        ...missingSupportContracts(contract.guardedAttributes, altered.guardedAttributes),
+        ...missingSupportContracts(contract.outputs, altered.outputs),
+      ].length).toBeGreaterThan(0);
+    }
+    expect(supportOperationalContract(fixture.replace("{ id: actorId }", "{ id: anotherId }"), "audit-fixture.tsx").calls).not.toEqual(contract.calls);
+    expect(supportOperationalContract(fixture.replace(
+      "const first = api.first.useQuery({ id: actorId }, { enabled: allowed });\n      const second = api.second.useMutation();",
+      "const second = api.second.useMutation();\n      const first = api.first.useQuery({ id: actorId }, { enabled: allowed });"
+    ), "audit-fixture.tsx").calls).toEqual([...contract.calls].reverse());
+    const record = JSON.parse(readFileSync("/home/ubuntu/portal-redesign-recovery/families.json", "utf8"))
+      .find((item: { id: string }) => item.id === "support");
+    const files = record.changed_files.filter((file: string) => file.endsWith(".tsx"));
+    expect(files).toHaveLength(27);
+    for (const file of files) {
+      const restored = readFileSync(path.join(candidate, file), "utf8");
+      const actual = supportOperationalContract(restored, file);
+      expect(actual.parseErrors, file).toEqual([]);
+      // Keep the untouched-original safeguard and also compare the exact frozen
+      // pre-correction source. Presentation regrouping may move a control, but
+      // may not change its guards, fieldset/form scope, handler or output.
+      for (const baseline of [
+        "/home/ubuntu/jlt-booking-portal",
+        "/home/ubuntu/portal-layout-correction-20261215/pre-correction-source",
+      ]) {
+        const original = supportOperationalContract(readFileSync(path.join(baseline, file), "utf8"), file);
+        const label = `${file} against ${baseline}`;
+        expect(original.parseErrors, label).toEqual([]);
+        expect(actual.calls, `${label}: ordered query/mutation calls`).toEqual(original.calls);
+        expect(actual.code, `${label}: non-JSX operational logic`).toEqual(original.code);
+        expect(missingSupportContracts(original.guardedAttributes, actual.guardedAttributes), `${label}: guarded properties/handlers`).toEqual([]);
+        expect(missingSupportContracts(original.outputs, actual.outputs), `${label}: guarded output expressions`).toEqual([]);
+        expect(actual.mounts, `${label}: control/component instances and guards`).toEqual(original.mounts);
+        expect(actual.stepNumbers, `${label}: presentation step ordinal inventory`).toEqual(original.stepNumbers);
+        expect(missingSupportContracts(original.textContent, actual.textContent), `${label}: original warning/output text`).toEqual([]);
+      }
+    }
+  });
 });

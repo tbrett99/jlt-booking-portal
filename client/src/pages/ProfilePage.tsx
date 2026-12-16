@@ -76,8 +76,8 @@ export default function ProfilePage() {
 
   return (
     <DashboardLayout>
-      <div className="max-w-2xl mx-auto space-y-6 p-6">
-        <div>
+      <div className="portal-page min-w-0 portal-v2-page max-w-6xl mx-auto space-y-6 p-4 sm:p-6">
+        <div className="portal-page-header flex-col items-start">
           <h1 className="text-2xl font-bold">My Profile</h1>
           <p className="text-muted-foreground text-sm mt-1">
             Manage your personal details and account security.
@@ -85,8 +85,15 @@ export default function ProfilePage() {
         </div>
 
 
+        <div className="rounded-xl border bg-white p-4" aria-label="Account identity">
+          <p className="portal-v2-eyebrow">Signed-in account</p>
+          <p className="mt-1 font-semibold break-words">{user?.name}</p>
+          <p className="text-sm text-muted-foreground break-words">{user?.email}</p>
+        </div>
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]" data-account-workspace>
+        <section aria-label="Personal account details" className="min-w-0">
         {/* Personal Details */}
-        <Card>
+        <Card className="portal-panel">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <User size={16} />
@@ -97,7 +104,9 @@ export default function ProfilePage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleProfileSubmit} className="space-y-4">
+            <form onSubmit={handleProfileSubmit} className="space-y-5">
+              <fieldset className="grid gap-4 sm:grid-cols-2">
+                <legend className="mb-3 text-sm font-semibold">Identity & contact</legend>
               <div className="space-y-2">
                 <Label htmlFor="profile-name">Full name</Label>
                 <Input
@@ -133,6 +142,9 @@ export default function ProfilePage() {
                   onChange={(e) => setPhone(e.target.value)}
                 />
               </div>
+              </fieldset>
+              <fieldset className="border-t pt-4 space-y-2">
+                <legend className="text-sm font-semibold">Booking connection</legend>
               <div className="space-y-2">
                 <Label htmlFor="profile-crm-email" className="flex items-center gap-1.5">
                   <Link2 size={13} className="text-muted-foreground" />
@@ -149,10 +161,11 @@ export default function ProfilePage() {
                   If you use a different email address in the CRM, enter it here so bookings are automatically linked to your portal account.
                 </p>
               </div>
+              </fieldset>
               <Button
                 type="submit"
-                style={{ background: "#70FFE8", color: "#414141" }}
-                className="font-semibold"
+                style={{ background: "#25736F", color: "#FFFFFF" }}
+                className="font-semibold max-w-full whitespace-normal"
                 disabled={updateProfileMutation.isPending}
               >
                 {updateProfileMutation.isPending ? (
@@ -165,8 +178,10 @@ export default function ProfilePage() {
           </CardContent>
         </Card>
 
+        </section>
+        <aside aria-label="Password management" className="min-w-0">
         {/* Change Password */}
-        <Card>
+        <Card className="portal-panel">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <Lock size={16} />
@@ -215,7 +230,7 @@ export default function ProfilePage() {
               <Button
                 type="submit"
                 variant="outline"
-                className="font-semibold"
+                className="font-semibold max-w-full whitespace-normal"
                 disabled={changePasswordMutation.isPending}
               >
                 {changePasswordMutation.isPending ? (
@@ -227,6 +242,8 @@ export default function ProfilePage() {
             </form>
           </CardContent>
         </Card>
+        </aside>
+        </div>
       </div>
     </DashboardLayout>
   );

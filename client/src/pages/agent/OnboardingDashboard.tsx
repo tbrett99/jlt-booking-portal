@@ -38,7 +38,7 @@ function Section({
   open: boolean; onToggle: () => void; children: React.ReactNode;
 }) {
   return (
-    <Card className={`transition-all ${complete ? "border-emerald-500/40" : "border-border"}`}>
+    <Card className={"portal-panel " + (`transition-all ${complete ? "border-emerald-500/40" : "border-border"}`)}>
       <CardHeader className="pb-3 cursor-pointer select-none" onClick={onToggle}>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -314,7 +314,7 @@ export default function OnboardingDashboard() {
 
   if (authLoading || profileLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen flex items-center justify-center bg-background relative isolate py-6">
         <Loader2 size={24} className="animate-spin text-muted-foreground" />
       </div>
     );
@@ -324,113 +324,44 @@ export default function OnboardingDashboard() {
   const totalSections = 6;
 
   return (
-    <div className="min-h-screen bg-[#f5f3ef]">
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen bg-[#F4F7F9] relative isolate py-6">
       <div className="bg-white border-b px-4 py-3 flex items-center gap-3">
-        <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold" style={{ background: "#70FFE8", color: "#0d1a26" }}>
+        <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold" style={{ background: "#D9EFEC", color: "#0d1a26" }}>
           JLT
         </div>
         <span className="font-semibold text-sm">JLT Group</span>
         <span className="text-muted-foreground text-xs ml-auto">Secure onboarding</span>
       </div>
 
-      <div className="max-w-xl mx-auto px-4 py-8 space-y-4">
-        <div className="rounded-xl p-5 text-white" style={{ background: "linear-gradient(135deg, #0d1a26 0%, #1a3a4a 100%)" }}>
+      <div className="max-w-7xl mx-auto px-4 py-8 space-y-5">
+        <div className="portal-page-header flex-col rounded-xl p-5 text-[#24343D]" style={{ background: "#D9EFEC" }}>
           <h1 className="text-lg font-bold mb-1">Welcome to JLT Group!</h1>
-          <p className="text-sm text-white/70 mb-3">
+          <p className="text-sm text-[#52636D] mb-3">
             Complete your profile below. Your portal access will be activated by the JLT team once everything is in order.
           </p>
           <div className="flex items-center gap-2">
-            <div className="flex-1 bg-white/20 rounded-full h-1.5">
+            <div className="portal-panel flex-1 bg-white/20 rounded-full h-1.5">
               <div
                 className="h-1.5 rounded-full transition-all duration-500"
-                style={{ width: `${(completedCount / totalSections) * 100}%`, background: "#70FFE8" }}
+                style={{ width: `${(completedCount / totalSections) * 100}%`, background: "#D9EFEC" }}
               />
             </div>
-            <span className="text-xs text-white/70">{completedCount}/{totalSections} complete</span>
+            <span className="text-xs text-[#52636D]">{completedCount}/{totalSections} complete</span>
           </div>
           {allComplete && (
-            <div className="mt-3 flex items-center gap-2 text-sm font-medium" style={{ color: "#70FFE8" }}>
+            <div className="mt-3 flex items-center gap-2 text-sm font-medium" style={{ color: "#D9EFEC" }}>
               <CheckCircle2 size={15} />
               Profile complete — awaiting portal activation
             </div>
           )}
         </div>
 
-        <div className="flex items-start gap-3 p-4 rounded-xl border border-amber-200 bg-amber-50">
-          <Clock size={16} className="text-amber-500 shrink-0 mt-0.5" />
-          <div>
-            <p className="text-sm font-semibold text-amber-800">Training portal access coming soon</p>
-            <p className="text-xs text-amber-700 mt-0.5">You'll receive your training portal login details by email. In the meantime, please complete your profile below.</p>
-          </div>
-        </div>
-
-        {/* ── Team Member Invite ─────────────────────────────────────────────── */}
-        {teamInviteStatus?.isTeam && teamInviteStatus.remainingSlots > 0 && (
-          <div className="rounded-xl border-2 p-4 space-y-3" style={{ borderColor: "#70FFE8", background: "#f0fffb" }}>
-            <div className="flex items-center gap-2">
-              <Users size={16} className="shrink-0" style={{ color: "#059669" }} />
-              <h3 className="text-sm font-semibold" style={{ color: "#065f46" }}>
-                Invite Your Team {teamInviteStatus.remainingSlots === 1 ? "Member" : "Members"}
-              </h3>
-              <span className="ml-auto text-xs font-semibold px-2 py-0.5 rounded-full" style={{ background: "#70FFE8", color: "#414141" }}>
-                {teamInviteStatus.remainingSlots} slot{teamInviteStatus.remainingSlots !== 1 ? "s" : ""} remaining
-              </span>
-            </div>
-            <p className="text-sm" style={{ color: "#065f46" }}>
-              You signed up as a {teamInviteStatus.maxMembers === 2 ? "Duo" : "Trio"} — send an invitation to your team member{teamInviteStatus.maxMembers > 2 ? "s" : ""}. They'll sign their own contract at no extra cost.
-            </p>
-            {teamInviteStatus.invitesSent.length > 0 && (
-              <div className="space-y-1">
-                {teamInviteStatus.invitesSent.map((inv) => (
-                  <div key={inv.email} className="flex items-center gap-2 text-xs">
-                    {inv.status === "accepted" ? (
-                      <CheckCircle2 size={13} style={{ color: "#059669" }} />
-                    ) : inv.expired ? (
-                      <XCircle size={13} className="text-red-400" />
-                    ) : (
-                      <Clock size={13} className="text-amber-500" />
-                    )}
-                    <span className="text-muted-foreground">{inv.email}</span>
-                    <span className={`font-medium ${
-                      inv.status === "accepted" ? "text-emerald-600" :
-                      inv.expired ? "text-red-400" : "text-amber-600"
-                    }`}>
-                      {inv.status === "accepted" ? "Joined" : inv.expired ? "Expired" : "Invite sent"}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="flex gap-2">
-              <Input
-                placeholder="teammate@example.com"
-                value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleAgentInvite()}
-                className="h-9 text-sm"
-                style={{ borderColor: inviteError ? undefined : "#70FFE8" }}
-              />
-              <Button
-                onClick={handleAgentInvite}
-                disabled={agentSendInvite.isPending}
-                className="shrink-0 h-9 text-sm font-semibold"
-                style={{ background: "#70FFE8", color: "#0d1a26" }}
-              >
-                {agentSendInvite.isPending ? <Loader2 size={14} className="animate-spin" /> : "Send Invite"}
-              </Button>
-            </div>
-            {inviteError && <p className="text-xs text-red-500">{inviteError}</p>}
-            {inviteSuccess && (
-              <div className="flex items-center gap-1.5 text-xs font-medium" style={{ color: "#059669" }}>
-                <CheckCircle2 size={13} /> {inviteSuccess}
-              </div>
-            )}
-          </div>
-        )}
-
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]" data-account-workspace>
+        <main className="min-w-0 space-y-4" aria-label="Onboarding account sections">
+          <h2 className="text-base font-semibold">Complete your account details</h2>
         <Section title="Personal Details" icon={<User size={13} />} complete={personalComplete}
           open={openSection === "personal"} onToggle={() => setOpenSection(openSection === "personal" ? "bank" : "personal")}>
-          <div className="space-y-3">
+          <div className="grid gap-4 sm:grid-cols-2 [&>button]:sm:col-span-2">
             <div className="space-y-1">
               <Label className="text-xs">Full Legal Name *</Label>
               <Input value={name} onChange={e => setName(e.target.value)} placeholder="As it appears on your ID" className="h-9 text-sm" />
@@ -455,7 +386,7 @@ export default function OnboardingDashboard() {
               <Label className="text-xs">Address Line 2 <span className="text-muted-foreground">(optional)</span></Label>
               <Input value={addressLine2} onChange={e => setAddressLine2(e.target.value)} placeholder="Flat, suite, etc." className="h-9 text-sm" />
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1">
                 <Label className="text-xs">City *</Label>
                 <Input value={city} onChange={e => setCity(e.target.value)} placeholder="City" className="h-9 text-sm" />
@@ -487,7 +418,7 @@ export default function OnboardingDashboard() {
                 </SelectContent>
               </Select>
             </div>
-            <Button onClick={handleSavePersonal} disabled={saving === "personal"} className="w-full h-9 text-sm font-semibold" style={{ background: "#70FFE8", color: "#0d1a26" }}>
+            <Button onClick={handleSavePersonal} disabled={saving === "personal"} className="w-full h-9 text-sm font-semibold max-w-full whitespace-normal" style={{ background: "#25736F", color: "#FFFFFF" }}>
               {saving === "personal" ? <Loader2 size={14} className="animate-spin mr-2" /> : null}
               Save & Continue
             </Button>
@@ -502,7 +433,7 @@ export default function OnboardingDashboard() {
               <Label className="text-xs">Account Name *</Label>
               <Input value={bankAccountName} onChange={e => setBankAccountName(e.target.value)} placeholder="Name on bank account" className="h-9 text-sm" />
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1">
                 <Label className="text-xs">Sort Code *</Label>
                 <Input
@@ -535,7 +466,7 @@ export default function OnboardingDashboard() {
               <Lock size={11} />
               Bank details are encrypted and never shared with third parties.
             </div>
-            <Button onClick={handleSaveBank} disabled={saving === "bank"} className="w-full h-9 text-sm font-semibold" style={{ background: "#70FFE8", color: "#0d1a26" }}>
+            <Button onClick={handleSaveBank} disabled={saving === "bank"} className="w-full h-9 text-sm font-semibold max-w-full whitespace-normal" style={{ background: "#25736F", color: "#FFFFFF" }}>
               {saving === "bank" ? <Loader2 size={14} className="animate-spin mr-2" /> : null}
               Save & Continue
             </Button>
@@ -554,7 +485,7 @@ export default function OnboardingDashboard() {
               <Label className="text-xs">Contact Phone Number *</Label>
               <Input value={emergencyContactPhone} onChange={e => setEmergencyContactPhone(e.target.value)} placeholder="+44 7700 900000" className="h-9 text-sm" type="tel" />
             </div>
-            <Button onClick={handleSaveEmergency} disabled={saving === "emergency"} className="w-full h-9 text-sm font-semibold" style={{ background: "#70FFE8", color: "#0d1a26" }}>
+            <Button onClick={handleSaveEmergency} disabled={saving === "emergency"} className="w-full h-9 text-sm font-semibold max-w-full whitespace-normal" style={{ background: "#25736F", color: "#FFFFFF" }}>
               {saving === "emergency" ? <Loader2 size={14} className="animate-spin mr-2" /> : null}
               Save & Continue
             </Button>
@@ -577,7 +508,7 @@ export default function OnboardingDashboard() {
                 {profile?.idDocUrl && <a href={profile.idDocUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 underline">View</a>}
               </div>
               <input ref={idRef} type="file" accept="image/*,.pdf" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) handleUploadDoc(f, "id"); }} />
-              <Button variant="outline" size="sm" className="w-full text-xs h-8" disabled={idUploading} onClick={() => idRef.current?.click()}>
+              <Button variant="outline" size="sm" className="w-full text-xs h-8 max-w-full whitespace-normal" disabled={idUploading} onClick={() => idRef.current?.click()}>
                 {idUploading ? <Loader2 size={12} className="animate-spin mr-1.5" /> : <Upload size={12} className="mr-1.5" />}
                 {profile?.idDocUrl ? "Replace ID Document" : "Upload ID Document"}
               </Button>
@@ -594,13 +525,13 @@ export default function OnboardingDashboard() {
                 {profile?.proofOfAddressUrl && <a href={profile.proofOfAddressUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 underline">View</a>}
               </div>
               <input ref={poaRef} type="file" accept="image/*,.pdf" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) handleUploadDoc(f, "proofOfAddress"); }} />
-              <Button variant="outline" size="sm" className="w-full text-xs h-8" disabled={poaUploading} onClick={() => poaRef.current?.click()}>
+              <Button variant="outline" size="sm" className="w-full text-xs h-8 max-w-full whitespace-normal" disabled={poaUploading} onClick={() => poaRef.current?.click()}>
                 {poaUploading ? <Loader2 size={12} className="animate-spin mr-1.5" /> : <Upload size={12} className="mr-1.5" />}
                 {profile?.proofOfAddressUrl ? "Replace Proof of Address" : "Upload Proof of Address"}
               </Button>
             </div>
             {docsComplete && (
-              <Button onClick={() => setOpenSection("payment")} className="w-full h-9 text-sm font-semibold" style={{ background: "#70FFE8", color: "#0d1a26" }}>
+              <Button onClick={() => setOpenSection("payment")} className="w-full h-9 text-sm font-semibold max-w-full whitespace-normal" style={{ background: "#25736F", color: "#FFFFFF" }}>
                 Continue to Payment Date
               </Button>
             )}
@@ -613,15 +544,15 @@ export default function OnboardingDashboard() {
             <p className="text-xs text-muted-foreground">
               Choose the day of the month for your monthly membership subscription. Your first payment will be at least 28 days from today.
             </p>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {PAYMENT_DAYS.map(({ value, label }) => (
                 <button
                   key={value}
                   onClick={() => setPreferredPaymentDay(value)}
                   className={`rounded-lg border p-3 text-center transition-all ${
                     preferredPaymentDay === value
-                      ? "border-[#70FFE8] bg-[#70FFE8]/10 font-semibold"
-                      : "border-border hover:border-[#70FFE8]/50"
+                      ? "border-[#D9EFEC] bg-[#D9EFEC]/10 font-semibold"
+                      : "border-border hover:border-[#D9EFEC]/50"
                   }`}
                 >
                   <div className="text-xl font-bold">{label}</div>
@@ -637,8 +568,8 @@ export default function OnboardingDashboard() {
             <Button
               onClick={handleSavePaymentDay}
               disabled={!preferredPaymentDay || saving === "payment"}
-              className="w-full h-9 text-sm font-semibold"
-              style={{ background: "#70FFE8", color: "#0d1a26" }}
+              className="w-full h-9 text-sm font-semibold max-w-full whitespace-normal"
+              style={{ background: "#25736F", color: "#FFFFFF" }}
             >
               {saving === "payment" ? <Loader2 size={14} className="animate-spin mr-2" /> : null}
               Save & Continue
@@ -659,13 +590,13 @@ export default function OnboardingDashboard() {
                 onClick={() => setJltEmailFormat("personal")}
                 className={`rounded-lg border p-3 text-left transition-all ${
                   jltEmailFormat === "personal"
-                    ? "border-[#70FFE8] bg-[#70FFE8]/10"
-                    : "border-border hover:border-[#70FFE8]/50"
+                    ? "border-[#D9EFEC] bg-[#D9EFEC]/10"
+                    : "border-border hover:border-[#D9EFEC]/50"
                 }`}
               >
                 <div className="flex items-center gap-2 mb-1">
-                  <div className={`w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center shrink-0 ${jltEmailFormat === "personal" ? "border-[#02E6D2]" : "border-muted-foreground"}`}>
-                    {jltEmailFormat === "personal" && <div className="w-1.5 h-1.5 rounded-full bg-[#02E6D2]" />}
+                  <div className={`w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center shrink-0 ${jltEmailFormat === "personal" ? "border-[#25736F]" : "border-muted-foreground"}`}>
+                    {jltEmailFormat === "personal" && <div className="w-1.5 h-1.5 rounded-full bg-[#25736F]" />}
                   </div>
                   <span className="text-sm font-medium">Personal format</span>
                 </div>
@@ -676,13 +607,13 @@ export default function OnboardingDashboard() {
                 onClick={() => setJltEmailFormat("business")}
                 className={`rounded-lg border p-3 text-left transition-all ${
                   jltEmailFormat === "business"
-                    ? "border-[#70FFE8] bg-[#70FFE8]/10"
-                    : "border-border hover:border-[#70FFE8]/50"
+                    ? "border-[#D9EFEC] bg-[#D9EFEC]/10"
+                    : "border-border hover:border-[#D9EFEC]/50"
                 }`}
               >
                 <div className="flex items-center gap-2 mb-1">
-                  <div className={`w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center shrink-0 ${jltEmailFormat === "business" ? "border-[#02E6D2]" : "border-muted-foreground"}`}>
-                    {jltEmailFormat === "business" && <div className="w-1.5 h-1.5 rounded-full bg-[#02E6D2]" />}
+                  <div className={`w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center shrink-0 ${jltEmailFormat === "business" ? "border-[#25736F]" : "border-muted-foreground"}`}>
+                    {jltEmailFormat === "business" && <div className="w-1.5 h-1.5 rounded-full bg-[#25736F]" />}
                   </div>
                   <span className="text-sm font-medium">Business format</span>
                 </div>
@@ -692,7 +623,7 @@ export default function OnboardingDashboard() {
 
             {/* Personal format fields */}
             {jltEmailFormat === "personal" && (
-              <div className="grid grid-cols-2 gap-2">
+              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div className="space-y-1">
                   <Label className="text-xs">First Name *</Label>
                   <Input
@@ -730,7 +661,7 @@ export default function OnboardingDashboard() {
 
             {/* Email preview */}
             {jltEmailPreview && (
-              <div className="rounded-lg border border-[#70FFE8]/40 bg-[#70FFE8]/5 p-3">
+              <div className="rounded-lg border border-[#D9EFEC]/40 bg-[#D9EFEC]/5 p-3">
                 <p className="text-xs text-muted-foreground mb-1">Your JLT email address will be:</p>
                 <p className="text-sm font-mono font-semibold text-[#0d1a26]">{jltEmailPreview}</p>
                 <p className="text-xs text-muted-foreground mt-1.5">The JLT team will set this up for you after your onboarding is complete.</p>
@@ -740,14 +671,88 @@ export default function OnboardingDashboard() {
             <Button
               onClick={handleSaveJltEmail}
               disabled={!jltEmailPreview || saving === "jltemail"}
-              className="w-full h-9 text-sm font-semibold"
-              style={{ background: "#70FFE8", color: "#0d1a26" }}
+              className="w-full h-9 text-sm font-semibold max-w-full whitespace-normal"
+              style={{ background: "#25736F", color: "#FFFFFF" }}
             >
               {saving === "jltemail" ? <Loader2 size={14} className="animate-spin mr-2" /> : null}
               {allComplete ? "Complete Onboarding" : "Save Email Preference"}
             </Button>
           </div>
         </Section>
+
+        </main>
+        <aside className="min-w-0 space-y-5" aria-label="Onboarding access and team context">
+        <div className="flex items-start gap-3 p-4 rounded-xl border border-amber-200 bg-amber-50">
+          <Clock size={16} className="text-amber-500 shrink-0 mt-0.5" />
+          <div>
+            <p className="text-sm font-semibold text-amber-800">Training portal access coming soon</p>
+            <p className="text-xs text-amber-700 mt-0.5">You'll receive your training portal login details by email. In the meantime, please complete your profile below.</p>
+          </div>
+        </div>
+
+        {/* ── Team Member Invite ─────────────────────────────────────────────── */}
+        {teamInviteStatus?.isTeam && teamInviteStatus.remainingSlots > 0 && (
+          <div className="rounded-xl border-2 p-4 space-y-3" style={{ borderColor: "#D9EFEC", background: "#F4F7F9" }}>
+            <div className="flex items-center gap-2">
+              <Users size={16} className="shrink-0" style={{ color: "#059669" }} />
+              <h3 className="text-sm font-semibold" style={{ color: "#065f46" }}>
+                Invite Your Team {teamInviteStatus.remainingSlots === 1 ? "Member" : "Members"}
+              </h3>
+              <span className="ml-auto text-xs font-semibold px-2 py-0.5 rounded-full" style={{ background: "#D9EFEC", color: "#24343D" }}>
+                {teamInviteStatus.remainingSlots} slot{teamInviteStatus.remainingSlots !== 1 ? "s" : ""} remaining
+              </span>
+            </div>
+            <p className="text-sm" style={{ color: "#065f46" }}>
+              You signed up as a {teamInviteStatus.maxMembers === 2 ? "Duo" : "Trio"} — send an invitation to your team member{teamInviteStatus.maxMembers > 2 ? "s" : ""}. They'll sign their own contract at no extra cost.
+            </p>
+            {teamInviteStatus.invitesSent.length > 0 && (
+              <div className="space-y-1">
+                {teamInviteStatus.invitesSent.map((inv) => (
+                  <div key={inv.email} className="flex items-center gap-2 text-xs">
+                    {inv.status === "accepted" ? (
+                      <CheckCircle2 size={13} style={{ color: "#059669" }} />
+                    ) : inv.expired ? (
+                      <XCircle size={13} className="text-red-400" />
+                    ) : (
+                      <Clock size={13} className="text-amber-500" />
+                    )}
+                    <span className="text-muted-foreground">{inv.email}</span>
+                    <span className={`font-medium ${
+                      inv.status === "accepted" ? "text-emerald-600" :
+                      inv.expired ? "text-red-400" : "text-amber-600"
+                    }`}>
+                      {inv.status === "accepted" ? "Joined" : inv.expired ? "Expired" : "Invite sent"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex gap-2">
+              <Input
+                placeholder="teammate@example.com"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleAgentInvite()}
+                className="h-9 text-sm"
+                style={{ borderColor: inviteError ? undefined : "#DCE5E8" }}
+              />
+              <Button
+                onClick={handleAgentInvite}
+                disabled={agentSendInvite.isPending}
+                className="shrink-0 h-9 text-sm font-semibold max-w-full whitespace-normal"
+                style={{ background: "#25736F", color: "#FFFFFF" }}
+              >
+                {agentSendInvite.isPending ? <Loader2 size={14} className="animate-spin" /> : "Send Invite"}
+              </Button>
+            </div>
+            {inviteError && <p className="text-xs text-red-500">{inviteError}</p>}
+            {inviteSuccess && (
+              <div className="flex items-center gap-1.5 text-xs font-medium" style={{ color: "#059669" }}>
+                <CheckCircle2 size={13} /> {inviteSuccess}
+              </div>
+            )}
+          </div>
+        )}
 
         {allComplete && (
           <div className="rounded-xl p-5 border border-emerald-500/40 bg-emerald-500/10 text-center space-y-2">
@@ -764,6 +769,8 @@ export default function OnboardingDashboard() {
 
         <div className="text-center text-xs text-gray-400 pb-6">
           Need help? <a href="mailto:memberships@thejltgroup.co.uk" className="underline text-gray-500">memberships@thejltgroup.co.uk</a>
+        </div>
+        </aside>
         </div>
       </div>
     </div>

@@ -2471,6 +2471,7 @@ export const suppliers = mysqlTable("suppliers", {
   video5: text("video5"),                                        // Loom URL 5
   categories: text("categories"),                                // semicolon-separated
   locations: text("locations"),                                  // semicolon-separated countries
+  travelTypes: text("travelTypes"),                              // optional semicolon-separated editorial tags; existing rows NULL
   imageUrl: text("imageUrl"),                                    // S3 URL for logo/image
   adminUsername: varchar("adminUsername", { length: 500 }),      // admin-only credential
   adminPassword: varchar("adminPassword", { length: 500 }),

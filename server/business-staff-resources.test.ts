@@ -30,7 +30,7 @@ const epoch = new Date("2026-01-01T00:00:00.000Z");
 const legacy = { viewBookings: true, viewCustomerAmounts: false, addBookingNotes: false, academyAccess: true };
 const RESOURCE_PATHS = [
   "library.browse", "library.article", "library.webinar", "library.recordView", "library.markCompleted",
-  "suppliers.list", "suppliers.get", "suppliers.categories", "suppliers.locations", "suppliers.preferredPartners", "suppliers.listAttachments",
+  "suppliers.list", "suppliers.get", "suppliers.categories", "suppliers.locations", "suppliers.travelTypes", "suppliers.preferredPartners", "suppliers.listAttachments",
 ];
 const privateSupplierKeys = ["agencyId", "loginUsername", "loginPassword", "adminUsername", "adminPassword", "adminNotes", "loginRequestNotes"];
 type Row = Record<string, any>;

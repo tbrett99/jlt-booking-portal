@@ -95,7 +95,7 @@ function AttachmentEditor({
             className="flex items-center justify-between gap-2 text-sm"
           >
             <span className="break-all">{r.fileName}</span>
-            <Button
+            <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
               type="button"
               size="sm"
               variant="outline"
@@ -226,7 +226,7 @@ function ArticlePanelContent({
   if (!detail)
     return (
       <section className={panelClass}>
-        <Button size="sm" variant="outline" onClick={onClose}>
+        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" size="sm" variant="outline" onClick={onClose}>
           Back to guides
         </Button>
         <QueryState query={query} label="guide" />
@@ -705,9 +705,9 @@ function ArticleWorkspace({
   if (blocked) return <HandbookAccessDenied />;
   return (
     <section className={panelClass} data-handbook-article>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2">
-          <Button
+      <div className="min-w-0 flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
             type="button"
             variant="outline"
             size="sm"
@@ -717,7 +717,7 @@ function ArticleWorkspace({
             Back to guides
           </Button>
           {onSearch && (
-            <Button
+            <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
               type="button"
               variant="outline"
               size="sm"
@@ -735,7 +735,7 @@ function ArticleWorkspace({
       </div>
       <Feedback message={message} error={failed} />
       {savedNewId && (
-        <Button
+        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
           type="button"
           disabled={pending}
           onClick={() => void retrySavedGuide()}
@@ -752,9 +752,9 @@ function ArticleWorkspace({
       {!editing && dirty && (
         <Feedback message="Your unsaved edits are kept, but are not shown here. Choose Edit draft to return to them." />
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="min-w-0 flex flex-wrap gap-2">
         {detail?.published && (
-          <Button
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
             type="button"
             variant={!editing && !readingDraft ? "default" : "outline"}
             size="sm"
@@ -765,7 +765,7 @@ function ArticleWorkspace({
           </Button>
         )}
         {detail?.draft && (
-          <Button
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
             type="button"
             variant={!editing && readingDraft ? "default" : "outline"}
             size="sm"
@@ -776,7 +776,7 @@ function ArticleWorkspace({
           </Button>
         )}
         {typeof id === "number" && (
-          <Button
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
             type="button"
             size="sm"
             variant={editing ? "default" : "outline"}
@@ -790,7 +790,7 @@ function ArticleWorkspace({
           </Button>
         )}
         {typeof id === "number" && (
-          <Button
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
             type="button"
             size="sm"
             variant="outline"
@@ -843,6 +843,8 @@ function ArticleWorkspace({
             draft to see the review steps, or Edit draft to make changes.
           </p>
         )}
+      <div className="portal-learning-workspace grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="portal-v2-main min-w-0 space-y-4" aria-label="Guide reading and editing">
       {!editing && !historic && displayed && (
         <>
           <p className="rounded-md bg-muted/40 p-2 text-xs font-medium">
@@ -1015,7 +1017,7 @@ function ArticleWorkspace({
               <summary className="cursor-pointer text-sm font-medium">
                 Guide details (optional)
               </summary>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div className="portal-form-grid min-w-0 mt-3 grid gap-3 sm:grid-cols-2">
                 <Field label="Summary (optional)">
                   <textarea
                     rows={2}
@@ -1086,7 +1088,7 @@ function ArticleWorkspace({
                     }
                   />
                 </Field>
-                <label className="flex items-center gap-2 text-sm">
+                <label className="min-w-0 flex items-center gap-2 text-sm">
                   <input
                     type="checkbox"
                     checked={content.isPinned}
@@ -1137,8 +1139,8 @@ function ArticleWorkspace({
                 ? " Saving a draft does not change the published guide."
                 : ""}
             </p>
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
+            <div className="min-w-0 portal-action-row flex flex-wrap items-center gap-3 flex-col items-stretch sm:flex-row sm:items-center">
+              <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                 type="submit"
                 variant="outline"
                 disabled={pending || archived || (id !== "new" && !current)}
@@ -1146,7 +1148,7 @@ function ArticleWorkspace({
                 {pending ? "Saving…" : "Save draft"}
               </Button>
               {!needsIndependentReview && (
-                <Button
+                <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                   type="button"
                   disabled={pending || archived || (id !== "new" && !current)}
                   onClick={() => void submitGuide("publish")}
@@ -1161,6 +1163,8 @@ function ArticleWorkspace({
           </fieldset>
         </form>
       )}
+      </div>
+      <aside className="portal-v2-rail min-w-0 space-y-4" aria-label="Guide attachments, review and history">
       {!historic && (
         <>
           {editing && (
@@ -1251,8 +1255,8 @@ function ArticleWorkspace({
                   changing attachments.
                 </p>
               )}
-              <div className="flex flex-wrap gap-2">
-                <Button
+              <div className="min-w-0 portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+                <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                   type="button"
                   size="sm"
                   variant="outline"
@@ -1271,7 +1275,7 @@ function ArticleWorkspace({
                     : "Request review"}
                 </Button>
                 {!contributor && (
-                  <Button
+                  <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                     type="button"
                     size="sm"
                     variant="outline"
@@ -1282,7 +1286,7 @@ function ArticleWorkspace({
                   </Button>
                 )}
                 {needsReview && draft?.id !== detail.published?.id && (
-                  <Button
+                  <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                     type="button"
                     size="sm"
                     disabled={!canPublish}
@@ -1307,7 +1311,7 @@ function ArticleWorkspace({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="mt-3"
+                className="break-words max-w-full whitespace-normal h-auto min-h-9 mt-3"
                 disabled={!canAct}
                 onClick={() => void doAction(archived ? "restore" : "archive")}
               >
@@ -1326,7 +1330,7 @@ function ArticleWorkspace({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="flex h-auto w-full justify-start whitespace-normal text-left"
+                  className="break-words max-w-full whitespace-normal h-auto min-h-9 flex h-auto w-full justify-start whitespace-normal text-left"
                   disabled={pending}
                   onClick={() => openReading(false, revision.id)}
                 >
@@ -1339,6 +1343,8 @@ function ArticleWorkspace({
           <History audit={detail.audit} staff={staff} />
         </>
       )}
+      </aside>
+      </div>
     </section>
   );
 }

@@ -48,7 +48,7 @@ function MonthCalendar({
   const firstDow = (startOfMonth(month).getDay() + 6) % 7; // Mon = 0
 
   return (
-    <div className="rounded-xl border border-border bg-card p-3 w-full">
+    <div className="portal-panel p-3 w-full">
       <p className="text-xs font-semibold text-center text-muted-foreground mb-2">
         {fmtDate(month, "MMMM yyyy")}
       </p>
@@ -72,11 +72,11 @@ function MonthCalendar({
               className={`text-[11px] rounded-full w-6 h-6 mx-auto flex items-center justify-center transition-colors
                 ${
                   isHighlighted
-                    ? "bg-[#02E6D2] text-[#414141] font-bold"
+                    ? "bg-[#25736F] text-white font-bold"
                     : hasPayment
-                    ? "bg-[#02E6D2]/20 text-[#0f4c4a] font-bold hover:bg-[#02E6D2]/40 cursor-pointer"
+                    ? "bg-[#E6F4F1] text-[#0f4c4a] font-bold hover:bg-[#B6DDD8] cursor-pointer"
                     : todayDay
-                    ? "ring-1 ring-[#02E6D2] text-foreground"
+                    ? "ring-1 ring-[#25736F] text-foreground"
                     : "text-muted-foreground"
                 }`}
             >
@@ -91,9 +91,9 @@ function MonthCalendar({
 
 function BookingRow({ b }: { b: TimelineBooking }) {
   return (
-    <div className="flex items-center justify-between p-4 border rounded-lg bg-card hover:bg-accent/30 transition-colors gap-3">
+    <div className="portal-panel flex flex-col items-stretch justify-between gap-3 p-4 sm:flex-row sm:items-center hover:bg-accent/30 transition-colors">
       <div className="flex-1 min-w-0">
-        <p className="font-semibold text-foreground truncate">{b.clientName}</p>
+        <p className="font-semibold text-foreground break-words">{b.clientName}</p>
         <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-0.5">
           {b.departureDate && (
             <span className="text-xs text-muted-foreground flex items-center gap-1">
@@ -113,7 +113,7 @@ function BookingRow({ b }: { b: TimelineBooking }) {
           <p className="text-xs text-muted-foreground font-mono">{b.ptsRef}</p>
         )}
       </div>
-      <div className="flex items-center gap-2 flex-shrink-0">
+      <div className="portal-action-row flex-wrap items-center">
         <span
           className={`text-xs px-2 py-0.5 rounded-full font-medium ${
             b.claimStatus === "processing"
@@ -135,7 +135,7 @@ function BookingRow({ b }: { b: TimelineBooking }) {
   );
 }
 
-function MonthAccordion({
+function MonthPlan({
   label,
   bookings,
   defaultOpen,
@@ -160,14 +160,11 @@ function MonthAccordion({
   const total = bookings.reduce((acc, b) => acc + Number(b.expectedCommission ?? 0), 0);
 
   return (
-    <div className="rounded-xl border border-border overflow-hidden">
-      <button
-        className="w-full flex items-center justify-between px-5 py-4 bg-card hover:bg-accent/30 transition-colors"
-        onClick={() => setOpen((o) => !o)}
-      >
-        <div className="flex items-center gap-3">
+    <section aria-label={label} className="portal-v2-section portal-panel min-w-0 space-y-4 p-4 lg:p-5">
+      <header className="portal-page-header border-b pb-3">
+        <div className="portal-action-row flex-wrap items-center">
           <CalendarDays size={16} style={{ color: accent ?? "#6b7280" }} />
-          <span className="font-semibold text-foreground">{label}</span>
+          <h2 className="font-semibold text-foreground">{label}</h2>
           <span
             className="text-xs px-2 py-0.5 rounded-full font-bold"
             style={{
@@ -178,21 +175,34 @@ function MonthAccordion({
             {bookings.length} booking{bookings.length !== 1 ? "s" : ""}
           </span>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="portal-action-row flex-wrap items-center">
           {total > 0 && (
             <span className="text-sm font-bold" style={{ color: "#065f46" }}>
               £{total.toFixed(2)}
             </span>
           )}
-          <ChevronDown
-            size={16}
-            className={`text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
-          />
+          {month && paymentDates && (
+            <button className="portal-action-row text-xs text-muted-foreground" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+              {open ? "Hide calendar" : "Show calendar"}
+              <ChevronDown size={16} className={`transition-transform ${open ? "rotate-180" : ""}`} />
+            </button>
+          )}
         </div>
-      </button>
-
-      {open && (
-        <div className="px-5 pb-5 pt-3 border-t border-border bg-background space-y-4">
+      </header>
+      <div className="space-y-4">
+          {/* Optional Monday-first calendar; the agenda stays visible. */}
+          {open && month && paymentDates && (
+            <div className="max-w-xs">
+            <MonthCalendar
+              month={month}
+              paymentDates={paymentDates}
+              highlightedDate={highlightedDate ?? null}
+              onDateClick={onDateClick ?? (() => {})}
+            />
+            </div>
+          )}
+      </div>
+      <div className="min-w-0 space-y-4">
           {/* Overdue explainer */}
           {isOverdue && (
             <div className="rounded-lg border p-3 flex items-start gap-3" style={{ background: "#fef2f2", borderColor: "#fca5a5" }}>
@@ -208,15 +218,7 @@ function MonthAccordion({
               </div>
             </div>
           )}
-          {/* Mini calendar for this month if provided */}
-          {month && paymentDates && (
-            <MonthCalendar
-              month={month}
-              paymentDates={paymentDates}
-              highlightedDate={highlightedDate ?? null}
-              onDateClick={onDateClick ?? (() => {})}
-            />
-          )}
+        <div className="space-y-3">
           {highlightedDate && onDateClick && (
             <p className="text-xs text-center text-muted-foreground -mt-2">
               Showing bookings with payment date{" "}
@@ -236,8 +238,8 @@ function MonthAccordion({
             )}
           </div>
         </div>
-      )}
-    </div>
+      </div>
+    </section>
   );
 }
 
@@ -292,20 +294,24 @@ export default function CommissionTimeline() {
   const nonEmptyMonths = months.filter((m) => (grouped[m.key]?.length ?? 0) > 0);
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-6">
-      <div>
+    <div className="portal-page portal-v2-page mx-auto space-y-6 p-4 sm:p-6">
+      <div className="portal-page-header portal-v2-hero flex-col">
+        <p className="portal-v2-eyebrow">Commission planning</p>
         <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-          <CalendarDays size={22} className="text-[#02E6D2]" />
+          <CalendarDays size={22} className="text-[#25736F]" />
           Commission Timeline
         </h1>
         <p className="text-muted-foreground mt-1">
           See when your bookings are expected to become claimable, month by month.
+          <span className="block text-xs mt-1">Dates guide review only — JLT approval is still required before commission becomes claimable.</span>
         </p>
       </div>
 
+      <div className="portal-v2-workspace portal-v2-workspace-single portal-list-full-width commission-timeline-workspace grid min-w-0 gap-6">
+      <section aria-label="Timeline guidance" className="min-w-0 grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       {/* Disclaimer */}
       <div
-        className="rounded-xl border p-4 flex items-start gap-3"
+        className="rounded-xl border p-3 flex items-start gap-3"
         style={{ background: "#fffbeb", borderColor: "#f59e0b" }}
       >
         <Info size={16} className="shrink-0 mt-0.5 text-amber-600" />
@@ -322,12 +328,19 @@ export default function CommissionTimeline() {
         </div>
       </div>
 
+        <section className="portal-panel p-3 space-y-2">
+          <h2 className="text-sm font-semibold">Planning, not a payment promise</h2>
+          <p className="text-xs text-muted-foreground">Open a booking from the agenda to review the file. Calendars filter by the existing final supplier payment date; they do not schedule or trigger payment.</p>
+        </section>
+      </section>
+      <section aria-label="Commission review agenda" className="portal-v2-main min-w-0 space-y-4">
+        <h2 className="text-lg font-semibold">Review agenda</h2>
       {isLoading ? (
         <div className="flex items-center justify-center h-40">
-          <Loader2 className="h-6 w-6 animate-spin text-[#02E6D2]" />
+          <Loader2 className="h-6 w-6 animate-spin text-[#25736F]" />
         </div>
       ) : !timelineBookings || timelineBookings.length === 0 ? (
-        <Card>
+        <Card className="portal-panel">
           <CardContent className="py-12 text-center text-muted-foreground">
             <CalendarDays className="h-10 w-10 mx-auto mb-3 opacity-30" />
             <p>No upcoming commission dates yet.</p>
@@ -337,7 +350,7 @@ export default function CommissionTimeline() {
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-3">
+        <div className="portal-v2-queue space-y-5" aria-label="Monthly commission plan">
           {nonEmptyMonths.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-8">
               No bookings with payment dates found.
@@ -355,7 +368,7 @@ export default function CommissionTimeline() {
                 : bookings;
 
               return (
-                <MonthAccordion
+                <MonthPlan
                   key={key}
                   label={label}
                   bookings={filteredBookings}
@@ -372,6 +385,8 @@ export default function CommissionTimeline() {
           )}
         </div>
       )}
+      </section>
+      </div>
     </div>
   );
 }

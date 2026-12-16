@@ -12,9 +12,9 @@ export type HolidayContext = HolidayContextDto;
 export type HolidayRequest = HolidayRequestDto;
 export type HolidayProjection = HolidayCalendarDto["items"][number];
 export const holidayControl =
-  "w-full rounded-lg border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600";
+  "min-w-0 w-full max-w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary";
 export const holidayPanel =
-  "space-y-4 rounded-xl border bg-card p-5 text-card-foreground";
+  "portal-panel min-w-0 space-y-4 break-words rounded-xl border bg-card p-4 text-card-foreground sm:p-5";
 export const draftPrefix = "jlt-staff-holiday-draft:";
 export const leaveHelp =
   "Once approved, leave appears on the team calendar automatically. Do not add leave through New event. Cal.com / Google Calendar still needs a separate out-of-office block; existing appointments are unchanged.";
@@ -76,7 +76,7 @@ export function HolidayField({
   children: React.ReactNode;
 }) {
   return (
-    <label className="block space-y-1.5 text-sm font-medium">
+    <label className="min-w-0 block space-y-1.5 text-sm font-medium">
       <span>{label}</span>
       {children}
     </label>

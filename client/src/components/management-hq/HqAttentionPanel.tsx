@@ -204,7 +204,7 @@ export function HqAttentionPanel({
       </p>
       <Link
         href={item.href}
-        className="mt-1 block rounded text-emerald-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-emerald-400"
+        className="mt-1 block rounded text-emerald-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25736F] dark:text-emerald-400"
       >
         <span className="block text-2xl font-semibold tabular-nums">
           {number(item.count)}
@@ -220,7 +220,7 @@ export function HqAttentionPanel({
   return (
     <section
       aria-label="Needs attention"
-      className="min-w-0 rounded-xl border border-border bg-card p-5"
+      className="portal-panel min-w-0 rounded-xl border border-border bg-card p-5"
     >
       <h2 className="text-lg font-semibold">Needs attention</h2>
       <p className="mt-1 text-xs text-muted-foreground">
@@ -230,7 +230,7 @@ export function HqAttentionPanel({
       {items.length > 0 ? (
         <>
           <ol
-            className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+            className="min-w-0 mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
             aria-label="Prioritised attention checks"
           >
             {items.slice(0, 6).map(card)}
@@ -242,7 +242,7 @@ export function HqAttentionPanel({
               </summary>
               <ol
                 start={7}
-                className="mt-3 grid gap-3 sm:grid-cols-2"
+                className="min-w-0 mt-3 grid gap-3 sm:grid-cols-2"
                 aria-label="Further attention checks"
               >
                 {items.slice(6).map(card)}

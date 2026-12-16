@@ -73,14 +73,16 @@ export default function CrmPaymentConfig() {
   };
 
   return (
-    <div className="p-4 md:p-6 max-w-2xl mx-auto space-y-6">
-      <div>
+    <div className="p-4 md:p-6 space-y-6 portal-page portal-v2-page min-w-0">
+      <div className="portal-page-header">
         <h1 className="text-xl font-bold">Payment Configuration</h1>
         <p className="text-sm text-muted-foreground">Configure Stripe and GoCardless payment links for agent onboarding</p>
       </div>
 
+      <div className="portal-v2-workspace grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(18rem,1fr)]">
+      <section aria-label="Onboarding payment links" className="portal-v2-main space-y-5 min-w-0">
       {/* Stripe */}
-      <Card>
+      <Card className="portal-panel">
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Stripe — Joining Fee (£297)</CardTitle>
         </CardHeader>
@@ -103,13 +105,13 @@ export default function CrmPaymentConfig() {
       </Card>
 
       {/* GoCardless */}
-      <Card>
+      <Card className="portal-panel">
         <CardHeader className="pb-2">
           <CardTitle className="text-base">GoCardless — Monthly Membership Direct Debit</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">Enter the GoCardless payment page URLs for each tier and payment date combination. Agents are redirected to the correct link based on their selection.</p>
-          <div className="grid grid-cols-1 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
             {GOCARDLESS_FIELDS.map(({ key, label }) => (
               <div key={key} className="space-y-1.5">
                 <Label className="text-sm">{label}</Label>
@@ -128,8 +130,10 @@ export default function CrmPaymentConfig() {
         <Save size={14} className="mr-1.5" />{upsert.isPending ? "Saving…" : "Save Payment Config"}
       </Button>
 
+      </section>
+      <aside aria-label="Contract templates" className="portal-v2-rail min-w-0">
       {/* Contract Templates */}
-      <Card>
+      <Card className="portal-panel">
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Contract Templates</CardTitle>
         </CardHeader>
@@ -140,7 +144,7 @@ export default function CrmPaymentConfig() {
           {(templates as any[] ?? []).length > 0 && (
             <div className="space-y-2">
               {(templates as any[]).map((t: any, i: number) => (
-                <div key={t.id} className="flex items-center justify-between border rounded-lg p-3">
+                <div key={t.id} className="flex items-center justify-between border rounded-lg p-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                   <div>
                     <p className="text-sm font-medium">{t.name}</p>
                     <p className="text-xs text-muted-foreground">Uploaded {new Date(t.createdAt).toLocaleDateString("en-GB")}</p>
@@ -182,6 +186,8 @@ export default function CrmPaymentConfig() {
           </div>
         </CardContent>
       </Card>
+      </aside>
+      </div>
     </div>
   );
 }

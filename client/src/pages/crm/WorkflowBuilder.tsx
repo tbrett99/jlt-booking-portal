@@ -146,7 +146,7 @@ function EmailStepDialog({
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-2xl overflow-y-auto max-h-[calc(100dvh-2rem)] min-w-0">
         <DialogHeader>
           <DialogTitle>{email ? "Edit Email Step" : "Add Email Step"}</DialogTitle>
         </DialogHeader>
@@ -161,7 +161,7 @@ function EmailStepDialog({
                 step={delayUnit === "days" ? 0.25 : 1}
                 value={delayValue}
                 onChange={(e) => updateDelayValue(Number(e.target.value))}
-                className="w-28"
+                className="w-28 max-sm:w-full max-sm:max-w-full"
               />
               <div className="inline-flex rounded-md border border-border overflow-hidden">
                 <button type="button" onClick={() => setDelayUnit("hours")} className={`px-2.5 py-1 text-sm ${delayUnit === "hours" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground"}`}>Hours</button>
@@ -191,7 +191,7 @@ function EmailStepDialog({
           </div>
 
           <div className="rounded-lg border border-border bg-muted/20 p-3">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
               <div>
                 <p className="text-sm font-medium">Prospect preview</p>
                 <p className="text-xs text-muted-foreground">Shows the branded email with sample prospect details and working button destinations.</p>
@@ -251,10 +251,10 @@ function WorkflowCard({ workflow }: { workflow: Workflow }) {
   });
 
   return (
-    <Card className="border border-border">
+    <Card className="border border-border portal-panel">
       {/* Header */}
       <CardHeader className="pb-2">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
           <button
             className="flex items-center gap-2 text-left flex-1 min-w-0"
             onClick={() => setExpanded((v) => !v)}
@@ -394,9 +394,9 @@ export default function WorkflowBuilder() {
   });
 
   return (
-    <div className="p-6 max-w-3xl mx-auto space-y-6">
+    <div className=" p-4 sm:p-6 space-y-6 portal-page portal-v2-page min-w-0">
       {/* Page header */}
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex items-start justify-between gap-4 portal-page-header portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
         <div>
           <h1 className="text-2xl font-semibold text-foreground">Email Workflows</h1>
           <p className="text-sm text-muted-foreground mt-1">
@@ -416,20 +416,9 @@ export default function WorkflowBuilder() {
         </Button>
       </div>
 
-      {/* Template variable reference */}
-      <div className="rounded-lg bg-muted/50 border border-border p-3 text-xs text-muted-foreground space-y-1">
-        <p className="font-medium text-foreground">Available template variables:</p>
-        <p>
-          <code className="bg-background border rounded px-1">{"{{firstName}}"}</code> — prospect's first name &nbsp;
-          <code className="bg-background border rounded px-1">{"{{lastName}}"}</code> — prospect's last name &nbsp;
-          <code className="bg-background border rounded px-1">{"{{email}}"}</code> — prospect's email address &nbsp;
-          <code className="bg-background border rounded px-1">{"{{applicationLink}}"}</code> — unique personal application link &nbsp;
-          <code className="bg-background border rounded px-1">{"{{discoveryCallLink}}"}</code> — discovery-call booking link &nbsp;
-          <code className="bg-background border rounded px-1">{"{{joinLink}}"}</code> — JLT joining link &nbsp;
-          <code className="bg-background border rounded px-1">{"{{discoveryCallDate}}"}</code> — booked call date and time
-        </p>
-      </div>
-
+      <div className="portal-v2-workspace grid gap-5 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      <section aria-label="Recruitment email sequences" className="portal-v2-main min-w-0 space-y-3">
+      <h2 className="font-semibold">Stage workflows</h2>
       {/* Workflow cards */}
       {isLoading ? (
         <div className="space-y-3">
@@ -444,6 +433,24 @@ export default function WorkflowBuilder() {
           ))}
         </div>
       )}
+      </section>
+      <aside aria-label="Template reference" className="portal-v2-rail min-w-0">
+      {/* Template variable reference */}
+      <div className="rounded-lg bg-muted/50 border border-border p-3 text-xs text-muted-foreground space-y-1">
+        <p className="font-medium text-foreground">Available template variables:</p>
+        <p>
+          <code className="bg-background border rounded px-1">{"{{firstName}}"}</code> — prospect's first name &nbsp;
+          <code className="bg-background border rounded px-1">{"{{lastName}}"}</code> — prospect's last name &nbsp;
+          <code className="bg-background border rounded px-1">{"{{email}}"}</code> — prospect's email address &nbsp;
+          <code className="bg-background border rounded px-1">{"{{applicationLink}}"}</code> — unique personal application link &nbsp;
+          <code className="bg-background border rounded px-1">{"{{discoveryCallLink}}"}</code> — discovery-call booking link &nbsp;
+          <code className="bg-background border rounded px-1">{"{{joinLink}}"}</code> — JLT joining link &nbsp;
+          <code className="bg-background border rounded px-1">{"{{discoveryCallDate}}"}</code> — booked call date and time
+        </p>
+      </div>
+
+      </aside>
+      </div>
     </div>
   );
 }

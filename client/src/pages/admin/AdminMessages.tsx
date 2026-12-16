@@ -100,17 +100,17 @@ function ThreadCard({ thread, setTag, markRead, markUnread }: {
   const currentTag = thread.tag as DeptTag | null;
   return (
     <div
-      className="rounded-xl border transition-all"
+      className="portal-panel rounded-xl border transition-colors"
       style={{
-        borderColor: isUnread ? "#02E6D2" : "var(--border)",
-        background: isUnread ? "rgba(2,230,210,0.04)" : "var(--card)",
+        borderColor: isUnread ? "#B6DDD8" : "var(--border)",
+        background: isUnread ? "#E6F4F1" : "var(--card)",
       }}
     >
-      <div className="flex items-start gap-4 p-4">
-        <div className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5" style={{ background: isAgentLatest ? "#FFF6ED" : "rgba(112,255,232,0.15)" }}>
+      <div className="flex flex-col items-start gap-4 p-4">
+        <div className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5" style={{ background: isAgentLatest ? "#FFF6ED" : "#E6F4F1" }}>
           <User size={16} style={{ color: isAgentLatest ? "#92400e" : "#0f766e" }} />
         </div>
-        <div className="flex-1 min-w-0">
+        <div className="flex-1 min-w-0 w-full break-words">
           <div className="flex items-center gap-2 flex-wrap mb-0.5">
             <span className="font-semibold text-sm text-foreground">{thread.clientName}</span>
             {isUnread && (
@@ -140,9 +140,9 @@ function ThreadCard({ thread, setTag, markRead, markUnread }: {
             {thread.latestMessage.replace(/^\[System\]\s*/i, "")}
           </p>
         </div>
-        <div className="flex flex-col gap-2 flex-shrink-0 items-end">
+        <div className="portal-action-row border-t border-border pt-4 items-stretch w-full flex-shrink-0">
           <Link href={`/bookings/${thread.bookingId}`}>
-            <Button size="sm" className="h-8 text-xs gap-1.5" style={{ background: "#02E6D2", color: "#414141" }}>
+            <Button size="sm" className="h-9 w-full sm:w-auto text-xs gap-1.5" style={{ background: "var(--primary)", color: "var(--primary-foreground)" }}>
               Open <ArrowRight size={13} />
             </Button>
           </Link>
@@ -235,13 +235,26 @@ export default function AdminMessages() {
     return acc;
   }, {} as Record<DeptTag, number>);
 
+  const [selectedBookingId, setSelectedBookingId] = useState<number | null>(null);
+  const selectedThread = filtered.find((thread) => thread.bookingId === selectedBookingId) ?? filtered[0];
+  const queueItem = (thread: (typeof threads)[number]) => (
+    <button key={thread.bookingId} onClick={() => setSelectedBookingId(thread.bookingId)} aria-pressed={selectedThread?.bookingId === thread.bookingId}
+      className={`w-full text-left border rounded-lg p-4 space-y-2 ${selectedThread?.bookingId === thread.bookingId ? "border-primary bg-primary/5" : "border-border hover:bg-muted/40"}`}>
+      <span className="flex items-start justify-between gap-3"><span className="font-semibold text-sm break-words">{thread.clientName}</span>
+        {thread.unreadCount > 0 && <span className="text-xs font-semibold text-primary shrink-0">{thread.unreadCount} unread</span>}
+      </span>
+      <span className="block text-xs text-muted-foreground">{thread.agentName} · {formatDistanceToNow(new Date(thread.latestMessageAt), { addSuffix: true })}</span>
+      <span className="block text-sm text-muted-foreground line-clamp-2">{thread.latestMessage.replace(/^\[System\]\s*/i, "")}</span>
+    </button>
+  );
+
   return (
-    <div className="max-w-5xl mx-auto px-4 py-8">
+    <div className="portal-page portal-v2-page space-y-5">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6 gap-4 flex-wrap">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: "rgba(112,255,232,0.15)" }}>
-            <MessageSquare size={20} style={{ color: "#02E6D2" }} />
+      <div className="portal-page-header">
+        <div className="portal-action-row items-start">
+          <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{ background: "#E6F4F1" }}>
+            <MessageSquare size={20} style={{ color: "var(--primary)" }} />
           </div>
           <div>
             <h1 className="text-2xl font-bold text-foreground">Messages</h1>
@@ -264,44 +277,50 @@ export default function AdminMessages() {
         </div>
       </div>
 
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,0.9fr)] gap-5 items-start">
+      <section aria-label="Booking message queue" className="min-w-0 space-y-4">
+      <div className="portal-panel p-4 space-y-4">
+        <h2 className="text-base font-semibold">Inbox queue</h2>
       {/* Filters row */}
-      <div className="flex items-center gap-3 mb-4 flex-wrap">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+      <div className="portal-filters flex-col items-stretch">
+        <div className="relative flex-1 w-full min-w-0 pt-6">
+          <label htmlFor="admin-message-search" className="absolute top-0 left-0 text-sm font-medium">Search messages</label>
+          <Search size={15} className="absolute left-3 top-[2.15rem] text-muted-foreground" />
           <Input
+            id="admin-message-search"
             placeholder="Search by client, agent, ref or message…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-9 h-9 text-sm"
           />
           {isSearching && filter === "unread" && (
-            <p className="absolute top-full mt-1 left-0 text-[11px] text-muted-foreground">
+            <p className="mt-1 text-[11px] text-muted-foreground">
               Search includes read threads so an accidental read can be restored.
             </p>
           )}
         </div>
-        <div className="flex rounded-lg overflow-hidden border border-border text-sm">
+        <div className="portal-action-row gap-0 rounded-lg overflow-hidden border border-border text-sm">
           <button
             className={`px-4 py-1.5 font-medium transition-colors ${filter === "unread" ? "text-white" : "text-muted-foreground hover:bg-muted"}`}
-            style={filter === "unread" ? { background: "#02E6D2", color: "#414141" } : {}}
+            style={filter === "unread" ? { background: "var(--primary)", color: "var(--primary-foreground)" } : {}}
             onClick={() => setFilter("unread")}
           >
             Unread {totalUnread > 0 && <span className="ml-1 bg-red-500 text-white text-xs rounded-full px-1.5">{totalUnread}</span>}
           </button>
           <button
             className={`px-4 py-1.5 font-medium transition-colors ${filter === "all" ? "text-white" : "text-muted-foreground hover:bg-muted"}`}
-            style={filter === "all" ? { background: "#02E6D2", color: "#414141" } : {}}
+            style={filter === "all" ? { background: "var(--primary)", color: "var(--primary-foreground)" } : {}}
             onClick={() => setFilter("all")}
           >
             All ({threads.length})
           </button>
         </div>
-        <label className="flex items-center gap-2 text-xs text-muted-foreground font-medium">
+        <label className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-xs text-muted-foreground font-medium">
           Order
           <select
             value={messageOrder}
             onChange={(e) => setMessageOrder(e.target.value as "oldest" | "newest")}
-            className="h-9 rounded-lg border border-border bg-background px-2.5 text-sm text-foreground outline-none focus:ring-2 focus:ring-[#02E6D2]/40"
+            className="h-9 w-full sm:w-auto rounded-lg border border-border bg-background px-2.5 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/40"
             aria-label="Message order"
           >
             <option value="oldest">Oldest first</option>
@@ -311,7 +330,7 @@ export default function AdminMessages() {
       </div>
 
       {/* Department tag filter bar */}
-      <div className="flex items-center gap-2 mb-5 flex-wrap">
+      <div className="portal-filters gap-2">
         <span className="text-xs text-muted-foreground font-medium">Filter by dept:</span>
         {ALL_TAGS.map((tag) => {
           const count = tagCounts[tag];
@@ -341,6 +360,7 @@ export default function AdminMessages() {
         )}
       </div>
 
+      </div>
       {/* Thread list */}
       {isLoading ? (
         <div className="space-y-3">
@@ -349,7 +369,7 @@ export default function AdminMessages() {
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <div className="text-center py-16 text-muted-foreground">
+        <div className="portal-panel text-center py-16 text-muted-foreground">
           <MessageSquare size={40} className="mx-auto mb-3 opacity-30" />
           <p className="font-medium">
             {tagFilter ? `No ${filter === "unread" ? "unread " : ""}messages tagged "${tagFilter}"` : filter === "unread" ? "No unread messages" : "No message threads yet"}
@@ -371,7 +391,7 @@ export default function AdminMessages() {
               <p className="text-sm text-muted-foreground py-3 px-1">No unassigned conversations — great work!</p>
             ) : (
               <div className="space-y-2">
-                {unassignedThreads.map((thread) => <ThreadCard key={thread.bookingId} thread={thread} setTag={setTag} markRead={markRead} markUnread={markUnread} />)}
+                {unassignedThreads.map(queueItem)}
               </div>
             )}
           </div>
@@ -385,12 +405,22 @@ export default function AdminMessages() {
                 <div className="flex-1 h-px bg-border" />
               </div>
               <div className="space-y-2">
-                {assignedThreads.map((thread) => <ThreadCard key={thread.bookingId} thread={thread} setTag={setTag} markRead={markRead} markUnread={markUnread} />)}
+                {assignedThreads.map(queueItem)}
               </div>
             </div>
           )}
         </div>
       )}
+      </section>
+      <section aria-label="Selected booking conversation" className="portal-panel p-5 min-w-0 space-y-4">
+        <div className="border-b border-border pb-3">
+          <p className="portal-v2-eyebrow">Conversation detail</p>
+          <h2 className="text-base font-semibold">{selectedThread ? selectedThread.clientName : "Select a booking"}</h2>
+          <p className="text-xs text-muted-foreground mt-1">Review the latest message, manage the department and open the booking to reply.</p>
+        </div>
+        {selectedThread ? <ThreadCard thread={selectedThread} setTag={setTag} markRead={markRead} markUnread={markUnread} /> : <p className="text-sm text-muted-foreground">No conversation in the current queue.</p>}
+      </section>
+      </div>
     </div>
   );
 }

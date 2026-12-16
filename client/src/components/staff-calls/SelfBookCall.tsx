@@ -126,8 +126,8 @@ export default function SelfBookCall({
   }
   return (
     <section className={bookingSurface} aria-label="Book my call">
-      <header className="space-y-3 border-b p-5 sm:p-7">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <header className="min-w-0 space-y-3 border-b p-5 sm:p-7">
+        <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap justify-between gap-3 items-stretch">
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">
               A little support, at a time that suits you
@@ -136,7 +136,7 @@ export default function SelfBookCall({
               Book a call for yourself
             </h2>
           </div>
-          <Button variant="ghost" disabled={operation.pending} onClick={close}>
+          <Button variant="ghost" disabled={operation.pending} onClick={close} className="max-w-full h-auto min-h-9 whitespace-normal">
             Close booking
           </Button>
         </div>
@@ -166,13 +166,13 @@ export default function SelfBookCall({
       >
         <fieldset className={bookingGrid} disabled={locked}>
           <legend className="sr-only">Your support call booking</legend>
-          <div className="grid min-w-0 gap-7 p-5 sm:p-6 @[48rem]:grid-cols-2 @[48rem]:[&>section:first-child]:row-span-2">
+          <div className="grid min-w-0 gap-7 p-5 sm:p-6 @[48rem]:grid-cols-2 @[48rem]:[&>section:last-child]:col-span-2">
             <BookingStep
               number={1}
               title="Choose your call"
               description="Who would you like to speak with, and what kind of support do you need?"
             >
-              <div className="space-y-5">
+              <div className="min-w-0 space-y-5">
                 <div className="max-w-sm">
                   <Field label="Call host">
                     <select
@@ -206,37 +206,10 @@ export default function SelfBookCall({
             </BookingStep>
             <BookingStep
               number={2}
-              title="Find a time"
-              description={`Available times are shown in ${localZone()}. Your call length is set by the call type.`}
-            >
-              <SelfSlotPicker
-                actorId={actorId}
-                hostUserId={hostId}
-                appointmentType={appointmentType}
-                options={options}
-                bookingLinkToken={bookingLinkToken}
-                day={day}
-                onDay={value => {
-                  setDay(value);
-                  setReviewedKey(null);
-                }}
-                selected={slot}
-                onSelect={value => {
-                  setSlot(value);
-                  setReviewedKey(null);
-                }}
-                onVerified={setVerified}
-                enabled={hasType && hosts.some(host => host.id === hostId)}
-                disabled={locked}
-                scope={`book:${hostRevision}`}
-              />
-            </BookingStep>
-            <BookingStep
-              number={3}
               title="Help your host prepare"
               description="Choose a reason for your call. Add a short agenda if there’s anything you’d like to cover."
             >
-              <div className="space-y-4">
+              <div className="min-w-0 space-y-4">
                 <Field label="Call reason">
                   <select
                     className={control}
@@ -282,12 +255,39 @@ export default function SelfBookCall({
                 </p>
               </div>
             </BookingStep>
+            <BookingStep
+              number={3}
+              title="Find a time"
+              description={`Available times are shown in ${localZone()}. Your call length is set by the call type.`}
+            >
+              <SelfSlotPicker
+                actorId={actorId}
+                hostUserId={hostId}
+                appointmentType={appointmentType}
+                options={options}
+                bookingLinkToken={bookingLinkToken}
+                day={day}
+                onDay={value => {
+                  setDay(value);
+                  setReviewedKey(null);
+                }}
+                selected={slot}
+                onSelect={value => {
+                  setSlot(value);
+                  setReviewedKey(null);
+                }}
+                onVerified={setVerified}
+                enabled={hasType && hosts.some(host => host.id === hostId)}
+                disabled={locked}
+                scope={`book:${hostRevision}`}
+              />
+            </BookingStep>
           </div>
           <aside
             className="border-t bg-muted/30 p-5 @[64rem]:border-l @[64rem]:border-t-0"
             aria-label="Your booking summary"
           >
-            <div className="space-y-5 lg:sticky lg:top-5">
+            <div className="min-w-0 space-y-5 lg:sticky lg:top-5">
               <BookingSummary
                 hostName={hostName}
                 appointmentType={appointmentType}
@@ -296,10 +296,10 @@ export default function SelfBookCall({
                 attendee="You · signed-in Portal account"
               />
               <BookingStep number={4} title="Review & confirm">
-                <div className="space-y-4">
+                <div className="min-w-0 space-y-4">
                   {review && valid && slot ? (
                     <section
-                      className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950"
+                      className="min-w-0 space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950"
                       aria-label="Review my booking"
                       aria-live="polite"
                     >
@@ -333,7 +333,7 @@ export default function SelfBookCall({
                   )}
                   <Button
                     type="submit"
-                    className="h-auto min-h-11 w-full whitespace-normal"
+                    className="h-auto min-h-11 w-full whitespace-normal max-w-full h-auto min-h-9 whitespace-normal"
                     disabled={!valid || locked}
                   >
                     {operation.pending

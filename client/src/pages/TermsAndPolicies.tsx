@@ -120,7 +120,7 @@ export const PRIVACY_SECTIONS = [
 
 // ─── Shared prose styles injected into dangerouslySetInnerHTML sections ───────
 const PROSE_CLASS =
-  "prose prose-sm max-w-none text-foreground [&_p]:mb-3 [&_ul]:mb-3 [&_ul]:pl-5 [&_li]:mb-1 [&_ol]:mb-3 [&_ol]:pl-5 [&_strong]:font-semibold [&_table]:w-full [&_table]:border-collapse [&_th]:bg-muted [&_th]:p-2 [&_th]:text-left [&_th]:text-xs [&_th]:font-semibold [&_td]:p-2 [&_td]:border [&_td]:border-border [&_td]:text-sm [&_tr:nth-child(even)_td]:bg-muted/30";
+  "portal-table-scroll prose prose-sm max-w-none text-foreground [&_p]:mb-3 [&_ul]:mb-3 [&_ul]:pl-5 [&_li]:mb-1 [&_ol]:mb-3 [&_ol]:pl-5 [&_strong]:font-semibold [&_table]:w-full [&_table]:border-collapse [&_th]:bg-muted [&_th]:p-2 [&_th]:text-left [&_th]:text-xs [&_th]:font-semibold [&_td]:p-2 [&_td]:border [&_td]:border-border [&_td]:text-sm [&_tr:nth-child(even)_td]:bg-muted/30";
 
 export default function TermsAndPolicies() {
   const search = useSearch();
@@ -135,17 +135,17 @@ export default function TermsAndPolicies() {
   const [openPrivacyItems, setOpenPrivacyItems] = useState<string[]>([]);
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen bg-background text-foreground relative isolate py-6">
       {/* ── Header ── */}
       <header className="border-b border-border bg-card sticky top-0 z-10">
         <div className="max-w-5xl mx-auto px-4 py-4 flex items-center gap-3">
           <div
             className="w-9 h-9 rounded-lg flex items-center justify-center font-bold text-sm flex-shrink-0"
-            style={{ background: "#70FFE8", color: "#414141" }}
+            style={{ background: "#D9EFEC", color: "#24343D" }}
           >
             JLT
           </div>
-          <div>
+          <div className="portal-page-header flex-col items-start">
             <h1 className="font-semibold text-base leading-tight">The JLT Group</h1>
             <p className="text-xs text-muted-foreground">Agent Terms &amp; Policies</p>
           </div>
@@ -154,7 +154,7 @@ export default function TermsAndPolicies() {
 
       {/* ── Main ── */}
       <main className="max-w-5xl mx-auto px-4 py-8">
-        <div className="mb-6">
+        <div className="portal-page-header flex-col items-start mb-6">
           <Link href="/my-agreements" className="mb-4 inline-block text-sm font-medium underline underline-offset-2">Back to Agreements &amp; Policies</Link>
           <h2 className="text-2xl font-bold">Agent Terms &amp; Policies</h2>
           <p className="text-muted-foreground text-sm mt-1">
@@ -178,8 +178,10 @@ export default function TermsAndPolicies() {
           </p>
         </div>
 
-        <Tabs value={activeTab} onValueChange={value => setActiveTab(policyTabFromSearch(`section=${encodeURIComponent(value)}`))}>
-          <TabsList className="mb-6 h-auto flex-wrap gap-1">
+        <Tabs className="grid items-start gap-6 lg:grid-cols-[230px_minmax(0,1fr)]" value={activeTab} onValueChange={value => setActiveTab(policyTabFromSearch(`section=${encodeURIComponent(value)}`))}>
+          <div className="min-w-0 rounded-xl border bg-card p-4 lg:sticky lg:top-24">
+          <p className="portal-v2-eyebrow mb-3">Policy library</p>
+          <TabsList aria-label="Policy documents" className="h-auto w-full flex-col items-stretch gap-2 bg-transparent">
             <TabsTrigger value="terms" className="text-sm">
               Full Terms &amp; Conditions
             </TabsTrigger>
@@ -193,10 +195,12 @@ export default function TermsAndPolicies() {
               Appendices
             </TabsTrigger>
           </TabsList>
+          </div>
+          <div className="min-w-0 rounded-xl border bg-card p-4 sm:p-5">
 
           {/* ── Full Terms Tab ── */}
           <TabsContent value="terms">
-            <div className="mb-4 flex items-center justify-between">
+            <div className="portal-action-row mb-4 flex flex-col items-start sm:flex-row sm:items-center sm:justify-between">
               <p className="text-sm text-muted-foreground">
                 {FULL_TERMS_SECTIONS.length} sections — click a section to expand it.
               </p>
@@ -220,7 +224,7 @@ export default function TermsAndPolicies() {
             </div>
 
             {/* Two-column grid for the accordion on wider screens */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-6">
+            <div className="portal-form-grid grid grid-cols-1 lg:grid-cols-2 gap-x-6">
               {/* Left column: sections 0–24 */}
               <Accordion
                 type="multiple"
@@ -295,7 +299,7 @@ export default function TermsAndPolicies() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-6">
+            <div className="portal-form-grid grid grid-cols-1 lg:grid-cols-2 gap-x-6">
               <Accordion
                 type="multiple"
                 value={openCocItems}
@@ -368,7 +372,7 @@ export default function TermsAndPolicies() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-6">
+            <div className="portal-form-grid grid grid-cols-1 lg:grid-cols-2 gap-x-6">
               <Accordion
                 type="multiple"
                 value={openPrivacyItems}
@@ -442,6 +446,7 @@ export default function TermsAndPolicies() {
               These appendices form part of the JLT Group Membership Agreement. Appendix L (Code of Conduct) is available in full under the Code of Conduct tab.
             </p>
           </TabsContent>
+          </div>
         </Tabs>
       </main>
     </div>

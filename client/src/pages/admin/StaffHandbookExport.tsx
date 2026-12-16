@@ -140,8 +140,8 @@ export function StaffHandbookExport(props: Props) {
   }
   if (blocked) return <HandbookAccessDenied />;
   return (
-    <div className="space-y-2" data-handbook-export>
-      <Button
+    <div className="min-w-0 space-y-2" data-handbook-export>
+      <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
         type="button"
         size="sm"
         variant="outline"

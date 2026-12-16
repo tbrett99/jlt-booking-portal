@@ -132,13 +132,13 @@ export function PeopleOverview({
               eyebrow="Portal CRM evidence"
               title="Membership movement & context"
             />
-            <div className="mt-5 grid gap-6 md:grid-cols-2">
+            <div className="min-w-0 mt-5 grid gap-6 md:grid-cols-2">
               {people.data.movements && (
                 <div>
                   <p className="mb-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                     Selected month · recorded dates
                   </p>
-                  <dl className="grid grid-cols-3 gap-3">
+                  <dl className="min-w-0 grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <MiniStat
                       label="Joined persons"
                       value={count(people.data.movements.joined)}
@@ -164,7 +164,7 @@ export function PeopleOverview({
                   <p className="mb-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                     Current CRM position · not selected-period stock
                   </p>
-                  <dl className="grid grid-cols-3 gap-3">
+                  <dl className="min-w-0 grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <MiniStat
                       label="Persons"
                       value={count(people.data.groups.persons)}
@@ -189,7 +189,7 @@ export function PeopleOverview({
           </section>
         )}
       <div
-        className={`grid gap-4 ${compact ? "xl:grid-cols-2" : "md:grid-cols-2"}`}
+        className={`min-w-0 grid gap-4 ${compact ? "xl:grid-cols-2" : "md:grid-cols-2"}`}
       >
         <article className={`${panel} p-5`}>
           <PanelHeader
@@ -204,7 +204,7 @@ export function PeopleOverview({
           >
             {safeMembership && (
               <>
-                <dl className="mt-5 grid grid-cols-3 gap-3">
+                <dl className="min-w-0 mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <MiniStat
                     label="Active agents"
                     value={count(safeMembership.active)}
@@ -218,7 +218,7 @@ export function PeopleOverview({
                     value={count(safeMembership.inNotice)}
                   />
                 </dl>
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 max-sm:flex-col max-sm:items-start">
                   <SourceBadge>Portal CRM · current stock</SourceBadge>
                   <DrillLink href="/crm/agents">Membership records</DrillLink>
                 </div>
@@ -236,7 +236,7 @@ export function PeopleOverview({
           >
             {safeRecruitment && (
               <>
-                <dl className="mt-5 grid grid-cols-3 gap-3">
+                <dl className="min-w-0 mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <MiniStat
                     label="New enquiries"
                     value={count(safeRecruitment.enquiries)}
@@ -250,7 +250,7 @@ export function PeopleOverview({
                     value={count(safeRecruitment.recordedWonProspects)}
                   />
                 </dl>
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 max-sm:flex-col max-sm:items-start">
                   <span className="text-[10px] text-slate-500">
                     Separate event populations · not a conversion funnel
                   </span>
@@ -281,7 +281,7 @@ export function PeopleOverview({
               >
                 {safeAcademy && (
                   <>
-                    <dl className="mt-5 grid grid-cols-3 gap-3">
+                    <dl className="min-w-0 mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <MiniStat
                         label="In progress"
                         value={count(safeAcademy.enrolments.inProgress)}
@@ -295,7 +295,7 @@ export function PeopleOverview({
                         value={count(safeAcademy.assessments.awaitingMarking)}
                       />
                     </dl>
-                    <div className="mt-5 flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-3">
+                    <div className="mt-5 flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-3 max-sm:flex-col max-sm:items-start">
                       <SourceBadge>Portal Academy · current stock</SourceBadge>
                       <DrillLink href="/admin/academy/insights">
                         Learning insights
@@ -318,7 +318,7 @@ export function PeopleOverview({
               >
                 {safeCalls && (
                   <>
-                    <dl className="mt-5 grid grid-cols-3 gap-3">
+                    <dl className="min-w-0 mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <MiniStat
                         label="Sessions"
                         value={count(safeCalls.counts.sessions)}
@@ -332,7 +332,7 @@ export function PeopleOverview({
                         value={count(safeCalls.counts.noShow)}
                       />
                     </dl>
-                    <div className="mt-5 flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-3">
+                    <div className="mt-5 flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-3 max-sm:flex-col max-sm:items-start">
                       <span className="text-[10px] text-slate-500">
                         Attendance records · not all business outcomes
                       </span>
@@ -365,7 +365,7 @@ export function PeopleOverview({
                   <li key={row.id}>
                     <a
                       href={row.href}
-                      className="group flex items-center justify-between gap-4 rounded-lg px-1 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
+                      className="group flex items-center justify-between gap-4 rounded-lg px-1 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25736F] max-sm:flex-col max-sm:items-start"
                     >
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-slate-800 group-hover:text-teal-800">
@@ -397,8 +397,8 @@ export function PeopleOverview({
           <div className="p-5">
             <PanelHeader eyebrow={periodName} title="Activity at a glance" />
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[500px] text-left text-xs">
+          <div className="portal-table-scroll overflow-x-auto">
+            <div className="portal-table-scroll min-w-0"><table className="w-full min-w-[500px] text-left text-xs">
               <caption className="sr-only">
                 Selected-period recruitment and staff-call activity
               </caption>
@@ -450,7 +450,7 @@ export function PeopleOverview({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </div>
         </section>
       )}
@@ -491,7 +491,7 @@ export function OperationsOverview({
       : undefined;
   return (
     <section aria-label="Operations" className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3 max-sm:flex-col max-sm:items-start">
         <div>
           <h2 className="text-lg font-semibold tracking-tight text-slate-900">
             Work moving. Queues visible.
@@ -509,12 +509,12 @@ export function OperationsOverview({
         label="Operational workload"
       >
         {summaries && (
-          <div className="grid gap-4 lg:grid-cols-3">
+          <div className="min-w-0 grid gap-4 lg:grid-cols-3">
             {domains.map(domain => {
               const row = summaries.find(value => value.domain === domain.key);
               return (
                 <article key={domain.key} className={`${panel} p-5`}>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between max-sm:flex-col max-sm:items-start">
                     <h3 className="text-sm font-semibold text-slate-800">
                       {domain.label}
                     </h3>
@@ -524,7 +524,7 @@ export function OperationsOverview({
                       aria-hidden="true"
                     />
                   </div>
-                  <div className="mt-5 grid grid-cols-2 gap-3">
+                  <div className="min-w-0 mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <p className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
                         Received
@@ -547,7 +547,7 @@ export function OperationsOverview({
                     {domain.completion}
                   </p>
                   <div className="mt-5 rounded-xl bg-slate-50 p-3">
-                    <p className="flex items-center justify-between text-xs">
+                    <p className="flex items-center justify-between text-xs max-sm:flex-col max-sm:items-start">
                       <span className="text-slate-500">
                         Outstanding{" "}
                         <span className="font-medium text-slate-700">now</span>
@@ -556,7 +556,7 @@ export function OperationsOverview({
                         {count(row?.outstanding)}
                       </strong>
                     </p>
-                    <div className="mt-2 flex justify-between gap-3 border-t border-slate-200/70 pt-2 text-[10px] text-slate-500">
+                    <div className="mt-2 flex justify-between gap-3 border-t border-slate-200/70 pt-2 text-[10px] text-slate-500 max-sm:flex-col max-sm:items-start">
                       <span>
                         Oldest:{" "}
                         {typeof row?.oldestDays === "number" &&

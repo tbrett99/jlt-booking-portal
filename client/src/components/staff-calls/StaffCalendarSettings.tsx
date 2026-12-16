@@ -96,7 +96,7 @@ export function SecureBookingLink({
     : null;
   if (!enabled) return null;
   return (
-    <div className="space-y-2 text-sm" aria-label="Share host booking link">
+    <div className="min-w-0 space-y-2 text-sm" aria-label="Share host booking link">
       <p>
         This link can be forwarded. Booking requires an active agent to sign in
         to the Portal.
@@ -130,13 +130,13 @@ export function SecureBookingLink({
               message: "Could not copy automatically. Copy the link above.",
             });
           }
-        }}
+        }} className="max-w-full h-auto min-h-9 whitespace-normal"
       >
         Copy booking link
       </Button>
       {copied?.path === path && <p role="status">{copied.message}</p>}
       {link.error && (
-        <Button variant="ghost" onClick={() => void link.refetch()}>
+        <Button variant="ghost" onClick={() => void link.refetch()} className="max-w-full h-auto min-h-9 whitespace-normal">
           Retry booking link
         </Button>
       )}
@@ -239,7 +239,7 @@ function CalendarSettingsWorkspace({
     choices.set(item.id, item.name || `Host #${item.id}`);
   return (
     <section className={panel} aria-label="Calendar settings">
-      <header className="space-y-2">
+      <header className="min-w-0 space-y-2">
         <h2 className="text-xl font-semibold">Calendar settings</h2>
         <p className="text-sm text-muted-foreground">
           Choose a staff host, connect their Cal.com account and decide how
@@ -261,7 +261,7 @@ function CalendarSettingsWorkspace({
           setConflict(false);
           await settings.refetch();
           void staff.refetch();
-        }}
+        }} className="max-w-full h-auto min-h-9 whitespace-normal"
       >
         Reload settings
       </Button>
@@ -273,42 +273,8 @@ function CalendarSettingsWorkspace({
         </p>
       )}
       {data && (
-        <>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <caption className="mb-2 text-left text-xs text-muted-foreground">
-                Configured does not mean a live calendar connection has been
-                verified. Availability is checked when booking.
-              </caption>
-              <thead>
-                <tr className="border-b">
-                  <th className="p-2">Host</th>
-                  <th className="p-2">Mode</th>
-                  <th className="p-2">Calendar status / missing settings</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.hosts.map(item => (
-                  <tr key={item.hostUserId} className="border-b">
-                    <td className="p-2">
-                      {item.name}
-                      <span className="block text-xs text-muted-foreground">
-                        {item.source === "environment"
-                          ? "Environment settings"
-                          : "Portal settings"}
-                      </span>
-                    </td>
-                    <td className="p-2">{modes[item.mode]}</td>
-                    <td className="p-2">
-                      {item.configured
-                        ? "Configured · checked at booking"
-                        : `Not connected / missing: ${[!item.hasApiKey && "API key", !item.expectedCalUserId && "Cal.com user ID", item.appointmentTypes === undefined ? !item.oneToOneEventTypeId && "15-minute support event" : !item.appointmentTypes.length && "call types"].filter(Boolean).join(", ") || "valid host configuration"}`}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        <div className="portal-v2-workspace grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className="portal-v2-main min-w-0 space-y-4" aria-label="Host configuration workspace">
           <Field label="Staff host · new or edit">
             <select
               className={`${control} max-w-lg`}
@@ -359,6 +325,49 @@ function CalendarSettingsWorkspace({
               }
             />
           )}
+          <p className="text-xs text-muted-foreground">
+            Settings revision {data.revision}. New hosts default to link only;
+            choose Public deliberately to list a host.
+          </p>
+          </div>
+          <aside className="portal-v2-rail min-w-0 space-y-4" aria-label="Calendar configuration context">
+            <section className="min-w-0 space-y-3" aria-label="Configured staff hosts"><h3 className="font-semibold">Configured staff hosts</h3>
+          <div className="portal-table-scroll overflow-x-auto" role="region" aria-label="Scrollable staff calendar settings" tabIndex={0}>
+            <table className="w-full text-left text-sm">
+              <caption className="mb-2 text-left text-xs text-muted-foreground">
+                Configured does not mean a live calendar connection has been
+                verified. Availability is checked when booking.
+              </caption>
+              <thead>
+                <tr className="border-b">
+                  <th className="p-2">Host</th>
+                  <th className="p-2">Mode</th>
+                  <th className="p-2">Calendar status / missing settings</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.hosts.map(item => (
+                  <tr key={item.hostUserId} className="border-b">
+                    <td className="p-2">
+                      {item.name}
+                      <span className="block text-xs text-muted-foreground">
+                        {item.source === "environment"
+                          ? "Environment settings"
+                          : "Portal settings"}
+                      </span>
+                    </td>
+                    <td className="p-2">{modes[item.mode]}</td>
+                    <td className="p-2">
+                      {item.configured
+                        ? "Configured · checked at booking"
+                        : `Not connected / missing: ${[!item.hasApiKey && "API key", !item.expectedCalUserId && "Cal.com user ID", item.appointmentTypes === undefined ? !item.oneToOneEventTypeId && "15-minute support event" : !item.appointmentTypes.length && "call types"].filter(Boolean).join(", ") || "valid host configuration"}`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+            </section>
           <DiscoveryEditor
             key={`discovery:${data.revision}`}
             data={data}
@@ -370,11 +379,8 @@ function CalendarSettingsWorkspace({
               )
             }
           />
-          <p className="text-xs text-muted-foreground">
-            Settings revision {data.revision}. New hosts default to link only;
-            choose Public deliberately to list a host.
-          </p>
-        </>
+          </aside>
+        </div>
       )}
     </section>
   );
@@ -512,7 +518,7 @@ function HostEditor({
         ));
   return (
     <div
-      className="space-y-4 rounded-xl border bg-muted/20 p-4"
+      className="min-w-0 space-y-4 rounded-xl border bg-muted/20 p-4"
       aria-label="Edit host calendar"
     >
       <h3 className="font-semibold">
@@ -554,9 +560,9 @@ function HostEditor({
           });
         }}
       >
-        <fieldset disabled={disabled} className="space-y-4">
+        <fieldset disabled={disabled} className="min-w-0 space-y-4">
           <legend className="sr-only">Host calendar configuration</legend>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="portal-form-grid min-w-0 grid gap-4 sm:grid-cols-2">
             <Field label="Agent booking visibility">
               <select
                 className={control}
@@ -635,18 +641,18 @@ function HostEditor({
             )}
           </div>
           {types === null ? (
-            <div className="space-y-2 text-sm">
+            <div className="min-w-0 space-y-2 text-sm">
               <p>
                 Existing call profiles are retained unless you explicitly
                 customise them.
               </p>
-              <Button type="button" variant="outline" onClick={customise}>
+              <Button type="button" variant="outline" onClick={customise} className="max-w-full h-auto min-h-9 whitespace-normal">
                 Customise call types
               </Button>
             </div>
           ) : (
-            <section aria-label="Host call types" className="space-y-4">
-              <div className="space-y-2">
+            <section aria-label="Host call types" className="min-w-0 space-y-4">
+              <div className="min-w-0 space-y-2">
                 <h4 className="text-sm font-semibold">
                   Call types · {types.length} of 12
                 </h4>
@@ -665,7 +671,7 @@ function HostEditor({
                           newCallType(label, minutes)
                         )
                       )
-                    }
+                    } className="max-w-full h-auto min-h-9 whitespace-normal"
                   >
                     Use Kirsty’s call types
                   </Button>
@@ -675,12 +681,12 @@ function HostEditor({
                 <fieldset
                   key={type.key}
                   aria-label={`Call type ${index + 1}`}
-                  className="space-y-3 rounded-lg border bg-background p-3"
+                  className="min-w-0 space-y-3 rounded-lg border bg-background p-3"
                 >
                   <legend className="px-1 text-sm font-medium">
                     Call type {index + 1}
                   </legend>
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="portal-form-grid min-w-0 grid gap-3 sm:grid-cols-2">
                     <Field label={`Call type ${index + 1} name`}>
                       <input
                         className={control}
@@ -742,7 +748,7 @@ function HostEditor({
                       setTypes(current =>
                         current!.filter((_, at) => at !== index)
                       )
-                    }
+                    } className="max-w-full h-auto min-h-9 whitespace-normal"
                   >
                     Remove call type {index + 1}
                   </Button>
@@ -754,7 +760,7 @@ function HostEditor({
                 disabled={types.length >= 12}
                 onClick={() =>
                   setTypes(current => [...current!, newCallType()])
-                }
+                } className="max-w-full h-auto min-h-9 whitespace-normal"
               >
                 Add call type
               </Button>
@@ -771,7 +777,7 @@ function HostEditor({
             keeps an existing key. A host is not connected until real
             credentials and event types are configured and verified.
           </p>
-          <Button type="submit" disabled={!valid || disabled}>
+          <Button type="submit" disabled={!valid || disabled} className="max-w-full h-auto min-h-9 whitespace-normal">
             Save host calendar
           </Button>
         </fieldset>
@@ -784,11 +790,11 @@ function HostEditor({
         />
       )}
       {host?.mode === "link_only" && (
-        <div className="space-y-2 border-t pt-4 text-sm">
+        <div className="min-w-0 space-y-2 border-t pt-4 text-sm">
           <Button
             variant="outline"
             disabled={disabled}
-            onClick={() => setConfirmRotate(value => !value)}
+            onClick={() => setConfirmRotate(value => !value)} className="max-w-full h-auto min-h-9 whitespace-normal"
           >
             Rotate old booking link…
           </Button>
@@ -806,7 +812,7 @@ function HostEditor({
                   setConfirmRotate(false);
                   if (secret.current) secret.current.value = "";
                   void rotate();
-                }}
+                }} className="max-w-full h-auto min-h-9 whitespace-normal"
               >
                 Confirm rotate booking link
               </Button>
@@ -844,7 +850,7 @@ function DiscoveryEditor({
     eventIds.length <= 100 &&
     eventSlugs.length <= 100;
   return (
-    <details className="rounded-xl border p-4">
+    <details className="min-w-0 rounded-xl border p-4">
       <summary className="cursor-pointer text-sm font-semibold">
         Advanced · exact discovery allowlist
       </summary>
@@ -865,7 +871,7 @@ function DiscoveryEditor({
             });
         }}
       >
-        <fieldset disabled={disabled} className="space-y-3">
+        <fieldset disabled={disabled} className="min-w-0 space-y-3">
           <legend className="sr-only">Discovery allowlist</legend>
           <Field label="Discovery event type IDs · comma-separated">
             <input
@@ -881,7 +887,7 @@ function DiscoveryEditor({
               onChange={event => setSlugs(event.target.value)}
             />
           </Field>
-          <Button type="submit" variant="outline" disabled={!valid || disabled}>
+          <Button type="submit" variant="outline" disabled={!valid || disabled} className="max-w-full h-auto min-h-9 whitespace-normal">
             Save discovery allowlist
           </Button>
         </fieldset>

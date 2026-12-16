@@ -107,9 +107,9 @@ export default function CommissionMarginReport() {
   );
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
+    <div className="portal-page portal-v2-page space-y-5 max-w-7xl mx-auto p-0 sm:p-2">
+      <div className="flex items-center justify-between flex-wrap gap-3 max-sm:flex-col max-sm:items-start">
+        <div className="portal-page-header">
           <h1 className="text-2xl font-bold text-foreground">Commission Margin Report</h1>
           <p className="text-sm text-muted-foreground mt-0.5">Margin = gross commission ÷ gross cost × 100. Green ≥ 6% (meets monthly average threshold) · Red &lt; 6%.</p>
         </div>
@@ -118,84 +118,14 @@ export default function CommissionMarginReport() {
         </Button>
       </div>
 
-      {/* Summary cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <Card>
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1"><TrendingUp className="h-4 w-4" />Overall Avg Margin</div>
-            <p className="text-2xl font-bold text-foreground">{overallAvg != null ? `${overallAvg.toFixed(2)}%` : "—"}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1"><BookOpen className="h-4 w-4" />Bookings with Data</div>
-            <p className="text-2xl font-bold text-foreground">{data?.bookings.filter(b => b.hasData).length ?? "—"}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1"><AlertCircle className="h-4 w-4 text-amber-500" />Missing Data</div>
-            <p className="text-2xl font-bold text-amber-600">{missingCount}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1"><AlertTriangle className="h-4 w-4 text-red-500" />Below 6% Threshold</div>
-            <p className="text-2xl font-bold text-red-600">{belowCount}</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Agent summary table */}
-      {data?.agentSummaries && data.agentSummaries.length > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2"><Users className="h-4 w-4" />Agent Averages</CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Agent</TableHead>
-                  <TableHead className="text-right">Total Bookings</TableHead>
-                  <TableHead className="text-right">With Data</TableHead>
-                  <TableHead className="text-right">Missing Data</TableHead>
-                  <TableHead className="text-right">Avg Margin</TableHead>
-                  <TableHead className="text-right">Below 6%</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.agentSummaries.map(a => (
-                  <TableRow key={a.agentId} className="cursor-pointer hover:bg-muted/50" onClick={() => setAgentId(agentId === a.agentId ? undefined : a.agentId)}>
-                    <TableCell className="font-medium">{a.agentName}</TableCell>
-                    <TableCell className="text-right">{a.totalBookings}</TableCell>
-                    <TableCell className="text-right">{a.bookingsWithData}</TableCell>
-                    <TableCell className="text-right">
-                      {a.bookingsMissingData > 0 ? <span className="text-amber-600 font-medium">{a.bookingsMissingData}</span> : <span className="text-muted-foreground">0</span>}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {a.avgMarginPct != null ? (
-                        <span className={a.avgMarginPct >= 6 ? "text-emerald-700 font-semibold" : a.avgMarginPct >= 5 ? "text-amber-600 font-semibold" : "text-red-600 font-semibold"}>
-                          {a.avgMarginPct.toFixed(2)}%
-                        </span>
-                      ) : <span className="text-muted-foreground">—</span>}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {a.belowThresholdCount > 0 ? <span className="text-red-600 font-medium">{a.belowThresholdCount}</span> : <span className="text-muted-foreground">0</span>}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            {agentId && <p className="text-xs text-muted-foreground px-4 py-2">Filtering bookings by selected agent. Click row again to clear.</p>}
-          </CardContent>
-        </Card>
-      )}
-
+      <div className="portal-v2-workspace grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_240px]">
+        <div className="portal-v2-main min-w-0">
+      {/* Bookings table */}
+      <Card className="portal-panel min-w-0">
+        <CardHeader className="pb-3"><CardTitle className="text-base">Booking margin review</CardTitle></CardHeader>
       {/* Filters */}
-      <Card>
-        <CardContent className="pt-4 pb-4">
-          <div className="flex flex-wrap gap-3 items-end">
+      <div className="border-b p-4">
+          <div className="portal-filters flex flex-wrap gap-3 items-end flex-col items-stretch sm:flex-row sm:items-center">
             <div className="flex-1 min-w-[160px]">
               <label className="text-xs text-muted-foreground mb-1 block">Agent</label>
               <Select value={agentId ? String(agentId) : "all"} onValueChange={v => setAgentId(v === "all" ? undefined : Number(v))}>
@@ -232,11 +162,9 @@ export default function CommissionMarginReport() {
               </Button>
             )}
           </div>
-        </CardContent>
-      </Card>
+      </div>
 
-      {/* Bookings table */}
-      <Card>
+
         <CardContent className="p-0">
           {isLoading ? (
             <div className="p-8 text-center text-muted-foreground text-sm">Loading…</div>
@@ -245,14 +173,14 @@ export default function CommissionMarginReport() {
               {showIncomplete ? "No bookings found." : "No bookings with gross cost and commission data. Toggle 'Show incomplete' to see all bookings."}
             </div>
           ) : (
-            <Table>
+            <div className="portal-table-scroll min-w-0"><Table>
               <TableHeader>
                 <TableRow>
                   <TableHead><SortBtn k="agentName" label="Agent" /></TableHead>
                   <TableHead><SortBtn k="clientName" label="Client" /></TableHead>
-                  <TableHead className="hidden md:table-cell">Destination</TableHead>
+                  <TableHead className="">Destination</TableHead>
                   <TableHead><SortBtn k="departureDate" label="Departure" /></TableHead>
-                  <TableHead className="hidden sm:table-cell">Stage</TableHead>
+                  <TableHead className="">Stage</TableHead>
                   <TableHead className="text-right"><SortBtn k="grossCost" label="Gross Cost" /></TableHead>
                   <TableHead className="text-right"><SortBtn k="expectedCommission" label="Commission" /></TableHead>
                   <TableHead className="text-right"><SortBtn k="marginPct" label="Margin" /></TableHead>
@@ -263,9 +191,9 @@ export default function CommissionMarginReport() {
                   <TableRow key={b.id} className={!b.hasData ? "opacity-60" : ""}>
                     <TableCell className="font-medium text-sm">{b.agentName}</TableCell>
                     <TableCell className="text-sm">{b.clientName}</TableCell>
-                    <TableCell className="hidden md:table-cell text-sm text-muted-foreground">{b.destination ?? "—"}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">{b.destination ?? "—"}</TableCell>
                     <TableCell className="text-sm">{new Date(b.departureDate).toLocaleDateString("en-GB")}</TableCell>
-                    <TableCell className="hidden sm:table-cell">
+                    <TableCell className="">
                       <Badge variant="outline" className="text-xs">{b.currentStage}</Badge>
                     </TableCell>
                     <TableCell className="text-right text-sm">{fmt(b.grossCost)}</TableCell>
@@ -280,10 +208,89 @@ export default function CommissionMarginReport() {
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
+            </Table></div>
           )}
         </CardContent>
       </Card>
+        </div>
+        <aside className="portal-v2-rail min-w-0 space-y-3" aria-label="Margin and data coverage summary">
+          <h2 className="text-sm font-semibold">Margin & coverage</h2>
+      {/* Summary cards */}
+      <div className="min-w-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
+        <Card className="portal-panel min-w-0">
+          <CardContent className="pt-4 pb-4">
+            <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1"><TrendingUp className="h-4 w-4" />Overall Avg Margin</div>
+            <p className="text-2xl font-bold text-foreground">{overallAvg != null ? `${overallAvg.toFixed(2)}%` : "—"}</p>
+          </CardContent>
+        </Card>
+        <Card className="portal-panel min-w-0">
+          <CardContent className="pt-4 pb-4">
+            <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1"><BookOpen className="h-4 w-4" />Bookings with Data</div>
+            <p className="text-2xl font-bold text-foreground">{data?.bookings.filter(b => b.hasData).length ?? "—"}</p>
+          </CardContent>
+        </Card>
+        <Card className="portal-panel min-w-0">
+          <CardContent className="pt-4 pb-4">
+            <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1"><AlertCircle className="h-4 w-4 text-amber-500" />Missing Data</div>
+            <p className="text-2xl font-bold text-amber-600">{missingCount}</p>
+          </CardContent>
+        </Card>
+        <Card className="portal-panel min-w-0">
+          <CardContent className="pt-4 pb-4">
+            <div className="flex items-center gap-2 text-muted-foreground text-xs mb-1"><AlertTriangle className="h-4 w-4 text-red-500" />Below 6% Threshold</div>
+            <p className="text-2xl font-bold text-red-600">{belowCount}</p>
+          </CardContent>
+        </Card>
+      </div>
+
+        </aside>
+      </div>
+      {/* Agent summary table */}
+      {data?.agentSummaries && data.agentSummaries.length > 0 && (
+        <Card className="portal-panel min-w-0">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base flex items-center gap-2"><Users className="h-4 w-4" />Agent Averages</CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="portal-table-scroll min-w-0"><Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Agent</TableHead>
+                  <TableHead className="text-right">Total Bookings</TableHead>
+                  <TableHead className="text-right">With Data</TableHead>
+                  <TableHead className="text-right">Missing Data</TableHead>
+                  <TableHead className="text-right">Avg Margin</TableHead>
+                  <TableHead className="text-right">Below 6%</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.agentSummaries.map(a => (
+                  <TableRow key={a.agentId} className="cursor-pointer hover:bg-muted/50" onClick={() => setAgentId(agentId === a.agentId ? undefined : a.agentId)}>
+                    <TableCell className="font-medium">{a.agentName}</TableCell>
+                    <TableCell className="text-right">{a.totalBookings}</TableCell>
+                    <TableCell className="text-right">{a.bookingsWithData}</TableCell>
+                    <TableCell className="text-right">
+                      {a.bookingsMissingData > 0 ? <span className="text-amber-600 font-medium">{a.bookingsMissingData}</span> : <span className="text-muted-foreground">0</span>}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {a.avgMarginPct != null ? (
+                        <span className={a.avgMarginPct >= 6 ? "text-emerald-700 font-semibold" : a.avgMarginPct >= 5 ? "text-amber-600 font-semibold" : "text-red-600 font-semibold"}>
+                          {a.avgMarginPct.toFixed(2)}%
+                        </span>
+                      ) : <span className="text-muted-foreground">—</span>}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {a.belowThresholdCount > 0 ? <span className="text-red-600 font-medium">{a.belowThresholdCount}</span> : <span className="text-muted-foreground">0</span>}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table></div>
+            {agentId && <p className="text-xs text-muted-foreground px-4 py-2">Filtering bookings by selected agent. Click row again to clear.</p>}
+          </CardContent>
+        </Card>
+      )}
+
       <p className="text-xs text-muted-foreground text-center">Personal bookings are excluded. Margin = gross commission ÷ gross cost × 100.</p>
     </div>
   );

@@ -167,53 +167,20 @@ export default function AdminUsers() {
     : null;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+    <div className="space-y-6 portal-page min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-4 portal-page-header">
         <div>
           <h1 className="text-2xl font-bold">User Management</h1>
           <p className="text-sm text-muted-foreground">{total} users total</p>
         </div>
-        <div className="sm:ml-auto flex gap-3 flex-wrap">
-          <form onSubmit={handleSearch} className="flex gap-2">
-            <div className="relative">
-              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Search users..."
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                className="pl-9 w-52"
-              />
-            </div>
-            <Select value={roleFilter} onValueChange={(v) => { setRoleFilter(v as any); setPage(1); }} defaultValue="all">
-              <SelectTrigger className="w-32"><SelectValue placeholder="All roles" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All roles</SelectItem>
-                <SelectItem value="agent">Agent</SelectItem>
-                <SelectItem value="admin">Admin</SelectItem>
-                <SelectItem value="super_admin">Super Admin</SelectItem>
-              </SelectContent>
-            </Select>
-            <Button type="submit" variant="outline">Search</Button>
-            <button
-              type="button"
-              onClick={() => { setLoginFilter(loginFilter === "never" ? "all" : "never"); setPage(1); }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
-                loginFilter === "never"
-                  ? "border-orange-400 bg-orange-50 text-orange-700"
-                  : "border-border text-muted-foreground hover:bg-muted"
-              }`}
-            >
-              <LogIn size={13} />
-              {loginFilter === "never" ? "Showing: Never logged in" : "Never logged in"}
-            </button>
-          </form>
+        <div className="sm:ml-auto flex gap-3 flex-wrap portal-filters">
           <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
             <DialogTrigger asChild>
-              <Button style={{ background: "#70FFE8", color: "#414141" }} className="gap-2 font-semibold">
+              <Button style={{ background: "#25736F", color: "#FFFFFF" }} className="gap-2 font-semibold">
                 <Plus size={16} />Create User
               </Button>
             </DialogTrigger>
-            <DialogContent>
+            <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
               <DialogHeader>
                 <DialogTitle>Create New User</DialogTitle>
               </DialogHeader>
@@ -241,7 +208,7 @@ export default function AdminUsers() {
                   A temporary password will be generated and emailed to the user.
                 </p>
                 <div className="flex gap-3 pt-2">
-                  <Button type="submit" disabled={isCreating} style={{ background: "#70FFE8", color: "#414141" }} className="font-semibold">
+                  <Button type="submit" disabled={isCreating} style={{ background: "#25736F", color: "#FFFFFF" }} className="font-semibold">
                     {isCreating ? <><Loader2 size={14} className="animate-spin mr-2" />Creating...</> : "Create & Send Credentials"}
                   </Button>
                   <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
@@ -254,7 +221,7 @@ export default function AdminUsers() {
 
       {/* Delete confirmation dialog */}
       <Dialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader>
             <DialogTitle>Delete User</DialogTitle>
             <DialogDescription>
@@ -271,7 +238,7 @@ export default function AdminUsers() {
       </Dialog>
 
       <Dialog open={!!roleChangeTarget} onOpenChange={(open) => { if (!open) setRoleChangeTarget(null); }}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader>
             <DialogTitle>Change staff access role</DialogTitle>
             <DialogDescription>
@@ -300,7 +267,7 @@ export default function AdminUsers() {
             <Button
               onClick={handleRoleChange}
               disabled={updateRole.isPending || roleChangeTarget?.nextRole === roleChangeTarget?.currentRole}
-              style={{ background: "#70FFE8", color: "#414141" }}
+              style={{ background: "#25736F", color: "#FFFFFF" }}
             >
               {updateRole.isPending ? <><Loader2 size={14} className="animate-spin mr-2" />Saving…</> : "Confirm role change"}
             </Button>
@@ -315,16 +282,53 @@ export default function AdminUsers() {
         onClose={() => setSecurityTarget(null)}
       />}
 
-      <Card>
+      <section aria-label="User directory" className="portal-v2-section">
+        <div className="portal-v2-section-head"><h2 className="font-semibold">Accounts &amp; access</h2></div>
+        <div className="portal-v2-toolbar p-4 border-b">
+          <form onSubmit={handleSearch} className="flex flex-wrap gap-2 items-center">
+            <div className="relative">
+              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="Search users..."
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                className="pl-9 w-52 max-sm:w-full max-sm:max-w-full"
+              />
+            </div>
+            <Select value={roleFilter} onValueChange={(v) => { setRoleFilter(v as any); setPage(1); }} defaultValue="all">
+              <SelectTrigger className="w-32 max-sm:w-full max-sm:max-w-full"><SelectValue placeholder="All roles" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All roles</SelectItem>
+                <SelectItem value="agent">Agent</SelectItem>
+                <SelectItem value="admin">Admin</SelectItem>
+                <SelectItem value="super_admin">Super Admin</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button type="submit" variant="outline">Search</Button>
+            <button
+              type="button"
+              onClick={() => { setLoginFilter(loginFilter === "never" ? "all" : "never"); setPage(1); }}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                loginFilter === "never"
+                  ? "border-orange-400 bg-orange-50 text-orange-700"
+                  : "border-border text-muted-foreground hover:bg-muted"
+              }`}
+            >
+              <LogIn size={13} />
+              {loginFilter === "never" ? "Showing: Never logged in" : "Never logged in"}
+            </button>
+          </form>
+        </div>
+      <Card className="portal-panel">
         <CardContent className="pt-0">
           {isLoading ? (
             <div className="flex justify-center py-12">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: "#70FFE8" }} />
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: "#25736F" }} />
             </div>
           ) : (
             <>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+              <div className="overflow-x-auto portal-table-scroll">
+                <div className="portal-table-scroll"><table className="w-full text-sm min-w-[640px]">
                   <thead>
                     <tr className="border-b text-left">
                       <th className="py-3 font-semibold text-muted-foreground">Name</th>
@@ -497,12 +501,12 @@ export default function AdminUsers() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
               </div>
 
               {/* Pagination */}
               {totalPages > 1 && (
-                <div className="flex items-center justify-between pt-4 border-t mt-4">
+                <div className="flex items-center justify-between pt-4 border-t mt-4 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                   <p className="text-sm text-muted-foreground">
                     Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}
                   </p>
@@ -531,6 +535,7 @@ export default function AdminUsers() {
           )}
         </CardContent>
       </Card>
+      </section>
     </div>
   );
 }

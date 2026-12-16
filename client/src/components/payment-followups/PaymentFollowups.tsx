@@ -219,7 +219,7 @@ function StaffPaymentFollowupRowAction({
         }}
       >
         <DialogContent
-          className="max-h-[90vh] overflow-y-auto sm:max-w-3xl"
+          className="overflow-y-auto sm:max-w-5xl max-h-[calc(100dvh-2rem)] min-w-0"
           showCloseButton={false}
           onEscapeKeyDown={event => {
             if (locked) event.preventDefault();
@@ -298,7 +298,8 @@ function StaffPaymentFollowupsQueue({ actorKey }: { actorKey: string }) {
           not send a message or change payments, fees or access.
         </p>
       </div>
-      <nav aria-label="Follow-up views" className="flex flex-wrap gap-2">
+      <div className="portal-v2-section p-4 space-y-4">
+      <nav aria-label="Follow-up views" className="flex flex-wrap gap-2 portal-filters">
         {VIEWS.map(tab => (
           <Button
             key={tab.value}
@@ -316,7 +317,7 @@ function StaffPaymentFollowupsQueue({ actorKey }: { actorKey: string }) {
           </Button>
         ))}
       </nav>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-wrap items-end gap-3 portal-filters">
         <form
           className="flex items-end gap-2"
           onSubmit={event => {
@@ -401,10 +402,10 @@ function StaffPaymentFollowupsQueue({ actorKey }: { actorKey: string }) {
         data && (
           <>
             <div
-              className="overflow-x-auto rounded-md border"
+              className="overflow-x-auto rounded-md border portal-table-scroll"
               aria-busy={query.isFetching}
             >
-              <table className="w-full text-left text-sm">
+              <div className="portal-table-scroll"><table className="w-full text-left text-sm min-w-[640px]">
                 <caption className="sr-only">
                   Payment follow-ups with status, owner, last chase and next
                   action
@@ -483,14 +484,14 @@ function StaffPaymentFollowupsQueue({ actorKey }: { actorKey: string }) {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
               {data.items.length === 0 && (
                 <p className="p-6 text-center text-muted-foreground">
                   No follow-ups match this view.
                 </p>
               )}
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 text-sm portal-action-row max-sm:flex-col max-sm:items-stretch">
               <p>
                 {data.total} follow-up(s) · Page {data.page} of {pages}
               </p>
@@ -518,6 +519,7 @@ function StaffPaymentFollowupsQueue({ actorKey }: { actorKey: string }) {
           </>
         )
       )}
+      </div>
       <Dialog
         open={selected !== null}
         onOpenChange={open => {
@@ -525,7 +527,7 @@ function StaffPaymentFollowupsQueue({ actorKey }: { actorKey: string }) {
         }}
       >
         <DialogContent
-          className="max-h-[90vh] overflow-y-auto sm:max-w-3xl"
+          className="overflow-y-auto sm:max-w-5xl max-h-[calc(100dvh-2rem)] min-w-0"
           showCloseButton={false}
           onEscapeKeyDown={event => {
             if (panelLocked) event.preventDefault();
@@ -1017,7 +1019,7 @@ function FollowupEditor({
   return (
     <section aria-label="Payment follow-up case" className="space-y-5 text-sm">
       <div className="space-y-3 rounded-md border bg-muted/30 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 portal-action-row max-sm:flex-col max-sm:items-stretch">
           <h3 className="text-lg font-semibold">
             {item.name || "Unnamed agent"}
           </h3>
@@ -1025,7 +1027,7 @@ function FollowupEditor({
         </div>
         <p className="text-muted-foreground">{item.email}</p>
         {!hideFinancialSummary && <FinancialSummary item={item} />}
-        <dl className="grid gap-2 sm:grid-cols-2">
+        <dl className="grid gap-2 sm:grid-cols-2 min-w-0 portal-form-grid">
           <div>
             <dt className="text-muted-foreground">Current owner</dt>
             <dd>{item.ownerName || "Unassigned"}</dd>
@@ -1071,6 +1073,8 @@ function FollowupEditor({
           </p>
         )}
       </div>
+      <div className="portal-v2-workspace grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(15rem,1fr)]">
+      <div className="portal-v2-main min-w-0 space-y-4">
       {query.isError && (
         <p role="alert">
           The latest case could not refresh. Displayed details may be stale;
@@ -1156,7 +1160,7 @@ function FollowupEditor({
           <fieldset disabled={editingDisabled} className="space-y-4">
             <legend className="sr-only">Follow-up details</legend>
             {kind !== "reopen" && (
-              <div className="flex flex-wrap gap-2" aria-label="Entry type">
+              <div className="flex flex-wrap gap-2 portal-filters" aria-label="Entry type">
                 <Button
                   type="button"
                   size="sm"
@@ -1195,7 +1199,7 @@ function FollowupEditor({
               </p>
             )}
             {kind === "contact" && (
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-2 min-w-0 portal-form-grid">
                 <div className="space-y-1">
                   <Label htmlFor={field("channel")}>Contact method</Label>
                   <select
@@ -1264,7 +1268,7 @@ function FollowupEditor({
                     onChange={event => changeDraft("note", event.target.value)}
                   />
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-3 sm:grid-cols-2 min-w-0 portal-form-grid">
                   <div className="space-y-1">
                     <Label htmlFor={field("status")}>Outcome / status</Label>
                     <select
@@ -1423,9 +1427,10 @@ function FollowupEditor({
           </fieldset>
         </form>
       )}
+      </div>
       <section
         aria-label="Internal follow-up timeline"
-        className="space-y-3 border-t pt-4"
+        className="portal-v2-rail min-w-0 space-y-3 rounded-lg border p-4"
       >
         <h4 className="font-semibold">Internal timeline</h4>
         {data.historyTruncated && (
@@ -1483,6 +1488,7 @@ function FollowupEditor({
           </ol>
         )}
       </section>
+      </div>
     </section>
   );
 }

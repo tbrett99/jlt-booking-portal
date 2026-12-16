@@ -108,10 +108,10 @@ export default function ContractEvidenceViewer() {
     !!data.contractHash;
 
   return (
-    <div className="min-h-screen bg-background print:bg-white">
+    <div className="min-h-screen bg-[#F4F7F9] print:bg-white portal-page min-w-0">
       {/* Header — hidden on print */}
       <div className="print:hidden border-b bg-card sticky top-0 z-10">
-        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
+        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between portal-page-header portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
           <div className="flex items-center gap-3">
             <Link href="/crm/agents">
               <Button variant="ghost" size="sm">
@@ -158,10 +158,10 @@ export default function ContractEvidenceViewer() {
           </div>
         </div>
 
-        {/* Two-column layout */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="portal-v2-workspace grid gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(18rem,1fr)] print:block">
+          <section aria-label="Signatory and signed contract" className="portal-v2-main min-w-0 space-y-5">
           {/* Signatory Details */}
-          <div className="rounded-lg border bg-card p-5">
+          <div className="rounded-lg border bg-card p-5 portal-panel">
             <h2 className="font-semibold mb-1 flex items-center gap-2">
               <User className="h-4 w-4 text-primary" />
               Signatory Details
@@ -191,8 +191,38 @@ export default function ContractEvidenceViewer() {
             />
           </div>
 
+        {/* Contract Text Snapshot */}
+        <div className="rounded-lg border bg-card p-5 portal-panel">
+          <h2 className="font-semibold mb-1 flex items-center gap-2">
+            <FileText className="h-4 w-4 text-primary" />
+            Contract Text at Time of Signing
+          </h2>
+          <p className="text-xs text-muted-foreground mb-3">
+            Verbatim snapshot of the contract wording the signatory agreed to.
+            This is frozen at the moment of signing and cannot be altered by subsequent template edits.
+          </p>
+          <Separator className="mb-4" />
+          {data.contractTextSnapshot ? (
+            <div
+              className="prose prose-sm max-w-none border rounded-lg p-6 bg-white text-foreground overflow-auto max-h-[600px] print:max-h-none portal-panel"
+              dangerouslySetInnerHTML={{ __html: data.contractTextSnapshot }}
+            />
+          ) : (
+            <div className="border rounded-lg p-6 bg-muted/30 text-center">
+              <AlertCircle className="h-8 w-8 text-amber-500 mx-auto mb-2" />
+              <p className="text-sm font-medium">Contract snapshot not available</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                This agent signed before full contract text capture was enabled.
+                The contract template wording can be retrieved from the contract templates section.
+              </p>
+            </div>
+          )}
+        </div>
+
+          </section>
+          <aside aria-label="Execution and integrity evidence" className="portal-v2-rail min-w-0 space-y-5 print:mt-5">
           {/* Signing Event */}
-          <div className="rounded-lg border bg-card p-5">
+          <div className="rounded-lg border bg-card p-5 portal-panel">
             <h2 className="font-semibold mb-1 flex items-center gap-2">
               <Clock className="h-4 w-4 text-primary" />
               Signing Event
@@ -238,10 +268,8 @@ export default function ContractEvidenceViewer() {
               </div>
             </div>
           </div>
-        </div>
-
         {/* Integrity Hash */}
-        <div className="rounded-lg border bg-card p-5">
+        <div className="rounded-lg border bg-card p-5 portal-panel">
           <h2 className="font-semibold mb-1 flex items-center gap-2">
             <Hash className="h-4 w-4 text-primary" />
             Tamper-Detection Integrity Hash
@@ -263,7 +291,7 @@ export default function ContractEvidenceViewer() {
         </div>
 
         {/* Signature */}
-        <div className="rounded-lg border bg-card p-5">
+        <div className="rounded-lg border bg-card p-5 portal-panel">
           <h2 className="font-semibold mb-1 flex items-center gap-2">
             <FileText className="h-4 w-4 text-primary" />
             Wet-Style Electronic Signature
@@ -274,7 +302,7 @@ export default function ContractEvidenceViewer() {
           </p>
           <Separator className="mb-4" />
           {data.signatureDataUrl ? (
-            <div className="border rounded-lg p-4 bg-white flex items-center justify-center min-h-[120px]">
+            <div className="border rounded-lg p-4 bg-white flex items-center justify-center min-h-[120px] portal-panel">
               <img
                 src={data.signatureDataUrl}
                 alt="Electronic signature"
@@ -291,34 +319,8 @@ export default function ContractEvidenceViewer() {
           )}
         </div>
 
-        {/* Contract Text Snapshot */}
-        <div className="rounded-lg border bg-card p-5">
-          <h2 className="font-semibold mb-1 flex items-center gap-2">
-            <FileText className="h-4 w-4 text-primary" />
-            Contract Text at Time of Signing
-          </h2>
-          <p className="text-xs text-muted-foreground mb-3">
-            Verbatim snapshot of the contract wording the signatory agreed to.
-            This is frozen at the moment of signing and cannot be altered by subsequent template edits.
-          </p>
-          <Separator className="mb-4" />
-          {data.contractTextSnapshot ? (
-            <div
-              className="prose prose-sm max-w-none border rounded-lg p-6 bg-white text-foreground overflow-auto max-h-[600px] print:max-h-none"
-              dangerouslySetInnerHTML={{ __html: data.contractTextSnapshot }}
-            />
-          ) : (
-            <div className="border rounded-lg p-6 bg-muted/30 text-center">
-              <AlertCircle className="h-8 w-8 text-amber-500 mx-auto mb-2" />
-              <p className="text-sm font-medium">Contract snapshot not available</p>
-              <p className="text-xs text-muted-foreground mt-1">
-                This agent signed before full contract text capture was enabled.
-                The contract template wording can be retrieved from the contract templates section.
-              </p>
-            </div>
-          )}
+          </aside>
         </div>
-
         {/* Legal Footer */}
         <div className="rounded-lg border border-primary/20 bg-primary/5 p-5 text-sm space-y-2">
           <p className="font-semibold flex items-center gap-2">

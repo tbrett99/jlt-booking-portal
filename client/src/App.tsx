@@ -635,6 +635,16 @@ export function AuthRouter() {
 function App() {
   const hostname = typeof window === "undefined" ? "" : window.location.hostname.toLowerCase();
   const isConsumerSite = hostname === "www.thejltgroup.co.uk" || hostname === "thejltgroup.co.uk" || (typeof window !== "undefined" && window.location.pathname.startsWith("/consumer"));
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const previous = root.getAttribute("data-jlt-portal");
+    if (isConsumerSite) root.removeAttribute("data-jlt-portal");
+    else root.setAttribute("data-jlt-portal", "pale-teal");
+    return () => {
+      if (previous === null) root.removeAttribute("data-jlt-portal");
+      else root.setAttribute("data-jlt-portal", previous);
+    };
+  }, [isConsumerSite]);
   if (!isConsumerSite && typeof document !== "undefined") {
     document.title = "JLT Group Booking Portal";
     let robots = document.querySelector('meta[name="robots"]') as HTMLMetaElement | null;

@@ -80,6 +80,75 @@ Validation and release evidence is recorded outside the repository under `/home/
 - [x] Send a security notification to the target's saved Portal email after a committed reset, with no credential secrets. Distinguish provider acceptance from delivery and show notification failure without misreporting or undoing the committed security change. Reuse existing storage and email infrastructure; no new scheduler or production test messages.
 - [x] Keep existing explicit agent-trial eligibility only; Max will supply trial participants afterward. Do not enable agent-wide MFA enforcement, select participants or extend passkeys beyond admins. Preserve current timeouts and every unrelated booking/payment/commission/calendar/HQ workflow. Use isolated synthetic security/router/DOM tests, independent review and the usual non-force GitHub release.
 
+# Full Portal redesign — authorised 13 December 2026
+
+- [x] Complete the source-layout correction across ten families: 196 owned page/helper modules, including 142 structurally recomposed modules and recorded reasons for retained purposeful compositions. The route inventory remains 240 audience/path entries across 136 patterns. The 14 December restoration was predominantly a restyle; the current layout correction is dated 15 December. Source implementation is separate from exact mockup comparison and Max's acceptance.
+- [x] Preserve existing booking, payment, commission, reimbursement, remittance, financial-reporting, calendar, leave, Academy, authentication, provider and permission code. Existing mutation payloads and route declarations match; focused regressions pass. No real provider/financial acceptance is claimed.
+- [x] Use shared headings, panels, tables, filters, forms, dialogs, security notices and errors. Preserve meaningful supporting colours, Manrope styling, visible focus and reduced motion. All new CSS is Portal-scoped; common fallbacks allow explicit responsive grids and panel colours to win.
+- [x] Retain role-appropriate destinations and separate business-staff/staff shells. The labelled phone drawer has focus trapping, Escape and scroll locking; phone expansion preserves desktop collapse preference. Actual hook/navigation tests and compiled Chromium viewport checks pass; Max's acceptance is separate.
+- [x] Keep agent historic registration discreet and explicitly historic-only, new/recent bookings and customer payments in Orbit, agent Topdog/payment controls hidden, and final supplier payment date as review hand-off rather than automatic claim/payout.
+- [x] Implement own-active-agent monthly Momentum from the existing cached personal read. Preserve identity, server rules, unavailable/loading/zero states and restricted-shell exclusions. Real-client ownership tests pass.
+- [x] Implement canonical Trailblazer CRM Quick Add/tag/filter and profile/header/list recognition using existing authorised tag data. No access, membership, finance or certificate metadata changes. Actual synthetic profile/CRM tests pass.
+- [x] Group all eligible pending Community updates with wrapping/stacking cards and exact older-post reads. Preserve per-post Confirm and no display cap. Actual synthetic tests include four pending updates and one outside the first archive page.
+- [x] Provide a separate actual-App synthetic trial with no real API/DB/provider/login/email/financial writes. Unknown reads stay unavailable, all submissions are blocked, and the normal production entry/bundle excludes the harness. HTTP and transport tests pass.
+- [x] Complete focused source/DOM regressions, candidate-only nonincremental TypeScript and bundle-only build. Retain original test identities and report source coverage separately from actual-App scenes; do not claim every conditional state has runtime proof.
+- [x] Preserve the restored original HEAD, clean status and all 2,215 tracked file hashes throughout the reconstruction and correction. No runtime backend/schema/dependency/provider/worker or consumer-source change. Permit only narrowly reviewed test-only server UI/presentation regression updates; backend runtime remains unchanged. No GitHub push, commit/checkpoint or publication; older parked/untracked work was not fully recovered after the reset.
+- [x] Record Max's acceptance of the current trial at 13:49:06 on 15 December 2026 and retain its desktop/phone evidence. This does not imply personal testing of every scene or explicit release approval.
+- [ ] Obtain final release approval and prepare one coordinated release/rollback through the usual GitHub channel. Do not shut down or launch the live Portal as part of this trial.
+
+Morning layout evidence is recorded in `/home/ubuntu/portal-layout-correction-20261215/`. Its 21-suite integration run passed 297 tests, with broader operational runs recorded separately and deduplicated. Its 23-scene desktop/phone and final ten-view checks are historical results, not the noon reference-alignment check. Current reference correction evidence is in `/home/ubuntu/portal-reference-alignment-20261215/`. Two older Academy resit failures reproduce on captured pre-correction source and remain documented. Deep HQ finance/provider and several account/Academy reads remain unavailable; self-only trial CSP can display Arial. Max's acceptance and live integration verification remain separate.
+
+## Isolated trial recovery — 14 December 2026
+
+- [x] Reconstruct all ten source families and shared foundations in the detached candidate, not the live/original source. This historical restoration was mainly a restyle; the substantive correction is recorded below. It was not byte-exact recovery of all lost unpublished work.
+- [x] Precompile the actual-App synthetic entry and serve only its HTML/assets/complete manifest through a dependency-free Node wrapper. Never start normal backend, workers or provider/DB connections; use a cleared environment.
+- [x] Normalize the actual nested own-profile DTO for shared Momentum, retain one personal read and ownership guards, and preserve the actual Community and CRM recognition contracts.
+- [x] Verify replacement-link opening in the cloud browser and public HTTP route/assets/API/write denials. Do not claim all-device acceptance from desktop opening checks.
+- [x] Deliver a private downloadable source-and-precompiled-trial backup with portable preview instructions, excluding Git metadata, installed dependencies and environment/credential files. Do not promise permanent availability or publish the trial.
+
+## Layout correction — authorised 15 December 2026
+
+- [x] Recompose real page hierarchies, working areas, summaries and contextual actions rather than retaining the same old arrangement with pale-teal classes. Preserve existing workflows and approved functional additions; record each source's composition or concrete retention reason.
+- [x] Verify actual compiled desktop and phone views, drawer/overflow and representative existing controls. Final phone summary density and top-aligned normal/business drawers passed bounded rechecks. A passing test or successful mount does not establish exact visual fidelity.
+- [x] Recover and preserve the four available original mockups: agent homepage, agent booking overview, admin booking overview and commissions. Use their original hierarchy with the later approved pale-teal palette. Do not request recreated designs or renewed design approval.
+- [ ] Recover/compare the remaining original mockup set. The shared-chat attachment connector currently denies enumeration; this is an access limit, not evidence that chat images were deleted. Do not claim full-set recovery or exact comparison of unavailable originals.
+- [x] Keep the correction in the isolated trial and make the current candidate available for Max's review. Preserve the earlier private archive and prepare a new dated backup. No live shutdown is authorised.
+- [ ] Obtain explicit final release approval before any GitHub push, main-branch checkpoint or launch.
+
+## Approved-reference alignment — authorised 15 December 2026
+
+- [x] Correct the homepage against its original compact metrics, work/requests main column, commission/learning/update context and compact quick access. Preserve original support-call/Orbit eligibility and individual update confirmations; optional news remains mounted below the primary work.
+- [x] Correct agent booking against compact identity/references/four summaries, amber next-step/file-work main column and commission-review/progress/actions context. No missing return date, Orbit SSO action or payment promise is invented.
+- [x] Correct admin booking against compact identity/four summaries, read-only details followed by notes/messages, and review/attention/activity context. Retain all original field state, single editable/control mounts, stage guards, privacy, reassignment, tasks and financial confirmations.
+- [x] Correct commissions against compact real summaries/top-up/process strip, full-width seven-tab working queue, dense desktop rows/phone groups and two compact bottom guidance panels. Preserve all existing financial formulas, claim declarations, review/receipt timing, remittance semantics and callbacks.
+- [x] Retain original safeguard-test identities and task-start financial digests. Adapt only the reviewed desktop proportion and finite exact presentation additions, with mutation-sensitivity coverage.
+- [x] Complete candidate-only compiler/static build, current affected suites and actual desktop/phone checks before handover. Preserve the current trial and recovered references in a new private archive. No normal backend, provider, database, GitHub push, main checkpoint or launch.
+
+## Final release preparation — authorised 15 December 2026
+
+- [x] Record Max's 13:49:45 authorisation for final build/workflow checks and rollback preparation only.
+- [x] Prepare a separate production-shaped tree excluding all 14 trial-only paths, without modifying the original repository or the accepted hosted trial.
+- [x] Complete fresh whole-source compiler, ordinary frontend/SSR and unchanged backend/HQ-worker/payment-worker bundle-only checks. Do not start normal runtime services.
+- [x] Settle the complete 664-file run and all 16 corrected full-file reruns without dropping cases: 22,180 pass; 117 failures freshly reproduce the original; 13 original skips remain; the original CRM suite-level mock failure is recorded; no candidate-only failure remains.
+- [x] Preserve every operational assertion, payload and guard while correcting only obsolete presentation selectors and the duplicate-sensitive, control-bound staff verifier. Retain all 503 rechecked cases.
+- [x] Restore the original current-booking top-up notice order and remove redundant HQ inner table scrollers; preserve all operations and the approved design. Six bounded corrected desktop/phone views pass.
+- [x] Verify exact original/source hashes, unchanged runtime boundaries/routes and zero mutation changes. Retain the independent integrated source review and explicit synthetic/live coverage limits.
+- [x] Verify the 2,215-file pre-redesign source rollback ZIP. It is not a database backup. Recommend no manual shutdown; preserve callbacks, workers, notifications and deployment settings.
+- [ ] Obtain explicit release approval for the pale-teal Portal through the usual non-force GitHub main channel. Recheck main immediately before pushing; preserve intervening work. No release, main checkpoint or launch has occurred.
+
+## Supplier directory extension — authorised 15 December 2026
+
+Max approved the three supplier concepts and authorised including the supplier update in the planned 16 December Portal release. This authorises implementation and preparation now, not an immediate GitHub push, shutdown or launch. The earlier frozen release and hosted trial remain unchanged; the extended candidate is prepared separately.
+
+- [x] Implement full-width compact supplier cards and top filters, retaining main Portal navigation. Keep supplier category, travel type and destination separate. Suppliers may have multiple travel types; preserve existing categories and destinations.
+- [x] Provide category, travel-type, destination and preferred-partner filtering using full-result server counts and consistent pagination. Do not filter only the visible page or invent supplier classifications.
+- [x] Replace the long supplier pop-up with Overview, Booking & access, Contacts, and Training & resources tabs. Keep trade/public website actions and an urgent-support entry available across tabs. Phone details use the full screen.
+- [x] Preserve descriptions, selling points, ideal/not-ideal client, booking tips, commission wording, preferred partner notes, personal-login requests/pending status, stage-gated credentials, admin-only credentials, all five videos, attachments and links. Preserve business-staff resource-only access and read-only bot restrictions.
+- [x] Allow authorised supplier administrators to edit multiple travel-type tags independently of categories/locations. Add a nullable supplier-only field via one additive SQL statement prepared for Max's normal Railway workflow. Do not run production DDL, retag existing records or change booking/payment/commission/security/calendar workflows.
+- [x] Test affected real UI/router behavior offline and test additive SQL against isolated MySQL-compatible storage. Rebuild and record the extended candidate separately from the earlier full-suite gate. A source rollback must retain the nullable field and any later tags.
+
+Final supplier gate: whole nonincremental TypeScript and ordinary frontend/SSR/backend/both-worker bundle checks pass. Affected evidence settles 834 passing identities and eight exact catalog failures freshly reproduced on the original; zero supplier-candidate-only failures. The one opt-in SQL case passes in a separate empty, isolated TiDB run. Actual directory/admin DOM coverage includes 23 and 21 cases respectively. This is not a second complete Portal regression run. The additive production SQL remains unexecuted and must be completed before deployment; no release, checkpoint, push, shutdown or scheduled execution has occurred.
+
 # Campaign delivery reliability — 15 December 2026
 
 - [x] Repair campaign lookup when one queue batch contains multiple campaign IDs. Preserve all recipient selection, merged-account and completed-signup safeguards. Never automatically retry historical failed or uncertain sends.
@@ -90,3 +159,13 @@ Validation and release evidence is recorded outside the repository under `/home/
 - [x] Build and test in a separate candidate based on the live source, preserving the clean original and frozen design/supplier release trees. No production writes, notifications, retries, commits, pushes, deployments or shutdowns during preparation. Any release remains a separate explicit action through the usual non-force GitHub channel.
 
 Verified in the isolated candidate only: all new regressions pass, unchanged baseline failures remain unchanged, full compiler and ordinary frontend/SSR/backend/two-worker bundles pass, real empty-local SQL integration passes, and synthetic actual-component desktop/390px phone checks pass without mutations. Operational limits are recorded in architecture.md. This is not deployed or a saved main-branch checkpoint; production release and the 399-recipient resend remain unperformed.
+
+## Coordinated live release — 16 December 2026
+
+Max is ready to release the approved full Portal redesign. The combined candidate is based on current live email-fix commit `4815cd7af8567d6b199ab67fb2b0205566468f6f`, not the held pre-fix base. Historical statements above describe their dated preparation; they do not authorise restoring an older full tree.
+
+- [x] Deliberately integrate the approved pale-teal page with the live Email Marketing delivery/alert fixes and recheck both; preserve all other live email files exactly.
+- [x] Recheck combined compiler, ordinary frontend/SSR/backend/two-worker bundles, affected regressions and isolated SQL without live data writes or normal runtime startup. Combined core: 1,201 pass, twelve exact original failures and the original CRM mock error; merged page: 24 pass; both real empty-local SQL checks pass; no new failure. Independent integration review and eleven finite built-HTTP checks pass.
+- [x] Confirm the supplier `travelTypes` statement succeeded through Max’s normal Railway workflow before selecting that field in production. Max confirmed successful application at 09:00:12 on 16 December; the assistant did not execute production SQL.
+- [ ] Release through the usual non-force GitHub channel from freshly checked current main, then verify deployed assets/health/protected reads. No manual shutdown of callbacks, workers or notifications; no guaranteed zero downtime.
+- [ ] If needed, forward-revert only this redesign/supplier commit, retaining last night’s email fix, the nullable supplier column and later tags, and all existing business records.

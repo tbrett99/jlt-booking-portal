@@ -186,6 +186,7 @@ beforeEach(async () => {
     mustChangePassword: false,
   };
   mock.data = {
+    "businessStaff.mine": { managed: false, active: false, membership: null, owner: null },
     "staffAccess.mine": {
       instructor: false,
       engagement: false,

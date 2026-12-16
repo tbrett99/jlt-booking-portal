@@ -46,49 +46,40 @@ export default function ResetPasswordPage() {
 
   return (
     <div
-      className="min-h-screen flex items-center justify-center p-4"
-      style={{ background: "linear-gradient(135deg, #414141 0%, #2a2a2a 100%)" }}
+      className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen flex items-center justify-center p-4 relative isolate py-6"
+      style={{ background: "#F4F7F9" }}
     >
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div
-          className="absolute -top-32 -right-32 w-96 h-96 rounded-full opacity-10"
-          style={{ background: "#70FFE8" }}
-        />
-        <div
-          className="absolute -bottom-32 -left-32 w-96 h-96 rounded-full opacity-10"
-          style={{ background: "#FFC3BC" }}
-        />
-      </div>
-
-      <div className="w-full max-w-md relative">
-        <div className="text-center mb-8">
+      <div className="w-full max-w-5xl relative grid items-start gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]" data-account-entry>
+        <div className="portal-page-header flex-col items-start rounded-2xl bg-[#D9EFEC] p-6 sm:p-8 lg:sticky lg:top-8">
           <div
             className="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-4 font-bold text-xl"
-            style={{ background: "#70FFE8", color: "#414141" }}
+            style={{ background: "#D9EFEC", color: "#24343D" }}
           >
             JLT
           </div>
-          <h1 className="text-2xl font-bold text-white">JLT Group</h1>
-          <p className="text-white/60 text-sm mt-1">Booking Portal</p>
+          <h1 className="text-2xl font-bold text-[#24343D]">JLT Group</h1>
+          <p className="text-[#52636D] text-sm mt-1">Booking Portal</p>
+          <p className="mt-6 border-t border-[#B6DDD8] pt-4 text-sm leading-relaxed text-[#52636D]">Choose a new password using your reset link. If the link is invalid, return to sign-in and request another.</p>
         </div>
 
-        <Card className="shadow-2xl border-0">
+        <section className="min-w-0 space-y-4" aria-label="Password reset">
+        <Card className="portal-panel border shadow-sm">
           <CardHeader className="pb-4">
             <h2 className="text-lg font-semibold text-center">Set a new password</h2>
           </CardHeader>
           <CardContent>
             {!token ? (
-              <div className="flex flex-col items-center gap-3 py-4 text-center">
+              <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex gap-3 py-4 text-center">
                 <AlertCircle size={40} className="text-destructive" />
                 <p className="text-sm text-muted-foreground">
                   This reset link is invalid or has expired. Please request a new one.
                 </p>
-                <Button variant="outline" className="w-full" onClick={() => navigate("/login")}>
+                <Button variant="outline" className="w-full max-w-full whitespace-normal" onClick={() => navigate("/login")}>
                   Back to login
                 </Button>
               </div>
             ) : done ? (
-              <div className="flex flex-col items-center gap-4 py-4 text-center">
+              <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex gap-4 py-4 text-center">
                 <CheckCircle2 size={48} className="text-green-500" />
                 <div>
                   <p className="font-semibold">Password updated!</p>
@@ -97,8 +88,8 @@ export default function ResetPasswordPage() {
                   </p>
                 </div>
                 <Button
-                  className="w-full font-semibold"
-                  style={{ background: "#70FFE8", color: "#414141" }}
+                  className="w-full font-semibold max-w-full whitespace-normal"
+                  style={{ background: "#25736F", color: "#FFFFFF" }}
                   onClick={() => navigate("/login")}
                 >
                   Sign in
@@ -142,8 +133,8 @@ export default function ResetPasswordPage() {
                 </div>
                 <Button
                   type="submit"
-                  className="w-full font-semibold"
-                  style={{ background: "#70FFE8", color: "#414141" }}
+                  className="w-full font-semibold max-w-full whitespace-normal"
+                  style={{ background: "#25736F", color: "#FFFFFF" }}
                   disabled={resetMutation.isPending}
                 >
                   {resetMutation.isPending ? (
@@ -160,9 +151,10 @@ export default function ResetPasswordPage() {
           </CardContent>
         </Card>
 
-        <p className="text-center text-white/40 text-xs mt-6">
+        <p className="text-center text-[#52636D] text-xs mt-6">
           © {new Date().getFullYear()} JLT Group. All rights reserved.
         </p>
+        </section>
       </div>
     </div>
   );

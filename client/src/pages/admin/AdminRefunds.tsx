@@ -32,37 +32,48 @@ export default function AdminRefunds() {
   const processed = refunds.filter((r: any) => r.pipelineStage === "Refund Processed");
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
+    <div className="portal-page portal-v2-page min-w-0 space-y-6 break-words">
+      <div className="portal-page-header min-w-0 flex-wrap flex items-center justify-between">
+        <div className="space-y-1">
           <h1 className="text-2xl font-bold">Refund Requests</h1>
           <p className="text-sm text-muted-foreground">
             {pending.length} pending · {processed.length} processed
           </p>
         </div>
         <Link href="/refunds/pipeline">
-          <Button size="sm" className="gap-2" style={{ background: '#70FFE8', color: '#414141' }}>
+          <Button size="sm" className="gap-2" style={{ background: '#25736F', color: '#FFFFFF' }}>
             <ExternalLink size={14} />
             Refund Pipeline
           </Button>
         </Link>
       </div>
 
-      {isLoading ? (
+<div className="portal-v2-workspace portal-v2-workspace-single portal-list-full-width refunds-workspace grid items-start gap-6">
+<section aria-label="Refund context" className="min-w-0">
+  <section className="portal-v2-section rounded-xl border bg-card p-4 flex flex-wrap items-center gap-4">
+    <h2 className="text-base font-semibold">Refund workload</h2>
+    <dl className="flex flex-wrap gap-6">
+      <div><dt className="text-xs text-muted-foreground">Pending</dt><dd className="text-2xl font-semibold">{pending.length}</dd></div>
+      <div><dt className="text-xs text-muted-foreground">Processed</dt><dd className="text-2xl font-semibold">{processed.length}</dd></div>
+    </dl>
+    <p className="min-w-0 flex-1 basis-64 text-sm text-muted-foreground">View a request for its supplier breakdown and protected client bank details. Use the pipeline to manage its stage and assignment.</p>
+  </section>
+</section>
+<main aria-label="Refund request register" className="portal-v2-main min-w-0 space-y-4"><h2 className="text-base font-semibold">Request register</h2>      {isLoading ? (
         <div className="flex justify-center py-12">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: '#70FFE8' }} />
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: '#B6DDD8' }} />
         </div>
       ) : refunds.length === 0 ? (
-        <Card>
+        <Card className="portal-panel">
           <CardContent className="pt-6">
             <p className="text-center py-8 text-muted-foreground">No refund requests yet</p>
           </CardContent>
         </Card>
       ) : (
-        <Card>
+        <Card className="portal-panel">
           <CardContent className="pt-4">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+            <div className="portal-table-scroll portal-panel overflow-x-auto">
+              <table className="min-w-[760px] w-full text-sm">
                 <thead>
                   <tr className="border-b text-left">
                     <th className="pb-3 font-semibold text-muted-foreground">Client</th>
@@ -79,7 +90,7 @@ export default function AdminRefunds() {
                     <tr key={r.id} className="hover:bg-muted/30 transition-colors">
                       <td className="py-3">
                         <Link href={`/bookings/${r.bookingId}?from=refunds`}>
-                          <span className="font-medium hover:underline cursor-pointer" style={{ color: '#02E6D2' }}>
+                          <span className="font-medium hover:underline cursor-pointer" style={{ color: '#25736F' }}>
                             {r.clientName ?? `Booking #${r.bookingId}`}
                           </span>
                         </Link>
@@ -110,7 +121,7 @@ export default function AdminRefunds() {
                         {format(new Date(r.createdAt), "dd MMM yyyy")}
                       </td>
                       <td className="py-3">
-                        <div className="flex items-center gap-1">
+                        <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex flex-wrap items-center gap-1">
                           <Button variant="ghost" size="sm" className="gap-1 text-xs h-7"
                             onClick={() => setSelectedRefund(r)}>
                             <Eye size={12} />View
@@ -131,9 +142,11 @@ export default function AdminRefunds() {
         </Card>
       )}
 
+</main>
+</div>
       {/* Refund detail dialog */}
       <Dialog open={!!selectedRefund} onOpenChange={() => setSelectedRefund(null)}>
-        <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-lg">
           <DialogHeader>
             <DialogTitle>
               Refund Request — {selectedRefundDetail?.clientName ?? `Booking #${selectedRefundDetail?.bookingId}`}
@@ -141,11 +154,11 @@ export default function AdminRefunds() {
           </DialogHeader>
           {selectedRefundDetail && (
             <div className="space-y-4 text-sm">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <p className="text-muted-foreground text-xs">Booking</p>
                   <Link href={`/bookings/${selectedRefundDetail.bookingId}?from=refunds`}>
-                    <span className="font-medium hover:underline cursor-pointer" style={{ color: '#02E6D2' }}>
+                    <span className="font-medium hover:underline cursor-pointer" style={{ color: '#25736F' }}>
                       #{selectedRefundDetail.bookingId}
                     </span>
                   </Link>
@@ -220,7 +233,7 @@ export default function AdminRefunds() {
                     <Lock size={14} style={{ color: '#059669' }} />
                     <p className="text-xs font-semibold text-green-700">Client Bank Details (Decrypted)</p>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                     <div>
                       <p className="text-muted-foreground">Account Name</p>
                       <p className="font-medium">{selectedRefundDetail.clientBankName}</p>
@@ -237,14 +250,14 @@ export default function AdminRefunds() {
                 </div>
               )}
 
-              <div className="flex gap-2 pt-2">
-                <Link href={`/bookings/${selectedRefundDetail.bookingId}?from=refunds`} className="flex-1">
+              <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-2 pt-2">
+                <Link href={`/bookings/${selectedRefundDetail.bookingId}?from=refunds`} className="min-w-0 flex-wrap flex-1">
                   <Button variant="outline" size="sm" className="w-full gap-1">
                     <ExternalLink size={12} />View Booking
                   </Button>
                 </Link>
-                <Link href="/refunds/pipeline" className="flex-1">
-                  <Button size="sm" className="w-full gap-1" style={{ background: '#70FFE8', color: '#414141' }}>
+                <Link href="/refunds/pipeline" className="min-w-0 flex-wrap flex-1">
+                  <Button size="sm" className="w-full gap-1" style={{ background: '#25736F', color: '#FFFFFF' }}>
                     <ExternalLink size={12} />Open in Pipeline
                   </Button>
                 </Link>

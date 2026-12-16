@@ -31,7 +31,8 @@ function ToolbarBtn({
       type="button"
       title={title}
       onMouseDown={(e) => { e.preventDefault(); onClick(); }}
-      className={`p-1.5 rounded transition-colors ${active ? "bg-[#70FFE8] text-[#0d1a26]" : "hover:bg-muted text-foreground"}`}
+      aria-label={title}
+      className={`p-2 min-h-9 min-w-9 rounded transition-colors ${active ? "bg-[#B6DDD8] text-[#24343D]" : "hover:bg-muted text-foreground"}`}
     >
       {children}
     </button>
@@ -73,9 +74,9 @@ function RichEditor({
   if (!editor) return null;
 
   return (
-    <div className="border rounded-lg overflow-hidden bg-background">
+    <div className="portal-panel border rounded-lg overflow-hidden bg-background">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-0.5 p-2 border-b bg-muted/30">
+      <div className="portal-action-row gap-0.5 p-2 border-b bg-muted/30">
         <ToolbarBtn title="Bold" active={editor.isActive("bold")} onClick={() => editor.chain().focus().toggleBold().run()}>
           <Bold size={14} />
         </ToolbarBtn>
@@ -168,39 +169,43 @@ export default function NotificationTemplates() {
   };
 
   return (
-    <div className="space-y-6">
-      <div>
+    <div className="portal-page portal-v2-page space-y-6">
+      <div className="portal-page-header">
+        <div className="min-w-0">
         <h1 className="text-2xl font-bold">Notification Templates</h1>
         <p className="text-sm text-muted-foreground">
           Edit the email templates sent automatically when booking stages change or actions are taken.
         </p>
+        </div>
       </div>
 
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_18rem] gap-5 items-start">
+      <section aria-label="Email template catalogue" className="min-w-0">
       {isLoading ? (
         <div className="flex justify-center py-12">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: '#70FFE8' }} />
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: 'var(--primary)' }} />
         </div>
       ) : (
-        <div className="grid gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
           {(templates as any[]).map((t) => (
-            <Card key={t.id ?? t.triggerKey}>
+            <Card key={t.id ?? t.triggerKey} className="portal-panel">
               <CardContent className="pt-4">
-                <div className="flex items-start justify-between gap-4">
+                <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <Mail size={14} style={{ color: '#02E6D2' }} />
+                    <div className="portal-action-row gap-2 mb-1">
+                      <Mail size={14} style={{ color: 'var(--primary)' }} />
                       <span className="font-semibold text-sm">{t.label}</span>
                       <span className="text-xs px-2 py-0.5 rounded-full ml-2"
-                        style={{ background: t.recipientType === 'agent' ? '#70FFE8' : '#FFC3BC', color: '#414141' }}>
+                        style={{ background: t.recipientType === 'agent' ? '#B6DDD8' : '#FFC3BC', color: '#24343D' }}>
                         → {t.recipientType}
                       </span>
                     </div>
-                    <p className="text-xs text-muted-foreground mb-1">Subject: {t.subject}</p>
+                    <p className="text-xs text-muted-foreground mb-1 break-words">Subject: {t.subject}</p>
                     <p className="text-xs text-muted-foreground line-clamp-2">
                       {t.bodyHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140)}…
                     </p>
                   </div>
-                  <Button variant="outline" size="sm" className="gap-1 flex-shrink-0" onClick={() => openEdit(t)}>
+                  <Button variant="outline" size="sm" className="gap-1 flex-shrink-0 w-full sm:w-auto" onClick={() => openEdit(t)}>
                     <Pencil size={12} />Edit
                   </Button>
                 </div>
@@ -213,31 +218,34 @@ export default function NotificationTemplates() {
         </div>
       )}
 
+      </section>
+      <aside aria-label="Template editing guidance" className="portal-panel p-5 space-y-3">
+        <h2 className="text-sm font-semibold">Automatic booking emails</h2>
+        <p className="text-sm text-muted-foreground">Each template shows its trigger label, recipient and subject. Open Edit to change the subject and message, then review the approximate email preview before saving.</p>
+        <p className="text-xs text-muted-foreground">Template editing changes email content, not the workflow that triggers delivery.</p>
+      </aside>
+      </div>
+
       <Dialog open={!!editingTemplate} onOpenChange={() => { setEditingTemplate(null); setPreviewMode(false); }}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="w-[calc(100vw-2rem)] max-w-5xl max-h-[calc(100dvh-2rem)] overflow-y-auto break-words">
           <DialogHeader>
             <DialogTitle>Edit Template: {editingTemplate?.label}</DialogTitle>
           </DialogHeader>
-          <div className="space-y-4 mt-2">
-            {/* Variable hint */}
-            <div className="p-3 rounded-lg text-xs" style={{ background: '#FFF6ED', color: '#92400e' }}>
-              You can use these placeholders in your text — they'll be replaced automatically when the email is sent:{" "}
-              <strong>{"{{agentName}}"}</strong>, <strong>{"{{clientName}}"}</strong>, <strong>{"{{bookingId}}"}</strong>, <strong>{"{{orbitRef}}"}</strong> (Orbit reference), <strong>{"{{ptsRef}}"}</strong> (PTS reference for PPS card links only)
-            </div>
-
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_16rem] gap-5 mt-2 items-start">
+          <section aria-label="Template content" className="min-w-0 space-y-4">
             {/* Subject */}
             <div className="space-y-2">
-              <Label>Email Subject</Label>
-              <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject line…" />
+              <Label htmlFor="notification-template-subject">Email Subject</Label>
+              <Input id="notification-template-subject" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject line…" />
             </div>
 
             {/* Edit / Preview toggle */}
-            <div className="flex items-center gap-2">
+            <div className="portal-action-row flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <button
                 type="button"
                 onClick={() => setPreviewMode(false)}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                  !previewMode ? "text-[#0d1a26] bg-[#70FFE8]" : "text-muted-foreground hover:bg-muted"
+                  !previewMode ? "text-white bg-primary" : "text-muted-foreground hover:bg-muted"
                 }`}
               >
                 <Edit3 size={13} /> Edit
@@ -246,7 +254,7 @@ export default function NotificationTemplates() {
                 type="button"
                 onClick={() => setPreviewMode(true)}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                  previewMode ? "text-[#0d1a26] bg-[#70FFE8]" : "text-muted-foreground hover:bg-muted"
+                  previewMode ? "text-white bg-primary" : "text-muted-foreground hover:bg-muted"
                 }`}
               >
                 <Eye size={13} /> Preview
@@ -293,12 +301,22 @@ export default function NotificationTemplates() {
               </div>
             )}
 
-            <div className="flex gap-3 pt-2">
-              <Button onClick={handleSave} disabled={isSaving} style={{ background: '#70FFE8', color: '#414141' }} className="font-semibold">
+            <div className="portal-action-row flex-col sm:flex-row items-stretch sm:items-center pt-2">
+              <Button onClick={handleSave} disabled={isSaving} style={{ background: 'var(--primary)', color: 'var(--primary-foreground)' }} className="font-semibold">
                 {isSaving ? <><Loader2 size={14} className="animate-spin mr-2" />Saving…</> : "Save Template"}
               </Button>
               <Button variant="outline" onClick={() => { setEditingTemplate(null); setPreviewMode(false); }}>Cancel</Button>
             </div>
+          </section>
+          <aside aria-label="Template placeholders" className="space-y-3">
+            <h3 className="font-semibold text-sm">Personalisation reference</h3>
+            {/* Variable hint */}
+            <div className="p-3 rounded-lg text-xs" style={{ background: '#FFF6ED', color: '#92400e' }}>
+              You can use these placeholders in your text — they'll be replaced automatically when the email is sent:{" "}
+              <strong>{"{{agentName}}"}</strong>, <strong>{"{{clientName}}"}</strong>, <strong>{"{{bookingId}}"}</strong>, <strong>{"{{orbitRef}}"}</strong> (Orbit reference), <strong>{"{{ptsRef}}"}</strong> (PTS reference for PPS card links only)
+            </div>
+
+          </aside>
           </div>
         </DialogContent>
       </Dialog>

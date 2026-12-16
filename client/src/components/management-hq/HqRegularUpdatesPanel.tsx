@@ -68,9 +68,9 @@ export function HqRegularUpdatesPanel({
   return (
     <section
       aria-label="Regular reporting updates"
-      className="mb-6 space-y-2 rounded-lg border border-border/60 bg-muted/20 p-4"
+      className="portal-panel min-w-0 mb-6 space-y-2 rounded-lg border border-border/60 bg-muted/20 p-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 max-sm:flex-col max-sm:items-start">
         <h2 className="text-sm font-semibold">Regular reporting updates</h2>
         <Button
           variant="outline"
@@ -107,7 +107,7 @@ export function HqRegularUpdatesPanel({
               : "No run recorded"}
           </p>
           <details className="text-sm" data-update-details>
-            <summary className="cursor-pointer rounded font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+            <summary className="cursor-pointer rounded font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25736F]">
               Update settings and details
             </summary>
             <div className="mt-3 space-y-3 border-t pt-3">
@@ -206,7 +206,7 @@ export function HqRegularUpdatesPanel({
                 is not a worker heartbeat. A completed check is separate from
                 source freshness and does not prove that Orbit data is current.
               </p>
-              <div className="flex flex-wrap gap-2">
+              <div className="portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
                 <Button
                   onClick={onStart}
                   disabled={

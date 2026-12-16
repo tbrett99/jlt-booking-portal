@@ -26,7 +26,7 @@ import {
 import { ArrowLeft, Clock, FileText, Loader2, RefreshCw } from "lucide-react";
 
 const PROSE_CLASS =
-  "prose prose-sm max-w-none text-foreground [&_p]:mb-3 [&_ul]:mb-3 [&_ul]:pl-5 [&_li]:mb-1 [&_ol]:mb-3 [&_ol]:pl-5 [&_strong]:font-semibold [&_table]:w-full [&_table]:border-collapse [&_th]:bg-muted [&_th]:p-2 [&_th]:text-left [&_th]:text-xs [&_th]:font-semibold [&_td]:p-2 [&_td]:border [&_td]:border-border [&_td]:text-sm [&_tr:nth-child(even)_td]:bg-muted/30";
+  "portal-table-scroll prose prose-sm max-w-none text-foreground [&_p]:mb-3 [&_ul]:mb-3 [&_ul]:pl-5 [&_li]:mb-1 [&_ol]:mb-3 [&_ol]:pl-5 [&_strong]:font-semibold [&_table]:w-full [&_table]:border-collapse [&_th]:bg-muted [&_th]:p-2 [&_th]:text-left [&_th]:text-xs [&_th]:font-semibold [&_td]:p-2 [&_td]:border [&_td]:border-border [&_td]:text-sm [&_tr:nth-child(even)_td]:bg-muted/30";
 
 type ReviewTab = "terms" | "conduct" | "appendices";
 
@@ -173,9 +173,7 @@ function ReviewSections({
         </div>
       </div>
       <div
-        className={
-          tab === "appendices" ? "" : "grid grid-cols-1 lg:grid-cols-2 gap-x-6"
-        }
+        className={tab === "appendices" ? "min-w-0" : "grid grid-cols-1 lg:grid-cols-2 gap-x-6 min-w-0"}
       >
         {columns.map((column, columnIndex) => (
           <Accordion
@@ -198,11 +196,9 @@ function ReviewSections({
                   <AccordionItem
                     id={itemId}
                     value={itemId}
-                    className={
-                      tab === "appendices"
+                    className={tab === "appendices"
                         ? "border border-border rounded-lg px-4"
-                        : ""
-                    }
+                        : ""}
                   >
                     <AccordionTrigger className="text-sm font-medium text-left py-3 hover:no-underline">
                       <span>
@@ -256,10 +252,10 @@ function DraftContent({ draft }: { draft: TermsReviewDraft }) {
     timeZone: "UTC",
   }).format(new Date(`${draft.preparedDate}T00:00:00Z`));
   return (
-    <div className="space-y-6" data-terms-review-draft={draft.id}>
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] space-y-6" data-terms-review-draft={draft.id}>
       <section
         aria-labelledby="draft-status-heading"
-        className="rounded-lg border border-amber-300 bg-amber-50 p-5 dark:border-amber-900 dark:bg-amber-950/30"
+        className="portal-page-header flex-col rounded-lg border border-amber-300 bg-amber-50 p-5 dark:border-amber-900 dark:bg-amber-950/30"
       >
         <h2
           id="draft-status-heading"
@@ -274,7 +270,7 @@ function DraftContent({ draft }: { draft: TermsReviewDraft }) {
           Read-only review. This page does not publish terms, change signed
           agreements or acceptance records, or change billing.
         </p>
-        <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="portal-form-grid mt-4 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4 grid-cols-1">
           <div>
             <dt className="text-xs text-muted-foreground">Proposal prepared</dt>
             <dd className="mt-1 font-medium">
@@ -301,45 +297,6 @@ function DraftContent({ draft }: { draft: TermsReviewDraft }) {
           </div>
         </dl>
       </section>
-
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Historical legal and operational review checklist</CardTitle>
-          <CardDescription>
-            All {draft.approvals.length} historical review issues are Pending.
-            Approval of the terms text does not record solicitor or compliance sign-off.
-            No approval is recorded by opening this page.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ul className="divide-y divide-border" aria-label="Pending approvals">
-            {draft.approvals.map(approval => (
-              <li
-                key={approval.id}
-                className="py-3 first:pt-0 last:pb-0"
-                data-approval-id={approval.id}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="text-sm font-medium">{approval.title}</h3>
-                  <Badge
-                    variant="outline"
-                    className="shrink-0 gap-1 text-amber-700 border-amber-300 dark:text-amber-400"
-                  >
-                    <Clock className="h-3 w-3" aria-hidden="true" />
-                    Pending
-                  </Badge>
-                </div>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {approval.details}
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  References: {approval.references.join("; ")}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
 
       <details
         className="rounded-lg border border-border bg-card p-4"
@@ -369,7 +326,7 @@ function DraftContent({ draft }: { draft: TermsReviewDraft }) {
 
       <section
         aria-labelledby="unchanged-compliance-heading"
-        className="rounded-lg border border-border bg-muted/30 p-4"
+        className="portal-page-header flex-col rounded-lg border border-border bg-muted/30 p-4"
       >
         <h2 id="unchanged-compliance-heading" className="text-sm font-semibold">
           Unchanged compliance wording — approval still required
@@ -400,7 +357,9 @@ function DraftContent({ draft }: { draft: TermsReviewDraft }) {
         </ul>
       </section>
 
-      <section aria-labelledby="draft-preview-heading">
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]" data-account-workspace>
+      <main className="min-w-0" aria-label="Archived draft wording">
+      <section className="portal-page-header flex-col" aria-labelledby="draft-preview-heading">
         <h2 id="draft-preview-heading" className="text-lg font-semibold mb-1">
           Draft wording preview
         </h2>
@@ -441,6 +400,47 @@ function DraftContent({ draft }: { draft: TermsReviewDraft }) {
         </Tabs>
       </section>
 
+      </main>
+      <aside className="min-w-0 space-y-5" aria-label="Historical review checklist and provenance">
+      <Card className="portal-panel">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Historical legal and operational review checklist</CardTitle>
+          <CardDescription>
+            All {draft.approvals.length} historical review issues are Pending.
+            Approval of the terms text does not record solicitor or compliance sign-off.
+            No approval is recorded by opening this page.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ul className="divide-y divide-border" aria-label="Pending approvals">
+            {draft.approvals.map(approval => (
+              <li
+                key={approval.id}
+                className="py-3 first:pt-0 last:pb-0"
+                data-approval-id={approval.id}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <h3 className="text-sm font-medium">{approval.title}</h3>
+                  <Badge
+                    variant="outline"
+                    className="shrink-0 gap-1 text-amber-700 border-amber-300 dark:text-amber-400"
+                  >
+                    <Clock className="h-3 w-3" aria-hidden="true" />
+                    Pending
+                  </Badge>
+                </div>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {approval.details}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  References: {approval.references.join("; ")}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
+
       <details className="rounded-lg border border-border p-4 text-xs text-muted-foreground">
         <summary className="cursor-pointer font-medium">
           Draft provenance
@@ -460,6 +460,8 @@ function DraftContent({ draft }: { draft: TermsReviewDraft }) {
           </div>
         </dl>
       </details>
+      </aside>
+      </div>
     </div>
   );
 }
@@ -478,9 +480,9 @@ export default function TermsRevisionReview() {
     data.approvals.length > 0 &&
     data.approvals.every(approval => approval.status === "pending");
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] mx-auto max-w-5xl space-y-6">
+      <div className="portal-page-header flex-col flex flex-wrap items-start justify-between gap-4">
+        <div className="portal-page-header flex-col items-start">
           <Link
             href="/admin/terms-tracker"
             className="inline-flex items-center gap-1 mb-3 text-sm font-medium underline underline-offset-2"
@@ -496,7 +498,7 @@ export default function TermsRevisionReview() {
             Archived clause and appendix proposal, with separate current-revision metadata.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex gap-2">
           <Button asChild variant="outline" size="sm">
             <a
               href="https://hub.thejltgroup.co.uk/bookingterms"
@@ -538,7 +540,7 @@ export default function TermsRevisionReview() {
           Loading draft review…
         </div>
       ) : isError || !data || !validDraft ? (
-        <div role="alert" className="rounded-lg border border-border p-6">
+        <div role="alert" className="portal-page-header flex-col items-start rounded-lg border border-border p-6">
           <h2 className="text-base font-semibold">Draft review unavailable</h2>
           <p className="text-sm text-muted-foreground mt-1">
             The draft could not be verified or loaded. No draft wording is

@@ -159,7 +159,7 @@ function ManualComparison({
 }) {
   return (
     <section
-      className="space-y-3 rounded-lg border border-border bg-card p-4"
+      className="portal-panel min-w-0 space-y-3 rounded-lg border border-border bg-card p-4"
       aria-label="Manual 2026 baseline comparison"
     >
       <h3 className="font-semibold">
@@ -186,8 +186,8 @@ function ManualComparison({
             is a comparison with your attested history, not proof of complete
             business growth.
           </p>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+          <div className="portal-table-scroll overflow-x-auto">
+            <div className="portal-table-scroll min-w-0"><table className="w-full text-left text-sm">
               <thead>
                 <tr>
                   <th className="p-2">Metric</th>
@@ -241,7 +241,7 @@ function ManualComparison({
                   );
                 })}
               </tbody>
-            </table>
+            </table></div>
           </div>
           <details className="text-xs text-muted-foreground">
             <summary className="cursor-pointer">
@@ -295,7 +295,7 @@ function EntryPanel({
   choose: (kind: RequestKind) => void;
 }) {
   return (
-    <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
+    <section className="portal-panel min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5">
       <h2 className="text-lg font-semibold">Compare performance</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         Compare completed weeks and calendar months, or enter your missing 2026
@@ -546,7 +546,7 @@ function Insights({
           {!loadedBaseline ? (
             <section
               role={baselineQuery.error ? "alert" : "status"}
-              className="rounded-lg border p-4 text-sm"
+              className="portal-panel min-w-0 rounded-lg border p-4 text-sm"
             >
               <h2 className="font-semibold">Your 2026 historical figures</h2>
               <p>

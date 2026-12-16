@@ -236,11 +236,11 @@ function LoadingWorkboard() {
   return (
     <div className="p-1 space-y-5 animate-pulse">
       <div className="h-16 rounded-2xl bg-muted" />
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="min-w-0 grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2 h-80 rounded-2xl bg-muted" />
         <div className="h-80 rounded-2xl bg-muted" />
       </div>
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="min-w-0 grid gap-3 md:grid-cols-3">
         {[1, 2, 3].map((key) => <div key={key} className="h-48 rounded-2xl bg-muted" />)}
       </div>
     </div>
@@ -312,14 +312,14 @@ export default function AdminDashboard() {
   }
 
   return (
-    <div className="space-y-5 p-1 pb-8">
+    <div className="portal-page portal-v2-page space-y-5 p-1 pb-8">
       {/* Daily command header */}
-      <section className="rounded-2xl border border-[#70FFE8]/60 bg-gradient-to-br from-[#ecfffb] via-card to-[#fffaf2] px-5 py-4 shadow-sm">
-        <div className="flex flex-wrap gap-4 items-start justify-between">
+      <section className="portal-panel min-w-0 rounded-2xl border border-[#DCE5E8] bg-white px-5 py-4 shadow-sm">
+        <div className="portal-page-header flex flex-wrap gap-4 items-start justify-between max-sm:flex-col max-sm:items-start">
           <div>
             <div className="flex items-center gap-2">
-              <span className="w-8 h-8 rounded-xl flex items-center justify-center bg-[#70FFE8] text-[#414141]"><Sparkles size={16} /></span>
-              <div>
+              <span className="w-8 h-8 rounded-xl flex items-center justify-center bg-[#E6F4F1] text-[#24343D]"><Sparkles size={16} /></span>
+              <div className="portal-page-header">
                 <h1 className="text-xl font-bold tracking-tight">{greeting} — your daily workboard</h1>
                 <p className="text-xs text-muted-foreground mt-0.5">{format(now, "EEEE d MMMM yyyy")} · Clear what needs a response first.</p>
               </div>
@@ -330,10 +330,10 @@ export default function AdminDashboard() {
               <Link href="/admin/calendar" className="font-semibold hover:underline text-[#92400e]">{todayEvents.length} calendar item{todayEvents.length === 1 ? "" : "s"} today</Link>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
             <Link href="/messages"><Button size="sm" variant="outline" className="gap-1.5 text-xs"><MessageSquare size={13} /> Messages</Button></Link>
             <Link href="/admin/calendar"><Button size="sm" variant="outline" className="gap-1.5 text-xs"><CalendarDays size={13} /> Calendar</Button></Link>
-            <Button size="sm" className="gap-1.5 text-xs bg-[#02E6D2] text-[#414141] hover:bg-[#70FFE8]" onClick={() => setNewTaskOpen(true)}>
+            <Button size="sm" className="gap-1.5 text-xs bg-[#25736F] text-white hover:bg-[#E6F4F1]" onClick={() => setNewTaskOpen(true)}>
               <Plus size={14} /> New task
             </Button>
           </div>
@@ -341,7 +341,7 @@ export default function AdminDashboard() {
       </section>
 
       <nav aria-label="Jump to dashboard section" className="sticky top-2 z-20 rounded-xl border bg-card/95 p-2 shadow-sm backdrop-blur">
-        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+        <div className="portal-table-scroll flex gap-1.5 overflow-x-auto pb-0.5">
           {WORKBOARD_SECTIONS.map((section) => {
             const count = navigationCounts[section.countKey];
             return (
@@ -349,11 +349,11 @@ export default function AdminDashboard() {
               key={section.id}
               href={`#${section.id}`}
               onClick={(event) => jumpToSection(event, section.id)}
-              className="flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-[#ecfffb] hover:text-[#0f766e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02E6D2]"
+              className="flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-[#ecfffb] hover:text-[#0f766e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25736F]"
             >
               {section.label}
               <span
-                className={`min-w-5 rounded-full px-1.5 py-0.5 text-center text-[10px] font-bold tabular-nums ${count > 0 ? "bg-[#02E6D2]/25 text-[#065f46]" : "bg-muted text-muted-foreground"}`}
+                className={`min-w-5 rounded-full px-1.5 py-0.5 text-center text-[10px] font-bold tabular-nums ${count > 0 ? "bg-[#B6DDD8] text-[#065f46]" : "bg-muted text-muted-foreground"}`}
                 aria-label={`${count} ${section.countLabel}`}
               >
                 {count}
@@ -364,9 +364,10 @@ export default function AdminDashboard() {
         </div>
       </nav>
 
-      {/* Personal and team work */}
-      <section id="tasks" className="scroll-mt-24 grid gap-4 xl:grid-cols-3">
-        <Card className="xl:col-span-2 border-t-4 border-t-[#02E6D2]">
+      <div className="portal-v2-workspace grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
+        <div className="portal-v2-main min-w-0 space-y-5" aria-label="Daily response work">
+          <section id="tasks" className="scroll-mt-24" aria-label="Personal task focus">
+        <Card className="portal-panel min-w-0 border-t-4 border-t-[#25736F]">
           <CardHeader className="pb-3 pt-4 px-4">
             <SectionHeader icon={ListChecks} title="My task focus" count={myTasks.length} previewCount accent="#0f766e" />
             <p className="text-[11px] text-muted-foreground mt-2">Up to 12 outstanding tasks · <Link href="/admin/tasks" className="font-semibold text-[#0f766e] hover:underline">View all tasks</Link></p>
@@ -374,7 +375,7 @@ export default function AdminDashboard() {
           </CardHeader>
           <CardContent className="px-4 pb-4">
             {myTasks.length === 0 ? <EmptyState icon={CheckCircle2} message="Your task list is clear — great work." /> : (
-              <div className="grid gap-2 md:grid-cols-2">
+              <div className="min-w-0 grid gap-2 md:grid-cols-2">
                 {myTasks.map((task) => (
                   <TaskRow
                     key={task.id}
@@ -388,39 +389,8 @@ export default function AdminDashboard() {
           </CardContent>
         </Card>
 
-        <Card className="border-t-4 border-t-[#a78bfa]">
-          <CardHeader className="pb-3 pt-4 px-4">
-            <SectionHeader icon={Users} title="Team task board" count={teamTasks.length} href="/admin/tasks" accent="#7c3aed" />
-            <p className="text-[11px] text-muted-foreground mt-2">Unassigned work, overdue tasks, and the latest acknowledgements across the team.</p>
-          </CardHeader>
-          <CardContent className="px-4 pb-4">
-            {teamTasks.length === 0 && recentAcknowledgements.length === 0 ? <EmptyState icon={CheckSquare} message="No unclaimed or overdue team tasks." /> : (
-              <div className="space-y-2">
-                {teamTasks.slice(0, 3).map((task) => (
-                  <TaskRow key={task.id} task={task} onAcknowledge={(id) => updateTask.mutate({ id, status: "in_progress" })} onDone={(id) => updateTask.mutate({ id, status: "done" })} />
-                ))}
-                {recentAcknowledgements.length > 0 && (
-                  <div className="pt-2 border-t border-border/70">
-                    <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Recently acknowledged</p>
-                    <div className="space-y-2">
-                      {recentAcknowledgements
-                        .filter((task) => !teamTasks.some((teamTask) => teamTask.id === task.id))
-                        .slice(0, 2)
-                        .map((task) => (
-                          <TaskRow key={task.id} task={task} onAcknowledge={(id) => updateTask.mutate({ id, status: "in_progress" })} onDone={(id) => updateTask.mutate({ id, status: "done" })} />
-                        ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </section>
-
-      {/* Inbox zero and today */}
-      <section className="grid gap-4 lg:grid-cols-5">
-        <Card id="messages" className="scroll-mt-24 lg:col-span-3 border-t-4 border-t-[#7c3aed]">
+          </section>
+        <Card id="messages" className="portal-panel min-w-0 scroll-mt-24 border-t-4 border-t-[#7c3aed]">
           <CardHeader className="pb-3 pt-4 px-4">
             <SectionHeader icon={MessageSquare} title="Message inbox zero" count={workboard.unreadMessageCount} href="/messages" accent="#7c3aed" />
             <p className="text-[11px] text-muted-foreground mt-2">Agent conversations still awaiting an admin response, shown oldest first.</p>
@@ -454,43 +424,7 @@ export default function AdminDashboard() {
           </CardContent>
         </Card>
 
-        <div className="lg:col-span-2 space-y-4">
-          <Card id="calendar" className="scroll-mt-24 border-t-4 border-t-[#f6bc72]">
-            <CardHeader className="pb-3 pt-4 px-4">
-              <SectionHeader icon={CalendarDays} title="Today at JLT" count={todayEvents.length} href="/admin/calendar" accent="#d97706" />
-              <p className="text-[11px] text-muted-foreground mt-2">This is the same live recurrence view as Team Calendar.</p>
-            </CardHeader>
-            <CardContent className="px-4 pb-4">
-              {todayEvents.length === 0 ? <EmptyState icon={CalendarDays} message="Nothing is scheduled for today." /> : (
-                <div className="space-y-2">
-                  {todayEvents.map((event, index) => {
-                    const eventStyle = EVENT_STYLES[event.type] ?? EVENT_STYLES.event;
-                    return (
-                      <div key={`${event.id}-${index}`} className="flex items-start gap-2.5 rounded-xl border bg-card p-2.5">
-                        <Badge className={`mt-0.5 h-5 text-[9px] border-0 ${eventStyle.className}`}>{eventStyle.label}</Badge>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-semibold truncate">{event.title}</p>
-                          <p className="text-[10px] text-muted-foreground mt-0.5">
-                            {event.allDay ? "All day" : formatJltEventTime(event.startDate)}{event.assigneeName ? ` · ${event.assigneeName}` : ""}
-                          </p>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-              {todayAway.length > 0 && (
-                <div className="mt-3 pt-3 border-t">
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">Away today</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {todayAway.map((event, index) => <Badge key={`${event.id}-away-${index}`} className="bg-[#FFC3BC] text-[#414141] text-[10px] border-0">{event.assigneeName ?? event.title}</Badge>)}
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card id="cancellations" className="scroll-mt-24 border-t-4 border-t-red-400">
+          <Card id="cancellations" className="portal-panel min-w-0 scroll-mt-24 border-t-4 border-t-red-400">
             <CardHeader className="pb-3 pt-4 px-4">
               <SectionHeader icon={CircleAlert} title="Cancellation requests" count={workboard.cancellations.count} href="/cancellations" actionLabel="Open requests" accent="#dc2626" />
               <p className="text-[11px] text-muted-foreground mt-2">Agent requests awaiting a cancellation decision, oldest first.</p>
@@ -514,9 +448,6 @@ export default function AdminDashboard() {
               )}
             </CardContent>
           </Card>
-        </div>
-      </section>
-
       {/* Requested controls only */}
       <section id="checks" className="scroll-mt-24">
         <div className="flex items-center gap-2 mb-3">
@@ -526,7 +457,7 @@ export default function AdminDashboard() {
             <p className="text-[11px] text-muted-foreground">The three checks that protect payment and PTS processing.</p>
           </div>
         </div>
-        <div className="grid gap-3 lg:grid-cols-3">
+        <div className="min-w-0 grid gap-3 xl:grid-cols-3">
           {CONTROL_TILES.map((tile) => {
             const control = controls?.[tile.key] ?? { count: 0, records: [] };
             const colorMap = tile.tone === "rose"
@@ -536,7 +467,7 @@ export default function AdminDashboard() {
                 : { border: "border-amber-200", badge: "bg-amber-100 text-amber-800", icon: "bg-amber-100 text-amber-800" };
             const Icon = tile.icon;
             return (
-              <Card key={tile.key} className={`${colorMap.border} overflow-hidden`}>
+              <Card key={tile.key} className={`portal-panel min-w-0 ${colorMap.border} overflow-hidden`}>
                 <CardContent className="p-4">
                   <div className="flex items-start gap-3">
                     <span className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${colorMap.icon}`}><Icon size={16} /></span>
@@ -566,14 +497,14 @@ export default function AdminDashboard() {
       </section>
 
       {/* Queue health and stage age */}
-      <section id="queues" className="scroll-mt-24 grid gap-4 xl:grid-cols-5">
-        <Card className="xl:col-span-2">
+      <section id="queues" className="min-w-0 scroll-mt-24 grid gap-4 2xl:grid-cols-5">
+        <Card className="portal-panel min-w-0 2xl:col-span-2">
           <CardHeader className="pb-3 pt-4 px-4">
             <SectionHeader icon={Clock3} title="Active queues" href="/pipeline" actionLabel="Open pipeline" accent="#b45309" />
             <p className="text-[11px] text-muted-foreground mt-2">Working target: under 3 days. Oldest age keeps individual items from slipping through.</p>
           </CardHeader>
           <CardContent className="px-4 pb-4">
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="min-w-0 grid gap-2 sm:grid-cols-2">
               {queues.map((queue) => (
                 <Link key={queue.label} href={queue.href}>
                   <div className={`rounded-xl border p-3 transition-colors hover:bg-muted/40 cursor-pointer ${queue.overTargetCount > 0 ? "border-amber-200 bg-amber-50/40" : "bg-card"}`}>
@@ -581,7 +512,7 @@ export default function AdminDashboard() {
                       <p className="text-xs font-semibold flex-1">{queue.label}</p>
                       <span className="text-lg leading-none font-bold">{queue.count}</span>
                     </div>
-                    <div className="mt-2 flex items-center justify-between text-[10px] text-muted-foreground">
+                    <div className="mt-2 flex items-center justify-between text-[10px] text-muted-foreground max-sm:flex-col max-sm:items-start">
                       <span>Oldest {daysLabel(queue.oldestAgeDays)}</span>
                       <span className={queue.overTargetCount > 0 ? "font-semibold text-amber-800" : ""}>{queue.overTargetCount} over target</span>
                     </div>
@@ -592,14 +523,14 @@ export default function AdminDashboard() {
           </CardContent>
         </Card>
 
-        <Card className="xl:col-span-3">
+        <Card className="portal-panel min-w-0 2xl:col-span-3">
           <CardHeader className="pb-3 pt-4 px-4">
             <SectionHeader icon={Flame} title="Pipeline stage health" href="/pipeline" actionLabel="Open Kanban" accent="#e11d48" />
             <p className="text-[11px] text-muted-foreground mt-2">A 3-day working target is shown transparently; use the oldest age to find stalled files.</p>
           </CardHeader>
-          <CardContent className="px-4 pb-4 overflow-x-auto">
+          <CardContent className="portal-table-scroll px-4 pb-4 overflow-x-auto">
             {pipelineHealth.length === 0 ? <EmptyState icon={FileText} message="No active booking stages to show." /> : (
-              <table className="w-full min-w-[620px] text-left">
+              <div className="portal-table-scroll min-w-0"><table className="w-full min-w-[620px] text-left">
                 <thead className="text-[10px] uppercase tracking-wide text-muted-foreground border-b">
                   <tr>
                     <th className="pb-2 font-semibold">Stage</th>
@@ -620,15 +551,15 @@ export default function AdminDashboard() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
           </CardContent>
         </Card>
       </section>
 
       {/* Membership and change workflow */}
-      <section id="membership" className="scroll-mt-24 grid gap-4 lg:grid-cols-2 xl:grid-cols-5">
-        <Card className="xl:col-span-3">
+      <section id="membership" className="min-w-0 scroll-mt-24 grid gap-4 xl:grid-cols-2">
+        <Card className="portal-panel min-w-0">
           <CardHeader className="pb-3 pt-4 px-4">
             <SectionHeader icon={Users} title="Membership dates to watch" count={membershipWatch.length} href="/crm/memberships" accent="#0f766e" />
             <div className="flex gap-2 mt-2 flex-wrap text-[10px]">
@@ -663,7 +594,7 @@ export default function AdminDashboard() {
           </CardContent>
         </Card>
 
-        <Card className="xl:col-span-2">
+        <Card className="portal-panel min-w-0">
           <CardHeader className="pb-3 pt-4 px-4">
             <SectionHeader icon={PencilLine} title="Change requests" count={workboard.changeRequests.count} href="/crm/change-requests" actionLabel="Review" accent="#2563eb" />
             <p className="text-[11px] text-muted-foreground mt-2">Profile, contact and payment-detail changes awaiting review.</p>
@@ -686,15 +617,80 @@ export default function AdminDashboard() {
         </Card>
       </section>
 
+        </div>
+        <aside className="portal-v2-rail min-w-0 space-y-5" aria-label="Team and today context">
+        <Card className="portal-panel min-w-0 border-t-4 border-t-[#a78bfa]">
+          <CardHeader className="pb-3 pt-4 px-4">
+            <SectionHeader icon={Users} title="Team task board" count={teamTasks.length} href="/admin/tasks" accent="#7c3aed" />
+            <p className="text-[11px] text-muted-foreground mt-2">Unassigned work, overdue tasks, and the latest acknowledgements across the team.</p>
+          </CardHeader>
+          <CardContent className="px-4 pb-4">
+            {teamTasks.length === 0 && recentAcknowledgements.length === 0 ? <EmptyState icon={CheckSquare} message="No unclaimed or overdue team tasks." /> : (
+              <div className="space-y-2">
+                {teamTasks.slice(0, 3).map((task) => (
+                  <TaskRow key={task.id} task={task} onAcknowledge={(id) => updateTask.mutate({ id, status: "in_progress" })} onDone={(id) => updateTask.mutate({ id, status: "done" })} />
+                ))}
+                {recentAcknowledgements.length > 0 && (
+                  <div className="pt-2 border-t border-border/70">
+                    <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Recently acknowledged</p>
+                    <div className="space-y-2">
+                      {recentAcknowledgements
+                        .filter((task) => !teamTasks.some((teamTask) => teamTask.id === task.id))
+                        .slice(0, 2)
+                        .map((task) => (
+                          <TaskRow key={task.id} task={task} onAcknowledge={(id) => updateTask.mutate({ id, status: "in_progress" })} onDone={(id) => updateTask.mutate({ id, status: "done" })} />
+                        ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+          <Card id="calendar" className="portal-panel min-w-0 scroll-mt-24 border-t-4 border-t-[#f6bc72]">
+            <CardHeader className="pb-3 pt-4 px-4">
+              <SectionHeader icon={CalendarDays} title="Today at JLT" count={todayEvents.length} href="/admin/calendar" accent="#d97706" />
+              <p className="text-[11px] text-muted-foreground mt-2">This is the same live recurrence view as Team Calendar.</p>
+            </CardHeader>
+            <CardContent className="px-4 pb-4">
+              {todayEvents.length === 0 ? <EmptyState icon={CalendarDays} message="Nothing is scheduled for today." /> : (
+                <div className="space-y-2">
+                  {todayEvents.map((event, index) => {
+                    const eventStyle = EVENT_STYLES[event.type] ?? EVENT_STYLES.event;
+                    return (
+                      <div key={`${event.id}-${index}`} className="flex items-start gap-2.5 rounded-xl border bg-card p-2.5">
+                        <Badge className={`mt-0.5 h-5 text-[9px] border-0 ${eventStyle.className}`}>{eventStyle.label}</Badge>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold truncate">{event.title}</p>
+                          <p className="text-[10px] text-muted-foreground mt-0.5">
+                            {event.allDay ? "All day" : formatJltEventTime(event.startDate)}{event.assigneeName ? ` · ${event.assigneeName}` : ""}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {todayAway.length > 0 && (
+                <div className="mt-3 pt-3 border-t">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">Away today</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {todayAway.map((event, index) => <Badge key={`${event.id}-away-${index}`} className="bg-[#FFC3BC] text-[#24343D] text-[10px] border-0">{event.assigneeName ?? event.title}</Badge>)}
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
       {/* Agent Wins */}
       <section id="wins" className="scroll-mt-24">
-        <Card className="border-t-4 border-t-[#f6bc72]">
+        <Card className="portal-panel min-w-0 border-t-4 border-t-[#f6bc72]">
           <CardHeader className="pb-3 pt-4 px-4">
             <SectionHeader icon={Gift} title="Latest Agent Wins" count={agentWins.length} href="/community" actionLabel="Open Community" accent="#d97706" />
           </CardHeader>
           <CardContent className="px-4 pb-4">
             {agentWins.length === 0 ? <EmptyState icon={Gift} message="No Agent Wins have been shared recently." /> : (
-              <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-5">
+              <div className="min-w-0 grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
                 {agentWins.map((post) => (
                   <Link key={post.id} href="/community">
                     <div className="h-full rounded-xl border bg-gradient-to-br from-[#fff8eb] to-card p-3 hover:shadow-sm transition-shadow cursor-pointer">
@@ -709,6 +705,8 @@ export default function AdminDashboard() {
         </Card>
       </section>
 
+        </aside>
+      </div>
       <TaskFormDialog
         open={newTaskOpen}
         onClose={() => setNewTaskOpen(false)}

@@ -54,7 +54,7 @@ export default function StaffImageUpload({
     }
   }
   return (
-    <div className="space-y-2 rounded-lg border p-3">
+    <div className="portal-panel min-w-0 space-y-2 bg-white p-4">
       <StaffField label="Upload course image (up to 8 MB)">
         <input
           type="file"

@@ -81,7 +81,7 @@ const CATEGORY_COLOURS: Record<string, string> = {
   Community: "bg-pink-100 text-pink-700",
   Mobile: "bg-cyan-100 text-cyan-700",
   Admin: "bg-slate-100 text-slate-700",
-  Other: "bg-gray-100 text-gray-600",
+  Other: "bg-gray-100 text-muted-foreground",
 };
 const SUGGESTION_STATUS_COLOURS: Record<string, string> = {
   open: "bg-blue-100 text-blue-700",
@@ -149,17 +149,17 @@ function ItemFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="portal-panel w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto max-w-2xl ">
         <DialogHeader>
           <DialogTitle>{dialogTitle}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="col-span-2">
+          <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="col-span-1 sm:col-span-2">
               <Label>Title <span className="text-red-500">*</span></Label>
               <Input value={form.title} onChange={(e) => set("title", e.target.value)} placeholder="Feature title" maxLength={255} className="mt-1" />
             </div>
-            <div className="col-span-2">
+            <div className="col-span-1 sm:col-span-2">
               <Label>Description</Label>
               <Textarea value={form.description} onChange={(e) => set("description", e.target.value)} placeholder="What does this feature do?" rows={3} className="mt-1" />
             </div>
@@ -195,7 +195,7 @@ function ItemFormDialog({
               </Select>
             </div>
             {form.status === "in_progress" && (
-              <div className="col-span-2">
+              <div className="col-span-1 sm:col-span-2">
                 <Label>Progress ({form.progressPct}%)</Label>
                 <input
                   type="range" min={0} max={100} value={form.progressPct}
@@ -212,22 +212,22 @@ function ItemFormDialog({
               <Label>Sort Order</Label>
               <Input type="number" value={form.sortOrder} onChange={(e) => set("sortOrder", Number(e.target.value))} className="mt-1" />
             </div>
-            <div className="col-span-2">
-              <Label>Internal Notes <span className="text-gray-400 font-normal text-xs">(admin only — never shown to agents)</span></Label>
+            <div className="col-span-1 sm:col-span-2">
+              <Label>Internal Notes <span className="text-muted-foreground font-normal text-xs">(admin only — never shown to agents)</span></Label>
               <Textarea value={form.internalNotes} onChange={(e) => set("internalNotes", e.target.value)} placeholder="Blockers, dependencies, dev notes..." rows={3} className="mt-1" />
             </div>
-            <div className="col-span-2 flex items-center gap-3">
+            <div className="col-span-1 sm:col-span-2 flex items-center gap-3">
               <Switch checked={form.isVisible} onCheckedChange={(v) => set("isVisible", v)} id="visible-switch" />
               <Label htmlFor="visible-switch">Visible to agents</Label>
             </div>
           </div>
         </div>
-        <DialogFooter>
+        <DialogFooter className="portal-action-row flex-col sm:flex-row">
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button
             onClick={() => onSave(form)}
             disabled={!form.title.trim() || isSaving}
-            className="bg-[#02E6D2] hover:bg-[#00c9b8] text-[#1a1a2e] font-semibold"
+            className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold"
           >
             {isSaving ? "Saving…" : "Save"}
           </Button>
@@ -262,7 +262,7 @@ function ConvertSuggestionDialog({
 
   return (
     <Dialog open={!!suggestion} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="portal-panel w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ArrowRight className="w-4 h-4 text-violet-600" />
@@ -281,7 +281,7 @@ function ConvertSuggestionDialog({
             <Label>Description</Label>
             <Textarea value={form.description} onChange={(e) => set("description", e.target.value)} rows={2} className="mt-1" />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <Label>Category</Label>
               <Select value={form.category} onValueChange={(v) => set("category", v)}>
@@ -310,7 +310,7 @@ function ConvertSuggestionDialog({
             <Label htmlFor="conv-visible">Visible to agents immediately</Label>
           </div>
         </div>
-        <DialogFooter>
+        <DialogFooter className="portal-action-row flex-col sm:flex-row">
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button
             onClick={() => onConvert(suggestion.id, { ...form, title: form.title || suggestion.title })}
@@ -350,10 +350,10 @@ function ItemRow({ item, onEdit, onDelete }: { item: RoadmapItem; onEdit: (item:
   const StatusIcon = statusConfig?.icon ?? Clock;
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+    <div className="portal-panel bg-white rounded-xl border border-border shadow-sm overflow-hidden">
       {/* Main row */}
       <div className="p-4">
-        <div className="flex items-start gap-3">
+        <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_160px]">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-1">
               <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium border ${statusConfig?.colour ?? ""}`}>
@@ -364,7 +364,7 @@ function ItemRow({ item, onEdit, onDelete }: { item: RoadmapItem; onEdit: (item:
                 {item.category}
               </span>
               {!item.isVisible && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-500">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-muted-foreground">
                   <EyeOff className="w-3 h-3" />
                   Hidden
                 </span>
@@ -376,9 +376,9 @@ function ItemRow({ item, onEdit, onDelete }: { item: RoadmapItem; onEdit: (item:
                 </span>
               )}
             </div>
-            <h3 className="font-semibold text-gray-900 text-sm">{item.title}</h3>
-            {item.description && <p className="text-xs text-gray-500 mt-0.5 line-clamp-2">{item.description}</p>}
-            <div className="flex items-center gap-4 mt-2 text-xs text-gray-400">
+            <h3 className="font-semibold text-foreground text-sm">{item.title}</h3>
+            {item.description && <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{item.description}</p>}
+            <div className="flex flex-wrap items-center gap-4 mt-2 text-xs text-muted-foreground">
               {item.timeframe && <span>📅 {item.timeframe}</span>}
               {item.effort && <span>⚡ {item.effort}</span>}
               {item.priorityScore > 0 && <span>🎯 Priority {item.priorityScore}</span>}
@@ -390,17 +390,17 @@ function ItemRow({ item, onEdit, onDelete }: { item: RoadmapItem; onEdit: (item:
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <Button variant="ghost" size="sm" onClick={() => setExpanded((e) => !e)} className="text-gray-500 gap-1">
+          <div className="flex flex-wrap md:flex-col md:items-stretch gap-1 border-t pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-3">
+            <Button variant="ghost" size="sm" onClick={() => setExpanded((e) => !e)} className="text-muted-foreground gap-1">
               <MessageSquare className="w-4 h-4" />
               <span className="text-xs">Notes</span>
               {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => onEdit(item)} className="text-gray-500">
-              <Pencil className="w-4 h-4" />
+            <Button variant="ghost" size="sm" onClick={() => onEdit(item)} className="text-muted-foreground">
+              <Pencil className="w-4 h-4" /><span className="ml-1.5">Edit item</span>
             </Button>
             <Button variant="ghost" size="sm" onClick={() => onDelete(item.id)} className="text-red-400 hover:text-red-600">
-              <Trash2 className="w-4 h-4" />
+              <Trash2 className="w-4 h-4" /><span className="ml-1.5">Delete item</span>
             </Button>
           </div>
         </div>
@@ -408,26 +408,26 @@ function ItemRow({ item, onEdit, onDelete }: { item: RoadmapItem; onEdit: (item:
 
       {/* Notes panel */}
       {expanded && (
-        <div className="border-t border-gray-100 bg-gray-50 p-4">
-          <h4 className="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-3">Internal Activity Log</h4>
+        <div className="border-t border-border bg-gray-50 p-4">
+          <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">Internal Activity Log</h4>
           {notesLoading ? (
-            <div className="text-xs text-gray-400">Loading…</div>
+            <div className="text-xs text-muted-foreground">Loading…</div>
           ) : (notes as Note[]).length === 0 ? (
-            <div className="text-xs text-gray-400 mb-3">No notes yet.</div>
+            <div className="text-xs text-muted-foreground mb-3">No notes yet.</div>
           ) : (
             <div className="flex flex-col gap-2 mb-3">
               {(notes as Note[]).map((n) => (
-                <div key={n.id} className="bg-white rounded-lg border border-gray-200 p-3">
+                <div key={n.id} className="bg-white rounded-lg border border-border p-3">
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs font-medium text-gray-700">{n.authorName ?? "Admin"}</span>
-                    <span className="text-xs text-gray-400">{new Date(n.createdAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+                    <span className="text-xs font-medium text-foreground">{n.authorName ?? "Admin"}</span>
+                    <span className="text-xs text-muted-foreground">{new Date(n.createdAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
                   </div>
-                  <p className="text-xs text-gray-600 whitespace-pre-wrap">{n.note}</p>
+                  <p className="text-xs text-muted-foreground whitespace-pre-wrap">{n.note}</p>
                 </div>
               ))}
             </div>
           )}
-          <div className="flex gap-2">
+          <div className="portal-action-row flex-col sm:flex-row gap-2">
             <Textarea
               value={noteText}
               onChange={(e) => setNoteText(e.target.value)}
@@ -439,7 +439,7 @@ function ItemRow({ item, onEdit, onDelete }: { item: RoadmapItem; onEdit: (item:
               size="sm"
               onClick={() => addNoteMutation.mutate({ itemId: item.id, note: noteText.trim() })}
               disabled={!noteText.trim() || addNoteMutation.isPending}
-              className="bg-[#02E6D2] hover:bg-[#00c9b8] text-[#1a1a2e] self-end"
+              className="bg-primary hover:bg-primary/90 text-primary-foreground self-end"
             >
               <Send className="w-4 h-4" />
             </Button>
@@ -494,21 +494,21 @@ function AdminSuggestionCard({
   );
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+    <div className="portal-panel bg-white rounded-xl border border-border shadow-sm overflow-hidden">
       <div className="p-4">
-        <div className="flex gap-4 items-start">
+        <div className="flex flex-col sm:flex-row gap-4 items-start">
           {/* Vote score */}
           <div className="flex flex-col items-center min-w-[48px]">
             <ThumbsUp className="w-4 h-4 text-emerald-500 mb-0.5" />
-            <span className={`text-sm font-bold tabular-nums ${s.votes > 0 ? "text-emerald-600" : s.votes < 0 ? "text-red-500" : "text-gray-500"}`}>
+            <span className={`text-sm font-bold tabular-nums ${s.votes > 0 ? "text-emerald-600" : s.votes < 0 ? "text-red-500" : "text-muted-foreground"}`}>
               {s.votes > 0 ? `+${s.votes}` : s.votes}
             </span>
           </div>
           {/* Content */}
           <div className="flex-1 min-w-0">
-            <div className="flex items-start justify-between gap-2 mb-1">
-              <h3 className="font-semibold text-gray-900 text-sm">{s.title}</h3>
-              <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 mb-1">
+              <h3 className="font-semibold text-foreground text-sm">{s.title}</h3>
+              <div className="portal-action-row shrink-0">
                 <Select
                   value={s.status}
                   onValueChange={(v) => updateSuggestionStatusMutation.mutate({ id: s.id, status: v as any })}
@@ -525,9 +525,9 @@ function AdminSuggestionCard({
                 </Select>
               </div>
             </div>
-            {s.description && <p className="text-xs text-gray-500 mb-2">{s.description}</p>}
-            <div className="flex items-center gap-3 text-xs text-gray-400">
-              <span className="font-medium text-gray-600">By: {s.submitterName ?? "Unknown"}</span>
+            {s.description && <p className="text-xs text-muted-foreground mb-2">{s.description}</p>}
+            <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+              <span className="font-medium text-muted-foreground">By: {s.submitterName ?? "Unknown"}</span>
               <span>{new Date(s.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
               {s.convertedToItemId && (
                 <span className="text-emerald-600 font-medium flex items-center gap-1">
@@ -538,7 +538,7 @@ function AdminSuggestionCard({
             </div>
           </div>
           {/* Actions */}
-          <div className="flex gap-2 shrink-0">
+          <div className="portal-action-row shrink-0">
             {!s.convertedToItemId && (
               <Button
                 size="sm" variant="outline"
@@ -557,16 +557,16 @@ function AdminSuggestionCard({
       </div>
 
       {/* Replies section */}
-      <div className="border-t border-gray-100">
+      <div className="border-t border-border">
         <button
           onClick={toggleReplies}
-          className="w-full flex items-center justify-between px-4 py-2.5 text-xs text-gray-500 hover:bg-gray-50 transition-colors"
+          className="w-full flex items-center justify-between px-4 py-2.5 text-xs text-muted-foreground hover:bg-gray-50 transition-colors"
         >
           <span className="flex items-center gap-1.5">
-            <MessageSquare className="w-3.5 h-3.5 text-[#02E6D2]" />
-            <span className="font-medium text-[#02E6D2]">Admin Replies</span>
+            <MessageSquare className="w-3.5 h-3.5 text-[#25736F]" />
+            <span className="font-medium text-[#25736F]">Admin Replies</span>
             {!isExpanded && (
-              <span className="text-gray-400">(click to view / reply)</span>
+              <span className="text-muted-foreground">(click to view / reply)</span>
             )}
           </span>
           {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -577,11 +577,11 @@ function AdminSuggestionCard({
             {repliesLoading ? (
               <div className="h-10 rounded-lg bg-gray-100 animate-pulse" />
             ) : replies.length === 0 ? (
-              <p className="text-xs text-gray-400 italic">No replies yet.</p>
+              <p className="text-xs text-muted-foreground italic">No replies yet.</p>
             ) : (
               <div className="flex flex-col gap-2">
                 {(replies as Reply[]).map((reply) => (
-                  <div key={reply.id} className="bg-[#f0fffe] border border-[#70FFE8]/40 rounded-xl p-3">
+                  <div key={reply.id} className="bg-[#f0fffe] border border-[#D9EFEC]/40 rounded-xl p-3">
                     {editingReply?.replyId === reply.id ? (
                       <div className="space-y-2">
                         <Textarea
@@ -590,8 +590,8 @@ function AdminSuggestionCard({
                           rows={3}
                           className="text-xs"
                         />
-                        <div className="flex gap-2">
-                          <Button size="sm" onClick={() => editReplyMutation.mutate({ replyId: reply.id, body: editingReply.body })} disabled={editReplyMutation.isPending} className="bg-[#02E6D2] hover:bg-[#00c9b8] text-[#1a1a2e] text-xs h-7">
+                        <div className="portal-action-row flex-col sm:flex-row gap-2">
+                          <Button size="sm" onClick={() => editReplyMutation.mutate({ replyId: reply.id, body: editingReply.body })} disabled={editReplyMutation.isPending} className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs h-7">
                             Save
                           </Button>
                           <Button size="sm" variant="ghost" onClick={() => setEditingReply(null)} className="text-xs h-7">Cancel</Button>
@@ -601,19 +601,19 @@ function AdminSuggestionCard({
                       <>
                         <div className="flex items-center justify-between mb-1">
                           <div className="flex items-center gap-2">
-                            <span className="text-xs font-semibold text-[#1a1a2e]">{reply.authorName ?? "Admin"}</span>
-                            <span className="text-xs text-gray-400">{new Date(reply.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
+                            <span className="text-xs font-semibold text-[#24343D]">{reply.authorName ?? "Admin"}</span>
+                            <span className="text-xs text-muted-foreground">{new Date(reply.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
                           </div>
                           <div className="flex gap-1">
-                            <button onClick={() => setEditingReply({ replyId: reply.id, body: reply.body })} className="p-1 text-gray-400 hover:text-gray-600 rounded">
+                            <button onClick={() => setEditingReply({ replyId: reply.id, body: reply.body })} className="p-1 text-muted-foreground hover:text-muted-foreground rounded">
                               <Pencil className="w-3 h-3" />
                             </button>
-                            <button onClick={() => deleteReplyMutation.mutate({ replyId: reply.id })} className="p-1 text-gray-400 hover:text-red-500 rounded">
+                            <button onClick={() => deleteReplyMutation.mutate({ replyId: reply.id })} className="p-1 text-muted-foreground hover:text-red-500 rounded">
                               <Trash2 className="w-3 h-3" />
                             </button>
                           </div>
                         </div>
-                        <p className="text-xs text-gray-700 leading-relaxed whitespace-pre-wrap">{reply.body}</p>
+                        <p className="text-xs text-foreground leading-relaxed whitespace-pre-wrap">{reply.body}</p>
                       </>
                     )}
                   </div>
@@ -631,12 +631,12 @@ function AdminSuggestionCard({
                   rows={3}
                   className="text-xs"
                 />
-                <div className="flex gap-2">
+                <div className="portal-action-row flex-col sm:flex-row gap-2">
                   <Button
                     size="sm"
                     onClick={() => addReplyMutation.mutate({ suggestionId: s.id, body: replyText.trim() })}
                     disabled={!replyText.trim() || addReplyMutation.isPending}
-                    className="bg-[#02E6D2] hover:bg-[#00c9b8] text-[#1a1a2e] font-semibold gap-1.5 text-xs h-7"
+                    className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold gap-1.5 text-xs h-7"
                   >
                     <Send className="w-3 h-3" />
                     Post Reply
@@ -648,7 +648,7 @@ function AdminSuggestionCard({
               <Button
                 size="sm" variant="outline"
                 onClick={() => { setReplyingToId(s.id); }}
-                className="gap-1.5 text-xs h-7 text-[#02E6D2] border-[#02E6D2]/40 hover:bg-[#f0fffe]"
+                className="gap-1.5 text-xs h-7 text-[#25736F] border-[#25736F]/40 hover:bg-[#f0fffe]"
               >
                 <MessageSquare className="w-3 h-3" />
                 Add Reply
@@ -813,19 +813,19 @@ export default function AdminRoadmap() {
   }, [items]);
 
   return (
-    <div className="p-6 max-w-5xl mx-auto">
+    <div className="portal-page portal-v2-page p-4 sm:p-6 max-w-7xl mx-auto">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="portal-v2-hero flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <Sparkles className="w-6 h-6 text-[#02E6D2]" />
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
+            <Sparkles className="w-6 h-6 text-[#25736F]" />
             Roadmap Management
           </h1>
-          <p className="text-sm text-gray-500 mt-1">Manage the public roadmap and community suggestions</p>
+          <p className="text-sm text-muted-foreground mt-1">Manage the public roadmap and community suggestions</p>
         </div>
         <Button
           onClick={() => setShowCreateDialog(true)}
-          className="bg-[#02E6D2] hover:bg-[#00c9b8] text-[#1a1a2e] font-semibold gap-2"
+          className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold gap-2"
         >
           <Plus className="w-4 h-4" />
           Add Item
@@ -833,55 +833,35 @@ export default function AdminRoadmap() {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-2 mb-6 border-b border-gray-200">
+      <div className="portal-filters mb-6 border-b border-border">
         <button
           onClick={() => setTab("items")}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${tab === "items" ? "border-[#02E6D2] text-gray-900" : "border-transparent text-gray-500 hover:text-gray-700"}`}
+          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${tab === "items" ? "border-[#25736F] text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
         >
           Roadmap Items
-          <span className="ml-2 bg-gray-100 text-gray-600 text-xs px-1.5 py-0.5 rounded-full">{(items as RoadmapItem[]).length}</span>
+          <span className="ml-2 bg-gray-100 text-muted-foreground text-xs px-1.5 py-0.5 rounded-full">{(items as RoadmapItem[]).length}</span>
         </button>
         <button
           onClick={() => setTab("suggestions")}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${tab === "suggestions" ? "border-[#02E6D2] text-gray-900" : "border-transparent text-gray-500 hover:text-gray-700"}`}
+          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${tab === "suggestions" ? "border-[#25736F] text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
         >
           Community Suggestions
-          <span className="ml-2 bg-gray-100 text-gray-600 text-xs px-1.5 py-0.5 rounded-full">{(suggestions as Suggestion[]).length}</span>
+          <span className="ml-2 bg-gray-100 text-muted-foreground text-xs px-1.5 py-0.5 rounded-full">{(suggestions as Suggestion[]).length}</span>
         </button>
       </div>
 
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_260px]"><main aria-label="Roadmap management queue" className="min-w-0">
       {/* ── Roadmap Items Tab ── */}
       {tab === "items" && (
         <div>
-          {/* Status filter */}
-          <div className="flex gap-2 flex-wrap mb-5">
-            {[
-              { key: "all", label: "All", count: statusCounts.all },
-              { key: "under_consideration", label: "Under Consideration", count: statusCounts.under_consideration },
-              { key: "planned", label: "Planned", count: statusCounts.planned },
-              { key: "in_progress", label: "In Progress", count: statusCounts.in_progress },
-              { key: "released", label: "Released", count: statusCounts.released },
-            ].map((f) => (
-              <button
-                key={f.key}
-                onClick={() => setFilterStatus(f.key)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                  filterStatus === f.key
-                    ? "bg-[#02E6D2] text-[#1a1a2e]"
-                    : "bg-gray-100 text-gray-600 hover:bg-gray-200"
-                }`}
-              >
-                {f.label} ({f.count})
-              </button>
-            ))}
-          </div>
+
 
           {itemsLoading ? (
             <div className="flex flex-col gap-3">
               {[0, 1, 2].map((i) => <div key={i} className="h-24 rounded-xl bg-gray-100 animate-pulse" />)}
             </div>
           ) : filteredItems.length === 0 ? (
-            <div className="text-center py-16 text-gray-400">
+            <div className="text-center py-16 text-muted-foreground">
               <Rocket className="w-10 h-10 mx-auto mb-3 opacity-30" />
               <p className="text-sm">No items yet. Click "Add Item" to get started.</p>
             </div>
@@ -908,7 +888,7 @@ export default function AdminRoadmap() {
               {[0, 1, 2].map((i) => <div key={i} className="h-20 rounded-xl bg-gray-100 animate-pulse" />)}
             </div>
           ) : sortedSuggestions.length === 0 ? (
-            <div className="text-center py-16 text-gray-400">
+            <div className="text-center py-16 text-muted-foreground">
               <Lightbulb className="w-10 h-10 mx-auto mb-3 opacity-30" />
               <p className="text-sm">No suggestions yet.</p>
             </div>
@@ -940,6 +920,29 @@ export default function AdminRoadmap() {
         </div>
       )}
 
+      </main><aside aria-label="Roadmap queue context" className="space-y-4">{tab === "items" && <section className="portal-panel p-4"><h2 className="font-semibold mb-3">Filter roadmap items</h2>          {/* Status filter */}
+          <div className="flex flex-col items-stretch gap-2">
+            {[
+              { key: "all", label: "All", count: statusCounts.all },
+              { key: "under_consideration", label: "Under Consideration", count: statusCounts.under_consideration },
+              { key: "planned", label: "Planned", count: statusCounts.planned },
+              { key: "in_progress", label: "In Progress", count: statusCounts.in_progress },
+              { key: "released", label: "Released", count: statusCounts.released },
+            ].map((f) => (
+              <button
+                key={f.key}
+                onClick={() => setFilterStatus(f.key)}
+                className={`text-left px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  filterStatus === f.key
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-gray-100 text-muted-foreground hover:bg-gray-200"
+                }`}
+              >
+                {f.label} ({f.count})
+              </button>
+            ))}
+          </div></section>}<section className="portal-panel p-4"><h2 className="font-semibold">Publication & review</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">Item visibility controls the agent roadmap. Internal notes remain private to administrators. Suggestions can be reviewed, answered and linked to a roadmap item.</p></section></aside></div>
+
       {/* Create Dialog */}
       <ItemFormDialog
         open={showCreateDialog}
@@ -964,12 +967,12 @@ export default function AdminRoadmap() {
 
       {/* Delete Confirm */}
       <Dialog open={!!deletingId} onOpenChange={(o) => !o && setDeletingId(null)}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className="portal-panel w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto max-w-sm">
           <DialogHeader>
             <DialogTitle>Delete Roadmap Item</DialogTitle>
             <DialogDescription>This will permanently delete the item and all its internal notes. This cannot be undone.</DialogDescription>
           </DialogHeader>
-          <DialogFooter>
+          <DialogFooter className="portal-action-row flex-col sm:flex-row">
             <Button variant="outline" onClick={() => setDeletingId(null)}>Cancel</Button>
             <Button
               variant="destructive"

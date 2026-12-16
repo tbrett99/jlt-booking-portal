@@ -103,15 +103,15 @@ const BENEFITS = [
 function FaqItem({ q, a }: { q: string; a: string }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="border-b border-[#e8e8e8] last:border-0">
+    <div className="border-b border-[#DCE5E8] last:border-0">
       <button
-        className="w-full flex items-center justify-between py-4 text-left text-[#414141] font-semibold text-sm hover:text-[#02E6D2] transition-colors"
+        className="w-full flex items-center justify-between py-4 text-left text-[#24343D] font-semibold text-sm hover:text-[#25736F] transition-colors"
         onClick={() => setOpen((o) => !o)}
       >
         <span>{q}</span>
         {open ? <ChevronUp className="h-4 w-4 shrink-0" /> : <ChevronDown className="h-4 w-4 shrink-0" />}
       </button>
-      {open && <p className="pb-4 text-sm text-[#666] leading-relaxed">{a}</p>}
+      {open && <p className="pb-4 text-sm text-[#52636D] leading-relaxed">{a}</p>}
     </div>
   );
 }
@@ -159,18 +159,18 @@ export default function InfoFunnelPage() {
 
   if (submitted) {
     return (
-      <div className="min-h-screen bg-[#FFF6ED] flex items-center justify-center px-4">
-        <div className="max-w-md w-full text-center">
-          <div className="w-20 h-20 rounded-full bg-[#70FFE8] flex items-center justify-center mx-auto mb-6">
-            <CheckCircle2 className="h-10 w-10 text-[#414141]" />
+      <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen bg-[#F4F7F9] flex items-center justify-center px-4 relative isolate py-6">
+        <div className="portal-page-header flex-col max-w-md w-full text-center items-center">
+          <div className="w-20 h-20 rounded-full bg-[#D9EFEC] flex items-center justify-center mx-auto mb-6">
+            <CheckCircle2 className="h-10 w-10 text-[#24343D]" />
           </div>
-          <h1 className="text-3xl font-bold text-[#414141] mb-3" style={{ fontFamily: "Poppins, sans-serif" }}>
+          <h1 className="text-3xl font-bold text-[#24343D] mb-3" style={{ fontFamily: "'Manrope', Arial, sans-serif" }}>
             You're in!
           </h1>
-          <p className="text-[#666] mb-6 leading-relaxed">
+          <p className="text-[#52636D] mb-6 leading-relaxed">
             Check your inbox — we've sent you the JLT Group prospectus along with everything you need to know about starting your travel business.
           </p>
-          <p className="text-sm text-[#888]">
+          <p className="text-sm text-[#52636D]">
             Didn't receive it? Check your spam folder or reply to this page's link to get in touch.
           </p>
         </div>
@@ -179,65 +179,151 @@ export default function InfoFunnelPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FFF6ED]" style={{ fontFamily: "Poppins, sans-serif" }}>
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen bg-[#F4F7F9] relative isolate py-6" style={{ fontFamily: "'Manrope', Arial, sans-serif" }}>
 
       {/* ── NAV ── */}
-      <nav className="bg-[#414141] px-6 py-4 flex items-center justify-between sticky top-0 z-50">
+      <nav className="bg-[#D9EFEC] px-6 py-4 flex items-center justify-between sticky top-0 z-50">
         <div className="flex items-center gap-2">
-          <span className="text-[#70FFE8] font-bold text-xl tracking-tight">JLT Group</span>
+          <span className="text-[#25736F] font-bold text-xl tracking-tight">JLT Group</span>
         </div>
         <Button
           onClick={scrollToForm}
-          className="bg-[#70FFE8] text-[#414141] hover:bg-[#02E6D2] font-bold text-sm px-5 py-2 rounded-full"
+          className="bg-[#25736F] text-white hover:bg-[#1D5C59] font-bold text-sm px-5 py-2 rounded-full max-w-full whitespace-normal"
         >
           Get the Info
         </Button>
       </nav>
 
+      <div className="mx-auto grid max-w-7xl items-start gap-6 px-4 py-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]" data-account-entry>
       {/* ── HERO ── */}
-      <section className="bg-[#414141] text-white px-6 py-16 md:py-24">
-        <div className="max-w-4xl mx-auto text-center">
-          <div className="inline-block bg-[#70FFE8] text-[#414141] text-xs font-bold px-4 py-1.5 rounded-full mb-6 tracking-wide uppercase">
+      <section className="min-w-0 rounded-2xl bg-[#D9EFEC] text-[#24343D] p-6 sm:p-8">
+        <div className="w-full text-left">
+          <div className="inline-block bg-[#D9EFEC] text-[#24343D] text-xs font-bold px-4 py-1.5 rounded-full mb-6 tracking-wide uppercase">
             No experience required
           </div>
-          <h1 className="text-4xl md:text-6xl font-bold leading-tight mb-6">
+          <h1 className="text-3xl md:text-4xl font-bold leading-tight mb-6">
             Turn your love of travel into{" "}
-            <span className="text-[#70FFE8]">your own business</span>
+            <span className="text-[#25736F]">your own business</span>
           </h1>
-          <p className="text-lg md:text-xl text-[#ccc] max-w-2xl mx-auto mb-10 leading-relaxed">
+          <p className="text-base md:text-lg text-[#52636D] max-w-2xl mx-auto mb-10 leading-relaxed">
             The JLT Group helps passionate people start their own travel agency — with full training, 200+ supplier contracts, and a community of 400+ agents behind you.
           </p>
-          <div className="flex flex-col sm:flex-row gap-4 justify-center mb-12">
+          <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex gap-4 mb-8">
             <Button
               onClick={scrollToForm}
-              className="bg-[#70FFE8] text-[#414141] hover:bg-[#02E6D2] font-bold text-lg px-8 py-4 rounded-full"
+              className="bg-[#25736F] text-white hover:bg-[#1D5C59] font-bold text-lg px-4 sm:px-8 py-4 rounded-full max-w-full whitespace-normal"
             >
               Register for more info <ArrowRight className="ml-2 h-5 w-5" />
             </Button>
           </div>
           {/* Stats */}
-          <div className="grid grid-cols-3 gap-6 max-w-sm mx-auto">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 w-full">
             <div>
-              <div className="text-3xl font-bold text-[#70FFE8]">400+</div>
-              <div className="text-sm text-[#aaa]">active agents</div>
+              <div className="text-3xl font-bold text-[#25736F]">400+</div>
+              <div className="text-sm text-[#52636D]">active agents</div>
             </div>
             <div>
-              <div className="text-3xl font-bold text-[#70FFE8]">200+</div>
-              <div className="text-sm text-[#aaa]">suppliers</div>
+              <div className="text-3xl font-bold text-[#25736F]">200+</div>
+              <div className="text-sm text-[#52636D]">suppliers</div>
             </div>
             <div>
-              <div className="text-3xl font-bold text-[#70FFE8]">40+</div>
-              <div className="text-sm text-[#aaa]">hrs training</div>
+              <div className="text-3xl font-bold text-[#25736F]">40+</div>
+              <div className="text-sm text-[#52636D]">hrs training</div>
             </div>
           </div>
         </div>
       </section>
 
+      {/* ── LEAD CAPTURE FORM ── */}
+      <section ref={formRef} className="min-w-0 rounded-2xl border bg-white p-5" id="get-info">
+        <div className="w-full">
+          <div className="portal-page-header flex-col items-center text-left mb-5">
+            <h2 className="text-2xl font-bold text-[#24343D] mb-3">Ready to find out more?</h2>
+            <p className="text-[#52636D] leading-relaxed">
+              Fill in your details below and we'll send you the JLT Group prospectus straight to your inbox — along with everything you need to take the next step.
+            </p>
+          </div>
+          <form onSubmit={handleSubmit} className="space-y-5">
+            <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="firstName" className="text-[#24343D] font-semibold text-sm">First Name *</Label>
+                <Input
+                  id="firstName"
+                  value={form.firstName}
+                  onChange={(e) => setForm((f) => ({ ...f, firstName: e.target.value }))}
+                  placeholder="Jane"
+                  required
+                  className="border-[#DCE5E8] focus:border-[#25736F]"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="lastName" className="text-[#24343D] font-semibold text-sm">Last Name *</Label>
+                <Input
+                  id="lastName"
+                  value={form.lastName}
+                  onChange={(e) => setForm((f) => ({ ...f, lastName: e.target.value }))}
+                  placeholder="Smith"
+                  required
+                  className="border-[#DCE5E8] focus:border-[#25736F]"
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="email" className="text-[#24343D] font-semibold text-sm">Email Address *</Label>
+              <Input
+                id="email"
+                type="email"
+                value={form.email}
+                onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+                placeholder="jane@example.com"
+                required
+                className="border-[#DCE5E8] focus:border-[#25736F]"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="phone" className="text-[#24343D] font-semibold text-sm">Mobile Number <span className="text-red-500">*</span></Label>
+              <Input
+                id="phone"
+                type="tel"
+                value={form.phone}
+                onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+                placeholder="+44 7700 000000"
+                required
+                className="border-[#DCE5E8] focus:border-[#25736F]"
+              />
+            </div>
+            <div className="flex items-start gap-3 pt-1">
+              <Checkbox
+                id="consent"
+                checked={form.marketingConsent}
+                onCheckedChange={(v) => setForm((f) => ({ ...f, marketingConsent: !!v }))}
+                className="mt-0.5"
+              />
+              <Label htmlFor="consent" className="text-xs text-[#52636D] leading-relaxed cursor-pointer">
+                I'm happy to receive emails from JLT Group about the business opportunity and related updates. You can unsubscribe at any time.
+              </Label>
+            </div>
+            <Button
+              type="submit"
+              disabled={submitMutation.isPending || !form.firstName || !form.lastName || !form.email || !form.phone || !form.marketingConsent}
+              className="w-full bg-[#25736F] text-white hover:bg-[#1D5C59] font-bold text-base py-3 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed max-w-full whitespace-normal"
+            >
+              {submitMutation.isPending ? "Sending..." : "Get the Prospectus →"}
+            </Button>
+            <p className="text-center text-xs text-[#52636D]">
+              No spam. No commitment. Just the info you need.
+            </p>
+          </form>
+        </div>
+      </section>
+
+      </div>
+
       {/* ── IS THIS FOR YOU? ── */}
       <section className="px-6 py-16 bg-white">
         <div className="max-w-4xl mx-auto">
-          <h2 className="text-3xl font-bold text-[#414141] text-center mb-3">Is this for you?</h2>
-          <p className="text-center text-[#666] mb-10">You don't need to be a travel expert — you just need a passion for it.</p>
+          <h2 className="text-3xl font-bold text-[#24343D] text-center mb-3">Is this for you?</h2>
+          <p className="text-center text-[#52636D] mb-10">You don't need to be a travel expert — you just need a passion for it.</p>
           <div className="grid md:grid-cols-3 gap-6">
             {[
               {
@@ -253,12 +339,12 @@ export default function InfoFunnelPage() {
                 desc: "Do you have a business that involves travel — a wedding planner, PA, or retreat organiser? Adding travel agent services could be a powerful new income stream.",
               },
             ].map((item) => (
-              <div key={item.title} className="bg-[#FFF6ED] rounded-2xl p-6 border border-[#FFC3BC]/40">
-                <div className="w-10 h-10 rounded-full bg-[#70FFE8] flex items-center justify-center mb-4">
-                  <CheckCircle2 className="h-5 w-5 text-[#414141]" />
+              <div key={item.title} className="bg-[#F4F7F9] rounded-2xl p-6 border border-[#FFC3BC]/40">
+                <div className="w-10 h-10 rounded-full bg-[#D9EFEC] flex items-center justify-center mb-4">
+                  <CheckCircle2 className="h-5 w-5 text-[#24343D]" />
                 </div>
-                <h3 className="font-bold text-[#414141] mb-2">{item.title}</h3>
-                <p className="text-sm text-[#666] leading-relaxed">{item.desc}</p>
+                <h3 className="font-bold text-[#24343D] mb-2">{item.title}</h3>
+                <p className="text-sm text-[#52636D] leading-relaxed">{item.desc}</p>
               </div>
             ))}
           </div>
@@ -266,18 +352,18 @@ export default function InfoFunnelPage() {
       </section>
 
       {/* ── BENEFITS ── */}
-      <section className="px-6 py-16 bg-[#FFF6ED]">
+      <section className="px-6 py-16 bg-[#F4F7F9]">
         <div className="max-w-4xl mx-auto">
-          <h2 className="text-3xl font-bold text-[#414141] text-center mb-3">Why JLT Group?</h2>
-          <p className="text-center text-[#666] mb-10">Everything you need to build a thriving travel business.</p>
-          <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-6">
+          <h2 className="text-3xl font-bold text-[#24343D] text-center mb-3">Why JLT Group?</h2>
+          <p className="text-center text-[#52636D] mb-10">Everything you need to build a thriving travel business.</p>
+          <div className="portal-form-grid grid sm:grid-cols-2 md:grid-cols-3 gap-6 grid-cols-1">
             {BENEFITS.map((b) => (
-              <div key={b.title} className="bg-white rounded-2xl p-6 shadow-sm">
-                <div className="w-10 h-10 rounded-full bg-[#70FFE8]/30 flex items-center justify-center mb-4">
-                  <b.icon className="h-5 w-5 text-[#02E6D2]" />
+              <div key={b.title} className="portal-panel bg-white rounded-2xl p-6 shadow-sm">
+                <div className="w-10 h-10 rounded-full bg-[#D9EFEC]/30 flex items-center justify-center mb-4">
+                  <b.icon className="h-5 w-5 text-[#25736F]" />
                 </div>
-                <h3 className="font-bold text-[#414141] mb-1">{b.title}</h3>
-                <p className="text-sm text-[#666] leading-relaxed">{b.desc}</p>
+                <h3 className="font-bold text-[#24343D] mb-1">{b.title}</h3>
+                <p className="text-sm text-[#52636D] leading-relaxed">{b.desc}</p>
               </div>
             ))}
           </div>
@@ -285,19 +371,19 @@ export default function InfoFunnelPage() {
       </section>
 
       {/* ── WHAT CAN YOU BOOK? ── */}
-      <section className="px-6 py-16 bg-[#414141] text-white">
+      <section className="px-6 py-16 bg-[#D9EFEC] text-[#24343D]">
         <div className="max-w-4xl mx-auto">
           <h2 className="text-3xl font-bold text-center mb-3">What can you book?</h2>
-          <p className="text-center text-[#aaa] mb-10">With 200+ contracted suppliers, your options are endless.</p>
-          <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-4">
+          <p className="text-center text-[#52636D] mb-10">With 200+ contracted suppliers, your options are endless.</p>
+          <div className="portal-form-grid grid sm:grid-cols-2 md:grid-cols-3 gap-4 grid-cols-1">
             {BOOKABLE.map((item) => (
-              <div key={item.label} className="bg-white/10 rounded-xl p-5 flex items-start gap-4">
-                <div className="w-9 h-9 rounded-full bg-[#70FFE8] flex items-center justify-center shrink-0">
-                  <item.icon className="h-4 w-4 text-[#414141]" />
+              <div key={item.label} className="portal-panel bg-white/10 rounded-xl p-5 flex items-start gap-4">
+                <div className="w-9 h-9 rounded-full bg-[#D9EFEC] flex items-center justify-center shrink-0">
+                  <item.icon className="h-4 w-4 text-[#24343D]" />
                 </div>
                 <div>
                   <div className="font-bold text-sm">{item.label}</div>
-                  <div className="text-xs text-[#aaa] mt-0.5">{item.desc}</div>
+                  <div className="text-xs text-[#52636D] mt-0.5">{item.desc}</div>
                 </div>
               </div>
             ))}
@@ -308,20 +394,20 @@ export default function InfoFunnelPage() {
       {/* ── TESTIMONIALS ── */}
       <section className="px-6 py-16 bg-white">
         <div className="max-w-4xl mx-auto">
-          <h2 className="text-3xl font-bold text-[#414141] text-center mb-3">Our agents love us</h2>
-          <p className="text-center text-[#666] mb-10">Don't just take our word for it.</p>
-          <div className="grid md:grid-cols-2 gap-6">
+          <h2 className="text-3xl font-bold text-[#24343D] text-center mb-3">Our agents love us</h2>
+          <p className="text-center text-[#52636D] mb-10">Don't just take our word for it.</p>
+          <div className="portal-form-grid grid md:grid-cols-2 gap-6 grid-cols-1">
             {TESTIMONIALS.map((t) => (
-              <div key={t.name} className="bg-[#FFF6ED] rounded-2xl p-6 border border-[#FFC3BC]/40">
+              <div key={t.name} className="bg-[#F4F7F9] rounded-2xl p-6 border border-[#FFC3BC]/40">
                 <div className="flex gap-1 mb-3">
                   {[...Array(5)].map((_, i) => (
-                    <Star key={i} className="h-4 w-4 fill-[#02E6D2] text-[#02E6D2]" />
+                    <Star key={i} className="h-4 w-4 fill-[#25736F] text-[#25736F]" />
                   ))}
                 </div>
-                <p className="text-sm text-[#555] leading-relaxed mb-4 italic">"{t.text}"</p>
+                <p className="text-sm text-[#52636D] leading-relaxed mb-4 italic">"{t.text}"</p>
                 <div>
-                  <div className="font-bold text-[#414141] text-sm">{t.name}</div>
-                  <div className="text-xs text-[#888]">{t.role}</div>
+                  <div className="font-bold text-[#24343D] text-sm">{t.name}</div>
+                  <div className="text-xs text-[#52636D]">{t.role}</div>
                 </div>
               </div>
             ))}
@@ -330,11 +416,11 @@ export default function InfoFunnelPage() {
       </section>
 
       {/* ── FAQ ── */}
-      <section className="px-6 py-16 bg-[#FFF6ED]">
-        <div className="max-w-2xl mx-auto">
-          <h2 className="text-3xl font-bold text-[#414141] text-center mb-3">You have questions</h2>
-          <p className="text-center text-[#666] mb-10">We have answers.</p>
-          <div className="bg-white rounded-2xl p-6 shadow-sm">
+      <section className="px-6 py-16 bg-[#F4F7F9]">
+        <div className="portal-page-header flex-col max-w-2xl mx-auto">
+          <h2 className="text-3xl font-bold text-[#24343D] text-center mb-3">You have questions</h2>
+          <p className="text-center text-[#52636D] mb-10">We have answers.</p>
+          <div className="portal-panel bg-white rounded-2xl p-6 shadow-sm">
             {FAQS.map((faq) => (
               <FaqItem key={faq.q} q={faq.q} a={faq.a} />
             ))}
@@ -342,92 +428,9 @@ export default function InfoFunnelPage() {
         </div>
       </section>
 
-      {/* ── LEAD CAPTURE FORM ── */}
-      <section ref={formRef} className="px-6 py-16 bg-[#414141]" id="get-info">
-        <div className="max-w-lg mx-auto">
-          <div className="text-center mb-10">
-            <h2 className="text-3xl font-bold text-white mb-3">Ready to find out more?</h2>
-            <p className="text-[#ccc] leading-relaxed">
-              Fill in your details below and we'll send you the JLT Group prospectus straight to your inbox — along with everything you need to take the next step.
-            </p>
-          </div>
-          <form onSubmit={handleSubmit} className="bg-white rounded-2xl p-8 shadow-xl space-y-5">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="firstName" className="text-[#414141] font-semibold text-sm">First Name *</Label>
-                <Input
-                  id="firstName"
-                  value={form.firstName}
-                  onChange={(e) => setForm((f) => ({ ...f, firstName: e.target.value }))}
-                  placeholder="Jane"
-                  required
-                  className="border-[#e0e0e0] focus:border-[#02E6D2]"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="lastName" className="text-[#414141] font-semibold text-sm">Last Name *</Label>
-                <Input
-                  id="lastName"
-                  value={form.lastName}
-                  onChange={(e) => setForm((f) => ({ ...f, lastName: e.target.value }))}
-                  placeholder="Smith"
-                  required
-                  className="border-[#e0e0e0] focus:border-[#02E6D2]"
-                />
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="email" className="text-[#414141] font-semibold text-sm">Email Address *</Label>
-              <Input
-                id="email"
-                type="email"
-                value={form.email}
-                onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-                placeholder="jane@example.com"
-                required
-                className="border-[#e0e0e0] focus:border-[#02E6D2]"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="phone" className="text-[#414141] font-semibold text-sm">Mobile Number <span className="text-red-500">*</span></Label>
-              <Input
-                id="phone"
-                type="tel"
-                value={form.phone}
-                onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
-                placeholder="+44 7700 000000"
-                required
-                className="border-[#e0e0e0] focus:border-[#02E6D2]"
-              />
-            </div>
-            <div className="flex items-start gap-3 pt-1">
-              <Checkbox
-                id="consent"
-                checked={form.marketingConsent}
-                onCheckedChange={(v) => setForm((f) => ({ ...f, marketingConsent: !!v }))}
-                className="mt-0.5"
-              />
-              <Label htmlFor="consent" className="text-xs text-[#666] leading-relaxed cursor-pointer">
-                I'm happy to receive emails from JLT Group about the business opportunity and related updates. You can unsubscribe at any time.
-              </Label>
-            </div>
-            <Button
-              type="submit"
-              disabled={submitMutation.isPending || !form.firstName || !form.lastName || !form.email || !form.phone || !form.marketingConsent}
-              className="w-full bg-[#70FFE8] text-[#414141] hover:bg-[#02E6D2] font-bold text-base py-3 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {submitMutation.isPending ? "Sending..." : "Get the Prospectus →"}
-            </Button>
-            <p className="text-center text-xs text-[#999]">
-              No spam. No commitment. Just the info you need.
-            </p>
-          </form>
-        </div>
-      </section>
-
       {/* ── FOOTER ── */}
-      <footer className="bg-[#333] text-[#aaa] text-center py-6 text-sm">
-        <p>© {new Date().getFullYear()} JLT Group · <a href="mailto:support@thejltgroup.co.uk" className="hover:text-[#70FFE8]">support@thejltgroup.co.uk</a></p>
+      <footer className="bg-[#333] text-[#52636D] text-center py-6 text-sm">
+        <p>© {new Date().getFullYear()} JLT Group · <a href="mailto:support@thejltgroup.co.uk" className="hover:text-[#25736F]">support@thejltgroup.co.uk</a></p>
       </footer>
     </div>
   );

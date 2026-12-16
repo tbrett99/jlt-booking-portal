@@ -10,9 +10,9 @@ export type CallDetailData = CallOutputs["get"];
 export type Host = CallOutputs["hosts"][number];
 export type Agent = CallOutputs["agents"]["items"][number];
 export const control =
-  "w-full rounded-lg border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary";
+  "min-w-0 w-full max-w-full rounded-lg border border-border bg-white px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary";
 export const panel =
-  "space-y-4 rounded-xl border bg-card p-5 text-card-foreground";
+  "portal-panel min-w-0 space-y-4 break-words rounded-xl border bg-card p-4 text-card-foreground sm:p-5";
 export function Field({
   label,
   children,
@@ -21,7 +21,7 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <label className="block space-y-1.5 text-sm font-medium">
+    <label className="min-w-0 block space-y-1.5 text-sm font-medium">
       <span>{label}</span>
       {children}
     </label>
@@ -65,7 +65,7 @@ export function QueryState({
           {query.error.message} Previously loaded data is not shown.
         </p>
         <Button
-          className="mt-3"
+          className="mt-3 max-w-full h-auto min-h-9 whitespace-normal"
           variant="outline"
           onClick={() => void query.refetch()}
         >
@@ -96,7 +96,7 @@ export function MutationError({
   return error ? (
     <p
       role="alert"
-      className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+      className="min-w-0 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"
     >
       {error.message} Your draft and original version are retained. Reload the
       record before resolving a version conflict; no success has been assumed.
@@ -214,8 +214,8 @@ export function CallCard({
     participant => participant.name || `Agent #${participant.agentId}`
   );
   return (
-    <article className="rounded-xl border bg-card p-4 text-card-foreground shadow-sm">
-      <div className="flex items-start justify-between gap-3">
+    <article className="portal-panel min-w-0 rounded-xl border bg-card p-4 text-card-foreground shadow-sm">
+      <div className="min-w-0 flex flex-col items-start justify-between gap-3 sm:flex-row">
         <div className="min-w-0">
           <h3 className="font-semibold leading-6">
             {names?.length
@@ -238,7 +238,7 @@ export function CallCard({
         {call.format === "group" ? "Private group" : "1:1"}
         {showCount ? ` · ${call.participantCount} invitations` : ""}
       </p>
-      <Button className="mt-4" variant="outline" size="sm" onClick={open}>
+      <Button className="mt-4 h-auto min-h-9 w-full whitespace-normal sm:w-auto max-w-full h-auto min-h-9 whitespace-normal" variant="outline" size="sm" onClick={open}>
         Open call #{call.id}
       </Button>
     </article>

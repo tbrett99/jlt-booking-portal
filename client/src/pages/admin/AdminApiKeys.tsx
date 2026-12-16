@@ -73,12 +73,12 @@ export default function AdminApiKeys() {
   }
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-6">
+    <div className="portal-page portal-v2-page space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="portal-page-header">
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-            <Key className="text-[#70FFE8]" size={24} />
+            <Key className="text-primary shrink-0" size={24} />
             API Keys
           </h1>
           <p className="text-muted-foreground text-sm mt-1">
@@ -86,31 +86,13 @@ export default function AdminApiKeys() {
             system to register bookings directly into the JLT portal pipeline.
           </p>
         </div>
-        <Button onClick={() => setShowCreate(true)} className="gap-2">
-          <Plus size={16} />
-          Generate Key
-        </Button>
+
       </div>
 
-      {/* Info card */}
-      <Card className="border-amber-200 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-800">
-        <CardContent className="pt-4 pb-4">
-          <div className="flex gap-3">
-            <AlertTriangle className="text-amber-600 shrink-0 mt-0.5" size={18} />
-            <div className="text-sm text-amber-800 dark:text-amber-300 space-y-1">
-              <p className="font-medium">Keep API keys secure</p>
-              <p>
-                API keys grant the ability to register bookings into the portal on behalf of any
-                agent. Share them only with trusted systems. A key is shown only once — if lost,
-                revoke it and generate a new one.
-              </p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_20rem] gap-5 items-start">
+        <section aria-label="Integration key inventory" className="min-w-0">
       {/* Keys table */}
-      <Card>
+      <Card className="portal-panel">
         <CardHeader>
           <CardTitle className="text-base">Active Keys</CardTitle>
           <CardDescription>
@@ -127,12 +109,12 @@ export default function AdminApiKeys() {
           ) : (
             <div className="divide-y">
               {keys.map((k) => (
-                <div key={k.id} className="py-3 flex items-center justify-between gap-4">
+                <div key={k.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-sm">{k.name}</span>
+                    <div className="portal-action-row gap-2">
+                      <span className="font-medium text-sm break-words">{k.name}</span>
                       {k.agencyName && (
-                        <Badge variant="secondary" className="text-xs">
+                        <Badge variant="secondary" className="text-xs whitespace-normal break-words">
                           {k.agencyName}
                         </Badge>
                       )}
@@ -174,6 +156,35 @@ export default function AdminApiKeys() {
         </CardContent>
       </Card>
 
+        </section>
+        <aside aria-label="Key creation and security" className="space-y-4">
+          <section className="portal-panel p-5 space-y-3">
+            <h2 className="font-semibold">Connect a trusted system</h2>
+            <p className="text-sm text-muted-foreground">Generate a separate key for each integration so access can be reviewed and revoked independently.</p>
+        <Button onClick={() => setShowCreate(true)} className="gap-2">
+          <Plus size={16} />
+          Generate Key
+        </Button>          </section>
+      {/* Info card */}
+      <Card className="portal-panel border-amber-200 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-800">
+        <CardContent className="pt-4 pb-4">
+          <div className="flex gap-3">
+            <AlertTriangle className="text-amber-600 shrink-0 mt-0.5" size={18} />
+            <div className="text-sm text-amber-800 dark:text-amber-300 space-y-1">
+              <p className="font-medium">Keep API keys secure</p>
+              <p>
+                API keys grant the ability to register bookings into the portal on behalf of any
+                agent. Share them only with trusted systems. A key is shown only once — if lost,
+                revoke it and generate a new one.
+              </p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+        </aside>
+      </div>
+
       {/* Create dialog */}
       <Dialog
         open={showCreate && !generatedKey}
@@ -185,11 +196,11 @@ export default function AdminApiKeys() {
           }
         }}
       >
-        <DialogContent>
+        <DialogContent className="w-[calc(100vw-2rem)] max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Generate API Key</DialogTitle>
           </DialogHeader>
-          <div className="space-y-4 py-2">
+          <div className="portal-form-grid grid-cols-1 py-2">
             <div className="space-y-1.5">
               <Label htmlFor="key-name">Key name *</Label>
               <Input
@@ -209,7 +220,7 @@ export default function AdminApiKeys() {
               />
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="portal-action-row flex-col sm:flex-row items-stretch sm:items-center">
             <Button variant="outline" onClick={() => setShowCreate(false)}>
               Cancel
             </Button>
@@ -230,7 +241,7 @@ export default function AdminApiKeys() {
           }
         }}
       >
-        <DialogContent>
+        <DialogContent className="w-[calc(100vw-2rem)] max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-green-700 dark:text-green-400">
               <Check size={18} />
@@ -242,11 +253,11 @@ export default function AdminApiKeys() {
               <strong>Copy this key now.</strong> It will not be shown again. If you lose it, revoke
               it and generate a new one.
             </div>
-            <div className="flex items-center gap-2">
-              <code className="flex-1 bg-muted rounded px-3 py-2 text-xs font-mono break-all">
+            <div className="portal-action-row flex-col sm:flex-row items-stretch sm:items-center">
+              <code className="flex-1 min-w-0 bg-muted rounded px-3 py-2 text-xs font-mono break-all">
                 {generatedKey}
               </code>
-              <Button size="sm" variant="outline" onClick={handleCopy} className="shrink-0">
+              <Button size="sm" variant="outline" onClick={handleCopy} className="shrink-0" aria-label="Copy generated API key">
                 {copied ? <Check size={14} /> : <Copy size={14} />}
               </Button>
             </div>
@@ -255,7 +266,7 @@ export default function AdminApiKeys() {
               of every request to the JLT booking registration API.
             </p>
           </div>
-          <DialogFooter>
+          <DialogFooter className="portal-action-row flex-col sm:flex-row items-stretch sm:items-center">
             <Button
               onClick={() => {
                 setGeneratedKey(null);
@@ -270,7 +281,7 @@ export default function AdminApiKeys() {
 
       {/* Revoke confirmation */}
       <AlertDialog open={revokeId !== null} onOpenChange={(o) => !o && setRevokeId(null)}>
-        <AlertDialogContent>
+        <AlertDialogContent className="w-[calc(100vw-2rem)] max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <AlertDialogHeader>
             <AlertDialogTitle>Revoke API Key?</AlertDialogTitle>
             <AlertDialogDescription>
@@ -278,7 +289,7 @@ export default function AdminApiKeys() {
               register bookings. This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
+          <AlertDialogFooter className="portal-action-row flex-col sm:flex-row items-stretch sm:items-center">
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"

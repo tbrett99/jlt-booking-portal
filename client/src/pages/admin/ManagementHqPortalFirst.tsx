@@ -244,7 +244,7 @@ export default function ManagementHqPortalFirst() {
   const expired = useReadDeadline(checking, String(actor?.id));
   if (checking && !expired)
     return (
-      <section className="p-6" role="status">
+      <section className="portal-page portal-panel p-4 sm:p-6" role="status">
         <h1 className="text-2xl font-semibold">Management HQ</h1>
         <p className="mt-3 text-sm text-slate-500">
           Checking current Management HQ access…
@@ -253,7 +253,7 @@ export default function ManagementHqPortalFirst() {
     );
   if (!allowed || !actor || expired)
     return (
-      <section className="p-6" role="alert">
+      <section className="portal-page portal-panel p-4 sm:p-6" role="alert">
         <h1 className="text-2xl font-semibold">Management HQ</h1>
         <p className="mt-3 text-sm text-slate-600">
           {expired
@@ -309,7 +309,7 @@ function VerifiedPortal({
   );
   if (!validPeriod(period))
     return (
-      <p role="alert" className="p-6">
+      <p role="alert" className="portal-page portal-panel p-4 sm:p-6">
         Choose a valid month between 2000 and 2100.
       </p>
     );
@@ -637,7 +637,7 @@ function PeriodPortal({
   }
   if (denied || !isCurrent())
     return (
-      <section className="p-6" role="alert">
+      <section className="portal-page portal-panel p-4 sm:p-6" role="alert">
         Management HQ access could not be verified. No report data or drafts are
         shown. Refresh current access before trying again.
       </section>
@@ -757,7 +757,7 @@ function PeriodPortal({
         }}
         dataTools={
           <div className="space-y-5">
-            <div className="flex flex-wrap gap-2">
+            <div className="portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
               <button
                 type="button"
                 className={control}
@@ -854,7 +854,7 @@ function PeriodPortal({
             if (!saveCosts.isPending) setCostEditor(open);
           }}
         >
-          <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+          <DialogContent className="w-[calc(100%-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-3xl">
             <DialogHeader>
               <DialogTitle>Monthly costs & budget</DialogTitle>
               <DialogDescription>

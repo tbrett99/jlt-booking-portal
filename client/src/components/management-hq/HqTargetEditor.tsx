@@ -231,7 +231,7 @@ export function HqTargetEditor({
   const selected = period === "annual" ? annual : months[Number(period)];
   return (
     <form
-      className="space-y-4"
+      className="portal-page space-y-4"
       aria-label="Target editor"
       onSubmit={event => {
         event.preventDefault();
@@ -246,11 +246,11 @@ export function HqTargetEditor({
         . Targets are manually entered. Blank means unset, not zero. Saving
         requires a changed draft and a reason.
       </p>
-      <label className="flex items-center gap-3 text-sm">
+      <label className="portal-filters flex flex-col items-stretch gap-3 text-sm sm:flex-row sm:items-center">
         Edit target period
         <select
           aria-label="Edit target period"
-          className="rounded border bg-background p-2"
+          className="max-w-full rounded border border-border bg-white p-2"
           value={period}
           disabled={disabled}
           onChange={event => setPeriod(event.target.value)}
@@ -263,7 +263,7 @@ export function HqTargetEditor({
           ))}
         </select>
       </label>
-      <fieldset disabled={disabled} className="grid gap-3 sm:grid-cols-2">
+      <fieldset disabled={disabled} className="portal-form-grid grid-cols-1 min-w-0 grid gap-3 sm:grid-cols-2">
         <legend className="sr-only">
           {period === "annual"
             ? "Annual"
@@ -275,7 +275,7 @@ export function HqTargetEditor({
             <span className="block">{HQ_TARGET_LABELS[metric]}</span>
             <input
               aria-label={HQ_TARGET_LABELS[metric]}
-              className="w-full rounded border border-border bg-background p-2 tabular-nums"
+              className="w-full min-w-0 rounded border border-border bg-white p-2 tabular-nums"
               type="text"
               inputMode={isCount(metric) ? "numeric" : "decimal"}
               value={selected[metric]}
@@ -383,7 +383,7 @@ export function HqTargetEditor({
           {message}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
         <Button
           type="submit"
           disabled={disabled || !changed || !valid || conflict}
@@ -436,7 +436,7 @@ export function HqTargetEditor({
                 ))}
               </ol>
               {history.entries.length === 0 && <p>No saved revisions.</p>}
-              <div className="flex gap-2">
+              <div className="portal-action-row flex gap-2 flex-col items-stretch sm:flex-row sm:items-center">
                 <Button
                   type="button"
                   variant="outline"
@@ -474,7 +474,7 @@ export function HqTargetEditorDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="w-[calc(100%-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-3xl">
         <DialogTitle>Edit targets</DialogTitle>
         <DialogDescription>
           Manually plan annual and monthly targets. Nothing is saved until you

@@ -244,7 +244,7 @@ describe("Academy lesson archive controls on the actual admin page", () => {
     expect(row("Active safety lesson").querySelector("span")?.textContent).toBe("1");
     expect(row("Legacy active lesson").querySelector("span")?.textContent).toBe("2");
     expect(button("Archive", row("Active safety lesson")).title).toContain("retain staff history");
-    expect(button("Archive", row("Active safety lesson")).className).not.toMatch(/bg-amber|min-h-12|w-full/);
+    expect(button("Archive", row("Active safety lesson")).className).not.toMatch(/(?:^|\s)(?:bg-amber[^\s]*|min-h-12|w-full)(?=\s|$)/);
     expect(mock.mutations).toEqual([]);
   });
 

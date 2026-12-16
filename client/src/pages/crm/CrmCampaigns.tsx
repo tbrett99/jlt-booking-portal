@@ -78,7 +78,7 @@ function StageFilter({
 }) {
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
         <Label>
           Filter by Pipeline Stage{" "}
           <span className="text-muted-foreground font-normal">(leave blank for all prospects)</span>
@@ -109,7 +109,7 @@ function StageFilter({
             : "Sending to prospects who match all of the selected stages."}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 portal-filters">
         {PROSPECT_STAGES.map((s) => (
           <button
             key={s.value}
@@ -175,7 +175,7 @@ function ResendModal({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col">
+      <DialogContent className="max-w-2xl flex flex-col max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <RefreshCw size={16} />
@@ -225,7 +225,7 @@ function ResendModal({ onClose }: { onClose: () => void }) {
               <div className="font-medium truncate">{selectedEmail.subject}</div>
               <div className="text-xs text-muted-foreground mt-0.5">Originally sent to: {selectedEmail.toName ?? selectedEmail.toEmail}</div>
             </div>
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
               <div className="relative flex-1">
                 <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <Input
@@ -323,8 +323,8 @@ export default function CrmCampaigns() {
   });
 
   return (
-    <div className="p-4 md:p-6 space-y-4">
-      <div className="flex items-center justify-between">
+    <div className="p-4 md:p-6 space-y-4 portal-page min-w-0">
+      <div className="flex items-center justify-between portal-page-header portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
         <div>
           <h1 className="text-xl font-bold">Email Campaigns</h1>
           <p className="text-sm text-muted-foreground">Send bulk emails to agents and prospects</p>
@@ -335,23 +335,28 @@ export default function CrmCampaigns() {
         </div>
       </div>
 
-      <div className="space-y-3">
+      <section aria-label="Campaign working queue" className="portal-v2-section">
+        <div className="portal-v2-section-head"><h2 className="font-semibold">Campaigns &amp; audiences</h2></div>
+      <div className="divide-y">
         {(campaigns as any[]).length === 0 ? (
           <div className="text-center py-12 text-muted-foreground border rounded-lg">
             <p className="font-medium">No campaigns yet</p>
             <p className="text-sm">Create your first email campaign to get started.</p>
           </div>
         ) : (campaigns as any[]).map((c: any) => (
-          <Card key={c.id}>
+          <Card className="portal-panel rounded-none border-0 shadow-none" key={c.id}>
             <CardContent className="pt-4">
-              <div className="flex items-start justify-between gap-3">
+              <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(12rem,0.8fr)_auto] items-start">
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 flex-wrap portal-filters">
                     <h3 className="font-semibold">{c.name}</h3>
                     <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusColor[c.status] ?? "bg-gray-100 text-gray-600"}`}>{c.status}</span>
                   </div>
                   <p className="text-sm text-muted-foreground mt-0.5">Subject: {c.subject}</p>
-                  <div className="flex flex-wrap gap-3 mt-1 text-xs text-muted-foreground">
+                </div>
+                <div className="space-y-2 text-xs text-muted-foreground">
+                  <p className="font-semibold uppercase tracking-wide">Audience &amp; send record</p>
+                  <div className="flex flex-col gap-1">
                     <span>Audience: {audienceLabel(c)}</span>
                     {c.sentAt && <span>Sent: {new Date(c.sentAt).toLocaleDateString("en-GB")}</span>}
                     {(c.totalRecipients ?? 0) > 0 && <span>{c.totalRecipients} recipients</span>}
@@ -375,12 +380,14 @@ export default function CrmCampaigns() {
         ))}
       </div>
 
+      </section>
+
       {/* Create dialog */}
       <Dialog open={createDialog} onOpenChange={setCreateDialog}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader><DialogTitle>New Email Campaign</DialogTitle></DialogHeader>
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
               <div className="space-y-1.5">
                 <Label>Campaign Name</Label>
                 <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="e.g. April Business Update" />
@@ -428,11 +435,11 @@ export default function CrmCampaigns() {
 
       {/* Edit dialog */}
       <Dialog open={!!editDialog} onOpenChange={() => setEditDialog(null)}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader><DialogTitle>Edit Campaign</DialogTitle></DialogHeader>
           {editDialog && (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
                 <div className="space-y-1.5">
                   <Label>Campaign Name</Label>
                   <Input value={editDialog.name} onChange={(e) => setEditDialog((d: any) => ({ ...d, name: e.target.value }))} />
@@ -480,7 +487,7 @@ export default function CrmCampaigns() {
 
       {/* Preview dialog */}
       <Dialog open={!!previewDialog} onOpenChange={() => setPreviewDialog(null)}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader><DialogTitle>Preview — {previewDialog?.name}</DialogTitle></DialogHeader>
           <div className="border rounded-lg overflow-hidden">
             <div className="bg-muted/30 px-4 py-2 border-b text-sm">
@@ -498,7 +505,7 @@ export default function CrmCampaigns() {
 
       {/* Send confirm dialog */}
       <Dialog open={!!sendConfirm} onOpenChange={() => setSendConfirm(null)}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader><DialogTitle>Send Campaign</DialogTitle></DialogHeader>
           <p className="text-sm text-muted-foreground">
             You are about to send <strong>"{sendConfirm?.name}"</strong> to <strong>{audienceLabel(sendConfirm ?? {})}</strong>. This action cannot be undone.

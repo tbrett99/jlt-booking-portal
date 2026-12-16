@@ -34,64 +34,60 @@ export default function CrmProspects() {
   });
 
   return (
-    <div className="p-4 md:p-6 space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+    <div className="p-4 md:p-6 space-y-4 portal-page min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3 portal-page-header">
         <div>
           <h1 className="text-xl font-bold">All Prospects</h1>
           <p className="text-sm text-muted-foreground">{filtered.length} of {(prospects as any[]).length}</p>
         </div>
-        <div className="flex gap-2 sm:ml-auto flex-wrap">
+      </div>
+
+      <section aria-label="Prospect directory" className="portal-v2-section overflow-hidden">
+        <div className="portal-v2-section-head"><h2 className="font-semibold">Prospect directory</h2></div>
+        <div className="portal-v2-toolbar p-4 border-b">
+        <div className="flex gap-2 sm:ml-auto flex-wrap portal-filters">
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input className="pl-8 h-8 w-52 text-sm" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <Input className="pl-8 h-8 w-52 text-sm max-sm:w-full max-sm:max-w-full" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
           <Select value={stageFilter} onValueChange={setStageFilter}>
-            <SelectTrigger className="h-8 w-44 text-sm"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="h-8 w-44 text-sm max-sm:w-full max-sm:max-w-full"><SelectValue /></SelectTrigger>
             <SelectContent>{STAGES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
-      </div>
-
-      <div className="border rounded-lg overflow-hidden">
-        <table className="w-full text-sm">
+        </div>
+        <div className="portal-table-scroll"><table className="w-full text-sm min-w-[640px]">
           <thead className="bg-muted/50 border-b">
             <tr>
-              <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">Name</th>
-              <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">Email</th>
-              <th className="text-left px-4 py-2.5 font-medium text-muted-foreground hidden md:table-cell">Phone</th>
-              <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">Stage</th>
-              <th className="text-left px-4 py-2.5 font-medium text-muted-foreground hidden lg:table-cell">Tags</th>
-              <th className="text-left px-4 py-2.5 font-medium text-muted-foreground hidden md:table-cell">Agent ID</th>
-              <th className="text-left px-4 py-2.5 font-medium text-muted-foreground hidden lg:table-cell">Added</th>
+              <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">Prospect identity</th>
+              <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">Phone / agent reference</th>
+              <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">Stage &amp; tags</th>
+              <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">Added</th>
               <th className="px-4 py-2.5" />
             </tr>
           </thead>
           <tbody className="divide-y">
             {filtered.length === 0 ? (
-              <tr><td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">No prospects found.</td></tr>
+              <tr><td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">No prospects found.</td></tr>
             ) : filtered.map((p: any) => (
               <tr key={p.id} className="hover:bg-muted/30 cursor-pointer" onClick={() => navigate(`/crm/prospects/${p.id}`)}>
-                <td className="px-4 py-3 font-medium">{p.firstName} {p.lastName}</td>
-                <td className="px-4 py-3 text-muted-foreground">{p.email}</td>
-                <td className="px-4 py-3 text-muted-foreground hidden md:table-cell">{p.phone ?? "—"}</td>
+                <td className="px-4 py-4 align-top"><p className="font-semibold">{p.firstName} {p.lastName}</p><p className="mt-1 text-xs text-muted-foreground">{p.email}</p></td>
+                <td className="px-4 py-4 align-top"><p className="text-muted-foreground">{p.phone ?? "—"}</p><p className="mt-1 font-mono text-xs text-muted-foreground">{p.uniqueAgentId ?? "—"}</p></td>
                 <td className="px-4 py-3">
                   <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${stageColor[p.stage] ?? "bg-gray-100 text-gray-600"}`}>{p.stage}</span>
-                </td>
-                <td className="px-4 py-3 hidden lg:table-cell">
-                  <div className="flex flex-wrap gap-1">
+                  <div className="mt-2 flex flex-wrap gap-1">
                     {(p.tags ?? []).slice(0, 3).map((t: string) => (
                       <span key={t} className="text-[10px] px-1.5 py-0.5 rounded-full bg-muted font-medium">{t}</span>
                     ))}
                   </div>
                 </td>
-                <td className="px-4 py-3 hidden md:table-cell font-mono text-xs text-muted-foreground">{p.uniqueAgentId ?? "—"}</td>
-                <td className="px-4 py-3 hidden lg:table-cell text-muted-foreground text-xs">{new Date(p.createdAt).toLocaleDateString("en-GB")}</td>
+                <td className="px-4 py-4 align-top text-muted-foreground text-xs">{new Date(p.createdAt).toLocaleDateString("en-GB")}</td>
                 <td className="px-4 py-3"><ArrowRight size={14} className="text-muted-foreground" /></td>
               </tr>
             ))}
           </tbody>
-        </table>
-      </div>
+        </table></div>
+      </section>
     </div>
   );
 }

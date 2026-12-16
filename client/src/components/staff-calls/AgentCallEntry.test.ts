@@ -188,14 +188,26 @@ describe("discoverable support call entry points", () => {
       expect(
         container.querySelectorAll('a[href="/my-calls?book=1"]')
       ).toHaveLength(1);
-      expect(entry?.className).toContain("bg-emerald-700");
+      for (const token of ["bg-[#25736F]", "hover:bg-[#1D5C59]", "text-white"])
+        expect(entry?.classList.contains(token)).toBe(true);
       expect(container.querySelector("form")).toBeNull();
       expect(state.reads.some(path => path.startsWith("staffCalls."))).toBe(
         false
       );
       expect(state.navigate).not.toHaveBeenCalled();
+      const supportRails = container.querySelectorAll('aside[aria-label="Community, learning and support"]');
+      expect(supportRails).toHaveLength(1);
+      const supportRail = supportRails[0];
+      const bookingWork = container.querySelector('[aria-label="Booking work and actions"]');
+      expect(bookingWork).toBeTruthy();
+      expect(bookingWork!.parentElement).toBe(supportRail.parentElement);
+      expect(bookingWork!.nextElementSibling).toBe(supportRail);
+      expect(header.compareDocumentPosition(supportRail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const supportSection = supportRail.querySelector('section[aria-labelledby="agent-support-title"]');
+      expect(supportSection).toBeTruthy();
+      expect(supportSection!.querySelectorAll('a[href="/messages"]')).toHaveLength(1);
       expect(
-        header.querySelector('a[href="/messages"]')?.textContent
+        supportSection!.querySelector('a[href="/messages"]')?.textContent
       ).toContain("Message support");
       expect(
         header.querySelector('a[href="/my-bookings"]')?.textContent

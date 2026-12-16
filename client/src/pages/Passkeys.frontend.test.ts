@@ -301,9 +301,23 @@ describe("actual Security passkey card", () => {
     expect(mock.mfaStatus).toHaveBeenCalledOnce();
     expect(container.textContent).toContain("Authenticator app");
     expect(button("Set up authenticator")).toBeTruthy();
-    expect(container.textContent!.indexOf("Passkeys")).toBeGreaterThan(
-      container.textContent!.indexOf("Your phone. Your protection.")
+    // Retain this test identity; the approved composition replaces the old grid
+    // with one methods work area followed by visible recovery context.
+    const methods = container.querySelector('section[aria-label="Sign-in methods"]');
+    const recovery = container.querySelector('aside[aria-label="Authenticator and account recovery guidance"]');
+    expect(methods).not.toBeNull();
+    expect(recovery).not.toBeNull();
+    expect(methods!.contains(button("Set up authenticator")!)).toBe(true);
+    expect(methods!.querySelectorAll("#passkeys-heading")).toHaveLength(1);
+    expect(container.querySelectorAll("#passkeys-heading")).toHaveLength(1);
+    expect(methods!.textContent!.indexOf("Passkeys")).toBeGreaterThan(
+      methods!.textContent!.indexOf("Authenticator app")
     );
+    expect(methods!.compareDocumentPosition(recovery!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(recovery!.textContent).toContain("Your phone. Your protection.");
+    expect(recovery!.textContent).toContain("Identity checks are required");
+    expect(recovery!.textContent).toContain("no self-service bypass or automatic MFA reset");
+    expect(recovery!.closest("details, [hidden]")).toBeNull();
     expect(container.textContent).toContain(
       "Your existing login stays available"
     );

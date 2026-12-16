@@ -37,7 +37,7 @@ function NoteContent({ content, textColor }: { content: string; textColor?: stri
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 font-medium underline underline-offset-2 hover:opacity-80"
-              style={{ color: textColor ?? "#02E6D2" }}
+              style={{ color: textColor ?? "#25736F" }}
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
               {fileName.trim()}
@@ -107,11 +107,11 @@ function AgentPaymentsCard({ bookingId, booking }: { bookingId: number; booking:
   }
 
   return (
-    <Card style={{ border: '2px solid #70FFE8' }}>
+    <Card className="portal-panel" style={{ border: '2px solid #B6DDD8' }}>
       <CardHeader className="pb-3">
-        <CardTitle className="text-base flex items-center justify-between">
+        <CardTitle className="min-w-0 flex-wrap text-base flex items-center justify-between">
           <span className="flex items-center gap-2">
-            <CreditCard size={16} className="text-[#02E6D2]" />
+            <CreditCard size={16} className="text-[#25736F]" />
             Payment Links
           </span>
           <Button size="sm" onClick={() => { setShowCreateModal(true); setCreatedLink(null); }} className="h-7 text-xs">
@@ -146,7 +146,7 @@ function AgentPaymentsCard({ bookingId, booking }: { bookingId: number; booking:
               <p className="text-xs text-muted-foreground font-mono">Txn: {link.ppsTransactionId}</p>
             )}
             {link.status === "pending" && new Date() <= new Date(link.expiresAt!) && (
-              <div className="flex gap-2 pt-1">
+              <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-2 pt-1">
                 <Button
                   size="sm"
                   variant="outline"
@@ -171,10 +171,10 @@ function AgentPaymentsCard({ bookingId, booking }: { bookingId: number; booking:
 
       {/* Create Payment Link Modal */}
       <Dialog open={showCreateModal} onOpenChange={(open) => { if (!open) { setShowCreateModal(false); setCreatedLink(null); setAmount(""); setAmountError(""); } }}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <CreditCard size={18} className="text-[#02E6D2]" />
+              <CreditCard size={18} className="text-[#25736F]" />
               Generate Payment Link
             </DialogTitle>
             <DialogDescription>
@@ -190,7 +190,7 @@ function AgentPaymentsCard({ bookingId, booking }: { bookingId: number; booking:
               </div>
               <div className="space-y-2">
                 <Label className="text-xs text-muted-foreground">Payment URL (share with client)</Label>
-                <div className="flex gap-2">
+                <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-2">
                   <Input value={createdLink} readOnly className="text-xs font-mono" />
                   <Button size="sm" variant="outline" onClick={() => copyLink(createdLink)} className="shrink-0">
                     {copied ? <CheckCircle2 size={14} className="text-emerald-600" /> : <Copy size={14} />}
@@ -573,7 +573,7 @@ export default function AgentBookingDetail() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-20">
-        <Loader2 className="animate-spin" size={32} style={{ color: '#70FFE8' }} />
+        <Loader2 className="animate-spin" size={32} style={{ color: '#B6DDD8' }} />
       </div>
     );
   }
@@ -597,10 +597,10 @@ export default function AgentBookingDetail() {
   const pipelineStep = getPipelineProgress(booking.currentStage);
 
   return (
-    <div className="max-w-3xl mx-auto space-y-5">
+    <div className="portal-page portal-v2-page min-w-0 max-w-[96rem] mx-auto space-y-5 break-words">
       {/* Reimbursement document requirements modal */}
       <Dialog open={reimbDisclaimerOpen} onOpenChange={() => {}}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto" onPointerDownOutside={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()}>
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-lg" onPointerDownOutside={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-amber-700">
               <AlertTriangle size={18} className="shrink-0" />
@@ -644,12 +644,12 @@ export default function AgentBookingDetail() {
               </label>
             </div>
           </div>
-          <DialogFooter className="gap-2 flex-col sm:flex-row">
+          <DialogFooter className="portal-action-row max-sm:flex-col max-sm:items-stretch gap-2 flex-col sm:flex-row">
             <Button variant="outline" onClick={() => setReimbDisclaimerOpen(false)}>Cancel</Button>
             <Button
               disabled={!reimbDisclaimerAccepted}
               onClick={() => { setReimbDisclaimerOpen(false); setShowAddReimb(true); }}
-              style={reimbDisclaimerAccepted ? { background: '#70FFE8', color: '#414141' } : {}}
+              style={reimbDisclaimerAccepted ? { background: '#25736F', color: '#FFFFFF' } : {}}
               className="font-semibold"
             >
               I understand — Continue
@@ -659,13 +659,14 @@ export default function AgentBookingDetail() {
       </Dialog>
 
       {/* Header */}
-      <div className="flex items-center gap-3">
+      <div className="portal-page-header min-w-0 flex-wrap flex items-center gap-3">
         <Link href="/dashboard">
           <Button variant="ghost" size="sm" className="gap-2"><ArrowLeft size={16} />My Bookings</Button>
         </Link>
-        <div className="flex-1 min-w-0">
-          <h1 className="text-xl font-bold truncate">{booking.clientName}</h1>
-          <p className="text-sm text-muted-foreground">Booking #{booking.id}</p>
+        <div className="space-y-1 flex-1 min-w-0">
+          <p className="portal-v2-eyebrow">Booking overview</p>
+          <h1 className="text-xl font-bold">{booking.clientName}</h1>
+          <p className="text-sm text-muted-foreground">Booking #{booking.id}{(booking as any).destination && <> · {(booking as any).destination}</>}{(booking as any).passengers != null && <> · {(booking as any).passengers} travellers</>}{(booking as any).numberOfNights != null && <> · {(booking as any).numberOfNights} nights</>}</p>
         </div>
         <span className="px-3 py-1 rounded-full text-sm font-medium flex-shrink-0"
           style={{ background: badge.bg, color: badge.color }}>
@@ -674,7 +675,7 @@ export default function AgentBookingDetail() {
       </div>
 
       {bookingTopUpRequests.length > 0 && (
-        <section aria-labelledby="booking-top-up-heading" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3">
+        <section aria-labelledby="booking-top-up-heading" className="min-w-0 flex-wrap flex items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3">
           <div className="flex items-start gap-2.5">
             <Wallet size={17} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <div className="min-w-0">
@@ -688,114 +689,8 @@ export default function AgentBookingDetail() {
           </Button>
         </section>
       )}
-
-      {/* Attention banner */}
-      {needsAction && (
-        <div className="rounded-xl border-l-4 p-4 flex items-start gap-3"
-          style={{ borderLeftColor: '#f97316', background: '#fff7ed' }}>
-          <AlertCircle size={18} style={{ color: '#f97316' }} className="flex-shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold text-sm" style={{ color: '#92400e' }}>Action required on this booking</p>
-            <p className="text-xs mt-0.5" style={{ color: '#92400e', opacity: 0.8 }}>
-              This booking is in <strong>{booking.currentStage}</strong> status. Please check the messages below for details from the JLT team.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Undocumented reimbursements banner */}
-      {hasUndocumentedReimbs && !needsAction && (
-        <div className="rounded-xl border-l-4 p-4 flex items-start gap-3"
-          style={{ borderLeftColor: '#f59e0b', background: '#fffbeb' }}>
-          <AlertCircle size={18} style={{ color: '#d97706' }} className="flex-shrink-0 mt-0.5" />
-          <div className="flex-1">
-            <p className="font-semibold text-sm" style={{ color: '#92400e' }}>Documents needed for your reimbursement{itemsMissingDocs.length > 1 ? 's' : ''}</p>
-            <p className="text-xs mt-0.5" style={{ color: '#92400e', opacity: 0.85 }}>
-              {itemsMissingDocs.length === 1
-                ? `Please upload a supporting document for your ${itemsMissingDocs[0].supplierName} reimbursement (£${Number(itemsMissingDocs[0].amount).toFixed(2)}) in the Reimbursements section above.`
-                : `${itemsMissingDocs.length} reimbursement items are missing documents. Please upload supporting documents in the Reimbursements section above.`}
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Commission ready banner */}
-      {!isBusinessStaff && isCommissionReady && (
-        <div className="rounded-xl border-l-4 p-4 flex items-center gap-3"
-          style={{ borderLeftColor: '#02E6D2', background: '#ecfdf5' }}>
-          <Sparkles size={18} style={{ color: '#02E6D2' }} className="flex-shrink-0" />
-          <div className="flex-1">
-            <p className="font-semibold text-sm" style={{ color: '#065f46' }}>Your commission is ready to claim!</p>
-            <p className="text-xs mt-0.5 opacity-70" style={{ color: '#065f46' }}>Head to My Commissions to submit your claim.</p>
-          </div>
-          <Link href="/commissions">
-            <Button size="sm" style={{ background: '#70FFE8', color: '#414141' }} className="flex-shrink-0">
-              Claim Now
-            </Button>
-          </Link>
-        </div>
-      )}
-
-      {/* Pipeline progress */}
-      {!isCancelled && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-semibold">Booking Progress</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center gap-0">
-              {PIPELINE_STEPS.map((step, idx) => {
-                const isCompleted = idx < pipelineStep;
-                const isCurrent = idx === pipelineStep;
-                const isLast = idx === PIPELINE_STEPS.length - 1;
-                return (
-                  <div key={step.stage} className="flex items-center flex-1 min-w-0">
-                    <div className="flex flex-col items-center gap-1 flex-shrink-0">
-                      <div className={`w-7 h-7 rounded-full flex items-center justify-center border-2 transition-all ${
-                        isCompleted ? "border-[#02E6D2]" : isCurrent ? "border-[#70FFE8]" : "border-muted"
-                      }`}
-                        style={{
-                          background: isCompleted ? '#02E6D2' : isCurrent ? '#70FFE8' : 'transparent',
-                        }}>
-                        {isCompleted ? (
-                          <CheckCircle2 size={14} style={{ color: 'white' }} />
-                        ) : isCurrent ? (
-                          <div className="w-2.5 h-2.5 rounded-full" style={{ background: '#414141' }} />
-                        ) : (
-                          <Circle size={14} className="text-muted-foreground" />
-                        )}
-                      </div>
-                      <span className={`text-[10px] text-center leading-tight max-w-[60px] ${
-                        isCurrent ? "font-semibold" : "text-muted-foreground"
-                      }`}>
-                        {step.label}
-                      </span>
-                    </div>
-                    {!isLast && (
-                      <div className="flex-1 h-0.5 mx-1 mb-4"
-                        style={{ background: isCompleted ? '#02E6D2' : '#e5e7eb' }} />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Key info cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="rounded-xl p-3 border" style={{ background: '#FFF6ED' }}>
-          <p className="text-xs text-muted-foreground mb-1 flex items-center gap-1">
-            <Calendar size={11} /> Departure
-          </p>
-          <p className="font-semibold text-sm">{format(new Date(booking.departureDate), "dd MMM yyyy")}</p>
-          <p className="text-xs mt-0.5" style={{ color: departed ? '#9ca3af' : daysUntilDeparture <= 30 ? '#f97316' : '#02E6D2' }}>
-            {departed ? "Departed" : `${daysUntilDeparture} days away`}
-          </p>
-        </div>
-
-        <div className="rounded-xl p-3 border" style={{ background: '#f9fafb' }}>
+<section aria-label="Booking references" className="grid gap-2 md:grid-cols-2">
+        <div hidden className="hidden rounded-lg p-2.5 border" style={{ background: '#f9fafb' }}>
           <p className="text-xs text-muted-foreground mb-1 font-semibold flex items-center justify-between">
             <span>Topdog Ref</span>
             {!booking.topdogRef && !editingTdRef && (
@@ -817,7 +712,7 @@ export default function AgentBookingDetail() {
                 onKeyDown={(e) => { if (e.key === 'Enter') handleSaveTdRef(); if (e.key === 'Escape') setEditingTdRef(false); }}
                 autoFocus
               />
-              <div className="flex gap-1">
+              <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-1">
                 <Button size="sm" className="h-6 text-xs px-2" onClick={handleSaveTdRef} disabled={!canManage || setTopdogRef.isPending}>
                   {setTopdogRef.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : "Save"}
                 </Button>
@@ -835,7 +730,7 @@ export default function AgentBookingDetail() {
         </div>
 
         {/* Orbit Ref card */}
-        <div className="rounded-xl p-3 border" style={{ background: '#f0fdf4', borderColor: booking.crmRef ? '#86efac' : undefined }}>
+        <div className="rounded-lg p-2.5 border" style={{ background: '#F4FAF9', borderColor: booking.crmRef ? '#B6DDD8' : undefined }}>
           <p className="text-xs text-muted-foreground mb-1 font-semibold flex items-center justify-between">
             <span>Orbit Ref</span>
             {!booking.crmRef && !editingCrmRef && (
@@ -857,7 +752,7 @@ export default function AgentBookingDetail() {
                 onKeyDown={(e) => { if (e.key === 'Enter') handleSaveCrmRef(); if (e.key === 'Escape') setEditingCrmRef(false); }}
                 autoFocus
               />
-              <div className="flex gap-1">
+              <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-1">
                 <Button size="sm" className="h-6 text-xs px-2" onClick={handleSaveCrmRef} disabled={!canManage || setCrmRef.isPending}>
                   {setCrmRef.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : "Save"}
                 </Button>
@@ -875,7 +770,7 @@ export default function AgentBookingDetail() {
           <p className="mt-1 text-[10px] text-muted-foreground">Do not reuse a reference from another booking.</p>
         </div>
 
-        <div className={`rounded-xl p-3 border col-span-2 sm:col-span-1 ${booking.ptsRef ? 'border-[#70FFE8]' : booking.currentStage === 'Creating own PTS file' ? 'border-amber-300' : ''}`} style={{ background: booking.ptsRef ? '#ecfdf5' : booking.currentStage === 'Creating own PTS file' ? '#fffbeb' : '#f9fafb' }}>
+        <div className={`rounded-lg p-2.5 border col-span-1 ${booking.ptsRef ? 'border-[#B6DDD8]' : booking.currentStage === 'Creating own PTS file' ? 'border-amber-300' : ''}`} style={{ background: booking.ptsRef ? '#F4FAF9' : booking.currentStage === 'Creating own PTS file' ? '#fffbeb' : '#f9fafb' }}>
           <p className="text-xs text-muted-foreground mb-1 font-semibold flex items-center justify-between">
             <span>PTS Ref</span>
             {(booking.currentStage === 'Creating own PTS file' || !booking.ptsRef) && !editingPts && (
@@ -920,7 +815,7 @@ export default function AgentBookingDetail() {
           ) : (
             <>
               {booking.ptsRef
-                ? <CopyableRef value={booking.ptsRef} label="PTS ref" className="font-bold text-base" />
+                ? <CopyableRef value={booking.ptsRef} label="PTS ref" className="font-semibold text-sm" />
                 : <span className="italic text-muted-foreground text-sm">{booking.currentStage === 'Creating own PTS file' ? 'Tap "Add" to enter your PTS ref' : 'Not set yet'}</span>}
               {(booking as any).finalSupplierPaymentDate && (
                 <p className="text-[10px] text-muted-foreground mt-1">Payment due: {format(new Date((booking as any).finalSupplierPaymentDate), 'dd MMM yyyy')}</p>
@@ -930,232 +825,129 @@ export default function AgentBookingDetail() {
           <p className="mt-1 text-[10px] text-muted-foreground">Do not reuse a reference from another booking.</p>
         </div>
 
+
+</section>
+      <section aria-label="Booking summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-xl p-3 border" style={{ background: '#FFFFFF' }}>
+          <p className="text-xs text-muted-foreground mb-1 flex items-center gap-1">
+            <Calendar size={11} /> Departure
+          </p>
+          <p className="font-semibold text-sm">{format(new Date(booking.departureDate), "dd MMM yyyy")}</p>
+          <p className="text-xs mt-0.5" style={{ color: departed ? '#9ca3af' : daysUntilDeparture <= 30 ? '#f97316' : '#25736F' }}>
+            {departed ? "Departed" : `${daysUntilDeparture} days away`}
+          </p>
+        </div>
+        <div className="rounded-xl border bg-card p-3">
+          <p className="text-xs text-muted-foreground mb-1">Return</p>
+          <p className="font-semibold text-sm">Not recorded</p>
+          <p className="text-xs text-muted-foreground mt-0.5">See travel dates in Orbit</p>
+        </div>
+        <div className="rounded-xl border p-3" style={{ background: '#E6F4F1', borderColor: '#B6DDD8' }}>
+          <p className="text-xs text-muted-foreground mb-1">Final supplier payment</p>
+          <p className="font-semibold text-sm">{(booking as any).finalSupplierPaymentDate ? format(new Date((booking as any).finalSupplierPaymentDate), 'dd MMM yyyy') : 'Not recorded'}</p>
+          <p className="text-xs text-muted-foreground mt-0.5">File review handoff</p>
+        </div>
+        <div className="rounded-xl border bg-card p-3">
+          <p className="text-xs text-muted-foreground mb-1">Booking stage</p>
+          <p className="font-semibold text-sm" style={{ color: badge.color }}>{badge.label}</p>
+          <p className="text-xs text-muted-foreground mt-0.5">{booking.currentStage}</p>
+        </div>
+      </section>
+      <div className="portal-v2-workspace agent-booking-reference-workspace grid items-start gap-6 xl:grid-cols-[minmax(0,1.85fr)_minmax(20rem,1fr)]">
+        <main aria-label="Booking operational workspace" className="portal-v2-main min-w-0 space-y-4">
+          <section aria-label="Your next step" className="space-y-3 rounded-xl border p-4" style={{ background: '#FFF8E8', borderColor: '#EBD6A6' }}>
+            <h2 className="text-sm font-semibold" style={{ color: '#92400e' }}>Your next step</h2>
+            {!needsAction && !hasUndocumentedReimbs && (
+              <p className="text-sm" style={{ color: '#92400e' }}>
+                {isCancelled ? 'This booking is cancelled. Review its messages and request records below.' : isCommissionReady ? 'Check the commission review panel and use the existing claim action when you are ready.' : 'Check your booking details and documents below. Use Booking actions for formal requests and Messages for general queries.'}
+              </p>
+            )}
+      {/* Attention banner */}
+      {needsAction && (
+        <div className="rounded-xl border-l-4 p-4 flex items-start gap-3"
+          style={{ borderLeftColor: '#f97316', background: '#fff7ed' }}>
+          <AlertCircle size={18} style={{ color: '#f97316' }} className="flex-shrink-0 mt-0.5" />
+          <div>
+            <p className="font-semibold text-sm" style={{ color: '#92400e' }}>Action required on this booking</p>
+            <p className="text-xs mt-0.5" style={{ color: '#92400e', opacity: 0.8 }}>
+              This booking is in <strong>{booking.currentStage}</strong> status. Please check the messages below for details from the JLT team.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Undocumented reimbursements banner */}
+      {hasUndocumentedReimbs && !needsAction && (
+        <div className="rounded-xl border-l-4 p-4 flex items-start gap-3"
+          style={{ borderLeftColor: '#f59e0b', background: '#fffbeb' }}>
+          <AlertCircle size={18} style={{ color: '#d97706' }} className="flex-shrink-0 mt-0.5" />
+          <div className="flex-1">
+            <p className="font-semibold text-sm" style={{ color: '#92400e' }}>Documents needed for your reimbursement{itemsMissingDocs.length > 1 ? 's' : ''}</p>
+            <p className="text-xs mt-0.5" style={{ color: '#92400e', opacity: 0.85 }}>
+              {itemsMissingDocs.length === 1
+                ? `Please upload a supporting document for your ${itemsMissingDocs[0].supplierName} reimbursement (£${Number(itemsMissingDocs[0].amount).toFixed(2)}) in the Reimbursements section above.`
+                : `${itemsMissingDocs.length} reimbursement items are missing documents. Please upload supporting documents in the Reimbursements section above.`}
+            </p>
+          </div>
+        </div>
+      )}
+
+          </section>
+<nav aria-label="Booking sections" className="portal-v2-toolbar flex flex-wrap gap-2 text-sm"><a href="#booking-overview" className="rounded-lg border bg-card px-3 py-2 font-medium">Overview</a><a href="#booking-document-records" className="rounded-lg border bg-card px-3 py-2 font-medium">Documents</a><a href="#booking-request-records" className="rounded-lg border bg-card px-3 py-2 font-medium">Requests</a><a href="#booking-messages" className="rounded-lg border bg-card px-3 py-2 font-medium">Messages</a></nav>
+          <section id="booking-overview" aria-label="Travel and file overview" className="portal-panel scroll-mt-6 p-4 space-y-3">
+            <h2 id="booking-travel-heading" className="text-base font-semibold">Booking details</h2>
+<section aria-label="Travel facts" className="grid gap-2 sm:grid-cols-2">
+        <div className="rounded-lg border p-3">
+          <p className="text-xs text-muted-foreground mb-1"><Calendar size={11} className="inline mr-1" />Departure</p>
+          <p className="font-semibold text-sm">{format(new Date(booking.departureDate), "dd MMM yyyy")}</p>
+        </div>
         {(booking as any).destination && (
-          <div className="rounded-xl p-3 border" style={{ background: '#f9fafb' }}>
+          <div className="rounded-lg p-3 border" style={{ background: '#f9fafb' }}>
             <p className="text-xs text-muted-foreground mb-1">Destination</p>
             <p className="font-semibold text-sm">{(booking as any).destination}</p>
           </div>
         )}
 
         {(booking as any).passengers != null && (
-          <div className="rounded-xl p-3 border" style={{ background: '#f9fafb' }}>
+          <div className="rounded-lg p-3 border" style={{ background: '#f9fafb' }}>
             <p className="text-xs text-muted-foreground mb-1">Passengers (excl. infants)</p>
             <p className="font-semibold text-sm">{(booking as any).passengers}</p>
           </div>
         )}
 
         {(booking as any).numberOfNights != null && (
-          <div className="rounded-xl p-3 border" style={{ background: '#f9fafb' }}>
+          <div className="rounded-lg p-3 border" style={{ background: '#f9fafb' }}>
             <p className="text-xs text-muted-foreground mb-1">Number of Nights</p>
             <p className="font-semibold text-sm">{(booking as any).numberOfNights}</p>
           </div>
         )}
 
-        {/* Gross Selling Price + Commission card */}
-        <div className="rounded-xl p-3 border col-span-2" style={{ background: (booking as any).grossCost ? '#ecfdf5' : '#fffbeb' }}>
-          <p className="text-xs text-muted-foreground mb-2 flex items-center justify-between gap-1">
-            <span className="flex items-center gap-1"><TrendingUp size={11} /> Gross Selling Price &amp; Commission</span>
-            {canManage && !editingGrossData && !(booking as any).grossCostLockedAt && (
-              <button
-                disabled={!canManage}
-                onClick={() => {
-                  setGrossCostInput((booking as any).grossCost ? String(Number((booking as any).grossCost)) : "");
-                  setGrossCommissionInput(booking.expectedCommission ? String(Number(booking.expectedCommission)) : "");
-                  setEditingGrossData(true);
-                }}
-                className="text-[10px] underline opacity-60 hover:opacity-100"
-              >
-                {(booking as any).grossCost ? "Edit" : "Add"}
-              </button>
-            )}
-            {(booking as any).grossCostLockedAt && (
-              <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
-                <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                Locked — contact admin to change
-              </span>
-            )}
-          </p>
-          {editingGrossData ? (
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground w-44">Gross selling price (£)</span>
-                <span className="text-sm font-medium">£</span>
-                <Input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  value={grossCostInput}
-                  onChange={(e) => setGrossCostInput(e.target.value)}
-                  className="h-7 text-sm px-2 py-0 w-28"
-                  placeholder="e.g. 2800.00"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground w-44">Your commission (£)</span>
-                <span className="text-sm font-medium">£</span>
-                <Input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={grossCommissionInput}
-                  onChange={(e) => setGrossCommissionInput(e.target.value)}
-                  className="h-7 text-sm px-2 py-0 w-28"
-                  placeholder="e.g. 168.00"
-                  autoFocus
-                />
-              </div>
-              {grossCostInput && grossCommissionInput && !isNaN(parseFloat(grossCostInput)) && !isNaN(parseFloat(grossCommissionInput)) && parseFloat(grossCostInput) > 0 && (
-                <p className="text-[10px] text-muted-foreground">
-                  Margin: {((parseFloat(grossCommissionInput) / parseFloat(grossCostInput)) * 100).toFixed(2)}%
-                </p>
-              )}
-              <div className="flex items-center gap-1 pt-1">
-                <button onClick={handleSaveGrossData} disabled={!canManage || updateGrossData.isPending} className="flex items-center gap-1 px-2 py-1 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[10px] font-medium">
-                  {updateGrossData.isPending ? <Loader2 size={10} className="animate-spin" /> : <Check size={10} />} Save
-                </button>
-                <button onClick={() => setEditingGrossData(false)} className="flex items-center gap-1 px-2 py-1 rounded hover:bg-red-50 text-red-600 text-[10px]">
-                  <X size={10} /> Cancel
-                </button>
-              </div>
-              <p className="text-[10px] text-amber-700 bg-amber-50 rounded p-2 mt-1">
-                Once saved, this cannot be edited without contacting an admin. Please double-check your figures.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-1">
-              {(booking as any).grossCost ? (
-                <>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-muted-foreground">Gross selling price</span>
-                    <span className="font-semibold text-sm" style={{ color: '#065f46' }}>£{Number((booking as any).grossCost).toFixed(2)}</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-muted-foreground">Commission</span>
-                    <span className="font-semibold text-sm" style={{ color: '#065f46' }}>
-                      {booking.expectedCommission ? `£${Number(booking.expectedCommission).toFixed(2)}` : '—'}
-                    </span>
-                  </div>
-                  {(booking as any).orbitMarginPct != null && (
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-muted-foreground">Margin</span>
-                      <span className="font-semibold text-sm" style={{ color: Number((booking as any).orbitMarginPct) >= 6 ? '#065f46' : '#991b1b' }}>
-                        {Number((booking as any).orbitMarginPct).toFixed(2)}%
-                      </span>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <p className="text-xs font-normal" style={{ color: '#92400e' }}>Tap "Add" to enter your gross selling price and commission — used for your margin report.</p>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
 
-      {/* Commission Pre-Authorisation Toggle */}
-      {!isBusinessStaff && booking.expectedCommission && !['Commission Claimed', 'Commission Due for Payment', 'Commission Paid', 'Cancelled'].includes(booking.currentStage) && (
-        <div
-          className="rounded-xl border p-4 flex items-start gap-3"
-          style={{
-            background: (booking as any).commissionPreAuthorised ? '#ecfdf5' : '#fffbeb',
-            borderColor: (booking as any).commissionPreAuthorised ? '#6ee7b7' : '#fcd34d',
-          }}
-        >
-          <Zap
-            size={18}
-            className="shrink-0 mt-0.5"
-            style={{ color: (booking as any).commissionPreAuthorised ? '#065f46' : '#92400e' }}
-          />
-          <div className="flex-1 min-w-0">
-            <p className="font-semibold text-sm" style={{ color: (booking as any).commissionPreAuthorised ? '#065f46' : '#92400e' }}>
-              Commission Pre-Authorisation
-            </p>
-            <p className="text-xs mt-0.5 opacity-80" style={{ color: (booking as any).commissionPreAuthorised ? '#065f46' : '#92400e' }}>
-              {(booking as any).commissionPreAuthorised
-                ? "Pre-authorisation is ON. JLT will automatically process your commission claim as soon as your file is ready — you don't need to do anything."
-                : "Turn on pre-authorisation and JLT will automatically process your commission claim as soon as your file is ready. No manual claim needed."}
-            </p>
-          </div>
-          <button
-            onClick={() =>
-              togglePreAuth.mutate({
-                bookingId: booking.id,
-                preAuthorised: !(booking as any).commissionPreAuthorised,
-              })
-            }
-            disabled={togglePreAuth.isPending}
-            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-50 ${
-              (booking as any).commissionPreAuthorised ? 'bg-emerald-500' : 'bg-gray-300'
-            }`}
-            role="switch"
-            aria-checked={(booking as any).commissionPreAuthorised}
-          >
-            <span
-              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                (booking as any).commissionPreAuthorised ? 'translate-x-5' : 'translate-x-0'
-              }`}
-            />
-          </button>
-        </div>
-      )}
-
-      {/* Friends & Family Voucher Toggle */}
-      {!(booking as any).fnfVoucherUsed && !['Cancelled'].includes(booking.currentStage) && (
-        <div className="rounded-xl border p-4 flex items-start gap-3" style={{ background: '#fdf2f8', borderColor: '#f9a8d4' }}>
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="#db2777" stroke="#db2777" strokeWidth="0" className="shrink-0 mt-0.5"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-          <div className="flex-1 min-w-0">
-            <p className="font-semibold text-sm" style={{ color: '#9d174d' }}>Friends &amp; Family Voucher</p>
-            <p className="text-xs mt-0.5 opacity-80" style={{ color: '#9d174d' }}>
-              Apply a Friends &amp; Family voucher to this booking. This allows you to sell at NET rate (PTS fees still apply) and bypasses the 6% margin threshold. Once applied, only an admin can remove it.
-            </p>
-          </div>
-          <button
-            onClick={() => {
-              if (window.confirm("Apply a Friends & Family voucher to this booking? Once applied, only an admin can remove it.")) {
-                applyFnfVoucher.mutate({ bookingId: booking.id });
-              }
-            }}
-            disabled={!canManage || applyFnfVoucher.isPending}
-            className="shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
-            style={{ background: '#db2777', color: '#fff' }}
-          >
-            {applyFnfVoucher.isPending ? "Applying..." : "Apply Voucher"}
-          </button>
-        </div>
-      )}
-      {(booking as any).fnfVoucherUsed && (
-        <div className="rounded-xl border p-4 flex items-center gap-3" style={{ background: '#fdf2f8', borderColor: '#f9a8d4' }}>
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="#db2777" stroke="#db2777" strokeWidth="0" className="shrink-0"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-          <div className="flex-1 min-w-0">
-            <p className="font-semibold text-sm" style={{ color: '#9d174d' }}>Friends &amp; Family Voucher Applied</p>
-            <p className="text-xs mt-0.5 opacity-80" style={{ color: '#9d174d' }}>A voucher is active on this booking — NET rate selling is permitted. To remove, contact an admin.</p>
-          </div>
-          <span className="text-xs font-semibold px-2 py-1 rounded-full" style={{ background: '#fce7f3', color: '#9d174d' }}>Active</span>
-        </div>
-      )}
-
-      {/* Payment Links Card — agents can generate and view links for their own bookings */}
-      <AgentPaymentsCard bookingId={bookingId} booking={booking} />
-
+</section>
+<section className="rounded-lg border p-3" aria-label="Booking and payment guidance"><h2 className="text-sm font-semibold">Bookings and customer payments</h2><p className="mt-1 text-sm text-muted-foreground">Use Orbit for new or recent bookings and customer payments.</p></section>
       {/* Bank transfers use Orbit; PPS card links retain their PTS reference. */}
       {(booking.crmRef || booking.ptsRef) && (
-        <div className="rounded-xl border-l-4 p-4 flex items-start gap-3" style={{ borderLeftColor: '#70FFE8', background: '#f0fdf4' }}>
+        <div className="rounded-xl border-l-4 p-4 flex items-start gap-3" style={{ borderLeftColor: '#B6DDD8', background: '#f0fdf4' }}>
           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#02E6D2" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0 mt-0.5"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
           <div>
             <p className="font-semibold text-sm" style={{ color: '#065f46' }}>Use your Orbit reference for bank transfers</p>
             <p className="text-xs mt-0.5" style={{ color: '#065f46', opacity: 0.85 }}>
               {booking.crmRef?.trim() ? <>Ask your client to use <strong>{booking.crmRef.trim()}</strong> as the bank-transfer payment reference.</> : <>Orbit reference not recorded. Please check with JLT before making a bank transfer; do not use the PTS reference instead.</>}
-              {booking.ptsRef && <> For manual PPS card links, continue to use the PTS reference <strong>{booking.ptsRef}</strong> as the Order Description.</>}
+              <span hidden>{booking.ptsRef && <> For manual PPS card links, continue to use the PTS reference <strong>{booking.ptsRef}</strong> as the Order Description.</>}</span>
             </p>
           </div>
         </div>
       )}
-
+          </section>
+          <section aria-label="Recent file activity" className="space-y-4">
+            <h2 className="text-base font-semibold">Recent file activity</h2>
+      <section id="booking-request-records" aria-label="Reimbursements and request records" className="scroll-mt-6 space-y-5">
+      <h2 className="text-base font-semibold">Requests &amp; reimbursements</h2>
       {/* Reimbursements Section — per-item with doc upload — always visible so agents can request reimbursements on any booking */}
-      <Card className="border-2" style={{ borderColor: booking.currentStage === 'Reimb Docs Missing' ? '#ef4444' : '#70FFE8' }}>
+      <Card className="portal-panel border-2" style={{ borderColor: booking.currentStage === 'Reimb Docs Missing' ? '#ef4444' : '#B6DDD8' }}>
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base font-bold">
-              <FileText size={18} style={{ color: '#02E6D2' }} />
+              <FileText size={18} style={{ color: '#25736F' }} />
               My Reimbursements
               <span className="ml-auto text-xs font-normal px-2 py-0.5 rounded-full" style={{ background: '#d1fae5', color: '#065f46' }}>
                 {reimbItems.length} item{reimbItems.length !== 1 ? 's' : ''}
@@ -1264,7 +1056,7 @@ export default function AgentBookingDetail() {
             })}
             {/* JLT Company Card confirmation dialog */}
             <Dialog open={jltCardConfirmIdx !== null} onOpenChange={(open) => { if (!open) setJltCardConfirmIdx(null); }}>
-              <DialogContent className="max-w-sm">
+              <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-sm">
                 <DialogHeader>
                   <DialogTitle className="flex items-center gap-2">
                     <AlertTriangle className="text-amber-500" size={18} />
@@ -1275,7 +1067,7 @@ export default function AgentBookingDetail() {
                   <p>Only select this if the reimbursement was paid using the <strong>JLT company card</strong>.</p>
                   <p>This means the funds will be <strong>retained by JLT</strong> and will <strong>not</strong> be paid back to you.</p>
                 </div>
-                <div className="flex gap-2 justify-end pt-2">
+                <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-2 justify-end pt-2">
                   <Button variant="outline" size="sm" onClick={() => setJltCardConfirmIdx(null)}>Cancel</Button>
                   <Button size="sm" className="bg-amber-500 hover:bg-amber-600 text-white" onClick={() => {
                     if (jltCardConfirmIdx !== null) {
@@ -1299,7 +1091,7 @@ export default function AgentBookingDetail() {
                 <Upload size={12} /> Request Additional Reimbursement
               </Button>
             ) : (
-              <div className="rounded-lg border-2 p-4 space-y-4" style={{ background: '#f0fdf4', borderColor: '#02E6D2' }}>
+              <div className="rounded-lg border-2 p-4 space-y-4" style={{ background: '#f0fdf4', borderColor: '#25736F' }}>
                 <div>
                   <p className="text-sm font-bold">Request Additional Reimbursement</p>
                   <p className="text-xs text-muted-foreground mt-0.5">You must attach a supporting document for each item before submitting.</p>
@@ -1317,7 +1109,7 @@ export default function AgentBookingDetail() {
                 {addReimbItems.map((item, idx) => (
                   <div key={idx} className="rounded-lg border p-3 space-y-2" style={{ background: 'white' }}>
                     <p className="text-xs font-semibold text-muted-foreground">Item {idx + 1}</p>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <Input
                         placeholder="Supplier name"
                         value={item.supplierName}
@@ -1409,13 +1201,13 @@ export default function AgentBookingDetail() {
                     </div>
                   </div>
                 ))}
-                <div className="flex gap-2">
+                <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-2">
                   <Button
                     size="sm"
                     className="flex-1 text-xs"
                     onClick={handleSubmitAdditionalReimb}
                     disabled={!canManage || isSubmittingReimb || addReimbItems.some(i => i.files.length === 0)}
-                    style={addReimbItems.every(i => i.files.length > 0) ? { background: '#02E6D2', color: '#414141' } : {}}
+                    style={addReimbItems.every(i => i.files.length > 0) ? { background: '#25736F', color: '#FFFFFF' } : {}}
                   >
                     {isSubmittingReimb ? <Loader2 size={12} className="animate-spin mr-1" /> : null}
                     {isSubmittingReimb ? 'Submitting...' : 'Submit Request'}
@@ -1433,10 +1225,10 @@ export default function AgentBookingDetail() {
         const latest = reimbAmendments[reimbAmendments.length - 1];
         const isActioned = latest?.pipelineStage === 'Actioned';
         return (
-          <div className="rounded-xl border-2 p-4 flex items-start gap-3" style={{ borderColor: isActioned ? '#10b981' : '#02E6D2', background: isActioned ? '#f0fdf4' : '#f0fdfa' }}>
+          <div className="rounded-xl border-2 p-4 flex items-start gap-3" style={{ borderColor: isActioned ? '#10b981' : '#25736F', background: isActioned ? '#f0fdf4' : '#f0fdfa' }}>
             {isActioned
               ? <CheckCircle2 size={22} style={{ color: '#10b981' }} className="flex-shrink-0 mt-0.5" />
-              : <Clock size={22} style={{ color: '#02E6D2' }} className="flex-shrink-0 mt-0.5" />}
+              : <Clock size={22} style={{ color: '#25736F' }} className="flex-shrink-0 mt-0.5" />}
             <div>
               <p className="font-bold text-sm" style={{ color: isActioned ? '#065f46' : '#0f766e' }}>
                 {isActioned ? 'Reimbursement processed — thank you!' : 'Documents received — we\'re on it!'}
@@ -1455,10 +1247,10 @@ export default function AgentBookingDetail() {
       {(() => {
         const visibleAmendments = amendments.filter((a: any) => !a.isReimbursementDoc);
         return (visibleAmendments.length > 0 || refunds.length > 0) && (
-        <div className="grid sm:grid-cols-2 gap-4">
+        <div className="grid-cols-1 portal-form-grid grid sm:grid-cols-2 gap-4">
           {/* Amendments */}
           {visibleAmendments.length > 0 && (
-            <Card>
+            <Card className="portal-panel">
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm font-semibold flex items-center gap-2">
                   <Pencil size={14} style={{ color: '#6366f1' }} />
@@ -1492,7 +1284,7 @@ export default function AgentBookingDetail() {
 
           {/* Refunds */}
           {refunds.length > 0 && (
-            <Card>
+            <Card className="portal-panel">
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm font-semibold flex items-center gap-2">
                   <RefreshCw size={14} style={{ color: '#0891b2' }} />
@@ -1537,12 +1329,12 @@ export default function AgentBookingDetail() {
                             <div key={step.key} className="flex items-center flex-1 min-w-0">
                               <div className="flex flex-col items-center gap-0.5 flex-shrink-0">
                                 <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center`}
-                                  style={{ background: done ? '#02E6D2' : 'transparent', borderColor: done ? '#02E6D2' : '#d1d5db' }}>
+                                  style={{ background: done ? '#25736F' : 'transparent', borderColor: done ? '#25736F' : '#d1d5db' }}>
                                   {done && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
                                 </div>
                                 <span className="text-[9px] text-center leading-tight max-w-[40px] text-muted-foreground">{step.label}</span>
                               </div>
-                              {!isLast && <div className="flex-1 h-0.5 mb-3 mx-0.5" style={{ background: done && idx < currentIdx ? '#02E6D2' : '#e5e7eb' }} />}
+                              {!isLast && <div className="flex-1 h-0.5 mb-3 mx-0.5" style={{ background: done && idx < currentIdx ? '#25736F' : '#e5e7eb' }} />}
                             </div>
                           );
                         })}
@@ -1558,51 +1350,16 @@ export default function AgentBookingDetail() {
         );
       })()}
 
-      {/* Actions */}
-      {canManage && (!isCancelled || true) && (
-        <Card style={{ border: '2px solid #70FFE8', background: 'rgba(112,255,232,0.04)' }}>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base font-bold flex items-center gap-2" style={{ color: '#0d7a6b' }}>
-              <span style={{ background: '#70FFE8', color: '#0d7a6b', borderRadius: '6px', padding: '2px 8px', fontSize: '11px', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase' }}>Actions</span>
-              Need to make a change to this booking?
-            </CardTitle>
-            <p className="text-xs text-muted-foreground mt-1">Use the buttons below to submit formal requests. Do not send amendment or cancellation requests via the messages box.</p>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-3">
-            {!isCancelled && (
-              <Button size="sm" variant="outline" style={{ fontWeight: 600 }} onClick={() => setFlightFormOpen(true)}>
-                <Plane className="h-3.5 w-3.5 mr-1.5" />
-                Flight Ticketing / Cancellation
-              </Button>
-            )}
-            {!isCancelled && (
-              <Link href={`/bookings/${bookingId}/amend`}>
-                <Button size="sm" style={{ background: '#70FFE8', color: '#414141', fontWeight: 600 }}>Request Amendment</Button>
-              </Link>
-            )}
-            <Link href={`/bookings/${bookingId}/refund`}>
-              <Button size="sm" variant="outline" style={{ fontWeight: 600 }}>Request Refund</Button>
-            </Link>
-            {!isCancelled && (
-              <Link href={`/bookings/${bookingId}/cancel`}>
-                <Button size="sm" variant="outline" className="text-destructive border-destructive hover:bg-destructive/10" style={{ fontWeight: 600 }}>
-                  Cancel Booking
-                </Button>
-              </Link>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      {user?.role === "agent" && booking.agentId === user.id && !booking.isPersonalBooking && <BusinessStaffOwnerPanel bookingId={bookingId} />}
+      </section>
+      <section id="booking-messages" aria-label="Messages with JLT" className="scroll-mt-6 space-y-3">
       {/* Messages */}
-      <Card>
+      <Card className="portal-panel">
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-semibold">Messages with JLT Team</CardTitle>
           <p className="text-xs text-muted-foreground">All messages are visible to both you and the JLT team</p>
           <div className="mt-2 px-3 py-2 rounded-md text-xs flex items-start gap-2" style={{ background: '#fff7ed', border: '1px solid #fed7aa', color: '#92400e' }}>
             <span className="font-bold flex-shrink-0">⚠</span>
-            <span>This chat is for general queries only. To request an amendment, refund, or cancellation, please use the <strong>Actions</strong> section above — do not submit these requests via this message box.</span>
+            <span>This chat is for general queries only. To request an amendment, refund, or cancellation, please use the <strong>Actions</strong> section — do not submit these requests via this message box.</span>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -1635,7 +1392,7 @@ export default function AgentBookingDetail() {
                   <div key={note.id} className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>
                     <div className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm ${isMe ? 'rounded-br-sm' : 'rounded-bl-sm'}`}
                       style={{
-                        background: isMe ? '#70FFE8' : isAdmin ? '#ede9fe' : '#f3f4f6',
+                        background: isMe ? '#B6DDD8' : isAdmin ? '#ede9fe' : '#f3f4f6',
                         color: '#414141',
                         border: isAdmin ? '1px solid #c4b5fd' : 'none',
                       }}>
@@ -1671,7 +1428,7 @@ export default function AgentBookingDetail() {
                 ))}
               </div>
             )}
-            <div className="flex gap-2">
+            <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-2">
               <input
                 ref={messageFileRef}
                 type="file"
@@ -1711,7 +1468,7 @@ export default function AgentBookingDetail() {
                 aria-label="Send message"
                 onClick={handleSendNote}
                 disabled={!canManage || isSendingNote || (!noteContent.trim() && messageAttachments.length === 0)}
-                style={{ background: '#70FFE8', color: '#414141' }}
+                style={{ background: '#25736F', color: '#FFFFFF' }}
                 className="self-end"
               >
                 {isSendingNote ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
@@ -1721,11 +1478,323 @@ export default function AgentBookingDetail() {
         </CardContent>
       </Card>
 
+      </section>
+      <section id="booking-document-records" aria-label="Booking documents" className="scroll-mt-6">
       {/* Booking Documents Section */}
       <BookingDocumentsSection bookingId={bookingId} />
+      </section>
 
       {/* Flight Requests Section */}
       <FlightRequestsSection bookingId={bookingId} />
+
+          </section>
+        </main>
+<aside aria-label="Booking actions and commission" className="portal-v2-rail min-w-0 space-y-4">
+<section aria-label="Value and commission" className="portal-panel p-4 space-y-3" style={{ background: '#E6F4F1', borderColor: '#B6DDD8' }}>
+<h2 className="text-base font-semibold">Commission review</h2>
+        <div className="rounded-lg border p-3" style={{ background: '#F4FAF9', borderColor: '#B6DDD8' }}>
+          <p className="text-xs text-muted-foreground">Final supplier payment date</p>
+          <p className="mt-1 text-lg font-semibold">{(booking as any).finalSupplierPaymentDate ? format(new Date((booking as any).finalSupplierPaymentDate), 'dd MMM yyyy') : 'Not recorded'}</p>
+          <p className="mt-1 text-xs font-medium">File status: {badge.label}</p>
+          <p className="mt-2 text-xs text-muted-foreground">JLT reviews the file before commissions become claimable. This is not a commission payment date.</p>
+        </div>
+
+        {/* Gross Selling Price + Commission card */}
+        <div className="rounded-xl p-3 border" style={{ background: (booking as any).grossCost ? '#ecfdf5' : '#fffbeb' }}>
+          <p className="text-xs text-muted-foreground mb-2 flex items-center justify-between gap-1">
+            <span className="flex items-center gap-1"><TrendingUp size={11} /> Gross Selling Price &amp; Commission</span>
+            {canManage && !editingGrossData && !(booking as any).grossCostLockedAt && (
+              <button
+                disabled={!canManage}
+                onClick={() => {
+                  setGrossCostInput((booking as any).grossCost ? String(Number((booking as any).grossCost)) : "");
+                  setGrossCommissionInput(booking.expectedCommission ? String(Number(booking.expectedCommission)) : "");
+                  setEditingGrossData(true);
+                }}
+                className="text-[10px] underline opacity-60 hover:opacity-100"
+              >
+                {(booking as any).grossCost ? "Edit" : "Add"}
+              </button>
+            )}
+            {(booking as any).grossCostLockedAt && (
+              <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
+                <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                Locked — contact admin to change
+              </span>
+            )}
+          </p>
+          {editingGrossData ? (
+            <div className="space-y-2">
+              <div className="portal-action-row flex flex-col items-start gap-2 sm:flex-row sm:items-center">
+                <span className="text-xs text-muted-foreground sm:w-44">Gross selling price (£)</span>
+                <span className="text-sm font-medium">£</span>
+                <Input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={grossCostInput}
+                  onChange={(e) => setGrossCostInput(e.target.value)}
+                  className="h-7 text-sm px-2 py-0 w-28"
+                  placeholder="e.g. 2800.00"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground w-44">Your commission (£)</span>
+                <span className="text-sm font-medium">£</span>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={grossCommissionInput}
+                  onChange={(e) => setGrossCommissionInput(e.target.value)}
+                  className="h-7 text-sm px-2 py-0 w-28"
+                  placeholder="e.g. 168.00"
+                  autoFocus
+                />
+              </div>
+              {grossCostInput && grossCommissionInput && !isNaN(parseFloat(grossCostInput)) && !isNaN(parseFloat(grossCommissionInput)) && parseFloat(grossCostInput) > 0 && (
+                <p className="text-[10px] text-muted-foreground">
+                  Margin: {((parseFloat(grossCommissionInput) / parseFloat(grossCostInput)) * 100).toFixed(2)}%
+                </p>
+              )}
+              <div className="flex items-center gap-1 pt-1">
+                <button onClick={handleSaveGrossData} disabled={!canManage || updateGrossData.isPending} className="flex items-center gap-1 px-2 py-1 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[10px] font-medium">
+                  {updateGrossData.isPending ? <Loader2 size={10} className="animate-spin" /> : <Check size={10} />} Save
+                </button>
+                <button onClick={() => setEditingGrossData(false)} className="flex items-center gap-1 px-2 py-1 rounded hover:bg-red-50 text-red-600 text-[10px]">
+                  <X size={10} /> Cancel
+                </button>
+              </div>
+              <p className="text-[10px] text-amber-700 bg-amber-50 rounded p-2 mt-1">
+                Once saved, this cannot be edited without contacting an admin. Please double-check your figures.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-1">
+              {(booking as any).grossCost ? (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-muted-foreground">Gross selling price</span>
+                    <span className="font-semibold text-sm" style={{ color: '#065f46' }}>£{Number((booking as any).grossCost).toFixed(2)}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-muted-foreground">Commission</span>
+                    <span className="font-semibold text-sm" style={{ color: '#065f46' }}>
+                      {booking.expectedCommission ? `£${Number(booking.expectedCommission).toFixed(2)}` : '—'}
+                    </span>
+                  </div>
+                  {(booking as any).orbitMarginPct != null && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs text-muted-foreground">Margin</span>
+                      <span className="font-semibold text-sm" style={{ color: Number((booking as any).orbitMarginPct) >= 6 ? '#065f46' : '#991b1b' }}>
+                        {Number((booking as any).orbitMarginPct).toFixed(2)}%
+                      </span>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <p className="text-xs font-normal" style={{ color: '#92400e' }}>Tap "Add" to enter your gross selling price and commission — used for your margin report.</p>
+              )}
+            </div>
+          )}
+        </div>
+
+        <p className="text-xs text-muted-foreground">The final supplier payment date is sent for admin review. It does not automatically claim commission or trigger a payout.</p>
+      {/* Commission ready banner */}
+      {!isBusinessStaff && isCommissionReady && (
+        <div className="min-w-0 flex-wrap rounded-xl border-l-4 p-4 flex items-center gap-3"
+          style={{ borderLeftColor: '#25736F', background: '#ecfdf5' }}>
+          <Sparkles size={18} style={{ color: '#25736F' }} className="min-w-0 flex-wrap flex-shrink-0" />
+          <div className="flex-1">
+            <p className="font-semibold text-sm" style={{ color: '#065f46' }}>Your commission is ready to claim!</p>
+            <p className="text-xs mt-0.5 opacity-70" style={{ color: '#065f46' }}>Head to My Commissions to submit your claim.</p>
+          </div>
+          <Link href="/commissions">
+            <Button size="sm" style={{ background: '#25736F', color: '#FFFFFF' }} className="flex-shrink-0">
+              Claim Now
+            </Button>
+          </Link>
+        </div>
+      )}
+
+
+      {/* Pipeline progress */}
+      {!isCancelled && (
+        <Card className="portal-panel">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-semibold">Booking Progress</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2">
+              {PIPELINE_STEPS.map((step, idx) => {
+                const isCompleted = idx < pipelineStep;
+                const isCurrent = idx === pipelineStep;
+                const isLast = idx === PIPELINE_STEPS.length - 1;
+                return (
+                  <div key={step.stage} className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className={`w-7 h-7 rounded-full flex items-center justify-center border-2 transition-all ${
+                        isCompleted ? "border-[#B6DDD8]" : isCurrent ? "border-[#B6DDD8]" : "border-muted"
+                      }`}
+                        style={{
+                          background: isCompleted ? '#25736F' : isCurrent ? '#B6DDD8' : 'transparent',
+                        }}>
+                        {isCompleted ? (
+                          <CheckCircle2 size={14} style={{ color: 'white' }} />
+                        ) : isCurrent ? (
+                          <div className="w-2.5 h-2.5 rounded-full" style={{ background: '#414141' }} />
+                        ) : (
+                          <Circle size={14} className="text-muted-foreground" />
+                        )}
+                      </div>
+                      <span className={`text-xs leading-tight ${
+                        isCurrent ? "font-semibold" : "text-muted-foreground"
+                      }`}>
+                        {step.label}
+                      </span>
+                    </div>
+                    {!isLast && (
+                      <div className="hidden flex-1 h-0.5 mx-1 mb-4"
+                        style={{ background: isCompleted ? '#25736F' : '#e5e7eb' }} />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+
+      {/* Commission Pre-Authorisation Toggle */}
+      {!isBusinessStaff && booking.expectedCommission && !['Commission Claimed', 'Commission Due for Payment', 'Commission Paid', 'Cancelled'].includes(booking.currentStage) && (
+        <div
+          className="rounded-xl border p-4 flex items-start gap-3"
+          style={{
+            background: (booking as any).commissionPreAuthorised ? '#ecfdf5' : '#fffbeb',
+            borderColor: (booking as any).commissionPreAuthorised ? '#6ee7b7' : '#fcd34d',
+          }}
+        >
+          <Zap
+            size={18}
+            className="shrink-0 mt-0.5"
+            style={{ color: (booking as any).commissionPreAuthorised ? '#065f46' : '#92400e' }}
+          />
+          <div className="flex-1 min-w-0">
+            <p className="font-semibold text-sm" style={{ color: (booking as any).commissionPreAuthorised ? '#065f46' : '#92400e' }}>
+              Commission Pre-Authorisation
+            </p>
+            <p className="text-xs mt-0.5 opacity-80" style={{ color: (booking as any).commissionPreAuthorised ? '#065f46' : '#92400e' }}>
+              {(booking as any).commissionPreAuthorised
+                ? "Pre-authorisation is ON. JLT will automatically process your commission claim as soon as your file is ready — you don't need to do anything."
+                : "Turn on pre-authorisation and JLT will automatically process your commission claim as soon as your file is ready. No manual claim needed."}
+            </p>
+          </div>
+          <button
+            onClick={() =>
+              togglePreAuth.mutate({
+                bookingId: booking.id,
+                preAuthorised: !(booking as any).commissionPreAuthorised,
+              })
+            }
+            disabled={togglePreAuth.isPending}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-50 ${
+              (booking as any).commissionPreAuthorised ? 'bg-emerald-500' : 'bg-gray-300'
+            }`}
+            role="switch"
+            aria-checked={(booking as any).commissionPreAuthorised}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                (booking as any).commissionPreAuthorised ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+      )}
+
+
+</section>
+      {/* Actions */}
+      {canManage && (!isCancelled || true) && (
+        <Card className="portal-panel" style={{ border: '2px solid #B6DDD8', background: '#E6F4F1' }}>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base font-bold flex items-center gap-2" style={{ color: '#0d7a6b' }}>
+              <span style={{ background: '#B6DDD8', color: '#0d7a6b', borderRadius: '6px', padding: '2px 8px', fontSize: '11px', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase' }}>Actions</span>
+              Booking actions
+            </CardTitle>
+            <p className="text-xs text-muted-foreground mt-1">Use the buttons below to submit formal requests. Do not send amendment or cancellation requests via the messages box.</p>
+          </CardHeader>
+          <CardContent className="min-w-0 flex flex-col items-stretch gap-2">
+            {!isCancelled && (
+              <Button size="sm" variant="outline" style={{ fontWeight: 600 }} onClick={() => setFlightFormOpen(true)}>
+                <Plane className="h-3.5 w-3.5 mr-1.5" />
+                Flight Ticketing / Cancellation
+              </Button>
+            )}
+            {!isCancelled && (
+              <Link href={`/bookings/${bookingId}/amend`}>
+                <Button size="sm" style={{ background: '#25736F', color: '#FFFFFF', fontWeight: 600 }}>Request Amendment</Button>
+              </Link>
+            )}
+            <Link href={`/bookings/${bookingId}/refund`}>
+              <Button size="sm" variant="outline" style={{ fontWeight: 600 }}>Request Refund</Button>
+            </Link>
+            {!isCancelled && (
+              <Link href={`/bookings/${bookingId}/cancel`}>
+                <Button size="sm" variant="outline" className="text-destructive border-destructive hover:bg-destructive/10" style={{ fontWeight: 600 }}>
+                  Cancel Booking
+                </Button>
+              </Link>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {user?.role === "agent" && booking.agentId === user.id && !booking.isPersonalBooking && <BusinessStaffOwnerPanel bookingId={bookingId} />}
+
+      {/* Friends & Family Voucher Toggle */}
+      {!(booking as any).fnfVoucherUsed && !['Cancelled'].includes(booking.currentStage) && (
+        <div className="rounded-xl border p-4 flex items-start gap-3" style={{ background: '#fdf2f8', borderColor: '#f9a8d4' }}>
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="#db2777" stroke="#db2777" strokeWidth="0" className="shrink-0 mt-0.5"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+          <div className="flex-1 min-w-0">
+            <p className="font-semibold text-sm" style={{ color: '#9d174d' }}>Friends &amp; Family Voucher</p>
+            <p className="text-xs mt-0.5 opacity-80" style={{ color: '#9d174d' }}>
+              Apply a Friends &amp; Family voucher to this booking. This allows you to sell at NET rate (PTS fees still apply) and bypasses the 6% margin threshold. Once applied, only an admin can remove it.
+            </p>
+          </div>
+          <button
+            onClick={() => {
+              if (window.confirm("Apply a Friends & Family voucher to this booking? Once applied, only an admin can remove it.")) {
+                applyFnfVoucher.mutate({ bookingId: booking.id });
+              }
+            }}
+            disabled={!canManage || applyFnfVoucher.isPending}
+            className="shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+            style={{ background: '#db2777', color: '#fff' }}
+          >
+            {applyFnfVoucher.isPending ? "Applying..." : "Apply Voucher"}
+          </button>
+        </div>
+      )}
+      {(booking as any).fnfVoucherUsed && (
+        <div className="rounded-xl border p-4 flex items-center gap-3" style={{ background: '#fdf2f8', borderColor: '#f9a8d4' }}>
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="#db2777" stroke="#db2777" strokeWidth="0" className="shrink-0"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+          <div className="flex-1 min-w-0">
+            <p className="font-semibold text-sm" style={{ color: '#9d174d' }}>Friends &amp; Family Voucher Applied</p>
+            <p className="text-xs mt-0.5 opacity-80" style={{ color: '#9d174d' }}>A voucher is active on this booking — NET rate selling is permitted. To remove, contact an admin.</p>
+          </div>
+          <span className="text-xs font-semibold px-2 py-1 rounded-full" style={{ background: '#fce7f3', color: '#9d174d' }}>Active</span>
+        </div>
+      )}
+
+      {/* Retained legacy handlers; customer payments are managed in Orbit. */}
+      <div hidden className="hidden"><AgentPaymentsCard bookingId={bookingId} booking={booking} /></div>
+
+
+
+</aside>
+      </div>
 
       {/* Flight Request Form Dialog */}
       {canManage && booking && (
@@ -1767,7 +1836,7 @@ function FlightRequestsSection({ bookingId }: { bookingId: number }) {
     t === "both" ? "Ticketing & Cancellation" : t.charAt(0).toUpperCase() + t.slice(1);
 
   return (
-    <Card>
+    <Card className="portal-panel">
       <CardHeader className="pb-2">
         <CardTitle className="text-sm font-semibold flex items-center gap-2">
           <Plane className="h-4 w-4 text-primary" />
@@ -1865,9 +1934,9 @@ function BookingDocumentsSection({ bookingId }: { bookingId: number }) {
   };
 
   return (
-    <Card>
+    <Card className="portal-panel">
       <CardHeader className="pb-2">
-        <div className="flex items-center justify-between">
+        <div className="min-w-0 flex-wrap flex items-center justify-between">
           <CardTitle className="text-sm font-semibold flex items-center gap-2">
             <FolderOpen className="h-4 w-4 text-primary" />
             Booking Documents
@@ -1883,7 +1952,7 @@ function BookingDocumentsSection({ bookingId }: { bookingId: number }) {
         {showForm && (
           <div className="rounded-md border p-4 space-y-3 bg-muted/30">
             <p className="text-sm font-medium">Upload a document to this booking</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs">Document type</Label>
                 <select
@@ -1917,7 +1986,7 @@ function BookingDocumentsSection({ bookingId }: { bookingId: number }) {
               <input ref={fileRef} type="file" accept=".pdf,.jpg,.jpeg,.png" className="block w-full text-sm text-muted-foreground file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-xs file:font-medium file:bg-primary/10 file:text-primary cursor-pointer" />
               <p className="text-xs text-muted-foreground">Accepted formats: PDF, JPG, PNG</p>
             </div>
-            <div className="flex gap-2">
+            <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-2">
               <Button size="sm" onClick={handleUpload} disabled={!canManage || uploading || uploadMutation.isPending}>
                 {(uploading || uploadMutation.isPending) ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Upload className="h-3.5 w-3.5 mr-1.5" />}
                 Upload

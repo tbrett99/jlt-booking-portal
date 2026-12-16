@@ -37,7 +37,7 @@ type Actor = {
 };
 type Owner = { key: string; alive: boolean };
 const control =
-  "h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground";
+  "h-10 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm text-foreground";
 const pillColours = {
   ready: "border-emerald-200 bg-emerald-50 text-emerald-800",
   top_up_required: "border-amber-300 bg-amber-50 text-amber-900",
@@ -285,8 +285,8 @@ export function CommissionPrecheckFilters({
   onChange: (value: PrecheckFilter) => void;
 }) {
   return (
-    <section aria-label="Commission precheck filters" className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
+    <section aria-label="Commission precheck filters" className="min-w-0 space-y-2">
+      <div className="portal-filters flex-col items-stretch sm:flex-row sm:items-center">
         {(["all", ...PRECHECK_STATUSES] as const).map(status => (
           <Button
             key={status}
@@ -505,7 +505,7 @@ function PrecheckRow({
   return (
     <div
       aria-label={`Commission precheck for booking ${row.bookingId}`}
-      className="space-y-1.5 rounded-md border border-slate-200 px-2.5 py-2 text-xs"
+      className="portal-panel space-y-1.5 px-3 py-3 text-xs"
     >
       <div className="flex flex-wrap items-center gap-2">
         <span
@@ -550,8 +550,8 @@ function PrecheckRow({
         </>
       )}
       {editing && checks.canEdit && (
-        <div className="space-y-2 border-t pt-2">
-          <label className="flex items-center gap-2">
+        <div className="portal-form-grid grid-cols-1 border-t pt-3">
+          <label className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
             Status{" "}
             <select
               className={control}
@@ -610,7 +610,7 @@ function PrecheckRow({
                   : "Precheck could not be saved. Reload or try again."}
             </p>
           )}
-          <div className="flex flex-wrap gap-2">
+          <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center">
             <Button
               size="sm"
               disabled={pending || (status === "ready" && !observed)}
@@ -781,7 +781,7 @@ function BotConnection({ checks }: { checks: CommissionPrechecks }) {
       {open && (
         <div
           aria-label="Private bot connection"
-          className="mt-2 space-y-2 rounded-md border bg-background p-3"
+          className="portal-panel mt-2 space-y-2 p-3"
         >
           {status.isFetching && <p role="status">Checking bot connection…</p>}
           {!status.isFetching && !visible && (
@@ -815,7 +815,7 @@ function BotConnection({ checks }: { checks: CommissionPrechecks }) {
             </>
           )}
           {secret && owner.alive && checks.owner.alive && (
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <p>Copy this key now. It is only shown in this open panel.</p>
               <code
                 className="block select-all break-all"
@@ -842,7 +842,7 @@ function BotConnection({ checks }: { checks: CommissionPrechecks }) {
               if (!pending) setConfirm(value);
             }}
           >
-            <DialogContent className="max-w-sm">
+            <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-sm">
               <DialogHeader>
                 <DialogTitle>
                   {secret || visible?.configured
@@ -854,7 +854,7 @@ function BotConnection({ checks }: { checks: CommissionPrechecks }) {
                   the bot connection before using it again.
                 </DialogDescription>
               </DialogHeader>
-              <DialogFooter>
+              <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
                 <Button
                   variant="outline"
                   disabled={pending}

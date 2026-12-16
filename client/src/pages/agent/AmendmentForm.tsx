@@ -130,25 +130,26 @@ export default function AmendmentForm() {
   const itemsByType = (type: LineItemType) => lineItems.filter((li) => li.type === type);
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      <div className="flex items-center gap-3">
+    <div className="portal-page portal-v2-page min-w-0 max-w-6xl mx-auto space-y-6 break-words">
+      <div className="portal-page-header min-w-0 flex-wrap flex items-center gap-3">
         <Link href={`/bookings/${bookingId}`}>
           <Button variant="ghost" size="sm" className="gap-2"><ArrowLeft size={16} />Back</Button>
         </Link>
-        <div>
+        <div className="space-y-1">
           <h1 className="text-xl font-bold">Submit Amendment</h1>
           {booking && <p className="text-sm text-muted-foreground">{booking.clientName} — Booking #{bookingId}</p>}
         </div>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-5">
+<div className="grid items-start gap-6 lg:grid-cols-[19rem_minmax(0,1fr)]"><aside aria-label="1. Choose amendment types" className="portal-v2-rail min-w-0 space-y-4">
         {/* Step 1: Select types */}
-        <Card>
+        <Card className="portal-panel">
           <CardHeader className="pb-3">
-            <CardTitle className="text-base">What type of change do you need?</CardTitle>
+            <CardTitle className="text-base">1. Choose change types</CardTitle>
             <p className="text-sm text-muted-foreground">Select all that apply — you can add multiple changes in one submission.</p>
           </CardHeader>
-          <CardContent className="grid grid-cols-2 gap-3">
+          <CardContent className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
             {ALL_TYPES.map((type) => {
               const cfg = TYPE_CONFIG[type];
               const selected = selectedTypes.has(type);
@@ -176,12 +177,15 @@ export default function AmendmentForm() {
           </CardContent>
         </Card>
 
-        {/* Step 2: Fill in details per selected type */}
+
+</aside>
+<section aria-label="2. Amendment details" className="space-y-4">
+<h2 className="text-base font-semibold">2. Detail the changes</h2>{selectedTypes.size === 0 && <p className="text-sm text-muted-foreground">Choose a change type to add its supplier, cost and instructions.</p>}        {/* Step 2: Fill in details per selected type */}
         {ALL_TYPES.filter((t) => selectedTypes.has(t)).map((type) => {
           const cfg = TYPE_CONFIG[type];
           const items = itemsByType(type);
           return (
-            <Card key={type} style={{ borderColor: cfg.textColor, borderWidth: 1.5 }}>
+            <Card className="portal-panel" key={type} style={{ borderColor: cfg.textColor, borderWidth: 1.5 }}>
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm flex items-center gap-2">
                   <Badge style={{ background: cfg.color, color: cfg.textColor, border: "none" }}>{cfg.label}</Badge>
@@ -240,7 +244,7 @@ export default function AmendmentForm() {
                         />
                       </div>
                     ) : (
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="space-y-1">
                           <Label className="text-xs">Supplier Name <span className="text-destructive">*</span></Label>
                           <Input
@@ -276,7 +280,7 @@ export default function AmendmentForm() {
                                 className="text-sm"
                               />
                             </div>
-                            <div className="col-span-2 space-y-1">
+                            <div className="col-span-1 sm:col-span-2 space-y-1">
                               <Label className="text-xs">
                                 Notes <span className="text-destructive">*</span>
                               </Label>
@@ -305,7 +309,7 @@ export default function AmendmentForm() {
                                 className="text-sm"
                               />
                             </div>
-                            <div className="col-span-2 space-y-1">
+                            <div className="col-span-1 sm:col-span-2 space-y-1">
                               <Label className="text-xs">Notes (optional)</Label>
                               <Input
                                 placeholder="Any additional context..."
@@ -336,11 +340,11 @@ export default function AmendmentForm() {
         })}
 
         {selectedTypes.size > 0 && (
-          <div className="flex gap-3">
+          <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-3">
             <Button
               type="submit"
               disabled={isSubmitting}
-              style={{ background: '#70FFE8', color: '#414141' }}
+              style={{ background: '#25736F', color: '#FFFFFF' }}
               className="font-semibold"
             >
               {isSubmitting ? <><Loader2 size={16} className="animate-spin mr-2" />Submitting...</> : "Submit Amendment"}
@@ -348,6 +352,9 @@ export default function AmendmentForm() {
             <Link href={`/bookings/${bookingId}`}><Button type="button" variant="outline">Cancel</Button></Link>
           </div>
         )}
+
+</section>
+</div>
       </form>
     </div>
   );

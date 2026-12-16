@@ -46,47 +46,47 @@ export default function FinancialsIncomeCard({
       income.incomeAfterVatMinor;
 
   return (
-    <Card className="border-l-4 border-l-emerald-500 bg-emerald-50/30 dark:bg-emerald-950/20">
+    <Card className="portal-panel min-w-0 border-l-4 border-l-emerald-500 bg-emerald-50/30 dark:bg-emerald-950/20">
       <CardContent className="pt-4 pb-3">
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex items-start justify-between gap-4 max-sm:flex-col max-sm:items-start">
           <div className="min-w-0 flex-1">
             <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">
               Income after VAT · {periodLabel}
             </p>
             {available && income ? (
               <>
-                <p className="text-3xl font-bold mt-1 text-emerald-600 dark:text-emerald-400">
+                <p className="break-words text-3xl font-bold mt-1 text-emerald-600 dark:text-emerald-400">
                   {fmtMinor(income.incomeAfterVatMinor!)}
                 </p>
                 <dl className="mt-3 space-y-1 text-xs text-muted-foreground max-w-xl">
-                  <div className="flex justify-between gap-4">
+                  <div className="flex flex-col justify-between gap-1 sm:flex-row sm:gap-4">
                     <dt>Gross recorded income</dt>
-                    <dd className="font-semibold whitespace-nowrap">
+                    <dd className="break-words font-semibold tabular-nums">
                       {fmtMinor(income.grossIncomeMinor!)}
                     </dd>
                   </div>
-                  <div className="flex justify-between gap-4">
+                  <div className="flex justify-between gap-4 max-sm:flex-col max-sm:items-start">
                     <dt>GoCardless paid out (gross)</dt>
-                    <dd className="font-semibold whitespace-nowrap">
+                    <dd className="break-words font-semibold tabular-nums">
                       {fmtMinor(income.gcGrossMinor!)}
                     </dd>
                   </div>
-                  <div className="flex justify-between gap-4">
+                  <div className="flex justify-between gap-4 max-sm:flex-col max-sm:items-start">
                     <dt>GoCardless VAT deduction (20%)</dt>
-                    <dd className="font-semibold whitespace-nowrap">
+                    <dd className="break-words font-semibold tabular-nums">
                       {income.gcVatMinor! > 0 ? "-" : ""}
                       {fmtMinor(income.gcVatMinor!)}
                     </dd>
                   </div>
-                  <div className="flex justify-between gap-4">
+                  <div className="flex justify-between gap-4 max-sm:flex-col max-sm:items-start">
                     <dt>GoCardless income excluding VAT</dt>
-                    <dd className="font-semibold whitespace-nowrap">
+                    <dd className="break-words font-semibold tabular-nums">
                       {fmtMinor(income.gcExVatMinor!)}
                     </dd>
                   </div>
-                  <div className="flex justify-between gap-4">
+                  <div className="flex justify-between gap-4 max-sm:flex-col max-sm:items-start">
                     <dt>JLT commission share (no VAT deducted)</dt>
-                    <dd className="font-semibold whitespace-nowrap">
+                    <dd className="break-words font-semibold tabular-nums">
                       {fmtMinor(income.commissionMinor!)}
                     </dd>
                   </div>

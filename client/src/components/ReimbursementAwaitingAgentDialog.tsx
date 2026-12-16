@@ -47,7 +47,7 @@ export function ReimbursementAwaitingAgentDialog({
 
   return (
     <Dialog open={open} onOpenChange={(value) => !value && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="portal-panel w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-lg">
         <DialogHeader>
           <DialogTitle>Awaiting information from agent</DialogTitle>
           <DialogDescription>
@@ -57,7 +57,7 @@ export function ReimbursementAwaitingAgentDialog({
         {subject && (
           <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm font-medium text-foreground">{subject}</p>
         )}
-        <div className="space-y-4 py-1">
+        <div className="portal-form-grid grid-cols-1 py-1">
           <div className="space-y-1.5">
             <Label htmlFor="reimbursement-chase-note">
               What has been requested? <span className="text-red-500">*</span>
@@ -69,7 +69,7 @@ export function ReimbursementAwaitingAgentDialog({
               placeholder="For example: Please upload the supplier invoice showing the client name and amount paid, plus cleared payment evidence."
               rows={5}
               maxLength={3000}
-              className="resize-y"
+              className="min-h-32 resize-y"
               autoFocus
             />
             <p className="text-xs text-muted-foreground">The agent will receive this request in the booking Messages thread, as an in-portal notification, and by email. Your internal reimbursement activity record keeps the same request and follow-up date.</p>
@@ -82,11 +82,11 @@ export function ReimbursementAwaitingAgentDialog({
               min={dateInputValue(0)}
               value={followUpDate}
               onChange={(event) => setFollowUpDate(event.target.value)}
-              className="max-w-52"
+              className="w-full sm:max-w-52"
             />
           </div>
         </div>
-        <DialogFooter>
+        <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
           <Button type="button" variant="outline" onClick={onClose} disabled={isPending}>Cancel</Button>
           <Button
             type="button"

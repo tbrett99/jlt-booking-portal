@@ -61,31 +61,34 @@ export default function CrmPipeline() {
   const byStage = (stage: Stage) => filtered.filter((p) => p.stage === stage);
 
   return (
-    <div className="p-4 md:p-6 space-y-4">
+    <div className="p-4 md:p-6 space-y-4 portal-page min-w-0">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3 portal-page-header">
         <div>
           <h1 className="text-xl font-bold">Recruitment Pipeline</h1>
           <p className="text-sm text-muted-foreground">{(prospects as any[]).length} prospects total</p>
         </div>
+      </div>
+
+      <section aria-label="Recruitment stage board" className="portal-v2-section">
+      <div className="portal-v2-section-head"><h2 className="font-semibold">Prospects by stage</h2>
         <div className="flex gap-2 sm:ml-auto">
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input className="pl-8 h-8 w-52 text-sm" placeholder="Search prospects…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <Input className="pl-8 h-8 w-52 text-sm max-sm:w-full max-sm:max-w-full" placeholder="Search prospects…" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
           <Button size="sm" onClick={() => setAddDialog(true)}><Plus size={14} className="mr-1" />Add Prospect</Button>
         </div>
       </div>
-
       {/* Kanban board */}
-      <div className="overflow-x-auto pb-4">
+      <div className="overflow-x-auto pb-4 portal-table-scroll">
         <div className="flex gap-3 min-w-max">
           {STAGES.map((stage) => {
             const cards = byStage(stage.key);
             return (
               <div key={stage.key} className="w-64 flex-shrink-0">
                 <div
-                  className="flex items-center justify-between px-3 py-2 rounded-t-lg text-xs font-semibold"
+                  className="flex items-center justify-between px-3 py-2 rounded-t-lg text-xs font-semibold portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch"
                   style={{ background: stage.color, borderBottom: `2px solid ${stage.border}`, color: stage.text }}
                 >
                   <span>{stage.key}</span>
@@ -95,10 +98,10 @@ export default function CrmPipeline() {
                   {cards.map((p: any) => (
                     <Card
                       key={p.id}
-                      className="p-3 cursor-pointer hover:shadow-md transition-shadow group"
+                      className="p-3 cursor-pointer hover:shadow-md transition-shadow group portal-panel"
                       onClick={() => navigate(`/crm/prospects/${p.id}`)}
                     >
-                      <div className="flex items-start justify-between gap-1">
+                      <div className="flex items-start justify-between gap-1 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                         <div className="flex items-center gap-2 min-w-0">
                           <div className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0" style={{ background: stage.color, color: stage.text }}>
                             {p.firstName[0]}{p.lastName[0]}
@@ -123,7 +126,7 @@ export default function CrmPipeline() {
                           ))}
                         </div>
                       )}
-                      <div className="mt-2 pt-2 border-t border-border flex justify-between items-center">
+                      <div className="mt-2 pt-2 border-t border-border flex justify-between items-center portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                         <span className="text-[10px] text-muted-foreground">{new Date(p.createdAt).toLocaleDateString("en-GB")}</span>
                         <Button
                           size="sm"
@@ -143,9 +146,11 @@ export default function CrmPipeline() {
         </div>
       </div>
 
+      </section>
+
       {/* Move stage dialog */}
       <Dialog open={!!moveDialog} onOpenChange={() => setMoveDialog(null)}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader><DialogTitle>Move Stage — {moveDialog?.name}</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div className="space-y-1.5">
@@ -173,9 +178,9 @@ export default function CrmPipeline() {
 
       {/* Add prospect dialog */}
       <Dialog open={addDialog} onOpenChange={setAddDialog}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader><DialogTitle>Add Prospect</DialogTitle></DialogHeader>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
             <div className="space-y-1.5">
               <Label>First Name *</Label>
               <Input value={newProspect.firstName} onChange={(e) => setNewProspect((p) => ({ ...p, firstName: e.target.value }))} />

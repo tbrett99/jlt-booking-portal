@@ -152,7 +152,7 @@ function ReportKnowledgeContent({
       <Feedback message={message} error={failed} />
       {saveUncertain && !savedId && (
         <div className="space-y-2 rounded-md border p-3">
-          <Button
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
             type="button"
             size="sm"
             variant="outline"
@@ -172,7 +172,7 @@ function ReportKnowledgeContent({
                 Staff have already updated this report. Open it to add your
                 changes as a comment. Your text below has not been saved.
               </p>
-              <Button
+              <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                 type="button"
                 size="sm"
                 variant="outline"
@@ -193,7 +193,7 @@ function ReportKnowledgeContent({
         </div>
       )}
       {savedId ? (
-        <Button
+        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
           type="button"
           onClick={() => withUnsavedWorkBypass(() => onCreated(savedId))}
         >
@@ -332,7 +332,7 @@ function ReportKnowledgeContent({
               </summary>
               {optional && (
                 <div className="mt-3 space-y-3">
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="min-w-0 portal-form-grid grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <Field label="How urgent is this?">
                       <select
                         className={controlClass}
@@ -390,8 +390,8 @@ function ReportKnowledgeContent({
                 </div>
               )}
             </details>
-            <div className="flex gap-2">
-              <Button
+            <div className="min-w-0 portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+              <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                 type="submit"
                 disabled={
                   pending || (!!recovered && recovered.status !== "new")
@@ -403,7 +403,7 @@ function ReportKnowledgeContent({
                     ? "Save changes to my saved report"
                     : "Submit report"}
               </Button>
-              <Button
+              <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                 type="button"
                 variant="outline"
                 disabled={pending}
@@ -484,7 +484,7 @@ function RequestPanelContent({ id, ...props }: ReportProps) {
   if (!detail)
     return (
       <section className={panelClass}>
-        <Button
+        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
           type="button"
           size="sm"
           variant="outline"
@@ -759,8 +759,8 @@ function RequestWorkspace({
   if (blocked) return <HandbookAccessDenied />;
   return (
     <section className={panelClass} data-knowledge-request>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button
+      <div className="min-w-0 portal-action-row flex flex-wrap items-center justify-between gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
           type="button"
           size="sm"
           variant="outline"
@@ -842,7 +842,7 @@ function RequestWorkspace({
             error
             message="This report has changed or could not refresh. Your edits have been kept. Reload before making another change."
           />
-          <Button
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
             type="button"
             size="sm"
             variant="outline"
@@ -853,11 +853,13 @@ function RequestWorkspace({
           </Button>
         </div>
       )}
+      <div className="portal-learning-workspace grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="portal-v2-main min-w-0 space-y-4" aria-label="Guidance response and discussion">
       <section className="space-y-2 rounded-lg bg-muted/20 p-3">
         <h3 className="text-sm font-semibold">Help answer this question</h3>
-        <div className="flex flex-wrap gap-2">
+        <div className="min-w-0 portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
           {createdGuideId ? (
-            <Button
+            <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
               type="button"
               disabled={pending}
               onClick={() => openGuide(createdGuideId, true)}
@@ -874,7 +876,7 @@ function RequestWorkspace({
             />
           ) : (
             !["closed", "resolved"].includes(detail.request.status) && (
-              <Button
+              <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                 type="button"
                 disabled={pending || dirty || !current}
                 onClick={() => void createGuide()}
@@ -883,7 +885,7 @@ function RequestWorkspace({
               </Button>
             )
           )}
-          <Button
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
             type="button"
             size="sm"
             variant="outline"
@@ -915,6 +917,68 @@ function RequestWorkspace({
           </p>
         )}
       </section>
+      <section className="space-y-3 border-t pt-4">
+        <h3 className="text-sm font-semibold">Comments</h3>
+        <ol className="max-h-64 space-y-3 overflow-y-auto text-sm">
+          {detail.comments.length ? (
+            detail.comments.map(c => (
+              <li key={c.id} className="rounded-md bg-muted/40 p-3">
+                <p className="text-xs text-muted-foreground">
+                  {staffName(staff, c.authorId)} · {dateLabel(c.createdAt)}
+                </p>
+                <p className="whitespace-pre-wrap">{c.body}</p>
+              </li>
+            ))
+          ) : (
+            <li className="text-sm text-muted-foreground">
+              No updates yet. Add anything that could help someone write the
+              guide.
+            </li>
+          )}
+        </ol>
+        <form
+          onSubmit={e => {
+            e.preventDefault();
+            if (!pending && !dirty && current && body.trim())
+              void perform(
+                () =>
+                  comment.mutateAsync({
+                    id,
+                    expectedVersion: version,
+                    body: body.trim(),
+                  }),
+                "Comment added. Staff only.",
+                false,
+                true
+              );
+          }}
+        >
+          <Field
+            label="Add a comment"
+            hint="Seen by JLT staff only. Do not include customer details, payment data or passwords."
+          >
+            <textarea
+              required
+              maxLength={10000}
+              rows={2}
+              className={controlClass}
+              disabled={pending}
+              value={body}
+              onChange={e => setBody(e.target.value)}
+            />
+          </Field>
+          <Button
+            className="break-words max-w-full whitespace-normal h-auto min-h-9 mt-2"
+            type="submit"
+            size="sm"
+            disabled={pending || dirty || !current || !body.trim()}
+          >
+            Add comment
+          </Button>
+        </form>
+      </section>
+      </div>
+      <aside className="portal-v2-rail min-w-0 space-y-4" aria-label="Report progress and history">
       <form
         noValidate
         onSubmit={e => {
@@ -964,7 +1028,7 @@ function RequestWorkspace({
                 disabled={pending}
                 publishedOnly={form.status === "resolved"}
               />
-              <label className="flex items-start gap-2 text-sm">
+              <label className="min-w-0 flex items-start gap-2 text-sm">
                 <input
                   type="checkbox"
                   className="mt-1"
@@ -996,7 +1060,7 @@ function RequestWorkspace({
             </summary>
             {managing && (
               <div className="mt-3 space-y-3">
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="portal-form-grid min-w-0 grid gap-3 sm:grid-cols-2">
                   <Field label="Progress">
                     <select
                       className={controlClass}
@@ -1106,7 +1170,7 @@ function RequestWorkspace({
           </details>
           {form.status === "closed" && (managing || dirty) && (
             <section className="space-y-3 rounded-md border p-3">
-              <label className="flex items-start gap-2 text-sm">
+              <label className="min-w-0 flex items-start gap-2 text-sm">
                 <input
                   type="checkbox"
                   className="mt-1"
@@ -1158,7 +1222,7 @@ function RequestWorkspace({
           )}
           {dirty && (
             <div className="space-y-2">
-              <Button type="submit" disabled={pending || !current}>
+              <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" type="submit" disabled={pending || !current}>
                 {pending ? "Saving…" : "Save report changes"}
               </Button>
               <p className="text-xs text-muted-foreground">
@@ -1168,72 +1232,12 @@ function RequestWorkspace({
           )}
         </fieldset>
       </form>
-      <section className="space-y-3 border-t pt-4">
-        <h3 className="text-sm font-semibold">Comments</h3>
-        <ol className="max-h-64 space-y-3 overflow-y-auto text-sm">
-          {detail.comments.length ? (
-            detail.comments.map(c => (
-              <li key={c.id} className="rounded-md bg-muted/40 p-3">
-                <p className="text-xs text-muted-foreground">
-                  {staffName(staff, c.authorId)} · {dateLabel(c.createdAt)}
-                </p>
-                <p className="whitespace-pre-wrap">{c.body}</p>
-              </li>
-            ))
-          ) : (
-            <li className="text-sm text-muted-foreground">
-              No updates yet. Add anything that could help someone write the
-              guide.
-            </li>
-          )}
-        </ol>
-        <form
-          onSubmit={e => {
-            e.preventDefault();
-            if (!pending && !dirty && current && body.trim())
-              void perform(
-                () =>
-                  comment.mutateAsync({
-                    id,
-                    expectedVersion: version,
-                    body: body.trim(),
-                  }),
-                "Comment added. Staff only.",
-                false,
-                true
-              );
-          }}
-        >
-          <Field
-            label="Add a comment"
-            hint="Seen by JLT staff only. Do not include customer details, payment data or passwords."
-          >
-            <textarea
-              required
-              maxLength={10000}
-              rows={2}
-              className={controlClass}
-              disabled={pending}
-              value={body}
-              onChange={e => setBody(e.target.value)}
-            />
-          </Field>
-          <Button
-            className="mt-2"
-            type="submit"
-            size="sm"
-            disabled={pending || dirty || !current || !body.trim()}
-          >
-            Add comment
-          </Button>
-        </form>
-      </section>
       <details className="rounded-md border p-3">
         <summary className="cursor-pointer text-sm font-medium">
           History and refresh
         </summary>
         <div className="mt-3 space-y-3">
-          <Button
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
             type="button"
             size="sm"
             variant="outline"
@@ -1245,6 +1249,8 @@ function RequestWorkspace({
           <History audit={detail.audit} staff={staff} />
         </div>
       </details>
+      </aside>
+      </div>
     </section>
   );
 }

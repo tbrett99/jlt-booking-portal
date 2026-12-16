@@ -49,24 +49,26 @@ export default function StaffMarking({
   const writtenRows = (written.data ?? []).filter(inScope);
   const documentRows = (documents.data ?? []).filter(inScope);
   return (
-    <section className="space-y-4">
-      <div>
-        <h2 className="text-xl font-semibold">
-          {kind === "written"
-            ? "Written assessment marking"
-            : "Document assessment marking"}
-        </h2>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          {courseId
-            ? `Showing assigned course #${courseId}.`
-            : "Showing all explicitly assigned courses."}{" "}
-          A recorded mark releases feedback to the learner; completion still
-          follows the Academy's genuine acknowledgement and progression rules.
-          You cannot mark your own work.
-        </p>
-      </div>
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="flex-1">
+    <section className="portal-page space-y-4">
+      <header className="portal-page-header">
+        <div className="min-w-0">
+          <h2 className="text-xl font-semibold">
+            {kind === "written"
+              ? "Written assessment marking"
+              : "Document assessment marking"}
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            {courseId
+              ? `Showing assigned course #${courseId}.`
+              : "Showing all explicitly assigned courses."}{" "}
+            A recorded mark releases feedback to the learner; completion still
+            follows the Academy's genuine acknowledgement and progression rules.
+            You cannot mark your own work.
+          </p>
+        </div>
+      </header>
+      <div className="portal-filters flex flex-col items-stretch gap-3 sm:flex-row sm:items-end">
+        <div className="min-w-0 flex-1">
           <StaffField label="Search learner or lesson">
             <input
               className={staffControl}
@@ -169,7 +171,7 @@ function WrittenReview({
     );
   return (
     <form
-      className="space-y-5 rounded-xl border bg-card p-5 text-card-foreground"
+      className="portal-panel min-w-0 break-words space-y-5 rounded-xl border bg-card p-5 text-card-foreground"
       onSubmit={event => {
         event.preventDefault();
         if (allowed && valid)
@@ -204,61 +206,78 @@ function WrittenReview({
               <h4 className="text-sm font-semibold">
                 {index + 1}. {response.prompt}
               </h4>
-              <p className="whitespace-pre-wrap rounded-lg border bg-background p-3 text-sm leading-6">
-                {response.responseText || "No written text recorded."}
-              </p>
-              {response.explanation && (
-                <details className="text-sm">
-                  <summary className="cursor-pointer font-medium">
-                    Private marking guide
-                  </summary>
-                  <p className="mt-2 whitespace-pre-wrap text-muted-foreground">
-                    {response.explanation}
+              <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+                <div className="min-w-0 space-y-3">
+                  <p className="portal-v2-eyebrow">Learner response</p>
+                  <p className="whitespace-pre-wrap rounded-lg border bg-background p-3 text-sm leading-6 break-words">
+                    {response.responseText || "No written text recorded."}
                   </p>
-                </details>
-              )}
-              <StaffField label={`Response ${index + 1} score (%)`}>
-                <input
-                  className={staffControl}
-                  type="number"
-                  min={0}
-                  max={100}
-                  required
-                  value={grade.score}
-                  onChange={event => update({ score: event.target.value })}
-                />
-              </StaffField>
-              <StaffField label={`Response ${index + 1} feedback to learner`}>
-                <textarea
-                  className={staffControl}
-                  rows={3}
-                  minLength={3}
-                  maxLength={10000}
-                  required
-                  value={grade.feedback}
-                  onChange={event => update({ feedback: event.target.value })}
-                />
-              </StaffField>
+                  {response.explanation && (
+                    <details className="text-sm">
+                      <summary className="cursor-pointer font-medium">
+                        Private marking guide
+                      </summary>
+                      <p className="mt-2 whitespace-pre-wrap text-muted-foreground break-words">
+                        {response.explanation}
+                      </p>
+                    </details>
+                  )}
+                </div>
+                <div className="min-w-0 space-y-3 rounded-lg border bg-card p-3">
+                  <p className="text-sm font-semibold">Mark & feedback</p>
+                  <StaffField label={`Response ${index + 1} score (%)`}>
+                    <input
+                      className={staffControl}
+                      type="number"
+                      min={0}
+                      max={100}
+                      required
+                      value={grade.score}
+                      onChange={event => update({ score: event.target.value })}
+                    />
+                  </StaffField>
+                  <StaffField
+                    label={`Response ${index + 1} feedback to learner`}
+                  >
+                    <textarea
+                      className={staffControl}
+                      rows={3}
+                      minLength={3}
+                      maxLength={10000}
+                      required
+                      value={grade.feedback}
+                      onChange={event =>
+                        update({ feedback: event.target.value })
+                      }
+                    />
+                  </StaffField>
+                </div>
+              </div>
             </section>
           );
         })}
-        <StaffField label="Overall feedback to learner">
-          <textarea
-            className={staffControl}
-            rows={4}
-            minLength={3}
-            maxLength={10000}
-            required
-            value={feedback}
-            onChange={event => setFeedback(event.target.value)}
-          />
-        </StaffField>
-        <StaffMutationError error={mark.error} />
-        <Button type="submit" disabled={!valid || mark.isPending}>
-          {mark.isPending
-            ? "Recording feedback…"
-            : "Record marks and release feedback"}
-        </Button>
+        <section
+          aria-label="Overall feedback and release"
+          className="space-y-4 border-t pt-5"
+        >
+          <StaffField label="Overall feedback to learner">
+            <textarea
+              className={staffControl}
+              rows={4}
+              minLength={3}
+              maxLength={10000}
+              required
+              value={feedback}
+              onChange={event => setFeedback(event.target.value)}
+            />
+          </StaffField>
+          <StaffMutationError error={mark.error} />
+          <Button type="submit" disabled={!valid || mark.isPending}>
+            {mark.isPending
+              ? "Recording feedback…"
+              : "Record marks and release feedback"}
+          </Button>
+        </section>
       </fieldset>
     </form>
   );
@@ -299,7 +318,7 @@ function DocumentReview({
     );
   return (
     <form
-      className="space-y-4 rounded-xl border bg-card p-5 text-card-foreground"
+      className="portal-panel min-w-0 break-words space-y-4 rounded-xl border bg-card p-5 text-card-foreground"
       onSubmit={event => {
         event.preventDefault();
         if (allowed && valid)
@@ -311,62 +330,77 @@ function DocumentReview({
       }}
     >
       <ReviewHeading row={row} />
-      <div className="flex flex-wrap gap-3">
-        {submission && (
-          <a
-            className="rounded-lg border px-3 py-2 text-sm font-medium text-emerald-800 hover:bg-muted"
-            href={submission}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Download {row.attempt.submissionFileName || "submitted assessment"}
-          </a>
-        )}
-        {template && (
-          <a
-            className="rounded-lg border px-3 py-2 text-sm font-medium text-emerald-800 hover:bg-muted"
-            href={template}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Download assessment template
-          </a>
-        )}
+      <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(280px,1fr)]">
+        <section
+          aria-label="Assessment documents"
+          className="min-w-0 space-y-4 rounded-lg border bg-muted/10 p-4"
+        >
+          <h4 className="font-semibold">Submission & template</h4>
+          <div className="portal-action-row flex flex-wrap gap-3 flex-col items-stretch sm:flex-row sm:items-center">
+            {submission && (
+              <a
+                className="max-w-full break-words rounded-lg border px-3 py-2 text-sm font-medium text-emerald-800 hover:bg-muted"
+                href={submission}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Download{" "}
+                {row.attempt.submissionFileName || "submitted assessment"}
+              </a>
+            )}
+            {template && (
+              <a
+                className="max-w-full break-words rounded-lg border px-3 py-2 text-sm font-medium text-emerald-800 hover:bg-muted"
+                href={template}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Download assessment template
+              </a>
+            )}
+          </div>
+          <p className="text-xs leading-5 text-muted-foreground">
+            Downloads use short-lived, authenticated links. Refresh the queue if
+            a link expires; access is checked again by the download service.
+          </p>
+        </section>
+        <fieldset
+          disabled={!allowed || mark.isPending}
+          className="min-w-0 space-y-4"
+        >
+          <legend className="mb-3 text-sm font-semibold">
+            Mark & release feedback
+          </legend>
+          <StaffField label="Document score (%)">
+            <input
+              className={staffControl}
+              type="number"
+              min={0}
+              max={100}
+              required
+              value={score}
+              onChange={event => setScore(event.target.value)}
+            />
+          </StaffField>
+          <StaffField label="Document feedback to learner">
+            <textarea
+              className={staffControl}
+              rows={5}
+              required
+              minLength={3}
+              maxLength={10000}
+              value={feedback}
+              onChange={event => setFeedback(event.target.value)}
+            />
+          </StaffField>
+          <StaffMutationError error={mark.error} />
+          <Button type="submit" disabled={!valid || mark.isPending}>
+            {mark.isPending
+              ? "Recording feedback…"
+              : "Record mark and release feedback"}
+          </Button>
+        </fieldset>
       </div>
-      <p className="text-xs leading-5 text-muted-foreground">
-        Downloads use short-lived, authenticated links. Refresh the queue if a
-        link expires; access is checked again by the download service.
-      </p>
-      <fieldset disabled={!allowed || mark.isPending} className="space-y-4">
-        <StaffField label="Document score (%)">
-          <input
-            className={staffControl}
-            type="number"
-            min={0}
-            max={100}
-            required
-            value={score}
-            onChange={event => setScore(event.target.value)}
-          />
-        </StaffField>
-        <StaffField label="Document feedback to learner">
-          <textarea
-            className={staffControl}
-            rows={5}
-            required
-            minLength={3}
-            maxLength={10000}
-            value={feedback}
-            onChange={event => setFeedback(event.target.value)}
-          />
-        </StaffField>
-        <StaffMutationError error={mark.error} />
-        <Button type="submit" disabled={!valid || mark.isPending}>
-          {mark.isPending
-            ? "Recording feedback…"
-            : "Record mark and release feedback"}
-        </Button>
-      </fieldset>
     </form>
   );
 }

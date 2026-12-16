@@ -5,6 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { canonicalCrmMembership, currentCrmMembership, currentCrmStatus, matchesCrmListFilters } from "@shared/crm-list-filters";
 
 const mock = vi.hoisted(() => ({
+  user: { id: 901, role: "admin", readOnly: false, isActive: true } as any,
+  detail: undefined as any,
+  detailLoading: true,
+  detailError: false,
   agents: [] as any[],
   teams: [] as any[],
   listLoading: false,
@@ -13,7 +17,7 @@ const mock = vi.hoisted(() => ({
   mutations: [] as string[],
   refetch: vi.fn(),
 }));
-vi.mock("@/_core/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: 901, role: "admin" } }) }));
+vi.mock("@/_core/hooks/useAuth", () => ({ useAuth: () => ({ user: mock.user }) }));
 vi.mock("wouter", () => ({ useSearch: () => "", useLocation: () => ["/crm/agents", vi.fn()], Link: ({ children, href }: any) => React.createElement("a", { href }, children) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/trpc", () => {
@@ -23,7 +27,7 @@ vi.mock("@/lib/trpc", () => {
       if (property === "useQuery") return () => {
         if (path === "crm.agentCrm.list") return { data: mock.agents, isLoading: mock.listLoading, isError: mock.listError, isFetching: false, refetch: mock.refetch };
         if (path === "crm.agentCrm.listTeams") return { data: mock.teams, isLoading: false, isError: mock.teamsError, refetch: mock.refetch };
-        if (path === "crm.agentCrm.get") return { data: undefined, isLoading: true, isError: false, refetch: vi.fn() };
+        if (path === "crm.agentCrm.get") return { data: mock.detail, isLoading: mock.detailLoading, isError: mock.detailError, refetch: vi.fn() };
         return { data: undefined, isLoading: false, isError: false, refetch: vi.fn() };
       };
       if (property === "useMutation") return () => ({ isPending: false, mutate: () => { mock.mutations.push(path); } });
@@ -35,7 +39,11 @@ vi.mock("@/lib/trpc", () => {
   return { trpc: proxy() };
 });
 
-import AgentCrm from "./AgentCrm";
+import AgentCrm, { AgentCrmSheet, TagsTab } from "./AgentCrm";
+import { canManageTrailblazer, hasTrailblazerTag, loadedCrmTags } from "./TrailblazerPresentation";
+import fs from "node:fs";
+import path from "node:path";
+import ts from "typescript";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -71,6 +79,10 @@ function count() { return container.querySelector('[role="status"]')?.textConten
 beforeEach(() => {
   (globalThis as any).React = React;
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  mock.user = { id: 901, role: "admin", readOnly: false, isActive: true };
+  mock.detail = undefined;
+  mock.detailLoading = true;
+  mock.detailError = false;
   mock.agents = [];
   mock.teams = [];
   mock.listLoading = false;
@@ -306,5 +318,146 @@ describe("CRM-only exact canonical filtering", () => {
     expect(currentCrmStatus({ crmProfile: null, portalStatus: "onboarding" })).toBe("active");
     expect(currentCrmStatus({ crmProfile: { agentStatus: "unexpected" } })).toBe("unknown");
     expect(matchesCrmListFilters({ crmProfile: null, portalStatus: "cancelled" }, { search: "", memberships: [], statuses: ["active"] })).toBe(false);
+  });
+});
+
+
+describe("approved Trailblazer CRM recognition", () => {
+  it("recognizes only the canonical tag without mutating or reordering loaded tags", () => {
+    const tags = ["vip", "trailblazer", "agent"];
+    expect(hasTrailblazerTag(tags)).toBe(true);
+    expect(hasTrailblazerTag(["Trailblazer", "trailblazer award", "not-trailblazer"])).toBe(false);
+    expect(hasTrailblazerTag(undefined)).toBe(false);
+    expect(tags).toEqual(["vip", "trailblazer", "agent"]);
+  });
+
+  it("lets successful detailed empty tags win stale list tags, but does not invent successful failed reads", () => {
+    const list = ["trailblazer"];
+    expect(loadedCrmTags(list, [], true)).toEqual([]);
+    expect(loadedCrmTags(list, ["vip"], true)).toEqual(["vip"]);
+    expect(loadedCrmTags(list, undefined, false)).toBe(list);
+    expect(loadedCrmTags(list, [], false)).toBe(list);
+  });
+
+  it("limits the new recognition controls to writable active admin authority", () => {
+    for (const role of ["admin", "super_admin"]) expect(canManageTrailblazer({ role, readOnly: false, isActive: true })).toBe(true);
+    for (const role of ["agent", "business_staff", "staff", "unknown"]) expect(canManageTrailblazer({ role })).toBe(false);
+    expect(canManageTrailblazer({ role: "super_admin", readOnly: true })).toBe(false);
+    expect(canManageTrailblazer({ role: "admin", isActive: false })).toBe(false);
+    expect(canManageTrailblazer(null)).toBe(false);
+  });
+
+  it("renders a badge even beyond the three ordinary tags and filters only loaded canonical rows", async () => {
+    mock.agents = [agent(1, "Recognized", "First Class", "active", { tags: ["vip", "agent", "new", "trailblazer"] }), agent(2, "Not recognized"), agent(3, "Wrong case", "First Class", "active", { tags: ["Trailblazer"] })];
+    const saved = structuredClone(mock.agents);
+    await render();
+    expect(container.querySelector('tbody tr')!.textContent).toContain("Trailblazer");
+    const checkbox = [...container.querySelectorAll('label')].find(label => label.textContent?.includes("Trailblazers only"))!.querySelector('input')!;
+    await act(async () => checkbox.click());
+    expect(names()).toEqual(["Recognized"]);
+    expect(count()).toBe("1 of 3 agents match · Showing 1–1");
+    await clickButton("Clear filters");
+    expect(names()).toHaveLength(3);
+    expect(mock.agents).toEqual(saved);
+    expect(container.querySelector('.portal-page')).toBeTruthy();
+    expect(container.querySelector('table')!.closest('.portal-table-scroll')).toBeTruthy();
+  });
+
+  it("omits the new filter for read-only and prohibited roles and disables it on failed list reads", async () => {
+    mock.agents = [agent(1, "Recognized", "First Class", "active", { tags: ["trailblazer"] })];
+    for (const user of [{ role: "super_admin", readOnly: true }, { role: "agent" }, { role: "staff" }]) {
+      mock.user = user; await render();
+      expect(container.textContent).not.toContain("Trailblazers only");
+      expect(names()).toEqual(["Recognized"]);
+    }
+    mock.user = { role: "admin", readOnly: false };
+    mock.listError = true; await render();
+    const checkbox = [...container.querySelectorAll('label')].find(label => label.textContent?.includes("Trailblazers only"))!.querySelector('input')!;
+    expect(checkbox.disabled).toBe(true);
+    expect(container.textContent).toContain("The CRM list could not be loaded.");
+  });
+
+  it("refreshes actual sheet recognition from detailed tags, including successful empty removal", async () => {
+    const record = agent(1, "Sheet agent", "First Class", "active", { tags: ["trailblazer"] });
+    mock.detailLoading = false; mock.detail = { tags: ["trailblazer"] };
+    const sheet = () => root.render(React.createElement(AgentCrmSheet, { agent: record, open: true, onClose: vi.fn(), onRefresh: vi.fn() }));
+    await act(async () => sheet());
+    expect(document.querySelector('[data-slot="sheet-content"]')!.textContent).toContain("Trailblazer");
+    mock.detail = { tags: [] }; await act(async () => sheet());
+    expect(document.querySelector('[data-slot="sheet-content"]')!.textContent).not.toContain("Trailblazer");
+  });
+
+  it("offers canonical Quick Add only with approved write authority and keeps existing other tags", async () => {
+    await act(async () => root.render(React.createElement(TagsTab, { userId: 1, tags: ["vip"], canWrite: true, onRefresh: vi.fn() })));
+    expect([...container.querySelectorAll('button')].some(button => button.textContent?.trim() === "Trailblazer")).toBe(true);
+    await act(async () => root.render(React.createElement(TagsTab, { userId: 1, tags: ["trailblazer", "vip"], canWrite: false, onRefresh: vi.fn() })));
+    expect(container.querySelector('[aria-label="Remove trailblazer"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Remove vip"]')).toBeTruthy();
+    expect(container.textContent).toContain("Trailblazer");
+  });
+});
+
+
+describe("persistent CRM presentation/source safeguards", () => {
+  // This is source preservation, not runtime route or financial acceptance.
+  const root = path.resolve(import.meta.dirname, "../../../..");
+  const original = "/home/ubuntu/jlt-booking-portal";
+  const pages = ["AgentCrm", "ContractEvidenceViewer", "CrmCampaigns", "CrmChangeRequests", "CrmPaymentConfig", "CrmPipeline", "CrmProspects", "EmailMarketing", "JoinSessions", "Memberships", "OrbitAccess", "ProspectDetail", "PublicProfiles", "RecruitmentDashboard", "RecruitmentPipeline", "RecruitmentProspectDetail", "WorkflowBuilder", "MembershipPaymentIssues", "EmailBrandingEditor", "PartnerManager", "RecruitmentSignupLink"];
+  const files = [...pages.map(name => `client/src/pages/crm/${name}.tsx`), "client/src/pages/admin/AbandonedSignups.tsx", "client/src/pages/admin/AdminUsers.tsx", "client/src/components/payment-followups/PaymentFollowups.tsx", "client/src/components/payment-followups/PaymentFollowupDigestControls.tsx", "client/src/components/CrmSupplierAccess.tsx", "client/src/components/AgentMergeDialog.tsx", "client/src/components/AgentMergeHistory.tsx"];
+  const parse = (file: string, base = root) => ts.createSourceFile(file, fs.readFileSync(path.join(base, file), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const printer = ts.createPrinter({ removeComments: true });
+  const print = (node: ts.Node, source: ts.SourceFile) => printer.printNode(ts.EmitHint.Unspecified, node, source);
+  function calls(source: ts.SourceFile) {
+    const result: string[] = [];
+    function visit(node: ts.Node) {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && /^(useQuery|useMutation|mutate|mutateAsync|invalidate|refetch)$/.test(node.expression.name.text)) result.push(print(node, source));
+      ts.forEachChild(node, visit);
+    }
+    visit(source); return result;
+  }
+  function warningText(source: ts.SourceFile) {
+    const result: string[] = [];
+    function visit(node: ts.Node) {
+      if (ts.isJsxText(node) && /(?:not |never |cannot|could not|unknown|unavailable|review|required|warning|uncertain|preserved|historic|missing|incomplete|partial|acceptance|delivery)/i.test(node.text)) result.push(node.text.replace(/\s+/g, " ").trim());
+      if (ts.isStringLiteral(node) && /(?:could not|never automatically|uncertain|cannot|provider acceptance|must |required|unavailable|incomplete|not recorded)/i.test(node.text)) result.push(node.text);
+      ts.forEachChild(node, visit);
+    }
+    visit(source); return result;
+  }
+
+  it("parses all 28 existing CRM sources and the owned recognition helper without syntax diagnostics", () => {
+    for (const file of [...files, "client/src/pages/crm/TrailblazerPresentation.tsx"]) expect((parse(file) as any).parseDiagnostics, file).toEqual([]);
+  });
+
+  it("retains every original query, mutation, payload, refresh and invalidation expression exactly", () => {
+    for (const file of files) expect(calls(parse(file)), file).toEqual(calls(parse(file, original)));
+  });
+
+  it("retains original source warning and unavailable/evidence text", () => {
+    for (const file of files) {
+      const current = warningText(parse(file));
+      for (const warning of warningText(parse(file, original))) expect(current, `${file}: ${warning}`).toContain(warning);
+    }
+  });
+
+  it("adds presentation markers across every owned source and bounds local tables and dialogs", () => {
+    for (const file of files) {
+      const source = parse(file);
+      expect(source.text, file).toMatch(/portal-(?:page|panel|filters|action-row|form-grid)/);
+      function visit(node: ts.Node) {
+        if (ts.isJsxElement(node) && /^(Table|table)$/.test(node.openingElement.tagName.getText(source))) {
+          const parent = node.parent;
+          expect(ts.isJsxElement(parent) && parent.openingElement.attributes.getText(source).includes("portal-table-scroll"), file).toBe(true);
+        }
+        if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && /^(DialogContent|AlertDialogContent)$/.test(node.tagName.getText(source))) {
+          const attrs = node.attributes.getText(source);
+          expect(attrs, file).toContain("max-h-[calc(100dvh-2rem)]");
+          expect(attrs, file).toContain("overflow-y-auto");
+        }
+        ts.forEachChild(node, visit);
+      }
+      visit(source);
+    }
+    expect(fs.readFileSync(path.join(root, "client/src/styles/portal-redesign.css"), "utf8")).toContain("@layer components");
   });
 });

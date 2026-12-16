@@ -308,10 +308,13 @@ describe("agent top-up confirmation navigation", () => {
     const start = source.indexOf('<section aria-label="Top-up confirmation"');
     expect(start).toBeGreaterThan(-1);
     const section = source.slice(start, source.indexOf("</section>", start));
-    for (const className of ["border", "bg-card", "px-4", "py-3", "flex-wrap"]) {
-      expect(section).toMatch(new RegExp(`\\b${className}\\b`));
+    const panelClasses = section.match(/^<section\b[^>]*\bclassName="([^"]*)"/)![1].split(/\s+/);
+    for (const className of ["portal-panel", "px-4", "py-2.5"]) {
+      expect(panelClasses).toContain(className);
     }
-    expect(section).not.toMatch(/border-2|bg-amber-50|w-full|size="lg"|role="alert"|must report|Already topped up\? Tell JLT/);
+    const rowClasses = section.match(/<div\s+className="([^"]*)"/)![1].split(/\s+/);
+    expect(rowClasses).toContain("flex-wrap");
+    expect(section).not.toMatch(/border-2|w-full|size="lg"|role="alert"|must report|Already topped up\? Tell JLT/);
     expect(section).toContain('size="sm"');
     expect(section).toContain('variant="outline"');
     expect(section).toContain("View top-ups & notify JLT");

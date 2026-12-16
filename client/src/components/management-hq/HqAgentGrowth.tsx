@@ -349,7 +349,7 @@ export function HqAgentGrowth({
   ];
   return (
     <section aria-label="Agent growth" className="space-y-4">
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <header className="portal-page-header flex flex-wrap items-start justify-between gap-3 max-sm:flex-col max-sm:items-start">
         <div>
           <p className="text-sm font-medium text-emerald-600">Management HQ</p>
           <h1 className="mt-1 text-3xl font-semibold tracking-tight">
@@ -383,14 +383,14 @@ export function HqAgentGrowth({
         </p>
       </div>
       <form
-        className="space-y-3 rounded-xl border border-border bg-card p-4"
+        className="portal-panel min-w-0 space-y-3 rounded-xl border border-border bg-card p-4"
         aria-label="Agent growth filters"
         onSubmit={event => {
           event.preventDefault();
           apply();
         }}
       >
-        <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_2fr_auto]">
+        <div className="min-w-0 grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_2fr_auto]">
           <div>
             <label className="text-xs font-medium" htmlFor={`${id}-search`}>
               Search agents
@@ -456,10 +456,10 @@ export function HqAgentGrowth({
           </div>
         </div>
         <details>
-          <summary className="w-fit cursor-pointer rounded text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+          <summary className="w-fit cursor-pointer rounded text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25736F]">
             More filters
           </summary>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="min-w-0 mt-3 grid gap-3 sm:grid-cols-2">
             <CheckboxChoices
               label="Membership type"
               options={CRM_MEMBERSHIP_OPTIONS}
@@ -629,7 +629,7 @@ export function HqAgentGrowth({
                   · expected update window:{" "}
                   {count(available.source.freshnessTargetSeconds)} seconds.
                 </p>
-                <dl className="grid gap-2 sm:grid-cols-3">
+                <dl className="min-w-0 grid gap-2 sm:grid-cols-3">
                   <div>
                     <dt>Resolved current owners</dt>
                     <dd>{count(available.mapping.resolvedOwnerCount)}</dd>
@@ -672,8 +672,8 @@ export function HqAgentGrowth({
               </div>
             </details>
           </div>
-          <div className="overflow-x-auto rounded-xl border border-border bg-card">
-            <table className="w-full min-w-[800px] text-left text-sm">
+          <div className="portal-table-scroll overflow-x-auto rounded-xl border border-border bg-card">
+            <div className="portal-table-scroll min-w-0"><table className="w-full min-w-[800px] text-left text-sm">
               <caption className="p-4 text-left font-medium">
                 Agent observation review · {count(available.filteredTotal)}{" "}
                 {filtered ? "matching agents" : "agents"} · 25 per page
@@ -762,7 +762,7 @@ export function HqAgentGrowth({
                           <Link
                             href={`/crm/agents?agent=${row.userId}&tab=relationship`}
                             aria-label={`CRM context for ${row.name?.trim() || row.uniqueAgentId || "agent"}`}
-                            className="inline-flex items-center gap-1 rounded text-xs text-emerald-700 underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-emerald-400"
+                            className="inline-flex items-center gap-1 rounded text-xs text-emerald-700 underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25736F] dark:text-emerald-400"
                           >
                             CRM context
                             <ExternalLink
@@ -869,7 +869,7 @@ export function HqAgentGrowth({
                   );
                 })}
               </tbody>
-            </table>
+            </table></div>
             {available.rows.length === 0 && (
               <p role="status" className="p-5 text-sm text-muted-foreground">
                 {filtered
@@ -880,12 +880,12 @@ export function HqAgentGrowth({
           </div>
           <nav
             aria-label="Agent growth pagination"
-            className="flex flex-wrap items-center justify-between gap-3 text-sm"
+            className="flex flex-wrap items-center justify-between gap-3 text-sm max-sm:flex-col max-sm:items-start"
           >
             <p>
               Page {input.page + 1} of {pages} · 25 per page
             </p>
-            <div className="flex gap-2">
+            <div className="portal-action-row flex gap-2 flex-col items-stretch sm:flex-row sm:items-center">
               <Button
                 variant="outline"
                 disabled={dirty || input.page <= 0}

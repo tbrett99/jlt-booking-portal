@@ -89,12 +89,12 @@ export default function RefundForm() {
   const showClientFields = refundType === "customer" || refundType === "both";
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      <div className="flex items-center gap-3">
+    <div className="portal-page portal-v2-page min-w-0 max-w-6xl mx-auto space-y-6 break-words">
+      <div className="portal-page-header min-w-0 flex-wrap flex items-center gap-3">
         <Link href={`/bookings/${bookingId}`}>
           <Button variant="ghost" size="sm" className="gap-2"><ArrowLeft size={16} />Back</Button>
         </Link>
-        <div>
+        <div className="space-y-1">
           <h1 className="text-xl font-bold">Request Refund</h1>
           {booking && <p className="text-sm text-muted-foreground">{booking.clientName} — Booking #{bookingId}</p>}
         </div>
@@ -102,11 +102,11 @@ export default function RefundForm() {
 
       {/* Agent responsibility notice */}
 
-      <Card>
+      <Card className="portal-panel">
         <CardHeader><CardTitle className="text-base">Refund Details</CardTitle></CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">
-            {/* Refund type */}
+<fieldset className="portal-v2-form-section min-w-0 rounded-xl border p-4 space-y-4"><legend className="px-2 text-sm font-semibold">1. Refund scope</legend>            {/* Refund type */}
             <div className="space-y-2">
               <Label>Refund Type <span className="text-destructive">*</span></Label>
               <div className="flex flex-wrap gap-3">
@@ -120,12 +120,14 @@ export default function RefundForm() {
               </div>
             </div>
 
-            {/* Supplier section */}
+</fieldset>
+<div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)]"><section aria-label="Refund amounts and supplier evidence" className="space-y-4">
+<fieldset className="portal-v2-form-section min-w-0 rounded-xl border p-4 space-y-4"><legend className="px-2 text-sm font-semibold">2. Refund amounts</legend>            {/* Supplier section */}
             {showSupplierFields && (
               <div className="space-y-4 p-4 rounded-lg border" style={{ background: '#FFF6ED' }}>
                 <div className="flex items-center justify-between">
                   <Label>Number of Suppliers Refunding</Label>
-                  <div className="flex items-center gap-2">
+                  <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex items-center gap-2">
                     <Button type="button" variant="outline" size="sm" onClick={() => updateSupplierCount(supplierCount - 1)}>
                       <Minus size={14} />
                     </Button>
@@ -136,7 +138,7 @@ export default function RefundForm() {
                   </div>
                 </div>
                 {suppliers.map((supplier, index) => (
-                  <div key={index} className="grid grid-cols-2 gap-3 p-3 bg-white rounded-lg border">
+                  <div key={index} className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-white rounded-lg border">
                     <div className="space-y-1">
                       <Label className="text-xs">Supplier {index + 1} Name</Label>
                       <Input placeholder="Supplier name" value={supplier.supplierName}
@@ -161,7 +163,8 @@ export default function RefundForm() {
               </div>
             )}
 
-            {/* Refund reason */}
+</fieldset>
+<fieldset className="portal-v2-form-section min-w-0 rounded-xl border p-4 space-y-4"><legend className="px-2 text-sm font-semibold">3. Reason and supplier follow-up</legend>            {/* Refund reason */}
             <div className="space-y-2">
               <Label htmlFor="refundReason">Refund Reason <span className="text-destructive">*</span></Label>
               <Textarea id="refundReason" placeholder="Explain the reason for the refund..."
@@ -169,11 +172,24 @@ export default function RefundForm() {
                 className="min-h-[80px]" required />
             </div>
 
-            {/* Bank details */}
+            {/* Steps taken */}
+            <div className="space-y-2">
+              <Label htmlFor="stepsTaken">Steps Taken So Far <span className="text-destructive">*</span></Label>
+              <p className="text-xs text-muted-foreground">Please describe what you have already done to initiate the refund with suppliers.</p>
+              <Textarea id="stepsTaken" placeholder="e.g. Contacted supplier on 01/01/2025, awaiting response..."
+                value={stepsTaken} onChange={(e) => setStepsTaken(e.target.value)}
+                className="min-h-[80px]" required />
+            </div>
+
+</fieldset>
+
+</section>
+<section aria-label="Payee and submission" className="space-y-4">
+<fieldset className="portal-v2-form-section min-w-0 rounded-xl border p-4 space-y-4"><legend className="px-2 text-sm font-semibold">4. Client payee details</legend>            {/* Bank details */}
             {showClientFields && (
               <div className="space-y-4 p-4 rounded-lg border">
                 <div className="flex items-center gap-2">
-                  <Lock size={14} style={{ color: '#02E6D2' }} />
+                  <Lock size={14} style={{ color: '#25736F' }} />
                   <Label className="text-sm font-semibold">Client Bank Details</Label>
                   <span className="text-xs px-2 py-0.5 rounded-full" style={{ background: '#d1fae5', color: '#065f46' }}>
                     AES-256 Encrypted
@@ -186,7 +202,7 @@ export default function RefundForm() {
                     <Input placeholder="e.g. John Smith" value={clientBankName}
                       onChange={(e) => setClientBankName(e.target.value)} />
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <Label className="text-xs">Sort Code</Label>
                       <Input placeholder="00-00-00" value={clientSortCode}
@@ -202,28 +218,23 @@ export default function RefundForm() {
               </div>
             )}
 
-            {/* Steps taken */}
-            <div className="space-y-2">
-              <Label htmlFor="stepsTaken">Steps Taken So Far <span className="text-destructive">*</span></Label>
-              <p className="text-xs text-muted-foreground">Please describe what you have already done to initiate the refund with suppliers.</p>
-              <Textarea id="stepsTaken" placeholder="e.g. Contacted supplier on 01/01/2025, awaiting response..."
-                value={stepsTaken} onChange={(e) => setStepsTaken(e.target.value)}
-                className="min-h-[80px]" required />
-            </div>
-
-            <div className="flex gap-3 pt-2">
-              <Button type="submit" disabled={isSubmitting} style={{ background: '#70FFE8', color: '#414141' }} className="font-semibold">
+</fieldset>
+            <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-3 pt-2">
+              <Button type="submit" disabled={isSubmitting} style={{ background: '#25736F', color: '#FFFFFF' }} className="font-semibold">
                 {isSubmitting ? <><Loader2 size={16} className="animate-spin mr-2" />Submitting...</> : "Submit Refund Request"}
               </Button>
               <Link href={`/bookings/${bookingId}`}><Button type="button" variant="outline">Cancel</Button></Link>
             </div>
+
+</section>
+</div>
           </form>
         </CardContent>
       </Card>
 
       {/* Intro responsibility modal — shown on page load */}
       <Dialog open={introOpen} onOpenChange={() => {}}>
-        <DialogContent className="max-w-md" onPointerDownOutside={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()}>
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-md" onPointerDownOutside={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-amber-700">
               <AlertTriangle size={18} className="shrink-0" />
@@ -238,7 +249,7 @@ export default function RefundForm() {
           <DialogFooter>
             <Button
               onClick={() => setIntroOpen(false)}
-              style={{ background: '#70FFE8', color: '#414141' }}
+              style={{ background: '#25736F', color: '#FFFFFF' }}
               className="font-semibold w-full"
             >
               I understand — Continue to Form
@@ -249,7 +260,7 @@ export default function RefundForm() {
 
       {/* Refund fee disclaimer modal */}
       <Dialog open={disclaimerOpen} onOpenChange={(open) => { setDisclaimerOpen(open); if (!open) setDisclaimerAccepted(false); }}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-amber-700">
               <AlertTriangle size={18} className="shrink-0" />
@@ -290,7 +301,7 @@ export default function RefundForm() {
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 text-sm font-medium underline underline-offset-2"
-              style={{ color: '#02E6D2' }}
+              style={{ color: '#25736F' }}
             >
               <ExternalLink size={13} />
               Read the full article: Refund Requests — Fees &amp; Responsibilities
@@ -309,14 +320,14 @@ export default function RefundForm() {
             </div>
           </div>
 
-          <DialogFooter className="gap-2 flex-col sm:flex-row">
+          <DialogFooter className="portal-action-row max-sm:flex-col max-sm:items-stretch gap-2 flex-col sm:flex-row">
             <Button variant="outline" onClick={() => { setDisclaimerOpen(false); setDisclaimerAccepted(false); }}>
               Go Back
             </Button>
             <Button
               disabled={!disclaimerAccepted || isSubmitting}
               onClick={handleConfirmSubmit}
-              style={disclaimerAccepted ? { background: '#70FFE8', color: '#414141' } : {}}
+              style={disclaimerAccepted ? { background: '#25736F', color: '#FFFFFF' } : {}}
               className="font-semibold"
             >
               {isSubmitting ? <><Loader2 size={16} className="animate-spin mr-2" />Submitting...</> : "Confirm & Submit Request"}

@@ -223,8 +223,8 @@ export default function GoCardlessIncomeReport() {
   }
 
   return (
-    <section className="space-y-5" aria-labelledby="gocardless-income-title">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <section className="portal-page portal-v2-page space-y-5" aria-labelledby="gocardless-income-title">
+      <div className="flex flex-wrap items-start justify-between gap-3 max-sm:flex-col max-sm:items-start">
         <div>
           <h2 id="gocardless-income-title" className="text-2xl font-bold">
             GoCardless paid-out income
@@ -233,7 +233,7 @@ export default function GoCardlessIncomeReport() {
             Gross payments paid out by GoCardless, grouped by currency.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
           <Button
             type="button"
             variant="outline"
@@ -257,27 +257,16 @@ export default function GoCardlessIncomeReport() {
         </div>
       </div>
 
-      <div className="rounded-lg border border-teal-200 bg-teal-50/50 p-4 text-sm dark:border-teal-900 dark:bg-teal-950/20">
-        <p>
-          <strong>Source:</strong> actual GoCardless payment{" "}
-          <code>paid_out</code> event date in Europe/London, not the charge date
-          or joining date. This is not bank statement confirmation.
-        </p>
-        <p className="mt-1">
-          Gross income does not deduct fees, refunds or chargebacks. Later
-          reversals remain in the paid-out report and are annotated with the
-          current payment status; this is not net income.
-        </p>
-      </div>
-
-      <Card>
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="min-w-0">
+      <Card className="portal-panel min-w-0">
         <CardContent className="pt-4">
           <form
             onSubmit={loadReport}
             className="space-y-3"
             aria-label="Income report date range"
           >
-            <div className="flex flex-wrap items-end gap-2">
+            <div className="portal-filters flex flex-wrap items-end gap-2 flex-col items-stretch sm:flex-row sm:items-center">
               <Button
                 type="button"
                 variant="outline"
@@ -317,7 +306,7 @@ export default function GoCardlessIncomeReport() {
                 <Input
                   id="income-week"
                   type="date"
-                  className="w-44"
+                  className="w-full sm:w-44"
                   value={
                     isCalendarDate(draftStart) ? incomeMonday(draftStart) : ""
                   }
@@ -325,14 +314,14 @@ export default function GoCardlessIncomeReport() {
                 />
               </div>
             </div>
-            <div className="flex flex-wrap items-end gap-3">
+            <div className="portal-filters flex flex-wrap items-end gap-3 flex-col items-stretch sm:flex-row sm:items-center">
               <div className="space-y-1">
                 <Label htmlFor="income-start">Custom start date</Label>
                 <Input
                   id="income-start"
                   type="date"
                   required
-                  className="w-44"
+                  className="w-full sm:w-44"
                   value={draftStart}
                   onChange={event => {
                     setDraftStart(event.target.value);
@@ -346,7 +335,7 @@ export default function GoCardlessIncomeReport() {
                   id="income-end"
                   type="date"
                   required
-                  className="w-44"
+                  className="w-full sm:w-44"
                   value={draftEnd}
                   onChange={event => {
                     setDraftEnd(event.target.value);
@@ -376,6 +365,24 @@ export default function GoCardlessIncomeReport() {
           </form>
         </CardContent>
       </Card>
+
+        </div>
+        <aside className="min-w-0" aria-label="Paid-out source and gross income basis">
+      <div className="rounded-lg border border-teal-200 bg-teal-50/50 p-4 text-sm dark:border-teal-900 dark:bg-teal-950/20">
+        <p>
+          <strong>Source:</strong> actual GoCardless payment{" "}
+          <code>paid_out</code> event date in Europe/London, not the charge date
+          or joining date. This is not bank statement confirmation.
+        </p>
+        <p className="mt-1">
+          Gross income does not deduct fees, refunds or chargebacks. Later
+          reversals remain in the paid-out report and are annotated with the
+          current payment status; this is not net income.
+        </p>
+      </div>
+
+        </aside>
+      </div>
 
       {!applied && (
         <p
@@ -479,8 +486,8 @@ export default function GoCardlessIncomeReport() {
                   Verified gross amounts · {summary.currency} — no currency
                   conversion
                 </h3>
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <Card data-testid={`income-card-joining-${summary.currency}`}>
+                <div className="min-w-0 grid gap-3 sm:grid-cols-3">
+                  <Card data-testid={`income-card-joining-${summary.currency}`} className="portal-panel min-w-0">
                     <CardContent className="pt-4 pb-4">
                       <p className="text-xs font-medium text-muted-foreground">
                         Joining fees · {summary.currency}
@@ -501,7 +508,7 @@ export default function GoCardlessIncomeReport() {
                     </CardContent>
                   </Card>
                   <Card
-                    data-testid={`income-card-membership-${summary.currency}`}
+                    data-testid={`income-card-membership-${summary.currency}`} className="portal-panel min-w-0"
                   >
                     <CardContent className="pt-4 pb-4">
                       <p className="text-xs font-medium text-muted-foreground">
@@ -522,7 +529,7 @@ export default function GoCardlessIncomeReport() {
                       />
                     </CardContent>
                   </Card>
-                  <Card data-testid={`income-card-overall-${summary.currency}`}>
+                  <Card data-testid={`income-card-overall-${summary.currency}`} className="portal-panel min-w-0">
                     <CardContent className="pt-4 pb-4">
                       <p className="text-xs font-medium text-muted-foreground">
                         Overall gross · {summary.currency}
@@ -579,44 +586,11 @@ export default function GoCardlessIncomeReport() {
             </p>
           )}
 
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">
-                Joining-fee referral sources
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="mb-3 text-sm text-muted-foreground">
-                Each joining-fee payment counts under each selected channel.
-                Multi-selected sources overlap, so channel counts must not be
-                added as a unique payment or person total. Unknown sources stay
-                unknown; they are not guessed. This breakdown uses the full
-                applied report. Sources reflect current CRM/form attribution,
-                not a historical snapshot at the paid-out date.
-              </p>
-              <div
-                className="flex flex-wrap gap-2"
-                aria-label="Referral source payment counts"
-              >
-                {report.referralBreakdown.map(item => (
-                  <Badge key={item.source} variant="outline">
-                    {item.source}: {item.joiningPaymentCount} payments
-                  </Badge>
-                ))}
-                {!report.referralBreakdown.length && (
-                  <span className="text-sm text-muted-foreground">
-                    No joining-fee source counts available.
-                  </span>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
+          <Card className="portal-panel min-w-0">
             <CardHeader className="space-y-3 pb-3">
               <CardTitle className="text-base">Paid-out payments</CardTitle>
               <div
-                className="flex flex-wrap gap-2"
+                className="portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center"
                 role="group"
                 aria-label="Payment categories"
               >
@@ -658,7 +632,7 @@ export default function GoCardlessIncomeReport() {
               </p>
             </CardHeader>
             <CardContent>
-              <Table aria-label="GoCardless paid-out payments">
+              <div className="portal-table-scroll min-w-0"><Table aria-label="GoCardless paid-out payments">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Payer / member</TableHead>
@@ -783,8 +757,8 @@ export default function GoCardlessIncomeReport() {
                     </TableRow>
                   )}
                 </TableBody>
-              </Table>
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+              </Table></div>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm max-sm:flex-col max-sm:items-start">
                 <p aria-live="polite">
                   {displayed.length
                     ? `${(currentPage - 1) * PAGE_SIZE + 1}–${Math.min(currentPage * PAGE_SIZE, displayed.length)}`
@@ -792,7 +766,7 @@ export default function GoCardlessIncomeReport() {
                   of {displayed.length} matching rows · Page {currentPage} of{" "}
                   {pageCount} · 25 rows per page
                 </p>
-                <div className="flex gap-2">
+                <div className="portal-action-row flex gap-2 flex-col items-stretch sm:flex-row sm:items-center">
                   <Button
                     type="button"
                     variant="outline"
@@ -815,10 +789,43 @@ export default function GoCardlessIncomeReport() {
               </div>
             </CardContent>
           </Card>
+          <Card className="portal-panel min-w-0">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">
+                Joining-fee referral sources
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="mb-3 text-sm text-muted-foreground">
+                Each joining-fee payment counts under each selected channel.
+                Multi-selected sources overlap, so channel counts must not be
+                added as a unique payment or person total. Unknown sources stay
+                unknown; they are not guessed. This breakdown uses the full
+                applied report. Sources reflect current CRM/form attribution,
+                not a historical snapshot at the paid-out date.
+              </p>
+              <div
+                className="portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center"
+                aria-label="Referral source payment counts"
+              >
+                {report.referralBreakdown.map(item => (
+                  <Badge key={item.source} variant="outline">
+                    {item.source}: {item.joiningPaymentCount} payments
+                  </Badge>
+                ))}
+                {!report.referralBreakdown.length && (
+                  <span className="text-sm text-muted-foreground">
+                    No joining-fee source counts available.
+                  </span>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
         </div>
       )}
 
-      <details className="rounded-lg border p-4 text-sm text-muted-foreground">
+      <details className="portal-panel min-w-0 rounded-lg border p-4 text-sm text-muted-foreground">
         <summary className="cursor-pointer font-medium text-foreground">
           History and read-only scope
         </summary>

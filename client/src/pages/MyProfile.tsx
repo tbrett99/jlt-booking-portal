@@ -49,6 +49,8 @@ export default function MyProfile() {
   const profile = data?.profile;
   const tags = data?.tags ?? [];
   const suppliers = data?.suppliers ?? [];
+  // Recognition only: use the canonical tag returned by the existing own-profile read.
+  const hasTrailblazer = tags.includes("trailblazer");
 
   const statusColors: Record<string, string> = {
     pending: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400",
@@ -57,32 +59,36 @@ export default function MyProfile() {
   };
 
   if (isLoading) return (
-    <div className="p-8 space-y-4">
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] p-4 sm:p-8 space-y-4">
       {[1,2,3].map(i => <div key={i} className="h-32 rounded-xl bg-muted animate-pulse" />)}
     </div>
   );
 
   return (
-    <div className="p-6 max-w-3xl mx-auto space-y-6">
-      <div>
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] portal-v2-page p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
+      <div className="portal-page-header flex-col items-start">
+        <p className="portal-v2-eyebrow">Your account</p>
         <h1 className="text-2xl font-bold">My Profile</h1>
         <p className="text-muted-foreground text-sm mt-1">View your details on file. To update any information, submit a change request and our team will review it.</p>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <p className="break-words text-sm font-semibold">{user?.name}</p>
+          {hasTrailblazer && (
+            <Badge variant="outline" className="border-violet-200 bg-violet-50 text-violet-800" data-trailblazer-badge>
+              Trailblazer
+            </Badge>
+          )}
+        </div>
       </div>
 
 
-      <Card className="border-teal-100 bg-teal-50/50">
-        <CardContent className="flex flex-col gap-4 pt-6 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex gap-3"><div className="mt-0.5 rounded-xl bg-teal-100 p-2 text-teal-700"><Globe2 size={18} /></div><div><p className="font-semibold text-slate-900">My public travel profile</p><p className="mt-1 text-sm leading-relaxed text-slate-600">Create the profile consumers can discover on the JLT website. Nothing is public until the JLT team has approved it.</p></div></div>
-          <Button className="shrink-0 bg-[#02b9a6] hover:bg-[#019b8c]" onClick={() => { window.location.href = "/my-public-profile"; }}>Manage public profile <ArrowRight className="ml-2" size={16} /></Button>
-        </CardContent>
-      </Card>
-
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]" data-account-workspace>
+        <main className="min-w-0 space-y-6" aria-label="Account details">
       {/* Contact Details */}
-      <Card>
+      <Card className="portal-panel">
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2"><User className="h-4 w-4" /> Contact Details</CardTitle>
         </CardHeader>
-        <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <CardContent className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-4">
           <ProfileField label="Full Name" value={user?.name} icon={<User className="h-3.5 w-3.5" />} />
           <ProfileField label="JLT Email" value={profile?.jltEmail} icon={<Mail className="h-3.5 w-3.5" />} />
           <ProfileField label="Personal Email" value={profile?.personalEmail} icon={<Mail className="h-3.5 w-3.5" />}
@@ -99,11 +105,11 @@ export default function MyProfile() {
       </Card>
 
       {/* Business Details */}
-      <Card>
+      <Card className="portal-panel">
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2"><Building2 className="h-4 w-4" /> Business Details</CardTitle>
         </CardHeader>
-        <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <CardContent className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-4">
           <ProfileField label="Business Name" value={profile?.businessName} />
           <ProfileField label="Retailer Code" value={profile?.retailerCode} />
           <ProfileField label="Membership Tier" value={profile?.membershipTier} />
@@ -112,7 +118,7 @@ export default function MyProfile() {
       </Card>
 
       {/* Bank Details */}
-      <Card>
+      <Card className="portal-panel">
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2"><CreditCard className="h-4 w-4" /> Bank Details</CardTitle>
         </CardHeader>
@@ -127,7 +133,7 @@ export default function MyProfile() {
               </p>
             </div>
           </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="portal-form-grid grid grid-cols-1 gap-4 sm:grid-cols-2">
             <ProfileField label="Account Name" value={profile?.bankAccountName} icon={<CreditCard className="h-3.5 w-3.5" />}
               onRequest={() => openRequest("bankAccountName", "Bank Account Name", profile?.bankAccountName ?? "")} />
             <ProfileField label="Sort Code" value={profile?.bankSortCode ? "••-••-••" : undefined}
@@ -138,9 +144,18 @@ export default function MyProfile() {
         </CardContent>
       </Card>
 
+        </main>
+        <aside className="min-w-0 space-y-5" aria-label="Profile context and change requests">
+      <Card className="portal-panel border-[#DCE5E8] bg-[#E6F4F1]">
+        <CardContent className="flex flex-col items-start gap-4 pt-6">
+          <div className="flex gap-3"><div className="mt-0.5 rounded-xl bg-teal-100 p-2 text-teal-700"><Globe2 size={18} /></div><div><p className="font-semibold text-slate-900">My public travel profile</p><p className="mt-1 text-sm leading-relaxed text-slate-600">Create the profile consumers can discover on the JLT website. Nothing is public until the JLT team has approved it.</p></div></div>
+          <Button className="shrink-0 bg-[#25736F] hover:bg-[#1D5C59] max-w-full whitespace-normal" onClick={() => { window.location.href = "/my-public-profile"; }}>Manage public profile <ArrowRight className="ml-2" size={16} /></Button>
+        </CardContent>
+      </Card>
+
       {/* Supplier Access */}
       {suppliers.length > 0 && (
-        <Card>
+        <Card className="portal-panel">
           <CardHeader className="pb-3">
             <CardTitle className="text-base flex items-center gap-2"><Shield className="h-4 w-4" /> Supplier Access</CardTitle>
           </CardHeader>
@@ -156,7 +171,7 @@ export default function MyProfile() {
 
       {/* Tags */}
       {tags.length > 0 && (
-        <Card>
+        <Card className="portal-panel">
           <CardHeader className="pb-3">
             <CardTitle className="text-base">Tags</CardTitle>
           </CardHeader>
@@ -171,7 +186,7 @@ export default function MyProfile() {
       )}
 
       {/* Change Requests */}
-      <Card>
+      <Card className="portal-panel">
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2">
             <PencilLine className="h-4 w-4" /> Change Requests
@@ -183,7 +198,7 @@ export default function MyProfile() {
           ) : (
             <div className="space-y-3">
               {changeRequests.map(req => (
-                <div key={req.id} className="flex items-start justify-between rounded-lg border p-3 gap-3">
+                <div key={req.id} className="flex min-w-0 flex-col items-start rounded-lg border p-3 gap-3 sm:flex-row sm:justify-between break-words">
                   <div className="min-w-0">
                     <p className="text-sm font-medium">{req.fieldLabel}</p>
                     <p className="text-xs text-muted-foreground mt-0.5">Requested: <span className="text-foreground">{req.requestedValue}</span></p>
@@ -203,9 +218,12 @@ export default function MyProfile() {
         </CardContent>
       </Card>
 
+        </aside>
+      </div>
+
       {/* Change Request Dialog */}
       <Dialog open={requestDialog} onOpenChange={setRequestDialog}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="portal-panel max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Request Update: {form.fieldLabel}</DialogTitle>
           </DialogHeader>
@@ -244,7 +262,7 @@ export default function MyProfile() {
               />
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end [&>button]:w-full sm:[&>button]:w-auto">
             <Button variant="outline" onClick={() => setRequestDialog(false)}>Cancel</Button>
             <Button
               onClick={() => submitRequest.mutate({
@@ -274,17 +292,17 @@ function ProfileField({
   onRequest?: () => void;
 }) {
   return (
-    <div className="flex items-start justify-between gap-2">
+    <div className="flex min-w-0 flex-col items-start gap-2 sm:flex-row sm:justify-between">
       <div className="min-w-0">
         <p className="text-xs text-muted-foreground flex items-center gap-1">
           {icon}{label}
         </p>
-        <p className="text-sm font-medium mt-0.5 truncate">
+        <p className="text-sm font-medium mt-0.5 break-words">
           {value || <span className="text-muted-foreground font-normal">Not on file</span>}
         </p>
       </div>
       {onRequest && (
-        <Button variant="ghost" size="sm" className="h-7 text-xs flex-shrink-0 mt-3" onClick={onRequest}>
+        <Button variant="ghost" size="sm" className="h-7 text-xs flex-shrink-0 mt-3 max-w-full whitespace-normal" onClick={onRequest}>
           <PencilLine className="h-3 w-3 mr-1" /> Request Update
         </Button>
       )}

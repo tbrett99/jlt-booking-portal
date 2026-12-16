@@ -120,34 +120,20 @@ export default function AdminSuppliers() {
   };
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="portal-page p-4 space-y-6 sm:p-6">
+      <div className="min-w-0 portal-page-header flex flex-col items-start justify-between gap-4 sm:flex-row">
         <div>
           <h1 className="text-2xl font-bold">Supplier Management</h1>
           <p className="text-sm text-muted-foreground mt-1">
             {data?.total ?? 0} suppliers in the directory
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            onClick={() => enrichAllMutation.mutate({ onlyUnenriched: false })}
-            disabled={enrichAllMutation.isPending || enriching}
-          >
-            {enriching || enrichAllMutation.isPending ? (
-              <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Enriching...</>
-            ) : (
-              <><Sparkles className="h-4 w-4 mr-2" /> Enrich All with AI</>
-            )}
-          </Button>
-          <Button onClick={() => { setEditSupplier(null); setShowCreate(true); }}>
-            <Plus className="h-4 w-4 mr-2" /> Add Supplier
-          </Button>
-        </div>
       </div>
 
+      <div className="portal-learning-workspace grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_260px]">
+      <section className="portal-v2-main min-w-0 rounded-xl border bg-card p-4 space-y-4" aria-label="Supplier records">
       {/* Search */}
-      <div className="relative max-w-sm">
+      <div className="portal-filters relative w-full max-w-sm">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
         <Input
           placeholder="Search suppliers..."
@@ -158,8 +144,8 @@ export default function AdminSuppliers() {
       </div>
 
       {/* Table */}
-      <div className="border border-border rounded-lg overflow-hidden">
-        <Table>
+      <div className="min-w-0 portal-panel portal-table-scroll border border-border rounded-lg overflow-x-auto">
+        <Table className="min-w-[760px]">
           <TableHeader>
             <TableRow>
               <TableHead className="w-12"></TableHead>
@@ -198,7 +184,7 @@ export default function AdminSuppliers() {
                         )}
                       </TableCell>
                       <TableCell className="font-medium">
-                        <div className="flex items-center gap-2">
+                        <div className="min-w-0 flex flex-wrap items-center gap-2">
                           {s.name}
                           {(s as any).isPreferredPartner && (
                             <Badge className="text-xs bg-amber-100 text-amber-800 border-amber-300 gap-1">
@@ -213,7 +199,7 @@ export default function AdminSuppliers() {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <div className="flex flex-wrap gap-1">
+                        <div className="min-w-0 flex flex-wrap gap-1">
                           {cats.slice(0, 2).map((cat) => (
                             <Badge key={cat} variant="secondary" className="text-xs">
                               {cat}
@@ -242,7 +228,7 @@ export default function AdminSuppliers() {
                         )}
                       </TableCell>
                       <TableCell>
-                        <div className="flex gap-1">
+                        <div className="min-w-0 portal-action-row flex flex-wrap gap-1 flex-col items-stretch sm:flex-row sm:items-center">
                           <Button
                             variant="ghost"
                             size="icon"
@@ -270,16 +256,38 @@ export default function AdminSuppliers() {
 
       {/* Pagination */}
       {data && data.totalPages > 1 && (
-        <div className="flex items-center justify-center gap-3">
-          <Button variant="outline" size="sm" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}>
+        <div className="min-w-0 portal-action-row flex flex-wrap items-center justify-center gap-3 flex-col items-stretch sm:flex-row sm:items-center">
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" variant="outline" size="sm" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}>
             Previous
           </Button>
           <span className="text-sm text-muted-foreground">Page {page} of {data.totalPages}</span>
-          <Button variant="outline" size="sm" onClick={() => setPage((p) => Math.min(data.totalPages, p + 1))} disabled={page === data.totalPages}>
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" variant="outline" size="sm" onClick={() => setPage((p) => Math.min(data.totalPages, p + 1))} disabled={page === data.totalPages}>
             Next
           </Button>
         </div>
       )}
+
+      </section>
+      <aside className="portal-v2-rail min-w-0 rounded-xl border bg-card p-4 space-y-4" aria-label="Supplier maintenance">
+      <h2 className="font-semibold">Maintain the directory</h2>
+        <div className="min-w-0 portal-action-row flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
+            variant="outline"
+            onClick={() => enrichAllMutation.mutate({ onlyUnenriched: false })}
+            disabled={enrichAllMutation.isPending || enriching}
+          >
+            {enriching || enrichAllMutation.isPending ? (
+              <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Enriching...</>
+            ) : (
+              <><Sparkles className="h-4 w-4 mr-2" /> Enrich All with AI</>
+            )}
+          </Button>
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" onClick={() => { setEditSupplier(null); setShowCreate(true); }}>
+            <Plus className="h-4 w-4 mr-2" /> Add Supplier
+          </Button>
+        </div>
+      </aside>
+      </div>
 
       {/* Create/Edit dialog — extracted to separate component so parent re-renders don't remount it */}
       <SupplierFormDialog
@@ -291,16 +299,16 @@ export default function AdminSuppliers() {
 
       {/* Delete confirmation */}
       <Dialog open={deleteId !== null} onOpenChange={() => setDeleteId(null)}>
-        <DialogContent>
+        <DialogContent className="portal-panel min-w-0 max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Remove Supplier</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
             Are you sure you want to remove this supplier from the directory? This action can be undone by contacting support.
           </p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteId(null)}>Cancel</Button>
-            <Button
+          <DialogFooter className="portal-action-row flex-col sm:flex-row">
+            <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" variant="outline" onClick={() => setDeleteId(null)}>Cancel</Button>
+            <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
               variant="destructive"
               onClick={() => deleteId && deleteMutation.mutate({ id: deleteId })}
               disabled={deleteMutation.isPending}

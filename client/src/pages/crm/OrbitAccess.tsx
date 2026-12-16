@@ -75,7 +75,7 @@ function InlineUsernameEdit({
         autoFocus
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        className="h-6 text-xs w-32 font-mono"
+        className="h-6 text-xs w-32 font-mono max-sm:w-full max-sm:max-w-full"
         onKeyDown={(e) => {
           if (e.key === "Enter") updateUsername.mutate({ loginId, username: value });
           if (e.key === "Escape") setEditing(false);
@@ -191,9 +191,9 @@ export default function OrbitAccess() {
   const openSheet = (agent: any) => { setSelectedAgent(agent); setSheetOpen(true); };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 portal-page min-w-0">
       {/* Header */}
-      <div className="flex items-start justify-between gap-4 flex-wrap">
+      <div className="flex items-start justify-between gap-4 flex-wrap portal-page-header portal-action-row max-sm:flex-col max-sm:items-stretch">
         <div>
           <h1 className="text-xl font-bold flex items-center gap-2">
             <Zap size={20} className="text-violet-600" />
@@ -219,28 +219,14 @@ export default function OrbitAccess() {
         </div>
       </div>
 
-      {/* Stats row */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        {[
-          { label: "Orbit Agents", value: orbitAgents.length, color: "text-violet-600" },
-          { label: "No Aviate Login", value: noAviate.length, color: "text-orange-500" },
-          { label: "Aviate — No Username", value: noUsername.length, color: "text-amber-500" },
-          { label: "Ready to Email", value: readyToSend.length, color: "text-sky-600" },
-          { label: "Email Sent", value: emailSent.length, color: "text-green-600" },
-        ].map((s) => (
-          <Card key={s.label} className="py-3 px-4">
-            <div className={`text-2xl font-bold ${s.color}`}>{isLoading ? "…" : s.value}</div>
-            <div className="text-xs text-muted-foreground mt-0.5">{s.label}</div>
-          </Card>
-        ))}
-      </div>
-
-      <Card>
+      <div className="portal-v2-workspace grid gap-5 xl:grid-cols-[minmax(0,1fr)_15rem]">
+      <section aria-label="Orbit access working queue" className="portal-v2-main min-w-0">
+      <Card className="portal-panel">
         <CardContent className="p-0">
           {/* Filters */}
-          <div className="px-4 pt-3 pb-0 border-b flex items-center gap-3 flex-wrap">
+          <div className="px-4 pt-3 pb-0 border-b flex items-center gap-3 flex-wrap portal-filters">
             <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as FilterTab)}>
-              <TabsList className="h-8">
+              <TabsList className="h-auto flex-wrap">
                 <TabsTrigger value="all" className="text-xs px-3">All ({orbitAgents.length})</TabsTrigger>
                 <TabsTrigger value="no_aviate" className="text-xs px-3">No Aviate ({noAviate.length})</TabsTrigger>
                 <TabsTrigger value="no_username" className="text-xs px-3">No Username ({noUsername.length})</TabsTrigger>
@@ -250,11 +236,11 @@ export default function OrbitAccess() {
             </Tabs>
             <div className="relative ml-auto mb-2">
               <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <Input placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-7 h-7 text-xs w-48" />
+              <Input placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-7 h-7 text-xs w-48 max-sm:w-full max-sm:max-w-full" />
             </div>
           </div>
 
-          <Table>
+          <div className="portal-table-scroll"><Table className="min-w-[640px]">
             <TableHeader>
               <TableRow>
                 <TableHead>Agent</TableHead>
@@ -345,13 +331,34 @@ export default function OrbitAccess() {
                 );
               })}
             </TableBody>
-          </Table>
+          </Table></div>
         </CardContent>
       </Card>
 
+      </section>
+      <aside aria-label="Access readiness" className="portal-v2-rail min-w-0"><h2 className="font-semibold mb-3">Access readiness</h2>
+      {/* Stats row */}
+      <div className="grid grid-cols-2 xl:grid-cols-1 gap-3 min-w-0">
+        {[
+          { label: "Orbit Agents", value: orbitAgents.length, color: "text-violet-600" },
+          { label: "No Aviate Login", value: noAviate.length, color: "text-orange-500" },
+          { label: "Aviate — No Username", value: noUsername.length, color: "text-amber-500" },
+          { label: "Ready to Email", value: readyToSend.length, color: "text-sky-600" },
+          { label: "Email Sent", value: emailSent.length, color: "text-green-600" },
+        ].map((s) => (
+          <Card key={s.label} className="py-3 px-4 portal-panel">
+            <div className={`text-2xl font-bold ${s.color}`}>{isLoading ? "…" : s.value}</div>
+            <div className="text-xs text-muted-foreground mt-0.5">{s.label}</div>
+          </Card>
+        ))}
+      </div>
+
+      </aside>
+      </div>
+
       {/* Bulk Send Dialog */}
       <Dialog open={bulkEmailOpen} onOpenChange={setBulkEmailOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Mail size={16} className="text-violet-600" />

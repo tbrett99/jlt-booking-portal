@@ -107,7 +107,7 @@ export default function SlotPicker({
     }
   }, [slots.error, slots.isFetching, slots.data?.connected]);
   return (
-    <section className="space-y-4" aria-label="Choose an available time">
+    <section className="min-w-0 space-y-4" aria-label="Choose an available time">
       <BookingDatePicker
         label={`Slot date (${localZone()})`}
         day={day}
@@ -121,7 +121,7 @@ export default function SlotPicker({
       {!enabled ? (
         <p
           role="status"
-          className="rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground"
+          className="min-w-0 rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground"
         >
           Choose a host and the attending agent{format === "group" ? "s" : ""}{" "}
           to see available times.
@@ -129,19 +129,19 @@ export default function SlotPicker({
       ) : slots.error ? (
         <p
           role="alert"
-          className="rounded-xl bg-red-50 p-4 text-sm text-red-800"
+          className="min-w-0 rounded-xl bg-red-50 p-4 text-sm text-red-800"
         >
           Availability could not be verified: {slots.error.message}. No stored
           slots are offered.
         </p>
       ) : slots.isFetching || slots.isLoading ? (
-        <p role="status" className="rounded-xl bg-muted/50 p-4 text-sm">
+        <p role="status" className="min-w-0 rounded-xl bg-muted/50 p-4 text-sm">
           Checking available times…
         </p>
       ) : !slots.data?.connected ? (
         <p
           role="status"
-          className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900"
+          className="min-w-0 rounded-xl bg-amber-50 p-4 text-sm text-amber-900"
         >
           {slots.data?.message || "This calendar is not ready for bookings."}
         </p>
@@ -149,7 +149,7 @@ export default function SlotPicker({
         <>
           <p className="text-sm font-medium">Available times</p>
           <div
-            className="grid grid-cols-2 gap-2 sm:grid-cols-3"
+            className="portal-form-grid min-w-0 grid grid-cols-1 gap-2 sm:grid-cols-3"
             role="group"
             aria-label="Available appointment times"
           >
@@ -168,7 +168,7 @@ export default function SlotPicker({
                     disabled={disabled}
                     aria-pressed={active}
                     aria-label={`${callTime(slot.startAt)} – ${callTime(slot.endAt)}${format === "group" ? ` · capacity ${slot.capacity}` : ""}`}
-                    className="h-auto min-w-0 flex-col gap-1 whitespace-normal px-2 py-3"
+                    className="h-auto min-w-0 flex-col gap-1 whitespace-normal px-2 py-3 max-w-full h-auto min-h-9 whitespace-normal"
                     onClick={() => onSelect(slot)}
                   >
                     <span>
@@ -184,7 +184,7 @@ export default function SlotPicker({
               })}
           </div>
           {!validSlots.some(slot => slot.capacity >= agentIds.length) && (
-            <p className="rounded-xl border border-dashed p-5 text-sm text-muted-foreground">
+            <p className="min-w-0 rounded-xl border border-dashed p-5 text-sm text-muted-foreground">
               No available times for these attendees on this date. Choose
               another day.
             </p>
@@ -211,7 +211,7 @@ export default function SlotPicker({
           onSelect(null);
           onVerified?.(false);
           void slots.refetch();
-        }}
+        }} className="max-w-full h-auto min-h-9 whitespace-normal"
       >
         Re-check availability
       </Button>

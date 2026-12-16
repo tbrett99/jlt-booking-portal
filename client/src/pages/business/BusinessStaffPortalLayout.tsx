@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useState, useRef, useCallback, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import {
   BookOpen,
@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { SidebarGroup, type NavGroup } from "@/components/PortalLayout";
+import { usePortalNavigationDrawer } from "@/components/portal-redesign/usePortalNavigationDrawer";
 import { readBusinessStaffPermissions } from "@shared/business-staff";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../../server/routers";
@@ -87,9 +88,16 @@ function BusinessStaffPortalBody({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   // Unlike the ordinary agent shell, staff resources are visible on arrival.
-  const [collapsed, setCollapsed] = useState(false);
+  const [desktopCollapsed, setDesktopCollapsed] = useState(false);
+  const collapsed = desktopCollapsed && !sidebarOpen;
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
+  const sidebarRef = useRef<HTMLElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const closeSidebar = useCallback(() => setSidebarOpen(false), []);
+  usePortalNavigationDrawer({ open: sidebarOpen, onClose: closeSidebar, sidebarRef, contentRef, openerRef, closeButtonRef });
   const active =
     !!user &&
     authority?.managed === true &&
@@ -101,7 +109,6 @@ function BusinessStaffPortalBody({ children }: { children: ReactNode }) {
   const resourceAccess = permissions.resourceAccess;
   const ownerName =
     authority?.owner?.name || authority?.owner?.email || "your business owner";
-  const closeSidebar = () => setSidebarOpen(false);
   const groups: NavGroup[] = [
     {
       label: "My Bookings",
@@ -216,8 +223,10 @@ function BusinessStaffPortalBody({ children }: { children: ReactNode }) {
       )}
       <aside
         id="business-staff-sidebar"
+        ref={sidebarRef}
+        tabIndex={-1}
         aria-label="Portal sidebar"
-        className={`fixed lg:relative z-30 flex flex-col h-screen transition-all duration-300 ${collapsed ? "w-14" : "w-56"} ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
+        className={`portal-sidebar fixed lg:relative z-30 flex flex-col h-screen transition-all duration-300 ${collapsed ? "w-14" : "w-56"} ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
         style={{
           background: "var(--sidebar)",
           color: "var(--sidebar-foreground)",
@@ -226,7 +235,7 @@ function BusinessStaffPortalBody({ children }: { children: ReactNode }) {
         <div className="flex items-center gap-2.5 px-3 py-4 border-b border-sidebar-border">
           <div
             className="flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs"
-            style={{ background: "#70FFE8", color: "#414141" }}
+            style={{ background: "var(--primary)", color: "var(--primary-foreground)" }}
           >
             JLT
           </div>
@@ -240,19 +249,20 @@ function BusinessStaffPortalBody({ children }: { children: ReactNode }) {
           )}
           <button
             type="button"
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-expanded={!collapsed}
+            aria-label={desktopCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!desktopCollapsed}
             aria-controls="business-staff-sidebar"
-            onClick={() => setCollapsed(!collapsed)}
+            onClick={() => setDesktopCollapsed(!desktopCollapsed)}
             className="hidden lg:flex p-1 rounded hover:bg-sidebar-accent text-sidebar-foreground opacity-60 hover:opacity-100 flex-shrink-0"
           >
             {collapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
           </button>
           <button
             type="button"
+            ref={closeButtonRef}
             aria-label="Close navigation"
             onClick={closeSidebar}
-            className="lg:hidden p-1 rounded hover:bg-sidebar-accent text-sidebar-foreground"
+            className="portal-menu-button lg:hidden p-1 rounded hover:bg-sidebar-accent text-sidebar-foreground"
           >
             <X size={14} />
           </button>
@@ -336,27 +346,26 @@ function BusinessStaffPortalBody({ children }: { children: ReactNode }) {
           </button>
         </div>
       </aside>
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-10 bg-card border-b border-border shadow-sm">
+      <div ref={contentRef} className="flex-1 flex flex-col min-w-0">
+        <header className="portal-header sticky top-0 z-10 bg-card border-b border-border shadow-sm">
           <div className="flex items-center gap-3 px-4 py-2.5">
             <button
               type="button"
+              ref={openerRef}
               aria-label="Open navigation"
               aria-expanded={sidebarOpen}
               aria-controls="business-staff-sidebar"
-              onClick={() => {
-                setCollapsed(false);
-                setSidebarOpen(true);
-              }}
-              className="lg:hidden p-2 rounded-lg hover:bg-muted"
+              onClick={() => setSidebarOpen(true)}
+              className="portal-menu-button lg:hidden p-2 rounded-lg hover:bg-muted"
             >
               <Menu size={18} />
             </button>
             {collapsed && (
               <button
                 type="button"
-                onClick={() => setCollapsed(false)}
-                className="hidden lg:flex items-center gap-2 rounded-lg border border-[#a7f3e8] bg-[#f0fffb] px-3 py-2 text-xs font-bold text-[#065f46] transition-colors hover:bg-[#e5fff9]"
+                aria-label="Expand sidebar"
+                onClick={() => setDesktopCollapsed(false)}
+                className="hidden lg:flex items-center gap-2 rounded-lg border border-sidebar-border bg-secondary px-3 py-2 text-xs font-bold text-primary transition-colors hover:bg-sidebar-accent"
               >
                 <Menu size={16} /> Explore portal
               </button>
@@ -379,7 +388,7 @@ function BusinessStaffPortalBody({ children }: { children: ReactNode }) {
         </header>
         <main
           data-portal-primary-scroll-root
-          className="flex-1 p-4 md:p-6 overflow-auto"
+          className="portal-main flex-1 p-4 md:p-6 overflow-auto"
         >
           {children}
         </main>

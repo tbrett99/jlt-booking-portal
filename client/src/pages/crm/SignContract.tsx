@@ -74,16 +74,16 @@ export default function SignContract() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#1a2a3a] to-[#0d1a26]">
-        <div className="text-white text-sm">Loading contract…</div>
+      <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen flex items-center justify-center bg-[#F4F7F9] relative isolate py-6">
+        <div className="text-[#24343D] text-sm">Loading contract…</div>
       </div>
     );
   }
 
   if (error || !contract) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#1a2a3a] to-[#0d1a26] p-4">
-        <div className="bg-white rounded-2xl shadow-xl p-8 max-w-md w-full text-center space-y-3">
+      <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen flex items-center justify-center bg-[#F4F7F9] p-4 relative isolate py-6">
+        <div className="portal-page-header flex-col items-center portal-panel bg-white rounded-2xl shadow-xl p-4 sm:p-8 max-w-md w-full text-center space-y-3">
           <h2 className="text-xl font-bold text-destructive">Link Invalid or Expired</h2>
           <p className="text-muted-foreground text-sm">{error?.message ?? "This contract link is not valid. Please contact JLT Group for a new link."}</p>
         </div>
@@ -93,12 +93,12 @@ export default function SignContract() {
 
   if (signed) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#1a2a3a] to-[#0d1a26] p-4">
-        <div className="bg-white rounded-2xl shadow-xl p-8 max-w-md w-full text-center space-y-5">
+      <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen flex items-center justify-center bg-[#F4F7F9] p-4 relative isolate py-6">
+        <div className="portal-panel bg-white rounded-2xl shadow-xl p-4 sm:p-8 max-w-md w-full text-center space-y-5">
           <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mx-auto">
             <CheckCircle size={32} className="text-green-600" />
           </div>
-          <div>
+          <div className="portal-page-header flex-col items-start">
             <h2 className="text-2xl font-bold">Contract Signed!</h2>
             <p className="text-muted-foreground text-sm mt-2">
               Your contract has been signed and stored securely. A confirmation email has been sent to you.
@@ -107,7 +107,7 @@ export default function SignContract() {
 
           {paymentUrl ? (
             <div className="space-y-4">
-              <div className="bg-[#f0fff9] border border-[#70FFE8]/40 rounded-xl p-4">
+              <div className="bg-[#f0fff9] border border-[#D9EFEC]/40 rounded-xl p-4">
                 <p className="text-sm font-semibold text-gray-800 mb-1">Next step: Pay your joining fee</p>
                 <p className="text-xs text-gray-500">
                   {redirecting
@@ -124,8 +124,8 @@ export default function SignContract() {
               ) : (
                 <a href={paymentUrl}>
                   <Button
-                    className="w-full font-semibold"
-                    style={{ background: "#70FFE8", color: "#414141" }}
+                    className="w-full font-semibold max-w-full whitespace-normal"
+                    style={{ background: "#25736F", color: "#FFFFFF" }}
                     size="lg"
                   >
                     <CreditCard size={18} className="mr-2" />
@@ -146,27 +146,29 @@ export default function SignContract() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#1a2a3a] to-[#0d1a26] p-4 flex items-start justify-center py-12">
-      <div className="bg-white rounded-2xl shadow-xl max-w-3xl w-full overflow-hidden">
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen bg-[#F4F7F9] p-4 flex items-start justify-center py-12 relative isolate py-6">
+      <div className="portal-panel bg-white rounded-2xl shadow-xl max-w-7xl w-full overflow-hidden">
         {/* Header */}
-        <div className="px-8 pt-8 pb-4 border-b">
+        <div className="px-4 sm:px-8 pt-8 pb-4 border-b">
           <div className="flex items-center gap-3 mb-3">
             <div
               className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm flex-shrink-0"
-              style={{ background: "#70FFE8", color: "#414141" }}
+              style={{ background: "#D9EFEC", color: "#24343D" }}
             >
               JLT
             </div>
-            <div>
+            <div className="portal-page-header flex-col items-start">
               <h1 className="text-2xl font-bold">JLT Group — Agent Contract</h1>
               <p className="text-muted-foreground text-sm">Please read the contract below carefully, then complete the form and sign to proceed.</p>
             </div>
           </div>
         </div>
 
+        <div className="grid items-start gap-6 p-4 sm:p-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" data-account-workspace>
+        <section className="min-w-0" aria-label="Agent contract document">
         {/* Contract PDF viewer */}
         {contract.templatePdfUrl ? (
-          <div className="px-8 py-4">
+          <div className="px-4 sm:px-8 py-4">
             <p className="text-sm font-medium mb-2">Contract Document</p>
             <div className="border rounded-lg overflow-hidden" style={{ height: "500px" }}>
               <iframe src={contract.templatePdfUrl} className="w-full h-full" title="Contract" />
@@ -174,16 +176,18 @@ export default function SignContract() {
             <a href={contract.templatePdfUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-primary mt-1 inline-block">Open in new tab</a>
           </div>
         ) : (
-          <div className="px-8 py-4">
+          <div className="px-4 sm:px-8 py-4">
             <div className="border rounded-lg p-6 bg-muted/30 text-center text-muted-foreground text-sm">
               Contract document will be available here once uploaded by the JLT Group team.
             </div>
           </div>
         )}
 
+        </section>
+        <section className="min-w-0" aria-label="Contract details and signing">
         {/* Signing form */}
-        <div className="px-8 pb-8 space-y-5">
-          <div className="border-t pt-5">
+        <div className="px-4 sm:px-8 pb-8 space-y-5">
+          <div className="portal-page-header flex-col border-t pt-5">
             <h2 className="text-lg font-semibold mb-4">Your Details</h2>
             <div className="space-y-4">
               <div className="space-y-1.5">
@@ -199,9 +203,9 @@ export default function SignContract() {
 
           {/* Signature */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex justify-between">
               <Label className="flex items-center gap-1.5"><Pen size={14} />Your Signature *</Label>
-              <Button variant="ghost" size="sm" onClick={() => sigRef.current?.clear()} className="text-xs h-7">
+              <Button variant="ghost" size="sm" onClick={() => sigRef.current?.clear()} className="text-xs h-7 max-w-full whitespace-normal">
                 <RotateCcw size={12} className="mr-1" />Clear
               </Button>
             </div>
@@ -209,7 +213,7 @@ export default function SignContract() {
               <SignatureCanvas
                 ref={sigRef}
                 penColor="#1a2a3a"
-                canvasProps={{ className: "w-full", height: 160 }}
+                canvasProps={{ className: "w-full max-w-full touch-none", height: 160 }}
               />
             </div>
             <p className="text-xs text-muted-foreground">Draw your signature in the box above using your mouse or touchscreen.</p>
@@ -232,7 +236,7 @@ export default function SignContract() {
           </div>
 
           <Button
-            className="w-full"
+            className="w-full max-w-full whitespace-normal"
             size="lg"
             onClick={handleSign}
             disabled={signMutation.isPending || !signerName || !signerAddress || !agreed}
@@ -243,6 +247,8 @@ export default function SignContract() {
               <>Sign & Proceed to Payment<ArrowRight size={16} className="ml-2" /></>
             )}
           </Button>
+        </div>
+        </section>
         </div>
       </div>
     </div>

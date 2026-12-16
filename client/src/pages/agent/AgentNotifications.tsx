@@ -20,8 +20,8 @@ export default function AgentNotifications() {
   const unread = notifications.filter((n) => !n.isRead);
 
   return (
-    <div className="max-w-2xl mx-auto space-y-5">
-      <div className="flex items-center justify-between">
+    <div className="portal-page portal-v2-page space-y-5">
+      <div className="portal-page-header">
         <div>
           <h1 className="text-xl font-bold text-foreground">Notifications</h1>
           {unread.length > 0 && (
@@ -30,21 +30,13 @@ export default function AgentNotifications() {
             </p>
           )}
         </div>
-        {unread.length > 0 && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-2 text-sm"
-            onClick={() => markRead.mutate()}
-            disabled={markRead.isPending}
-          >
-            <CheckCheck size={15} />
-            Mark all read
-          </Button>
-        )}
+
       </div>
 
-      <Card>
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_18rem] gap-5 items-start">
+      <section aria-label="Notification activity" className="min-w-0">
+      <Card className="portal-panel">
+        <CardHeader><CardTitle className="text-base">Booking updates</CardTitle></CardHeader>
         <CardContent className="pt-4 pb-2">
           {isLoading ? (
             <div className="flex items-center justify-center py-12">
@@ -63,12 +55,12 @@ export default function AgentNotifications() {
               {notifications.map((n) => (
                 <div
                   key={n.id}
-                  className={`flex items-start gap-3 py-3 px-1 ${!n.isRead ? "bg-[#FFF6ED]/60" : ""}`}
+                  className={`flex flex-col sm:flex-row items-start gap-3 py-3 px-2 rounded-lg ${!n.isRead ? "bg-[#FFF6ED]/60" : ""}`}
                 >
                   <div
-                    className={`w-2 h-2 rounded-full mt-1.5 flex-shrink-0 ${!n.isRead ? "bg-[#02E6D2]" : "bg-transparent"}`}
+                    className={`w-2 h-2 rounded-full mt-1.5 flex-shrink-0 ${!n.isRead ? "bg-primary" : "bg-transparent"}`}
                   />
-                  <div className="flex-1 min-w-0">
+                  <div className="flex-1 min-w-0 w-full break-words">
                     <p className={`text-sm leading-snug ${!n.isRead ? "font-medium text-foreground" : "text-muted-foreground"}`}>
                       {n.message}
                     </p>
@@ -77,8 +69,8 @@ export default function AgentNotifications() {
                     </p>
                   </div>
                   {(n.bookingId || n.linkUrl) && (
-                    <Link href={n.linkUrl ?? `/bookings/${n.bookingId}`}>
-                      <button className="flex items-center gap-1 text-xs font-semibold flex-shrink-0 mt-0.5" style={{ color: '#02E6D2' }}>
+                    <Link href={n.linkUrl ?? `/bookings/${n.bookingId}`} className="portal-action-row w-full sm:w-auto">
+                      <button className="flex items-center gap-1 text-xs font-semibold flex-shrink-0 mt-0.5 py-2" style={{ color: 'var(--primary)' }}>
                         View <ChevronRight size={13} />
                       </button>
                     </Link>
@@ -89,6 +81,25 @@ export default function AgentNotifications() {
           )}
         </CardContent>
       </Card>
+      </section>
+      <aside aria-label="Notification attention summary" className="portal-panel p-5 space-y-4">
+        <div><p className="portal-v2-eyebrow">Attention</p><h2 className="text-base font-semibold">Unread updates</h2></div>
+        <p className="text-3xl font-bold">{unread.length}</p>
+        <p className="text-sm text-muted-foreground">Use View on an update to open its linked booking or page.</p>
+        {unread.length > 0 && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-2 text-sm"
+            onClick={() => markRead.mutate()}
+            disabled={markRead.isPending}
+          >
+            <CheckCheck size={15} />
+            Mark all read
+          </Button>
+        )}
+      </aside>
+      </div>
     </div>
   );
 }

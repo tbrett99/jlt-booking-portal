@@ -622,3 +622,28 @@ describe("optional JLT income target editor", () => {
     expect(props.onSave).toHaveBeenCalledOnce();
   });
 });
+
+// Presentation regressions supplement (and do not replace) the existing draft/CAS cases.
+describe("pale-teal target editor presentation", () => {
+  it("keeps visible field labels in an explicit desktop grid that stacks on phones", async () => {
+    await render();
+    const form = document.querySelector('form[aria-label="Target editor"]')!;
+    expect(form.className).toContain("portal-page");
+    expect(form.querySelector("fieldset")!.className).toContain("portal-form-grid");
+    expect(form.querySelector("fieldset")!.className).toContain("sm:grid-cols-2");
+    for (const metric of HQ_TARGET_METRICS) {
+      const input = form.querySelector('input[aria-label="' + HQ_TARGET_LABELS[metric] + '"]')!;
+      expect(input.closest("label")?.textContent).toContain(HQ_TARGET_LABELS[metric]);
+    }
+    expect(props.onSave).not.toHaveBeenCalled();
+  });
+  it("stacks retained save/reload actions without changing their disabled states", async () => {
+    await render();
+    const actions = dom.button("Save targets").parentElement!;
+    expect(actions.className).toContain("portal-action-row");
+    expect(actions.className).toContain("flex-col");
+    expect(actions.className).toContain("sm:flex-row");
+    expect(dom.button("Save targets").disabled).toBe(true);
+    expect(dom.button("Reload saved targets (discard draft)").disabled).toBe(false);
+  });
+});

@@ -114,7 +114,7 @@ function ActivateButton({ userId }: { userId: number }) {
     <Button
       size="sm"
       className="h-7 text-xs gap-1"
-      style={{ background: "#70FFE8", color: "#0d1a26" }}
+      style={{ background: "#25736F", color: "#FFFFFF" }}
       disabled={activate.isPending}
       onClick={() => activate.mutate({ userId })}
     >
@@ -244,30 +244,12 @@ function ProspectsPipelineTab() {
   ).length;
 
   return (
-    <div className="space-y-5">
-      {/* Stage summary cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        {PIPELINE_STAGES.filter((s) =>
-          !["ar_declined", "onboarding_declined", "archived"].includes(s.value)
-        ).map((s) => (
-          <button
-            key={s.value}
-            onClick={() => setStageFilter(stageFilter === s.value ? "all" : s.value)}
-            className={`rounded-xl border p-3 text-left transition-all hover:shadow-sm ${
-              stageFilter === s.value ? "ring-2 ring-[#02E6D2] border-[#02E6D2]" : "border-border"
-            }`}
-          >
-            <div className="text-2xl font-bold text-foreground">
-              {(stageCounts as Record<string, number>)[s.value] ?? 0}
-            </div>
-            <div className="text-xs text-muted-foreground mt-0.5 leading-tight">{s.label}</div>
-          </button>
-        ))}
-      </div>
-
+    <div className="portal-v2-workspace grid gap-5 xl:grid-cols-[minmax(0,1fr)_14rem]">
+    <section aria-label="Prospect pipeline working queue" className="portal-v2-section min-w-0 p-4 space-y-4">
+    <h2 className="font-semibold">Prospect working queue</h2>
       {/* Filters */}
-      <div className="flex flex-col sm:flex-row flex-wrap gap-3">
-        <div className="relative flex-1 min-w-[200px] max-w-sm">
+      <div className="flex flex-col sm:flex-row flex-wrap gap-3 portal-filters">
+        <div className="relative flex-1 min-w-0 max-w-sm">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input
             placeholder="Search name or email..."
@@ -277,7 +259,7 @@ function ProspectsPipelineTab() {
           />
         </div>
         <Select value={stageFilter} onValueChange={setStageFilter}>
-          <SelectTrigger className="w-52">
+          <SelectTrigger className="w-52 max-sm:w-full max-sm:max-w-full">
             <SelectValue placeholder="All stages" />
           </SelectTrigger>
           <SelectContent>
@@ -294,7 +276,7 @@ function ProspectsPipelineTab() {
             value={referredByFilter ? String(referredByFilter) : "all"}
             onValueChange={(v) => setReferredByFilter(v === "all" ? undefined : Number(v))}
           >
-            <SelectTrigger className="w-48">
+            <SelectTrigger className="w-48 max-sm:w-full max-sm:max-w-full">
               <SelectValue placeholder="All referrers" />
             </SelectTrigger>
             <SelectContent>
@@ -308,7 +290,7 @@ function ProspectsPipelineTab() {
           </Select>
         )}
         <Select value={sourceFilter} onValueChange={setSourceFilter}>
-          <SelectTrigger className="w-44">
+          <SelectTrigger className="w-44 max-sm:w-full max-sm:max-w-full">
             <SelectValue placeholder="All sources" />
           </SelectTrigger>
           <SelectContent>
@@ -382,7 +364,7 @@ function ProspectsPipelineTab() {
           }
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <AlertDialogHeader>
             <AlertDialogTitle>Send Apology + Application Link Email</AlertDialogTitle>
             <AlertDialogDescription asChild>
@@ -407,7 +389,7 @@ function ProspectsPipelineTab() {
                         <span>Sending emails in the background…</span>
                       </div>
                       <div className="rounded-lg bg-muted/40 border border-border p-4 text-sm space-y-2">
-                        <div className="flex justify-between text-xs text-muted-foreground mb-1">
+                        <div className="flex justify-between text-xs text-muted-foreground mb-1 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                           <span>{(apologyJobStatus?.sent ?? 0) + (apologyJobStatus?.skipped ?? 0) + (apologyJobStatus?.errors ?? 0)} of {apologyJobStatus?.total ?? "…"} processed</span>
                           <span>{apologyJobStatus?.total ? Math.round(((apologyJobStatus.sent + apologyJobStatus.skipped + apologyJobStatus.errors) / apologyJobStatus.total) * 100) : 0}%</span>
                         </div>
@@ -474,7 +456,7 @@ function ProspectsPipelineTab() {
           }
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <AlertDialogHeader>
             <AlertDialogTitle>Send Re-engagement Email</AlertDialogTitle>
             <AlertDialogDescription asChild>
@@ -497,11 +479,11 @@ function ProspectsPipelineTab() {
                     /* Running — show live progress */
                     <div className="space-y-3">
                       <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <Loader2 size={14} className="animate-spin text-[#02E6D2]" />
+                        <Loader2 size={14} className="animate-spin text-[#25736F]" />
                         <span>Sending emails in the background… you can close this dialog and it will continue.</span>
                       </div>
                       <div className="rounded-lg bg-muted/40 border border-border p-4 text-sm space-y-2">
-                        <div className="flex justify-between text-xs text-muted-foreground mb-1">
+                        <div className="flex justify-between text-xs text-muted-foreground mb-1 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                           <span>{(jobStatus?.sent ?? 0) + (jobStatus?.skipped ?? 0) + (jobStatus?.errors ?? 0)} of {jobStatus?.total ?? "…"} processed</span>
                           <span>{jobStatus?.total ? Math.round(((jobStatus.sent + jobStatus.skipped + jobStatus.errors) / jobStatus.total) * 100) : 0}%</span>
                         </div>
@@ -510,7 +492,7 @@ function ProspectsPipelineTab() {
                             className="h-2 rounded-full transition-all duration-500"
                             style={{
                               width: jobStatus?.total ? `${Math.round(((jobStatus.sent + jobStatus.skipped + jobStatus.errors) / jobStatus.total) * 100)}%` : "0%",
-                              background: "#02E6D2",
+                              background: "#25736F",
                             }}
                           />
                         </div>
@@ -537,7 +519,7 @@ function ProspectsPipelineTab() {
             {bulkJobStarted && (jobStatus?.status === "done" || jobStatus?.status === "error") ? (
               <AlertDialogAction onClick={() => { setShowBulkSendDialog(false); setBulkJobStarted(false); }}>Done</AlertDialogAction>
             ) : bulkJobStarted && jobStatus?.status === "running" ? (
-              <AlertDialogAction onClick={() => setShowBulkSendDialog(false)} style={{ background: "#02E6D2", color: "#1a1a1a" }}>Close (sending continues)</AlertDialogAction>
+              <AlertDialogAction onClick={() => setShowBulkSendDialog(false)} style={{ background: "#25736F", color: "#1a1a1a" }}>Close (sending continues)</AlertDialogAction>
             ) : (
               <>
                 <AlertDialogCancel disabled={bulkSendMutation.isPending}>Cancel</AlertDialogCancel>
@@ -547,7 +529,7 @@ function ProspectsPipelineTab() {
                     e.preventDefault();
                     bulkSendMutation.mutate({ origin: window.location.origin });
                   }}
-                  style={{ background: "#02E6D2", color: "#1a1a1a" }}
+                  style={{ background: "#25736F", color: "#1a1a1a" }}
                 >
                   {bulkSendMutation.isPending ? (
                     <><Loader2 size={14} className="animate-spin mr-1" /> Starting…</>
@@ -562,7 +544,7 @@ function ProspectsPipelineTab() {
       </AlertDialog>
 
       {/* Table */}
-      <div className="bg-card rounded-xl border border-border overflow-hidden">
+      <div className="bg-card rounded-xl border border-border overflow-hidden portal-panel">
         {isLoading ? (
           <div className="p-8 text-center text-muted-foreground text-sm">Loading prospects...</div>
         ) : (prospects as any[]).length === 0 ? (
@@ -576,8 +558,8 @@ function ProspectsPipelineTab() {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-          <table className="w-full text-sm" style={{ minWidth: "800px" }}>
+          <div className="overflow-x-auto portal-table-scroll">
+          <div className="portal-table-scroll"><table className="w-full text-sm min-w-[640px]" style={{ minWidth: "800px" }}>
             <thead>
               <tr className="border-b border-border bg-muted/30">
                 <th className="text-left px-4 py-3 font-medium text-muted-foreground">Name</th>
@@ -629,7 +611,7 @@ function ProspectsPipelineTab() {
                     </td>
                     <td className="px-4 py-3">
                       {p.referrerName ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-[#70FFE8]/20 text-[#0d6b5e] border border-[#70FFE8]/40">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-[#D9EFEC]/20 text-[#25736F] border border-[#D9EFEC]/40">
                           {p.referrerName}
                         </span>
                       ) : (
@@ -666,7 +648,7 @@ function ProspectsPipelineTab() {
                           }}
                           disabled={updateStage.isPending}
                         >
-                          <SelectTrigger className="h-7 text-xs w-44 border-dashed">
+                          <SelectTrigger className="h-7 text-xs w-44 border-dashed max-sm:w-full max-sm:max-w-full">
                             <SelectValue placeholder="Move to..." />
                           </SelectTrigger>
                           <SelectContent>
@@ -692,10 +674,33 @@ function ProspectsPipelineTab() {
                 );
               })}
             </tbody>
-          </table>
+          </table></div>
           </div>
         )}
       </div>
+    </section>
+    <aside aria-label="Pipeline stage overview" className="portal-v2-rail min-w-0"><h2 className="font-semibold mb-3">Stage overview</h2>
+      {/* Stage summary cards */}
+      <div className="grid grid-cols-2 xl:grid-cols-1 gap-3 min-w-0">
+        {PIPELINE_STAGES.filter((s) =>
+          !["ar_declined", "onboarding_declined", "archived"].includes(s.value)
+        ).map((s) => (
+          <button
+            key={s.value}
+            onClick={() => setStageFilter(stageFilter === s.value ? "all" : s.value)}
+            className={`rounded-xl border p-3 text-left transition-all hover:shadow-sm ${
+              stageFilter === s.value ? "ring-2 ring-[#25736F] border-[#25736F]" : "border-border"
+            }`}
+          >
+            <div className="text-2xl font-bold text-foreground">
+              {(stageCounts as Record<string, number>)[s.value] ?? 0}
+            </div>
+            <div className="text-xs text-muted-foreground mt-0.5 leading-tight">{s.label}</div>
+          </button>
+        ))}
+      </div>
+
+    </aside>
     </div>
   );
 }
@@ -749,7 +754,7 @@ function SignUpApplicationsTab() {
     <div className="space-y-5">
       {/* Summary stats */}
       {stats && (
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        <div className="grid sm:grid-cols-5 gap-3 grid-cols-1 min-w-0">
           {[
             { label: "Total Applications", value: stats.total, icon: <Users size={16} /> },
             { label: "Complete", value: stats.complete, icon: <CheckCircle2 size={16} className="text-green-500" /> },
@@ -757,7 +762,7 @@ function SignUpApplicationsTab() {
             { label: "Contract Signed", value: stats.contractSigned, icon: <FileSignature size={16} className="text-blue-500" /> },
             { label: "Joining Fee Paid", value: stats.paid, icon: <CreditCard size={16} className="text-purple-500" /> },
           ].map((stat) => (
-            <div key={stat.label} className="bg-card rounded-xl border border-border p-4 flex flex-col gap-1">
+            <div key={stat.label} className="bg-card rounded-xl border border-border p-4 flex flex-col gap-1 portal-panel">
               <div className="flex items-center gap-1.5 text-muted-foreground text-xs">{stat.icon} {stat.label}</div>
               <div className="text-2xl font-bold text-foreground">{stat.value}</div>
             </div>
@@ -765,8 +770,10 @@ function SignUpApplicationsTab() {
         </div>
       )}
 
+      <section aria-label="Sign-up applications working queue" className="portal-v2-section p-4 space-y-4">
+      <h2 className="font-semibold">Sign-up applications</h2>
       {/* Filters */}
-      <div className="flex flex-wrap gap-3 items-center">
+      <div className="flex flex-wrap gap-3 items-center portal-filters">
         <Input
           placeholder="Search by email or name..."
           value={search}
@@ -774,7 +781,7 @@ function SignUpApplicationsTab() {
           className="max-w-xs"
         />
         <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as any)}>
-          <SelectTrigger className="w-44">
+          <SelectTrigger className="w-44 max-sm:w-full max-sm:max-w-full">
             <SelectValue placeholder="All statuses" />
           </SelectTrigger>
           <SelectContent>
@@ -794,7 +801,7 @@ function SignUpApplicationsTab() {
       {/* Table */}
       {isLoading ? (
         <div className="flex items-center justify-center h-40">
-          <Loader2 className="animate-spin text-[#70FFE8]" size={28} />
+          <Loader2 className="animate-spin text-[#D9EFEC]" size={28} />
         </div>
       ) : filtered.length === 0 ? (
         <div className="text-center py-16 text-muted-foreground">
@@ -803,7 +810,7 @@ function SignUpApplicationsTab() {
         </div>
       ) : (
         <div className="rounded-xl border border-border overflow-hidden">
-          <Table>
+          <div className="portal-table-scroll"><Table className="min-w-[640px]">
             <TableHeader>
               <TableRow className="bg-muted/30">
                 <TableHead>Email / Name</TableHead>
@@ -896,12 +903,12 @@ function SignUpApplicationsTab() {
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+          </Table></div>
         </div>
       )}
 
       <AlertDialog open={!!deleteTarget} onOpenChange={(o) => { if (!o) setDeleteTarget(null); }}>
-        <AlertDialogContent>
+        <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <AlertDialogHeader>
             <AlertDialogTitle>Delete sign-up application?</AlertDialogTitle>
             <AlertDialogDescription>
@@ -920,6 +927,7 @@ function SignUpApplicationsTab() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      </section>
     </div>
   );
 }
@@ -998,26 +1006,26 @@ function AbandonedSignUpsTab() {
   return (
     <div className="space-y-5">
       {/* Summary cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card>
+      <div className="grid md:grid-cols-4 gap-4 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
+        <Card className="portal-panel">
           <CardContent className="pt-4">
             <div className="text-2xl font-bold">{totalAbandoned}</div>
             <div className="text-xs text-muted-foreground mt-1">Total abandoned</div>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="portal-panel">
           <CardContent className="pt-4">
             <div className="text-2xl font-bold text-amber-600">{abandonedToday}</div>
             <div className="text-xs text-muted-foreground mt-1">Started today</div>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="portal-panel">
           <CardContent className="pt-4">
             <div className="text-2xl font-bold text-blue-600">{abandonedThisWeek}</div>
             <div className="text-xs text-muted-foreground mt-1">Last 7 days</div>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="portal-panel">
           <CardContent className="pt-4">
             <div className="text-2xl font-bold text-green-600">{reachedPayment}</div>
             <div className="text-xs text-muted-foreground mt-1">Reached payment</div>
@@ -1025,21 +1033,23 @@ function AbandonedSignUpsTab() {
         </Card>
       </div>
 
+      <section aria-label="Abandoned sign-ups working queue" className="portal-v2-section p-4 space-y-4">
+      <h2 className="font-semibold">Abandoned sign-ups</h2>
       {/* Filters */}
-      <div className="flex flex-wrap gap-3 items-end">
+      <div className="flex flex-wrap gap-3 items-end portal-filters">
         <div className="space-y-1">
           <label className="text-xs text-muted-foreground">Search email</label>
           <Input
             placeholder="e.g. anna@..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-52"
+            className="w-52 max-sm:w-full max-sm:max-w-full"
           />
         </div>
         <div className="space-y-1">
           <label className="text-xs text-muted-foreground">Membership tier</label>
           <Select value={tierFilter} onValueChange={setTierFilter}>
-            <SelectTrigger className="w-44">
+            <SelectTrigger className="w-44 max-sm:w-full max-sm:max-w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -1057,7 +1067,7 @@ function AbandonedSignUpsTab() {
             min={0}
             value={minDaysIdle}
             onChange={(e) => setMinDaysIdle(Math.max(0, parseInt(e.target.value) || 0))}
-            className="w-28"
+            className="w-28 max-sm:w-full max-sm:max-w-full"
           />
         </div>
         <Button variant="outline" size="sm" onClick={() => refetch()} className="gap-2 mb-0.5">
@@ -1067,7 +1077,7 @@ function AbandonedSignUpsTab() {
       </div>
 
       {/* Table */}
-      <div className="bg-card rounded-xl border border-border overflow-hidden">
+      <div className="bg-card rounded-xl border border-border overflow-hidden portal-panel">
         {isLoading ? (
           <div className="p-8 text-center text-muted-foreground text-sm">Loading abandoned sign-ups…</div>
         ) : filtered.length === 0 ? (
@@ -1076,8 +1086,8 @@ function AbandonedSignUpsTab() {
             <p className="text-sm text-muted-foreground">No abandoned sign-ups match your filters.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+          <div className="overflow-x-auto portal-table-scroll">
+            <div className="portal-table-scroll"><table className="w-full text-sm min-w-[640px]">
               <thead>
                 <tr className="border-b bg-muted/30">
                   <th className="text-left px-4 py-3 font-medium text-muted-foreground">Email</th>
@@ -1139,7 +1149,7 @@ function AbandonedSignUpsTab() {
                       </td>
                       <td className={`px-4 py-3 ${idleColour}`}>{idleLabel}</td>
                       <td className="px-4 py-3 text-right">
-                        <div className="flex items-center justify-end gap-2">
+                        <div className="flex items-center justify-end gap-2 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
                           {wasNudged ? (
                             <span className="text-xs text-green-600 font-medium">✓ Nudge sent</span>
                           ) : (
@@ -1168,7 +1178,7 @@ function AbandonedSignUpsTab() {
                   );
                 })}
               </tbody>
-            </table>
+            </table></div>
             <div className="px-4 py-2 border-t text-xs text-muted-foreground">
               Showing {filtered.length} of {(sessions as any[]).length} abandoned sign-ups
             </div>
@@ -1177,7 +1187,7 @@ function AbandonedSignUpsTab() {
       </div>
 
       <AlertDialog open={!!deleteTarget} onOpenChange={(o) => { if (!o) setDeleteTarget(null); }}>
-        <AlertDialogContent>
+        <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <AlertDialogHeader>
             <AlertDialogTitle>Delete abandoned session?</AlertDialogTitle>
             <AlertDialogDescription>
@@ -1196,6 +1206,7 @@ function AbandonedSignUpsTab() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      </section>
     </div>
   );
 }
@@ -1204,9 +1215,9 @@ function AbandonedSignUpsTab() {
 
 export default function RecruitmentPipeline() {
   return (
-    <div className="p-6 max-w-7xl mx-auto">
+    <div className=" p-4 sm:p-6 max-w-7xl mx-auto portal-page min-w-0">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-center justify-between mb-6 portal-page-header portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Agent Recruitment</h1>
           <p className="text-muted-foreground text-sm mt-1">
@@ -1224,7 +1235,7 @@ export default function RecruitmentPipeline() {
             href="/apply"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#02E6D2] hover:bg-[#02E6D2]/90 text-[#1a1a1a] font-semibold text-sm transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#25736F] hover:bg-[#25736F]/90 font-semibold text-sm transition-colors text-white"
           >
             <ExternalLink size={14} />
             View Enquiry Form

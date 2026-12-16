@@ -75,21 +75,21 @@ function EnquiryForm({ embed = false }: { embed?: boolean }) {
     return (
       <div
         className={`flex items-center justify-center px-4 ${embed ? "py-8" : "min-h-[400px] py-16"}`}
-        style={{ fontFamily: "Poppins, sans-serif" }}
+        style={{ fontFamily: "'Manrope', Arial, sans-serif" }}
       >
-        <div className="max-w-lg w-full bg-white rounded-2xl shadow-lg p-10 text-center">
-          <div className="w-16 h-16 rounded-full bg-[#70FFE8] flex items-center justify-center mx-auto mb-6">
-            <svg className="w-8 h-8 text-[#414141]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+        <div className="portal-page-header flex-col portal-panel max-w-lg w-full bg-white rounded-2xl shadow-lg p-5 sm:p-10 text-center items-center">
+          <div className="w-16 h-16 rounded-full bg-[#D9EFEC] flex items-center justify-center mx-auto mb-6">
+            <svg className="w-8 h-8 text-[#24343D]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
             </svg>
           </div>
-          <h2 className="text-2xl font-bold text-[#414141] mb-3">Your Prospectus Is On Its Way</h2>
-          <p className="text-[#414141]/70 text-base leading-relaxed">
+          <h2 className="text-2xl font-bold text-[#24343D] mb-3">Your Prospectus Is On Its Way</h2>
+          <p className="text-[#52636D] text-base leading-relaxed">
             We have received your enquiry and sent your JLT Group Prospectus to <strong>{submittedEmail}</strong>. This is not yet your completed application. Check your inbox (and spam folder) for our email with the link to view the prospectus and submit the full application form.
           </p>
-          <p className="mt-4 text-sm text-[#414141]/50">
+          <p className="mt-4 text-sm text-[#52636D]">
             Questions? Email us at{" "}
-            <a href="mailto:jointheteam@thejltgroup.co.uk" className="text-[#02E6D2] hover:underline">
+            <a href="mailto:jointheteam@thejltgroup.co.uk" className="text-[#25736F] hover:underline">
               jointheteam@thejltgroup.co.uk
             </a>
           </p>
@@ -101,19 +101,19 @@ function EnquiryForm({ embed = false }: { embed?: boolean }) {
   // ── Form ──────────────────────────────────────────────────────────────────
   return (
     <div
-      className={embed ? "px-4 py-6" : "max-w-xl mx-auto px-4 py-10"}
-      style={{ fontFamily: "Poppins, sans-serif" }}
+      className={"portal-page min-w-0 font-[Manrope] text-[#24343D] " + (embed ? "px-4 py-6" : "max-w-xl mx-auto px-4 py-10")}
+      style={{ fontFamily: "'Manrope', Arial, sans-serif" }}
     >
-      <div className={`bg-white rounded-2xl shadow-md p-8 ${embed ? "max-w-xl mx-auto" : ""}`}>
+      <div className={"portal-panel " + (`bg-white rounded-2xl shadow-md p-4 sm:p-8 ${embed ? "max-w-xl mx-auto" : ""}`)}>
         {!embed && (
-          <h3 className="text-xl font-semibold text-[#414141] mb-6">Tell Us About Yourself</h3>
+          <h3 className="text-xl font-semibold text-[#24343D] mb-6">Tell Us About Yourself</h3>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-5">
           {/* Name row */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <Label htmlFor="firstName" className="text-[#414141] font-medium mb-1 block">
+              <Label htmlFor="firstName" className="text-[#24343D] font-medium mb-1 block">
                 First Name <span className="text-red-500">*</span>
               </Label>
               <Input
@@ -126,7 +126,7 @@ function EnquiryForm({ embed = false }: { embed?: boolean }) {
               {errors.firstName && <p className="text-red-500 text-xs mt-1">{errors.firstName}</p>}
             </div>
             <div>
-              <Label htmlFor="lastName" className="text-[#414141] font-medium mb-1 block">
+              <Label htmlFor="lastName" className="text-[#24343D] font-medium mb-1 block">
                 Last Name <span className="text-red-500">*</span>
               </Label>
               <Input
@@ -142,7 +142,7 @@ function EnquiryForm({ embed = false }: { embed?: boolean }) {
 
           {/* Email */}
           <div>
-            <Label htmlFor="email" className="text-[#414141] font-medium mb-1 block">
+            <Label htmlFor="email" className="text-[#24343D] font-medium mb-1 block">
               Email Address <span className="text-red-500">*</span>
             </Label>
             <Input
@@ -158,7 +158,7 @@ function EnquiryForm({ embed = false }: { embed?: boolean }) {
 
           {/* Phone — required */}
           <div>
-            <Label htmlFor="phone" className="text-[#414141] font-medium mb-1 block">
+            <Label htmlFor="phone" className="text-[#24343D] font-medium mb-1 block">
               Phone Number <span className="text-red-500">*</span>
             </Label>
             <Input
@@ -175,12 +175,12 @@ function EnquiryForm({ embed = false }: { embed?: boolean }) {
           <Button
             type="submit"
             disabled={createProspect.isPending}
-            className="w-full bg-[#02E6D2] hover:bg-[#02E6D2]/90 text-[#1a1a1a] font-semibold py-3 text-base"
+            className="w-full bg-[#25736F] hover:bg-[#1D5C59] text-white font-semibold py-3 text-base max-w-full whitespace-normal"
           >
             {createProspect.isPending ? "Sending..." : "Send Me the Prospectus"}
           </Button>
 
-          <p className="text-xs text-center text-[#414141]/50 mt-2">
+          <p className="text-xs text-center text-[#52636D] mt-2">
             By submitting this form, you agree to be contacted by JLT Group regarding our partnership programme. We'll never share your details with third parties.
           </p>
         </form>
@@ -193,26 +193,32 @@ function EnquiryForm({ embed = false }: { embed?: boolean }) {
 
 export default function ApplyPage() {
   return (
-    <div className="min-h-screen bg-[#FFF6ED]" style={{ fontFamily: "Poppins, sans-serif" }}>
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen bg-[#F4F7F9] relative isolate py-6" style={{ fontFamily: "'Manrope', Arial, sans-serif" }}>
       {/* Header */}
-      <header className="bg-[#70FFE8] py-6 px-4 text-center">
-        <div className="max-w-2xl mx-auto">
-          <h1 className="text-2xl font-bold text-[#414141]">JLT Group</h1>
-          <p className="text-[#414141]/70 text-sm mt-1">Travel Agency Partnership Programme</p>
+      <header className="bg-[#D9EFEC] py-6 px-4 text-center">
+        <div className="portal-page-header flex-col items-start max-w-2xl mx-auto">
+          <h1 className="text-2xl font-bold text-[#24343D]">JLT Group</h1>
+          <p className="text-[#52636D] text-sm mt-1">Travel Agency Partnership Programme</p>
         </div>
       </header>
 
+      <div className="mx-auto grid max-w-6xl items-start gap-6 px-4 py-8 lg:grid-cols-2" data-account-entry>
+      <section className="min-w-0" aria-label="Travel partnership context">
       {/* Hero */}
-      <div className="bg-[#414141] text-white py-12 px-4 text-center">
-        <div className="max-w-2xl mx-auto">
+      <div className="bg-[#D9EFEC] text-[#24343D] py-12 px-4 text-center">
+        <div className="portal-page-header flex-col items-start max-w-2xl mx-auto">
           <h2 className="text-3xl font-bold mb-3">Join the JLT Group Team</h2>
-          <p className="text-white/70 text-lg leading-relaxed">
+          <p className="text-[#52636D] text-lg leading-relaxed">
             Build your travel agency career with the support, tools, and community of JLT Group. Fill in your details below and we'll send you our prospectus.
           </p>
         </div>
       </div>
 
+      </section>
+      <section className="min-w-0" aria-label="Prospectus enquiry">
       <EnquiryForm embed={false} />
+      </section>
+      </div>
     </div>
   );
 }
@@ -223,7 +229,7 @@ export default function ApplyPage() {
 
 export function ApplyEmbedPage() {
   return (
-    <div style={{ fontFamily: "Poppins, sans-serif", background: "transparent" }}>
+    <div style={{ fontFamily: "'Manrope', Arial, sans-serif", background: "transparent" }}>
       <EnquiryForm embed={true} />
     </div>
   );

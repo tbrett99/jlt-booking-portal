@@ -6,7 +6,11 @@ import type { AppRouter } from "../../../../server/routers";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { RichEmailEditor, lessonHtmlToPlainText, plainTextToLessonHtml } from "@/components/RichEmailEditor";
+import {
+  RichEmailEditor,
+  lessonHtmlToPlainText,
+  plainTextToLessonHtml,
+} from "@/components/RichEmailEditor";
 import { AcademyQuestionRichTextEditor } from "@/components/AcademyQuestionRichTextEditor";
 import { isAcademyPdfResource } from "@shared/academy-pdf";
 import {
@@ -96,84 +100,96 @@ export default function StaffInstructor() {
     courseId !== null &&
     access.courseIds.includes(courseId);
   return (
-    <div className="space-y-6">
-      <header>
-        <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700">
-          <BookOpen size={18} />
-          Instructor
+    <div className="portal-page portal-v2-page space-y-6">
+      <header className="portal-page-header">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-sm font-semibold text-[#25736F]">
+            <BookOpen size={18} />
+            Instructor
+          </div>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight">
+            Teach, improve and give useful feedback.
+          </h1>
+          <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">
+            Only your explicitly assigned courses are available here. Content
+            changes save directly to the assigned course; publication, enrolment
+            and Academy settings remain with an administrator.
+          </p>
         </div>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-          Teach, improve and give useful feedback.
-        </h1>
-        <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">
-          Only your explicitly assigned courses are available here. Content
-          changes save directly to the assigned course; publication, enrolment
-          and Academy settings remain with an administrator.
-        </p>
       </header>
-      <StaffQueryState query={courses}>
-        <StaffField label="Assigned course">
-          <select
-            className={`${staffControl} max-w-xl`}
-            value={courseId ?? ""}
-            onChange={event =>
-              setCourseId(
-                event.target.value ? Number(event.target.value) : null
-              )
-            }
-          >
-            <option value="">Choose a course to work on</option>
-            {permittedCourses.map(course => (
-              <option key={course.id} value={course.id}>
-                #{course.id} · {course.title} · {course.status}
-              </option>
-            ))}
-          </select>
-        </StaffField>
-        {!permittedCourses.length && (
-          <StaffNotice title="No assigned courses available">
-            Ask a Super Admin to select explicit existing course IDs after the
-            course is built. Courses are never assigned automatically by title.
-          </StaffNotice>
-        )}
-      </StaffQueryState>
-      <nav
-        aria-label="Instructor tasks"
-        className="flex flex-wrap gap-2 border-b pb-3"
+      <section
+        aria-label="Course and instructor task"
+        className="portal-panel grid min-w-0 items-start gap-5 rounded-xl border bg-card p-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
       >
-        {(
-          [
-            ["builder", "Course builder"],
-            ["written", "Written marking"],
-            ["documents", "Document marking"],
-          ] as const
-        ).map(([value, label]) => (
-          <Button
-            key={value}
-            variant={tab === value ? "default" : "outline"}
-            onClick={() => setTab(value)}
-            aria-pressed={tab === value}
-          >
-            {label}
-          </Button>
-        ))}
-      </nav>
-      {tab === "builder" ? (
-        permitted ? (
-          <CourseBuilder key={courseId} courseId={courseId!} />
+        <StaffQueryState query={courses}>
+          <div className="portal-filters [&>label]:w-full">
+            <StaffField label="Assigned course">
+              <select
+                className={`${staffControl} max-w-xl`}
+                value={courseId ?? ""}
+                onChange={event =>
+                  setCourseId(
+                    event.target.value ? Number(event.target.value) : null
+                  )
+                }
+              >
+                <option value="">Choose a course to work on</option>
+                {permittedCourses.map(course => (
+                  <option key={course.id} value={course.id}>
+                    #{course.id} · {course.title} · {course.status}
+                  </option>
+                ))}
+              </select>
+            </StaffField>
+          </div>
+          {!permittedCourses.length && (
+            <StaffNotice title="No assigned courses available">
+              Ask a Super Admin to select explicit existing course IDs after the
+              course is built. Courses are never assigned automatically by
+              title.
+            </StaffNotice>
+          )}
+        </StaffQueryState>
+        <nav
+          aria-label="Instructor tasks"
+          className="portal-action-row flex flex-wrap gap-2 border-b pb-3 flex-col items-stretch sm:flex-row sm:items-center"
+        >
+          {(
+            [
+              ["builder", "Course builder"],
+              ["written", "Written marking"],
+              ["documents", "Document marking"],
+            ] as const
+          ).map(([value, label]) => (
+            <Button
+              key={value}
+              variant={tab === value ? "default" : "outline"}
+              onClick={() => setTab(value)}
+              aria-pressed={tab === value}
+            >
+              {label}
+            </Button>
+          ))}
+        </nav>
+      </section>
+      <section aria-label="Instructor working area" className="min-w-0">
+        {tab === "builder" ? (
+          permitted ? (
+            <CourseBuilder key={courseId} courseId={courseId!} />
+          ) : (
+            <StaffNotice title="Select an assigned course">
+              Choose an existing course above to edit its modules, lessons,
+              resources and assessments.
+            </StaffNotice>
+          )
         ) : (
-          <StaffNotice title="Select an assigned course">
-            Choose an existing course above to edit its modules, lessons,
-            resources and assessments.
-          </StaffNotice>
-        )
-      ) : (
-        <StaffMarking
-          key={`${tab}-${courseId}`}
-          kind={tab}
-          courseId={permitted ? courseId : null}
-        />
-      )}
+          <StaffMarking
+            key={`${tab}-${courseId}`}
+            kind={tab}
+            courseId={permitted ? courseId : null}
+          />
+        )}
+      </section>
     </div>
   );
 }
@@ -220,10 +236,20 @@ function BuilderForms({
     setRevision(value => value + 1);
   }
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[270px_minmax(0,1fr)]">
-      <aside className="space-y-3 rounded-xl border bg-card p-4 text-card-foreground">
+    <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[270px_minmax(0,1fr)]">
+      <aside
+        aria-label="Course outline"
+        className="portal-panel min-w-0 break-words space-y-3 rounded-xl border bg-card p-4 text-card-foreground lg:sticky lg:top-5"
+      >
+        <div className="border-b pb-3">
+          <p className="portal-v2-eyebrow">Course outline</p>
+          <h2 className="mt-2 font-semibold">{data.course.title}</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            #{data.course.id} · {data.course.status}
+          </p>
+        </div>
         <Button
-          className="w-full justify-start"
+          className="h-auto min-h-10 w-full justify-start whitespace-normal text-left"
           variant="outline"
           onClick={() => select({ type: "course" })}
         >
@@ -232,7 +258,7 @@ function BuilderForms({
         {data.modules.map(module => (
           <div key={module.id} className="border-t pt-3">
             <button
-              className="w-full rounded-md px-2 py-2 text-left text-sm font-semibold hover:bg-muted"
+              className="w-full break-words rounded-md px-2 py-2 text-left text-sm font-semibold hover:bg-muted"
               onClick={() => select({ type: "module", module })}
             >
               {module.title}
@@ -241,7 +267,7 @@ function BuilderForms({
               {module.lessons.map(lesson => (
                 <button
                   key={lesson.id}
-                  className="block w-full rounded-md px-2 py-2 text-left text-sm hover:bg-muted"
+                  className="block w-full break-words rounded-md px-2 py-2 text-left text-sm hover:bg-muted"
                   onClick={() => select({ type: "lesson", module, lesson })}
                 >
                   {lesson.title}
@@ -269,7 +295,7 @@ function BuilderForms({
           Add module
         </Button>
       </aside>
-      <section className="rounded-xl border bg-card p-5 text-card-foreground">
+      <section className="portal-panel min-w-0 break-words rounded-xl border bg-card p-5 text-card-foreground">
         {selection.type === "course" ? (
           <CourseForm
             key={`course-${revision}`}
@@ -340,65 +366,79 @@ function CourseForm({
         Existing course #{course.id} · {course.status}. Changes update this
         course directly.
       </p>
-      <fieldset className="space-y-4" disabled={!allowed || save.isPending}>
-        <StaffField label="Course title">
-          <input
-            required
-            minLength={2}
-            maxLength={255}
-            className={staffControl}
-            value={draft.title}
-            onChange={event =>
-              setDraft({ ...draft, title: event.target.value })
+      <fieldset
+        className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]"
+        disabled={!allowed || save.isPending}
+      >
+        <section aria-label="Course identity" className="min-w-0 space-y-4">
+          <h3 className="text-sm font-semibold">Course identity & overview</h3>
+          <StaffField label="Course title">
+            <input
+              required
+              minLength={2}
+              maxLength={255}
+              className={staffControl}
+              value={draft.title}
+              onChange={event =>
+                setDraft({ ...draft, title: event.target.value })
+              }
+            />
+          </StaffField>
+          <StaffField label="Course summary">
+            <textarea
+              maxLength={10000}
+              rows={4}
+              className={staffControl}
+              value={draft.summary}
+              onChange={event =>
+                setDraft({ ...draft, summary: event.target.value })
+              }
+            />
+          </StaffField>
+        </section>
+        <section
+          aria-label="Course presentation"
+          className="min-w-0 space-y-4 rounded-lg border p-4"
+        >
+          <h3 className="text-sm font-semibold">Cover & duration</h3>
+          <StaffField label="Cover image HTTPS URL">
+            <input
+              type="url"
+              className={staffControl}
+              value={draft.coverImageUrl}
+              onChange={event =>
+                setDraft({ ...draft, coverImageUrl: event.target.value })
+              }
+            />
+          </StaffField>
+          <StaffImageUpload
+            courseId={course.id}
+            onUploaded={url =>
+              setDraft(current => ({ ...current, coverImageUrl: url }))
             }
           />
-        </StaffField>
-        <StaffField label="Course summary">
-          <textarea
-            maxLength={10000}
-            rows={4}
-            className={staffControl}
-            value={draft.summary}
-            onChange={event =>
-              setDraft({ ...draft, summary: event.target.value })
-            }
-          />
-        </StaffField>
-        <StaffField label="Cover image HTTPS URL">
-          <input
-            type="url"
-            className={staffControl}
-            value={draft.coverImageUrl}
-            onChange={event =>
-              setDraft({ ...draft, coverImageUrl: event.target.value })
-            }
-          />
-        </StaffField>
-        <StaffImageUpload
-          courseId={course.id}
-          onUploaded={url =>
-            setDraft(current => ({ ...current, coverImageUrl: url }))
-          }
-        />
-        <StaffField label="Estimated minutes">
-          <input
-            type="number"
-            min={0}
-            max={10000}
-            className={staffControl}
-            value={draft.estimatedMinutes}
-            onChange={event =>
-              setDraft({
-                ...draft,
-                estimatedMinutes: Number(event.target.value),
-              })
-            }
-          />
-        </StaffField>
-        <StaffMutationError error={save.error} />
-        <Button type="submit">
-          {save.isPending ? "Saving…" : "Save course details"}
-        </Button>
+          <StaffField label="Estimated minutes">
+            <input
+              type="number"
+              min={0}
+              max={10000}
+              className={staffControl}
+              value={draft.estimatedMinutes}
+              onChange={event =>
+                setDraft({
+                  ...draft,
+                  estimatedMinutes: Number(event.target.value),
+                })
+              }
+            />
+          </StaffField>
+        </section>
+        <div className="space-y-3 xl:col-span-2 border-t pt-4">
+          <StaffMutationError error={save.error} />
+          <Button type="submit">
+            {save.isPending ? "Saving…" : "Save course details"}
+          </Button>
+        </div>
       </fieldset>
     </form>
   );
@@ -501,7 +541,9 @@ function LessonForm({
   resourceAllowed.current = allowed;
   useEffect(() => {
     activeDraft.current = true;
-    return () => { activeDraft.current = false; };
+    return () => {
+      activeDraft.current = false;
+    };
   }, []);
   const save = trpc.academy.admin.saveLesson.useMutation({
     onSuccess: result => {
@@ -522,7 +564,9 @@ function LessonForm({
   }
   function smartFormatCurrentContent() {
     if (!allowed || pending || !draft.contentHtml?.trim()) return;
-    const formatted = plainTextToLessonHtml(lessonHtmlToPlainText(draft.contentHtml));
+    const formatted = plainTextToLessonHtml(
+      lessonHtmlToPlainText(draft.contentHtml)
+    );
     const headings = (formatted.match(/<h2>/g) ?? []).length;
     const bullets = (formatted.match(/<li>/g) ?? []).length;
     const summary = `Formatted ${headings} heading${headings === 1 ? "" : "s"} and ${bullets} bullet point${bullets === 1 ? "" : "s"}.`;
@@ -541,8 +585,15 @@ function LessonForm({
     try {
       const base64 = await fileBase64(file);
       if (!activeDraft.current || !resourceAllowed.current) return;
-      const attachmentExtensionMimes = { pdf: "application/pdf", docx: DOCX, xlsx: XLSX } as const;
-      const extension = file.name.toLowerCase().split(".").pop() as keyof typeof attachmentExtensionMimes;
+      const attachmentExtensionMimes = {
+        pdf: "application/pdf",
+        docx: DOCX,
+        xlsx: XLSX,
+      } as const;
+      const extension = file.name
+        .toLowerCase()
+        .split(".")
+        .pop() as keyof typeof attachmentExtensionMimes;
       const mimeType =
         file.type ||
         (kind === "attachment" ? attachmentExtensionMimes[extension] : "") ||
@@ -609,15 +660,18 @@ function LessonForm({
         className="space-y-4"
         onSubmit={event => {
           event.preventDefault();
-          if (allowed && !pending && !resourceBusy.current) save.mutate({
-            ...draft,
-            ...(draft.assessmentMode === "quiz" ? {
-              assessmentTemplateKey: null,
-              assessmentTemplateName: null,
-              assessmentTemplateMimeType: null,
-              assessmentTemplateSize: null,
-            } : {}),
-          });
+          if (allowed && !pending && !resourceBusy.current)
+            save.mutate({
+              ...draft,
+              ...(draft.assessmentMode === "quiz"
+                ? {
+                    assessmentTemplateKey: null,
+                    assessmentTemplateName: null,
+                    assessmentTemplateMimeType: null,
+                    assessmentTemplateSize: null,
+                  }
+                : {}),
+            });
         }}
       >
         <h2 className="text-xl font-semibold">
@@ -627,267 +681,321 @@ function LessonForm({
           Module: {module.title}. Learner evidence is protected by the server;
           incompatible assessment changes are rejected.
         </p>
-        <fieldset disabled={!allowed || pending} className="space-y-4">
-          <StaffField label="Lesson title">
-            <input
-              required
-              minLength={2}
-              maxLength={255}
-              className={staffControl}
-              value={draft.title}
-              onChange={event => change("title", event.target.value)}
-            />
-          </StaffField>
-          <StaffField label="Lesson summary">
-            <textarea
-              maxLength={10000}
-              className={staffControl}
-              rows={3}
-              value={draft.summary ?? ""}
-              onChange={event => change("summary", event.target.value)}
-            />
-          </StaffField>
-          <section aria-label="Lesson content editor" className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold">Lesson content</h3>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!allowed || pending || !draft.contentHtml?.trim()}
-                onClick={smartFormatCurrentContent}
-              >
-                Smart format pasted text
-              </Button>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Paste directly from your source to keep headings, bold, italics,
-              underline, bullets, numbered lists, links and tables—the same
-              formatting tools as the regular Academy builder.
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Smart format is for text already pasted as plain lines. Check the
-              preview before saving; it rebuilds text structure, not images or tables.
-            </p>
-            {formatSummary && (
-              <p className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800" role="status">
-                {formatSummary} The preview below has been updated; save the
-                lesson when you are happy with it.
-              </p>
-            )}
-            <RichEmailEditor
-              value={draft.contentHtml ?? ""}
-              onChange={contentHtml => {
-                if (!allowed || pending) return;
-                change("contentHtml", contentHtml);
-                setFormatSummary(null);
-              }}
-              placeholder="Write the practical guidance for this lesson…"
-              preserveClipboardFormatting
-              restrictedAcademy
-              disabled={!allowed || pending}
-              ariaLabel="Lesson content"
-            />
-          </section>
-          <p className="text-xs text-muted-foreground">
-            Content is sanitised on save. Use the course-scoped image upload
-            below; video links and downloadable resources stay separate.
-          </p>
-          <StaffImageUpload
-            courseId={courseId}
-            onUploaded={url =>
-              setDraft(current => ({
-                ...current,
-                contentHtml: `${current.contentHtml ?? ""}\n<p><img src="${url.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}" alt="Course image" /></p>`,
-              }))
-            }
-          />
-          <StaffField label="Video HTTPS URL">
-            <input
-              className={staffControl}
-              type="url"
-              value={draft.videoUrl ?? ""}
-              onChange={event => change("videoUrl", event.target.value)}
-            />
-          </StaffField>
-          <StaffField label="Private video transcript">
-            <textarea
-              className={staffControl}
-              rows={5}
-              maxLength={1000000}
-              value={draft.videoTranscript ?? ""}
-              onChange={event => change("videoTranscript", event.target.value)}
-            />
-          </StaffField>
-          <StaffField label="Estimated minutes">
-            <input
-              className={staffControl}
-              type="number"
-              min={1}
-              max={1440}
-              required
-              value={draft.estimatedMinutes}
-              onChange={event =>
-                change("estimatedMinutes", Number(event.target.value))
-              }
-            />
-          </StaffField>
-          <div className="flex flex-wrap gap-4">
-            {(
-              [
-                ["isRequired", "Required lesson"],
-                ["requiresAcknowledgement", "Require acknowledgement"],
-                ["requiresAssessment", "Require assessment"],
-              ] as const
-            ).map(([key, label]) => (
-              <label className="flex items-center gap-2 text-sm" key={key}>
-                <input
-                  type="checkbox"
-                  checked={draft[key]}
-                  onChange={event => change(key, event.target.checked)}
-                />
-                {label}
-              </label>
-            ))}
-          </div>
-          <div className="rounded-lg border p-4">
-            <StaffField label="Lesson resource (up to 10 MB)">
+        <fieldset
+          disabled={!allowed || pending}
+          className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]"
+        >
+          <section
+            aria-label="Lesson teaching content"
+            className="min-w-0 space-y-4"
+          >
+            <h3 className="font-semibold">Teaching content</h3>
+            <StaffField label="Lesson title">
               <input
+                required
+                minLength={2}
+                maxLength={255}
                 className={staffControl}
-                type="file"
-                accept=".pdf,.docx,.xlsx,.txt,.csv"
-                disabled={!allowed || pending}
-                onChange={event => {
-                  void upload(event.target.files?.[0], "attachment");
-                  event.target.value = "";
-                }}
+                value={draft.title}
+                onChange={event => change("title", event.target.value)}
               />
             </StaffField>
-            {draft.attachmentName && (
-              <div className="mt-2 flex items-center justify-between gap-2 text-sm">
-                <span>{draft.attachmentName}</span>
+            <StaffField label="Lesson summary">
+              <textarea
+                maxLength={10000}
+                className={staffControl}
+                rows={3}
+                value={draft.summary ?? ""}
+                onChange={event => change("summary", event.target.value)}
+              />
+            </StaffField>
+            <section
+              aria-label="Lesson content editor"
+              className="min-w-0 space-y-2"
+            >
+              <div className="portal-action-row flex flex-wrap justify-between gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+                <h3 className="text-sm font-semibold">Lesson content</h3>
                 <Button
                   type="button"
                   size="sm"
-                  variant="ghost"
-                  disabled={!allowed || pending}
-                  onClick={() => {
-                    if (!allowed || pending || resourceBusy.current) return;
-                    setDraft(current => ({
-                      ...current,
-                      attachmentUrl: null,
-                      attachmentKey: null,
-                      attachmentName: null,
-                      embedPdf: false,
-                    }));
-                  }}
+                  variant="outline"
+                  disabled={!allowed || pending || !draft.contentHtml?.trim()}
+                  onClick={smartFormatCurrentContent}
                 >
-                  Remove resource
+                  Smart format pasted text
                 </Button>
               </div>
-            )}
-            {isAcademyPdfResource(draft) && (
-              <div className="mt-3 space-y-1.5">
-                <label className="flex items-center gap-2 text-sm">
-                  <Switch
-                    aria-label="Display PDF inside lesson"
-                    checked={draft.embedPdf === true}
-                    disabled={!allowed || pending}
-                    onCheckedChange={embedPdf => change("embedPdf", embedPdf)}
-                  />
-                  Display PDF inside lesson
-                </label>
-                <p className="text-xs text-muted-foreground">
-                  Learners can read this PDF inside the lesson. Open and download remain available.
-                </p>
-              </div>
-            )}
-          </div>
-          {draft.requiresAssessment && (
-            <div className="space-y-4 rounded-lg border p-4">
-              <StaffField label="Assessment type">
-                <select
-                  className={staffControl}
-                  value={draft.assessmentMode}
-                  onChange={event =>
-                    change(
-                      "assessmentMode",
-                      event.target.value as LessonDraft["assessmentMode"]
-                    )
-                  }
+              <p className="text-xs text-muted-foreground">
+                Paste directly from your source to keep headings, bold, italics,
+                underline, bullets, numbered lists, links and tables—the same
+                formatting tools as the regular Academy builder.
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Smart format is for text already pasted as plain lines. Check
+                the preview before saving; it rebuilds text structure, not
+                images or tables.
+              </p>
+              {formatSummary && (
+                <p
+                  className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800"
+                  role="status"
                 >
-                  <option value="quiz">
-                    Questions (multiple choice / written)
-                  </option>
-                  <option value="document_upload">Document upload (optional template)</option>
-                </select>
-              </StaffField>
-              <StaffField label="Written / document pass mark (%)">
+                  {formatSummary} The preview below has been updated; save the
+                  lesson when you are happy with it.
+                </p>
+              )}
+              <RichEmailEditor
+                value={draft.contentHtml ?? ""}
+                onChange={contentHtml => {
+                  if (!allowed || pending) return;
+                  change("contentHtml", contentHtml);
+                  setFormatSummary(null);
+                }}
+                placeholder="Write the practical guidance for this lesson…"
+                preserveClipboardFormatting
+                restrictedAcademy
+                disabled={!allowed || pending}
+                ariaLabel="Lesson content"
+              />
+            </section>
+            <p className="text-xs text-muted-foreground">
+              Content is sanitised on save. Use the course-scoped image upload
+              below; video links and downloadable resources stay separate.
+            </p>
+            <StaffImageUpload
+              courseId={courseId}
+              onUploaded={url =>
+                setDraft(current => ({
+                  ...current,
+                  contentHtml: `${current.contentHtml ?? ""}\n<p><img src="${url.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}" alt="Course image" /></p>`,
+                }))
+              }
+            />
+            <StaffField label="Video HTTPS URL">
+              <input
+                className={staffControl}
+                type="url"
+                value={draft.videoUrl ?? ""}
+                onChange={event => change("videoUrl", event.target.value)}
+              />
+            </StaffField>
+            <StaffField label="Private video transcript">
+              <textarea
+                className={staffControl}
+                rows={5}
+                maxLength={1000000}
+                value={draft.videoTranscript ?? ""}
+                onChange={event =>
+                  change("videoTranscript", event.target.value)
+                }
+              />
+            </StaffField>
+          </section>
+          <section
+            aria-label="Lesson requirements and resources"
+            className="min-w-0 space-y-4 rounded-lg border bg-muted/10 p-4"
+          >
+            <h3 className="font-semibold">Requirements & resources</h3>
+            <StaffField label="Estimated minutes">
+              <input
+                className={staffControl}
+                type="number"
+                min={1}
+                max={1440}
+                required
+                value={draft.estimatedMinutes}
+                onChange={event =>
+                  change("estimatedMinutes", Number(event.target.value))
+                }
+              />
+            </StaffField>
+            <div className="portal-action-row flex flex-wrap gap-4 flex-col items-stretch sm:flex-row sm:items-center">
+              {(
+                [
+                  ["isRequired", "Required lesson"],
+                  ["requiresAcknowledgement", "Require acknowledgement"],
+                  ["requiresAssessment", "Require assessment"],
+                ] as const
+              ).map(([key, label]) => (
+                <label className="flex items-center gap-2 text-sm" key={key}>
+                  <input
+                    type="checkbox"
+                    checked={draft[key]}
+                    onChange={event => change(key, event.target.checked)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <div className="rounded-lg border p-4">
+              <StaffField label="Lesson resource (up to 10 MB)">
                 <input
                   className={staffControl}
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={draft.assessmentPassMark}
-                  onChange={event =>
-                    change("assessmentPassMark", Number(event.target.value))
-                  }
+                  type="file"
+                  accept=".pdf,.docx,.xlsx,.txt,.csv"
+                  disabled={!allowed || pending}
+                  onChange={event => {
+                    void upload(event.target.files?.[0], "attachment");
+                    event.target.value = "";
+                  }}
                 />
               </StaffField>
-              {draft.assessmentMode === "document_upload" && (
-                <>
-                  <p className="text-sm text-muted-foreground">
-                    Learners upload their own document for staff marking. Optionally attach a private template for them to download and complete first.
-                  </p>
-                  <StaffField label="Private assessment template (optional)">
-                    <p className="mb-2 text-xs text-muted-foreground">
-                      PDF, DOCX or XLSX · up to 10 MB. Templates and learner submissions stay private and encrypted, separate from ordinary lesson resources.
-                    </p>
-                    <input
-                      className={staffControl}
-                      type="file"
-                      accept=".pdf,.docx,.xlsx"
-                      disabled={!allowed || pending}
-                      onChange={event => {
-                        void upload(event.target.files?.[0], "template");
-                        event.target.value = "";
-                      }}
-                    />
-                  </StaffField>
-                  <p className="text-sm text-muted-foreground">
-                    {draft.assessmentTemplateName ||
-                      "No template is attached. Learners upload their own document; no download is needed."}
-                  </p>
-                  {draft.assessmentTemplateKey && <Button
+              {draft.attachmentName && (
+                <div className="portal-action-row mt-2 flex justify-between gap-2 text-sm flex-col items-stretch sm:flex-row sm:items-center">
+                  <span className="min-w-0 break-words">
+                    {draft.attachmentName}
+                  </span>
+                  <Button
                     type="button"
-                    variant="outline"
                     size="sm"
+                    variant="ghost"
                     disabled={!allowed || pending}
                     onClick={() => {
                       if (!allowed || pending || resourceBusy.current) return;
-                      if (!window.confirm("Remove the assessment template? Learners will upload their own document without downloading a template. Save the lesson to apply this change. Existing submissions and their original template snapshots are kept.")) return;
-                      setDraft(current => ({ ...current, assessmentTemplateKey: null, assessmentTemplateName: null, assessmentTemplateMimeType: null, assessmentTemplateSize: null }));
+                      setDraft(current => ({
+                        ...current,
+                        attachmentUrl: null,
+                        attachmentKey: null,
+                        attachmentName: null,
+                        embedPdf: false,
+                      }));
                     }}
-                  >Remove template</Button>}
-                  {savedLessonId && <p className="text-xs text-amber-800">
-                    After learner activity, you can remove the template while keeping document-upload mode. Existing submissions retain their original template snapshots. Adding or replacing a template after learner activity is blocked; use a new lesson for a revised template.
-                  </p>}
-                </>
+                  >
+                    Remove resource
+                  </Button>
+                </div>
+              )}
+              {isAcademyPdfResource(draft) && (
+                <div className="mt-3 space-y-1.5">
+                  <label className="flex items-center gap-2 text-sm">
+                    <Switch
+                      aria-label="Display PDF inside lesson"
+                      checked={draft.embedPdf === true}
+                      disabled={!allowed || pending}
+                      onCheckedChange={embedPdf => change("embedPdf", embedPdf)}
+                    />
+                    Display PDF inside lesson
+                  </label>
+                  <p className="text-xs text-muted-foreground">
+                    Learners can read this PDF inside the lesson. Open and
+                    download remain available.
+                  </p>
+                </div>
               )}
             </div>
-          )}
-          {uploadError && (
-            <p role="alert" className="text-sm text-red-700">
-              {uploadError}
-            </p>
-          )}
-          <StaffMutationError error={save.error} />
-          <Button
-            type="submit"
-            disabled={!allowed || pending}
-          >
-            {pending ? "Saving / uploading…" : "Save lesson"}
-          </Button>
+            {draft.requiresAssessment && (
+              <div className="space-y-4 rounded-lg border p-4">
+                <StaffField label="Assessment type">
+                  <select
+                    className={staffControl}
+                    value={draft.assessmentMode}
+                    onChange={event =>
+                      change(
+                        "assessmentMode",
+                        event.target.value as LessonDraft["assessmentMode"]
+                      )
+                    }
+                  >
+                    <option value="quiz">
+                      Questions (multiple choice / written)
+                    </option>
+                    <option value="document_upload">
+                      Document upload (optional template)
+                    </option>
+                  </select>
+                </StaffField>
+                <StaffField label="Written / document pass mark (%)">
+                  <input
+                    className={staffControl}
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={draft.assessmentPassMark}
+                    onChange={event =>
+                      change("assessmentPassMark", Number(event.target.value))
+                    }
+                  />
+                </StaffField>
+                {draft.assessmentMode === "document_upload" && (
+                  <>
+                    <p className="text-sm text-muted-foreground">
+                      Learners upload their own document for staff marking.
+                      Optionally attach a private template for them to download
+                      and complete first.
+                    </p>
+                    <StaffField label="Private assessment template (optional)">
+                      <p className="mb-2 text-xs text-muted-foreground">
+                        PDF, DOCX or XLSX · up to 10 MB. Templates and learner
+                        submissions stay private and encrypted, separate from
+                        ordinary lesson resources.
+                      </p>
+                      <input
+                        className={staffControl}
+                        type="file"
+                        accept=".pdf,.docx,.xlsx"
+                        disabled={!allowed || pending}
+                        onChange={event => {
+                          void upload(event.target.files?.[0], "template");
+                          event.target.value = "";
+                        }}
+                      />
+                    </StaffField>
+                    <p className="text-sm text-muted-foreground">
+                      {draft.assessmentTemplateName ||
+                        "No template is attached. Learners upload their own document; no download is needed."}
+                    </p>
+                    {draft.assessmentTemplateKey && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={!allowed || pending}
+                        onClick={() => {
+                          if (!allowed || pending || resourceBusy.current)
+                            return;
+                          if (
+                            !window.confirm(
+                              "Remove the assessment template? Learners will upload their own document without downloading a template. Save the lesson to apply this change. Existing submissions and their original template snapshots are kept."
+                            )
+                          )
+                            return;
+                          setDraft(current => ({
+                            ...current,
+                            assessmentTemplateKey: null,
+                            assessmentTemplateName: null,
+                            assessmentTemplateMimeType: null,
+                            assessmentTemplateSize: null,
+                          }));
+                        }}
+                      >
+                        Remove template
+                      </Button>
+                    )}
+                    {savedLessonId && (
+                      <p className="text-xs text-amber-800">
+                        After learner activity, you can remove the template
+                        while keeping document-upload mode. Existing submissions
+                        retain their original template snapshots. Adding or
+                        replacing a template after learner activity is blocked;
+                        use a new lesson for a revised template.
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </section>
+          <div className="space-y-3 border-t pt-4 xl:col-span-2">
+            {uploadError && (
+              <p role="alert" className="text-sm text-red-700">
+                {uploadError}
+              </p>
+            )}
+            <StaffMutationError error={save.error} />
+            <Button type="submit" disabled={!allowed || pending}>
+              {pending ? "Saving / uploading…" : "Save lesson"}
+            </Button>
+          </div>
         </fieldset>
       </form>
       {draft.requiresAssessment &&
@@ -951,27 +1059,30 @@ function QuestionForm({
       className="space-y-4 border-t pt-5"
       onSubmit={event => {
         event.preventDefault();
-        if (allowed && !save.isPending) save.mutate({
-          lessonId,
-          questions: draft.map(question => ({
-            ...question,
-            allowPaste: question.questionType === "free_text" && question.allowPaste === true,
-          })),
-        });
+        if (allowed && !save.isPending)
+          save.mutate({
+            lessonId,
+            questions: draft.map(question => ({
+              ...question,
+              allowPaste:
+                question.questionType === "free_text" &&
+                question.allowPaste === true,
+            })),
+          });
       }}
     >
       <h3 className="text-lg font-semibold">Assessment questions</h3>
       <p className="text-xs leading-5 text-muted-foreground">
         Save questions separately after saving lesson details. After learner
         activity, question and answer-option wording, private marking guides and
-        whether agents can paste written answers can change. Existing results are
-        kept; the number of questions and answer options, marked correct answers,
-        question types, question order and word limits stay protected.
+        whether agents can paste written answers can change. Existing results
+        are kept; the number of questions and answer options, marked correct
+        answers, question types, question order and word limits stay protected.
       </p>
       <fieldset disabled={!allowed || save.isPending} className="space-y-4">
         {draft.map((question, index) => (
           <section key={index} className="space-y-3 rounded-lg border p-4">
-            <div className="flex items-center justify-between">
+            <div className="portal-action-row flex justify-between flex-col items-stretch sm:flex-row sm:items-center">
               <h4 className="text-sm font-semibold">Question {index + 1}</h4>
               <Button
                 type="button"
@@ -1065,23 +1176,35 @@ function QuestionForm({
                   />
                 </StaffField>
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="portal-action-row flex items-center gap-2">
                     <Switch
                       id={`instructor-question-${index}-allow-paste`}
                       aria-label={`Allow pasting for question ${index + 1}`}
                       aria-describedby={`instructor-question-${index}-paste-hint`}
                       checked={question.allowPaste === true}
                       disabled={!allowed || save.isPending}
-                      onCheckedChange={allowPaste => change(index, { allowPaste })}
+                      onCheckedChange={allowPaste =>
+                        change(index, { allowPaste })
+                      }
                     />
-                    <label className="text-sm font-medium" htmlFor={`instructor-question-${index}-allow-paste`}>Allow pasting</label>
+                    <label
+                      className="text-sm font-medium"
+                      htmlFor={`instructor-question-${index}-allow-paste`}
+                    >
+                      Allow pasting
+                    </label>
                   </div>
-                  <p id={`instructor-question-${index}-paste-hint`} className="mt-1 text-xs text-muted-foreground">
+                  <p
+                    id={`instructor-question-${index}-paste-hint`}
+                    className="mt-1 text-xs text-muted-foreground"
+                  >
                     {question.allowPaste === true
                       ? "Agents can paste links or text into this answer."
                       : "Agents must type this answer themselves."}
                   </p>
-                  <p className="mt-1 text-xs text-muted-foreground">Drag/drop remains disabled.</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Drag/drop remains disabled.
+                  </p>
                 </div>
               </>
             )}
@@ -1091,7 +1214,8 @@ function QuestionForm({
               <AcademyQuestionRichTextEditor
                 value={question.explanation ?? ""}
                 onChange={explanation => {
-                  if (allowed && !save.isPending) change(index, { explanation });
+                  if (allowed && !save.isPending)
+                    change(index, { explanation });
                 }}
                 placeholder="Write the explanation or private marking criteria…"
                 label={`Question ${index + 1} explanation / private marking guide`}
@@ -1100,7 +1224,7 @@ function QuestionForm({
             </StaffField>
           </section>
         ))}
-        <div className="flex flex-wrap gap-2">
+        <div className="portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
           <Button
             type="button"
             variant="outline"

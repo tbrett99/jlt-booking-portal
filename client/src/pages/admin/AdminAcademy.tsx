@@ -1006,7 +1006,7 @@ export default function AdminAcademy() {
 
   return (
     <fieldset
-      className="mx-auto min-w-0 max-w-7xl space-y-6"
+      className="portal-page mx-auto min-w-0 max-w-7xl space-y-6"
       disabled={courseEditorPending}
       aria-busy={courseEditorPending}
       onClickCapture={event => {
@@ -1019,24 +1019,24 @@ export default function AdminAcademy() {
         if (courseSaveBusy.current || resourceRefreshBusy.current) event.stopPropagation();
       }}
     >
-      <header className="rounded-3xl border border-[#70FFE8]/45 bg-gradient-to-r from-[#414141] to-[#2d3534] p-6 text-white shadow-sm md:p-8">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+      <header className="min-w-0 portal-page-header portal-panel rounded-2xl border border-border bg-card   p-6 text-foreground shadow-sm md:p-8">
+        <div className="min-w-0 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <div className="flex items-center gap-2 text-sm font-semibold text-[#70FFE8]">
+            <div className="min-w-0 flex items-center gap-2 text-sm font-semibold text-primary">
               <GraduationCap size={18} /> Academy Manager
             </div>
             <h1 className="mt-2 text-3xl font-bold tracking-tight">
               Build learning your way.
             </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-white/75">
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
               Create, order, publish and maintain Academy courses, modules,
               lessons, resources, videos and knowledge checks.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="min-w-0 portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
             <Button
               variant="outline"
-              className="border-white/45 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+              className="break-words max-w-full whitespace-normal h-auto min-h-9 border-border bg-secondary text-foreground hover:bg-secondary hover:text-foreground"
               onClick={() => {
                 if (!confirmDiscardOpenDraft()) return;
                 setViewMode("agent");
@@ -1047,13 +1047,13 @@ export default function AdminAcademy() {
             </Button>
             <Button
               onClick={createCourse}
-              className="bg-[#70FFE8] text-[#27302e] hover:bg-[#8cffef]"
+              className="break-words max-w-full whitespace-normal h-auto min-h-9 bg-primary text-primary-foreground hover:bg-primary/90"
             >
               <CirclePlus className="mr-2" size={17} /> Create course
             </Button>
           </div>
         </div>
-        <p className="mt-4 text-xs text-white/70">
+        <p className="mt-4 text-xs text-muted-foreground">
           Learner enrolment, progress, assessment review and support locks now
           live in Academy Progress &amp; Insights.
         </p>
@@ -1061,9 +1061,9 @@ export default function AdminAcademy() {
 
       <AcademyWorkspaceNav active="courses" />
 
-      <div className="grid gap-6 xl:grid-cols-[260px_minmax(0,1fr)]">
-        <aside className="h-fit rounded-2xl border bg-card p-3 shadow-sm xl:sticky xl:top-6">
-          <div className="flex items-center justify-between px-2 pb-3">
+      <div className="min-w-0 grid gap-6 xl:grid-cols-[260px_minmax(0,1fr)]">
+        <aside className="min-w-0 portal-panel h-fit rounded-2xl border bg-card p-3 shadow-sm xl:sticky xl:top-6">
+          <div className="min-w-0 flex items-center justify-between px-2 pb-3">
             <span className="text-xs font-semibold uppercase tracking-[.16em] text-muted-foreground">
               Courses
             </span>
@@ -1087,9 +1087,9 @@ export default function AdminAcademy() {
                   setEditingLessonId(null);
                   setLessonModuleId(null);
                 }}
-                className={`w-full rounded-xl px-3 py-3 text-left transition ${course.id === courseId ? "bg-[#70FFE8]/25" : "hover:bg-muted"}`}
+                className={`w-full rounded-xl px-3 py-3 text-left transition ${course.id === courseId ? "bg-secondary" : "hover:bg-muted"}`}
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex items-start justify-between gap-2">
                   <span className="font-semibold leading-5">
                     {course.title}
                   </span>
@@ -1097,7 +1097,7 @@ export default function AdminAcademy() {
                     <ShieldCheck className="shrink-0 text-primary" size={15} />
                   )}
                 </div>
-                <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                <div className="min-w-0 mt-1 flex items-center gap-2 text-xs text-muted-foreground">
                   <span
                     className={`rounded-full px-1.5 py-0.5 font-semibold ${course.status === "published" ? "bg-emerald-100 text-emerald-700" : course.status === "archived" ? "bg-muted text-muted-foreground" : "bg-amber-100 text-amber-700"}`}
                   >
@@ -1130,7 +1130,7 @@ export default function AdminAcademy() {
             <div className="h-96 rounded-2xl bg-muted animate-pulse" />
           ) : !editor ? (
             <section className="rounded-2xl border border-amber-200 bg-amber-50/60 p-6 shadow-sm">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0 portal-action-row flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[.16em] text-amber-800">
                     Course editor unavailable
@@ -1149,7 +1149,7 @@ export default function AdminAcademy() {
                     </p>
                   )}
                 </div>
-                <Button
+                <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                   variant="outline"
                   onClick={() => void refetchEditor()}
                   disabled={editorRefetching}
@@ -1163,111 +1163,7 @@ export default function AdminAcademy() {
             </section>
           ) : (
             <>
-              <CourseSetup
-                draft={courseDraft}
-                setDraft={next => { if (!courseSaveBusy.current) setCourseDraft(next); }}
-                onSave={saveCourseDraft}
-                isSaving={courseEditorPending}
-                securingResources={securingResources}
-                saveDisabled={lessonEditorPending || setStatus.isPending}
-                existing
-                course={editor.course}
-                onStatus={status =>
-                  setStatus.mutate({ courseId: editor.course.id, status })
-                }
-                statusPending={setStatus.isPending}
-              />
-              <section id="notifications" className="rounded-2xl border border-violet-200 bg-violet-50/35 p-5 shadow-sm">
-                <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[.16em] text-violet-800">Notifications &amp; governance</p>
-                    <h2 className="mt-1 text-xl font-bold">Course milestone alerts</h2>
-                    <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">Create one clear route for each operational milestone. Support rules replace the built-in Support fallback for written work and three-attempt locks, so the same event is never emailed twice.</p>
-                  </div>
-                  <div className="rounded-xl border border-violet-200 bg-background/80 px-3 py-2 text-xs font-semibold text-violet-950">
-                    {emailAlerts.filter(alert => alert.isActive).length} active rule{emailAlerts.filter(alert => alert.isActive).length === 1 ? "" : "s"}
-                  </div>
-                </div>
-                <div className="mt-5 grid gap-3 rounded-xl border bg-background/80 p-4 md:grid-cols-2">
-                  <div>
-                    <Label>Milestone</Label>
-                    <select className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm" value={alertDraft.eventType} onChange={event => {
-                      const eventType = event.target.value as typeof alertDraft.eventType;
-                      const moduleScoped = ["week_released", "module_started", "module_completed", "written_assessment_ready", "three_attempt_lock"].includes(eventType);
-                      const lessonScoped = eventType === "knowledge_check_passed";
-                      setAlertDraft(current => ({ ...current, eventType, moduleId: moduleScoped ? current.moduleId : "", lessonId: lessonScoped ? current.lessonId : "" }));
-                    }}>
-                      <option value="week_released">A weekly section is released</option>
-                      <option value="module_started">A module is started</option>
-                      <option value="module_completed">A module is completed</option>
-                      <option value="action_submitted_for_review">A course Action needs review</option>
-                      <option value="action_overdue">A course Action becomes overdue</option>
-                      <option value="course_completed">The course is completed</option>
-                      <option value="written_assessment_ready">Written assessment is ready to mark</option>
-                      <option value="three_attempt_lock">A learner reaches the three-attempt support lock</option>
-                      <option value="knowledge_check_passed">A specific knowledge check is passed</option>
-                    </select>
-                  </div>
-                  <div>
-                    <Label>{alertRequiresKnowledgeCheckScope ? "Specific knowledge check" : "Scope"}</Label>
-                    {alertRequiresKnowledgeCheckScope ? <select className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm" value={alertDraft.lessonId} onChange={event => setAlertDraft(current => ({ ...current, lessonId: event.target.value }))}>
-                      <option value="">Choose a knowledge check…</option>
-                      {editor.modules.flatMap(module => module.lessons.filter(lesson => !isLessonArchived(lesson) && lesson.requiresAssessment && (lesson.assessmentMode ?? "quiz") === "quiz").map(lesson => <option key={lesson.id} value={lesson.id}>{module.title} — {lesson.title}</option>))}
-                    </select> : <select className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60" value={alertAllowsModuleScope ? alertDraft.moduleId : ""} disabled={!alertAllowsModuleScope} onChange={event => setAlertDraft(current => ({ ...current, moduleId: event.target.value }))}>
-                      <option value="">Whole course</option>
-                      {editor.modules.map(module => <option key={module.id} value={module.id}>{module.title}</option>)}
-                    </select>}
-                    <p className="mt-1 text-xs text-muted-foreground">{alertRequiresKnowledgeCheckScope ? "This rule sends only after every question in the selected automatic knowledge check is passed." : alertAllowsModuleScope ? "Choose a module only when the milestone needs a narrower alert." : "This milestone is course-wide, so module scope is not available."}</p>
-                  </div>
-                  <div>
-                    <Label>Recipient</Label>
-                    <select className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm" value={alertDraft.recipientType} onChange={event => setAlertDraft(current => ({ ...current, recipientType: event.target.value as "support" | "custom" }))}>
-                      <option value="support">JLT Support</option>
-                      <option value="custom">Custom recipient</option>
-                    </select>
-                  </div>
-                  {alertDraft.recipientType === "custom" && <div className="grid gap-2 sm:grid-cols-2">
-                    <Input placeholder="Recipient name (optional)" value={alertDraft.recipientName} onChange={event => setAlertDraft(current => ({ ...current, recipientName: event.target.value }))} />
-                    <Input placeholder="recipient@example.com" value={alertDraft.recipientEmail} onChange={event => setAlertDraft(current => ({ ...current, recipientEmail: event.target.value }))} />
-                  </div>}
-                </div>
-                <div className="mt-4">
-                  <Label>Email subject</Label>
-                  <Input className="mt-1.5" value={alertDraft.subjectTemplate} onChange={event => setAlertDraft(current => ({ ...current, subjectTemplate: event.target.value }))} />
-                </div>
-                <div className="mt-4">
-                  <Label>Email content</Label>
-                  <RichEmailEditor disabled={courseEditorPending} value={alertDraft.bodyHtmlTemplate} onChange={bodyHtmlTemplate => setAlertDraft(current => ({ ...current, bodyHtmlTemplate }))} placeholder="Write the alert email…" />
-                  <p className="mt-2 text-xs text-muted-foreground">Use the Academy merge fields in the template guidance for the learner, course, milestone and direct course link.</p>
-                </div>
-                <div className="mt-4 flex justify-end">
-                  <Button disabled={saveEmailAlert.isPending || !alertDraft.subjectTemplate.trim() || !alertDraft.bodyHtmlTemplate.trim() || (alertRequiresKnowledgeCheckScope && !alertDraft.lessonId) || (alertDraft.recipientType === "custom" && !alertDraft.recipientEmail.trim())} onClick={() => saveEmailAlert.mutate({ courseId: editor.course.id, moduleId: alertAllowsModuleScope && alertDraft.moduleId ? Number(alertDraft.moduleId) : null, lessonId: alertRequiresKnowledgeCheckScope && alertDraft.lessonId ? Number(alertDraft.lessonId) : null, eventType: alertDraft.eventType, recipientType: alertDraft.recipientType, recipientEmail: alertDraft.recipientType === "custom" ? alertDraft.recipientEmail || null : null, recipientName: alertDraft.recipientType === "custom" ? alertDraft.recipientName || null : null, subjectTemplate: alertDraft.subjectTemplate, bodyHtmlTemplate: alertDraft.bodyHtmlTemplate, isActive: true })}>
-                    {saveEmailAlert.isPending ? "Saving…" : "Add email alert"}
-                  </Button>
-                </div>
-                {emailAlerts.length > 0 && <div className="mt-5 divide-y rounded-xl border bg-background/80 px-4">
-                  {emailAlerts.map(alert => <div key={alert.id} className="flex flex-col gap-2 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <p className="font-semibold">{alert.eventType.replaceAll("_", " ")} · {alert.recipientType === "support" ? "JLT Support" : alert.recipientEmail}</p>
-                      <p className="text-xs text-muted-foreground">{alert.lessonId ? `Knowledge check #${alert.lessonId}` : alert.moduleId ? `Module #${alert.moduleId}` : "Whole course"} · {alert.isActive ? "Active" : "Switched off"}</p>
-                    </div>
-                    {alert.isActive && <Button size="sm" variant="outline" className="text-destructive" onClick={() => archiveEmailAlert.mutate({ id: alert.id })}>Switch off</Button>}
-                  </div>)}
-                </div>}
-                <div className="mt-5 rounded-xl border bg-background/70 p-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <div><p className="font-semibold">Recent alert delivery</p><p className="text-xs text-muted-foreground">The most recent 100 configured-alert deliveries are retained here for operational traceability.</p></div>
-                    <span className="rounded-full bg-muted px-2 py-1 text-xs font-bold">{emailAlertActivity.length}</span>
-                  </div>
-                  {emailAlertActivity.length ? <div className="mt-3 max-h-56 divide-y overflow-y-auto">
-                    {emailAlertActivity.slice(0, 12).map(delivery => <div key={delivery.id} className="flex flex-col gap-1 py-2 text-xs sm:flex-row sm:items-center sm:justify-between">
-                      <span className="font-semibold">{delivery.alert?.eventType?.replaceAll("_", " ") ?? "Academy alert"}</span>
-                      <span className="text-muted-foreground">{delivery.recipientEmail} · {formatDateTime(delivery.sentAt)}</span>
-                    </div>)}
-                  </div> : <p className="mt-3 text-sm text-muted-foreground">No configured Academy alert has been delivered for this course yet.</p>}
-                </div>
-              </section>
-              <section className="rounded-2xl border bg-card p-5 shadow-sm">
+              <section className="min-w-0 portal-panel rounded-2xl border bg-card p-5 shadow-sm">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[.16em] text-muted-foreground">
                     Curriculum
@@ -1283,13 +1179,13 @@ export default function AdminAcademy() {
                     Reordering modules changes their weekly release order for enrolled learners. Week 1 is available at enrolment, then one module every seven days.
                   </p>}
                 </div>
-                <label className="mt-3 inline-flex items-center gap-2 text-sm text-muted-foreground">
+                <label className="min-w-0 mt-3 inline-flex items-center gap-2 text-sm text-muted-foreground">
                   <Checkbox checked={showArchivedLessons} onCheckedChange={checked => setShowArchivedLessons(checked === true)} />
                   Show archived lessons
                 </label>
                 <div className="mt-5 rounded-xl border bg-muted/20 p-4">
                   <p className="text-sm font-semibold">Add module</p>
-                  <div className="mt-3 grid gap-2 md:grid-cols-[1fr_1.4fr_180px_auto]">
+                  <div className="min-w-0 mt-3 grid gap-2 md:grid-cols-[1fr_1.4fr_180px_auto]">
                     <Input
                       placeholder="e.g. Welcome to JLT"
                       value={moduleTitle}
@@ -1311,7 +1207,7 @@ export default function AdminAcademy() {
                         {Array.from({ length: 8 }, (_, index) => <option key={index + 1} value={index + 1}>Week {index + 1} — Friday</option>)}
                       </select>
                     )}
-                    <Button
+                    <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                       disabled={!moduleTitle.trim() || saveModule.isPending}
                       onClick={() =>
                         saveModule.mutate({
@@ -1341,7 +1237,7 @@ export default function AdminAcademy() {
                         key={module.id}
                         className="overflow-hidden rounded-xl border"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-3 bg-muted/35 px-4 py-3">
+                        <div className="min-w-0 flex flex-wrap items-center justify-between gap-3 bg-muted/35 px-4 py-3">
                           <button
                             type="button"
                             className="flex min-w-0 flex-1 items-center gap-3 text-left"
@@ -1365,7 +1261,7 @@ export default function AdminAcademy() {
                               <p className="font-semibold">
                                 {index + 1}. {module.title}
                               </p>
-                              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                              <div className="min-w-0 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                                 {isFirstClassCourse && <span className="font-semibold text-primary">Week {index + 1}{index === 0 ? " · available at enrolment" : " · weekly release"}</span>}
                                 {isAcceleratorCourse && <span className="font-semibold text-violet-700">{module.releaseWeek ? `Week ${module.releaseWeek} · Friday release` : "Introduction · immediate"}</span>}
                                 <span>
@@ -1384,7 +1280,7 @@ export default function AdminAcademy() {
                               </div>
                             </div>
                           </button>
-                          <div className="flex items-center gap-1">
+                          <div className="min-w-0 portal-action-row flex flex-wrap items-center gap-1 flex-col items-stretch sm:flex-row sm:items-center">
                             <Button
                               variant="ghost"
                               size="icon"
@@ -1435,7 +1331,7 @@ export default function AdminAcademy() {
                           >
                             {editingModuleId === module.id && (
                               <div className="border-b bg-muted/15 p-4">
-                                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_180px_auto_auto]">
+                                <div className="min-w-0 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_180px_auto_auto]">
                                   <Input
                                     aria-label="Module name"
                                     value={editingModuleDraft.title}
@@ -1466,7 +1362,7 @@ export default function AdminAcademy() {
                                     <option value={0}>Introduction — immediate</option>
                                     {Array.from({ length: 8 }, (_, index) => <option key={index + 1} value={index + 1}>Week {index + 1}</option>)}
                                   </select>}
-                                  <Button
+                                  <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                                     size="sm"
                                     disabled={
                                       !editingModuleDraft.title.trim() ||
@@ -1476,7 +1372,7 @@ export default function AdminAcademy() {
                                   >
                                     Save
                                   </Button>
-                                  <Button
+                                  <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                                     size="sm"
                                     variant="outline"
                                     onClick={() => setEditingModuleId(null)}
@@ -1503,14 +1399,14 @@ export default function AdminAcademy() {
                               {module.lessons.map((lesson, lessonIndex) => (showArchivedLessons || !isLessonArchived(lesson)) && (
                                 <div
                                   key={lesson.id}
-                                  className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center"
+                                  className="min-w-0 flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center"
                                 >
                                   <div className="flex min-w-0 flex-1 gap-3">
                                     <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-card text-xs font-bold shadow-sm">
                                       {isLessonArchived(lesson) ? "—" : activeLessons.findIndex(active => active.id === lesson.id) + 1}
                                     </span>
                                     <div className="min-w-0">
-                                      <div className="flex flex-wrap items-center gap-2">
+                                      <div className="min-w-0 flex flex-wrap items-center gap-2">
                                         <p className="font-medium">
                                           {lesson.title}
                                         </p>
@@ -1548,7 +1444,7 @@ export default function AdminAcademy() {
                                       </p>
                                     </div>
                                   </div>
-                                  <div className="flex items-center gap-1">
+                                  <div className="min-w-0 portal-action-row flex flex-wrap items-center gap-1 flex-col items-stretch sm:flex-row sm:items-center">
                                     <Button
                                       variant="ghost"
                                       size="icon"
@@ -1585,7 +1481,7 @@ export default function AdminAcademy() {
                                     >
                                       <Pencil size={15} />
                                     </Button>
-                                    <Button
+                                    <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                                       variant="ghost"
                                       size="sm"
                                       title={isLessonArchived(lesson) ? `Restore ${lesson.title} for agents` : `Archive ${lesson.title} — hide from agents, retain staff history`}
@@ -1622,7 +1518,7 @@ export default function AdminAcademy() {
                               )}
                             </div>
                             <div className="border-t bg-muted/15 px-4 py-3">
-                              <Button
+                              <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                                 variant="outline"
                                 size="sm"
                                 disabled={lessonEditorPending}
@@ -1643,7 +1539,7 @@ export default function AdminAcademy() {
                                 {resourceRefreshNeeded && hasUncheckedResource() && !courseSavePending && (
                                   <div role="status" className="mb-3 rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-sm">
                                     <p>Your lesson draft has been kept. Refresh the saved resource before saving this lesson.</p>
-                                    <Button variant="outline" size="sm" className="mt-2"
+                                    <Button variant="outline" size="sm" className="break-words max-w-full whitespace-normal h-auto min-h-9 mt-2"
                                       disabled={courseEditorPending || lessonEditorPending}
                                       onClick={() => void retryLessonResourceRefresh()}>
                                       <RefreshCw className="mr-1 size-4" />
@@ -1679,6 +1575,112 @@ export default function AdminAcademy() {
                   })}
                 </div>
               </section>
+              <div className="space-y-5" aria-label="Course settings and milestone governance">
+              <CourseSetup
+                draft={courseDraft}
+                setDraft={next => { if (!courseSaveBusy.current) setCourseDraft(next); }}
+                onSave={saveCourseDraft}
+                isSaving={courseEditorPending}
+                securingResources={securingResources}
+                saveDisabled={lessonEditorPending || setStatus.isPending}
+                existing
+                course={editor.course}
+                onStatus={status =>
+                  setStatus.mutate({ courseId: editor.course.id, status })
+                }
+                statusPending={setStatus.isPending}
+              />
+              <section id="notifications" className="rounded-2xl border border-violet-200 bg-violet-50/35 p-5 shadow-sm">
+                <div className="min-w-0 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[.16em] text-violet-800">Notifications &amp; governance</p>
+                    <h2 className="mt-1 text-xl font-bold">Course milestone alerts</h2>
+                    <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">Create one clear route for each operational milestone. Support rules replace the built-in Support fallback for written work and three-attempt locks, so the same event is never emailed twice.</p>
+                  </div>
+                  <div className="rounded-xl border border-violet-200 bg-background/80 px-3 py-2 text-xs font-semibold text-violet-950">
+                    {emailAlerts.filter(alert => alert.isActive).length} active rule{emailAlerts.filter(alert => alert.isActive).length === 1 ? "" : "s"}
+                  </div>
+                </div>
+                <div className="portal-form-grid min-w-0 mt-5 grid gap-3 rounded-xl border bg-background/80 p-4 md:grid-cols-2">
+                  <div>
+                    <Label>Milestone</Label>
+                    <select className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm" value={alertDraft.eventType} onChange={event => {
+                      const eventType = event.target.value as typeof alertDraft.eventType;
+                      const moduleScoped = ["week_released", "module_started", "module_completed", "written_assessment_ready", "three_attempt_lock"].includes(eventType);
+                      const lessonScoped = eventType === "knowledge_check_passed";
+                      setAlertDraft(current => ({ ...current, eventType, moduleId: moduleScoped ? current.moduleId : "", lessonId: lessonScoped ? current.lessonId : "" }));
+                    }}>
+                      <option value="week_released">A weekly section is released</option>
+                      <option value="module_started">A module is started</option>
+                      <option value="module_completed">A module is completed</option>
+                      <option value="action_submitted_for_review">A course Action needs review</option>
+                      <option value="action_overdue">A course Action becomes overdue</option>
+                      <option value="course_completed">The course is completed</option>
+                      <option value="written_assessment_ready">Written assessment is ready to mark</option>
+                      <option value="three_attempt_lock">A learner reaches the three-attempt support lock</option>
+                      <option value="knowledge_check_passed">A specific knowledge check is passed</option>
+                    </select>
+                  </div>
+                  <div>
+                    <Label>{alertRequiresKnowledgeCheckScope ? "Specific knowledge check" : "Scope"}</Label>
+                    {alertRequiresKnowledgeCheckScope ? <select className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm" value={alertDraft.lessonId} onChange={event => setAlertDraft(current => ({ ...current, lessonId: event.target.value }))}>
+                      <option value="">Choose a knowledge check…</option>
+                      {editor.modules.flatMap(module => module.lessons.filter(lesson => !isLessonArchived(lesson) && lesson.requiresAssessment && (lesson.assessmentMode ?? "quiz") === "quiz").map(lesson => <option key={lesson.id} value={lesson.id}>{module.title} — {lesson.title}</option>))}
+                    </select> : <select className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60" value={alertAllowsModuleScope ? alertDraft.moduleId : ""} disabled={!alertAllowsModuleScope} onChange={event => setAlertDraft(current => ({ ...current, moduleId: event.target.value }))}>
+                      <option value="">Whole course</option>
+                      {editor.modules.map(module => <option key={module.id} value={module.id}>{module.title}</option>)}
+                    </select>}
+                    <p className="mt-1 text-xs text-muted-foreground">{alertRequiresKnowledgeCheckScope ? "This rule sends only after every question in the selected automatic knowledge check is passed." : alertAllowsModuleScope ? "Choose a module only when the milestone needs a narrower alert." : "This milestone is course-wide, so module scope is not available."}</p>
+                  </div>
+                  <div>
+                    <Label>Recipient</Label>
+                    <select className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm" value={alertDraft.recipientType} onChange={event => setAlertDraft(current => ({ ...current, recipientType: event.target.value as "support" | "custom" }))}>
+                      <option value="support">JLT Support</option>
+                      <option value="custom">Custom recipient</option>
+                    </select>
+                  </div>
+                  {alertDraft.recipientType === "custom" && <div className="min-w-0 grid gap-2 sm:grid-cols-2">
+                    <Input placeholder="Recipient name (optional)" value={alertDraft.recipientName} onChange={event => setAlertDraft(current => ({ ...current, recipientName: event.target.value }))} />
+                    <Input placeholder="recipient@example.com" value={alertDraft.recipientEmail} onChange={event => setAlertDraft(current => ({ ...current, recipientEmail: event.target.value }))} />
+                  </div>}
+                </div>
+                <div className="mt-4">
+                  <Label>Email subject</Label>
+                  <Input className="mt-1.5" value={alertDraft.subjectTemplate} onChange={event => setAlertDraft(current => ({ ...current, subjectTemplate: event.target.value }))} />
+                </div>
+                <div className="mt-4">
+                  <Label>Email content</Label>
+                  <RichEmailEditor disabled={courseEditorPending} value={alertDraft.bodyHtmlTemplate} onChange={bodyHtmlTemplate => setAlertDraft(current => ({ ...current, bodyHtmlTemplate }))} placeholder="Write the alert email…" />
+                  <p className="mt-2 text-xs text-muted-foreground">Use the Academy merge fields in the template guidance for the learner, course, milestone and direct course link.</p>
+                </div>
+                <div className="min-w-0 portal-action-row mt-4 flex flex-wrap justify-end flex-col items-stretch sm:flex-row sm:items-center">
+                  <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" disabled={saveEmailAlert.isPending || !alertDraft.subjectTemplate.trim() || !alertDraft.bodyHtmlTemplate.trim() || (alertRequiresKnowledgeCheckScope && !alertDraft.lessonId) || (alertDraft.recipientType === "custom" && !alertDraft.recipientEmail.trim())} onClick={() => saveEmailAlert.mutate({ courseId: editor.course.id, moduleId: alertAllowsModuleScope && alertDraft.moduleId ? Number(alertDraft.moduleId) : null, lessonId: alertRequiresKnowledgeCheckScope && alertDraft.lessonId ? Number(alertDraft.lessonId) : null, eventType: alertDraft.eventType, recipientType: alertDraft.recipientType, recipientEmail: alertDraft.recipientType === "custom" ? alertDraft.recipientEmail || null : null, recipientName: alertDraft.recipientType === "custom" ? alertDraft.recipientName || null : null, subjectTemplate: alertDraft.subjectTemplate, bodyHtmlTemplate: alertDraft.bodyHtmlTemplate, isActive: true })}>
+                    {saveEmailAlert.isPending ? "Saving…" : "Add email alert"}
+                  </Button>
+                </div>
+                {emailAlerts.length > 0 && <div className="mt-5 divide-y rounded-xl border bg-background/80 px-4">
+                  {emailAlerts.map(alert => <div key={alert.id} className="min-w-0 flex flex-col gap-2 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="font-semibold">{alert.eventType.replaceAll("_", " ")} · {alert.recipientType === "support" ? "JLT Support" : alert.recipientEmail}</p>
+                      <p className="text-xs text-muted-foreground">{alert.lessonId ? `Knowledge check #${alert.lessonId}` : alert.moduleId ? `Module #${alert.moduleId}` : "Whole course"} · {alert.isActive ? "Active" : "Switched off"}</p>
+                    </div>
+                    {alert.isActive && <Button size="sm" variant="outline" className="break-words max-w-full whitespace-normal h-auto min-h-9 text-destructive" onClick={() => archiveEmailAlert.mutate({ id: alert.id })}>Switch off</Button>}
+                  </div>)}
+                </div>}
+                <div className="mt-5 rounded-xl border bg-background/70 p-4">
+                  <div className="min-w-0 flex items-center justify-between gap-3">
+                    <div><p className="font-semibold">Recent alert delivery</p><p className="text-xs text-muted-foreground">The most recent 100 configured-alert deliveries are retained here for operational traceability.</p></div>
+                    <span className="rounded-full bg-muted px-2 py-1 text-xs font-bold">{emailAlertActivity.length}</span>
+                  </div>
+                  {emailAlertActivity.length ? <div className="mt-3 max-h-56 divide-y overflow-y-auto">
+                    {emailAlertActivity.slice(0, 12).map(delivery => <div key={delivery.id} className="min-w-0 flex flex-col gap-1 py-2 text-xs sm:flex-row sm:items-center sm:justify-between">
+                      <span className="font-semibold">{delivery.alert?.eventType?.replaceAll("_", " ") ?? "Academy alert"}</span>
+                      <span className="text-muted-foreground">{delivery.recipientEmail} · {formatDateTime(delivery.sentAt)}</span>
+                    </div>)}
+                  </div> : <p className="mt-3 text-sm text-muted-foreground">No configured Academy alert has been delivered for this course yet.</p>}
+                </div>
+              </section>
+              </div>
             </>
           )}
         </main>
@@ -1711,8 +1713,8 @@ function CourseSetup({
   statusPending?: boolean;
 }) {
   return (
-    <section className="rounded-2xl border bg-card p-5 shadow-sm">
-      <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+    <section className="min-w-0 portal-panel rounded-2xl border bg-card p-5 shadow-sm">
+      <div className="min-w-0 flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[.16em] text-muted-foreground">
             {existing ? "Course settings" : "New course"}
@@ -1722,8 +1724,8 @@ function CourseSetup({
           </h2>
         </div>
         {existing && (
-          <div className="flex gap-2">
-            <Button
+          <div className="min-w-0 portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+            <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
               variant="outline"
               size="sm"
               disabled={isSaving || statusPending || course.status === "draft"}
@@ -1731,7 +1733,7 @@ function CourseSetup({
             >
               Draft
             </Button>
-            <Button
+            <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
               size="sm"
               disabled={isSaving || statusPending || course.status === "published"}
               onClick={() => onStatus?.("published")}
@@ -1741,7 +1743,7 @@ function CourseSetup({
             <Button
               variant="outline"
               size="sm"
-              className="text-destructive"
+              className="break-words max-w-full whitespace-normal h-auto min-h-9 text-destructive"
               disabled={isSaving || statusPending || course.status === "archived"}
               onClick={() => onStatus?.("archived")}
             >
@@ -1750,7 +1752,8 @@ function CourseSetup({
           </div>
         )}
       </div>
-      <div className="mt-5 grid gap-4">
+      <div className="min-w-0 mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(260px,.8fr)]">
+        <div className="min-w-0 space-y-4" aria-label="Course identity">
         <div>
           <Label>Course name</Label>
           <Input
@@ -1771,7 +1774,8 @@ function CourseSetup({
             onChange={e => setDraft({ ...draft, summary: e.target.value })}
           />
         </div>
-        <div className="grid gap-4 md:grid-cols-2">
+        </div>
+        <div className="portal-form-grid min-w-0 grid gap-4 rounded-xl border bg-muted/15 p-4" aria-label="Course pathway and release rules">
           <div>
             <Label>Estimated total minutes</Label>
             <Input
@@ -1788,7 +1792,7 @@ function CourseSetup({
               }
             />
           </div>
-          <label className="mt-6 flex cursor-pointer items-start gap-2 rounded-lg border bg-muted/20 p-3 text-sm">
+          <label className="min-w-0 mt-6 flex cursor-pointer items-start gap-2 rounded-lg border bg-muted/20 p-3 text-sm">
             <Checkbox
               checked={draft.isCoreAcademy}
               aria-label="Core JLT Academy pathway"
@@ -1808,7 +1812,7 @@ function CourseSetup({
               </span>
             </span>
           </label>
-          <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-violet-200 bg-violet-50/60 p-3 text-sm">
+          <label className="min-w-0 flex cursor-pointer items-start gap-2 rounded-lg border border-violet-200 bg-violet-50/60 p-3 text-sm">
             <Checkbox
               checked={draft.isAcceleratorJourney}
               aria-label="Agent Accelerator journey"
@@ -1825,7 +1829,7 @@ function CourseSetup({
               </span>
             </span>
           </label>
-          <div className="flex items-start justify-between gap-4 rounded-lg border bg-muted/20 p-3 text-sm">
+          <div className="min-w-0 flex items-start justify-between gap-4 rounded-lg border bg-muted/20 p-3 text-sm">
             <div>
               <Label htmlFor="academy-first-class-training" className="font-semibold">First Class training</Label>
               <p id="academy-first-class-training-description" className="mt-0.5 text-xs leading-5 text-muted-foreground">
@@ -1847,8 +1851,8 @@ function CourseSetup({
           </div>
         </div>
       </div>
-      <div className="mt-5 flex justify-end">
-        <Button disabled={!draft.title.trim() || isSaving || saveDisabled} onClick={onSave}>
+      <div className="min-w-0 portal-action-row mt-5 flex flex-wrap justify-end flex-col items-stretch sm:flex-row sm:items-center">
+        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" disabled={!draft.title.trim() || isSaving || saveDisabled} onClick={onSave}>
           {isSaving
             ? securingResources ? "Securing resources…" : "Saving..."
             : existing ? "Save course" : "Create course"}
@@ -1915,8 +1919,8 @@ function LessonEditor({
     toast.success(summary);
   };
   return (
-    <section className="rounded-2xl border-2 border-[#70FFE8]/70 bg-card p-5 shadow-sm">
-      <div className="flex items-center justify-between gap-3">
+    <section className="min-w-0 portal-panel rounded-2xl border-2 border-border bg-card p-5 shadow-sm">
+      <div className="min-w-0 portal-action-row flex flex-wrap items-center justify-between gap-3 flex-col items-stretch sm:flex-row sm:items-center">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[.16em] text-muted-foreground">
             {editing ? "Edit lesson" : "New lesson"}
@@ -1925,12 +1929,12 @@ function LessonEditor({
             {editing ? draft.title : "Build a lesson"}
           </h2>
         </div>
-        <Button variant="ghost" disabled={isSaving} onClick={onCancel}>
+        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" variant="ghost" disabled={isSaving} onClick={onCancel}>
           <ArrowLeft className="mr-1" size={16} /> Back to lessons
         </Button>
       </div>
       <fieldset disabled={isSaving} className="mt-5 min-w-0 space-y-5">
-        <div className="grid gap-4 md:grid-cols-[1fr_150px]">
+        <div className="min-w-0 grid gap-4 md:grid-cols-[1fr_150px]">
           <div>
             <Label>Lesson title</Label>
             <Input
@@ -1966,7 +1970,7 @@ function LessonEditor({
           />
         </div>
         <div>
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 portal-action-row flex flex-wrap items-center justify-between gap-2 flex-col items-stretch sm:flex-row sm:items-center">
             <div>
               <Label>Lesson content</Label>
               <p className="mt-1 text-xs text-muted-foreground">
@@ -1976,7 +1980,7 @@ function LessonEditor({
                 stay separate.
               </p>
             </div>
-            <Button
+            <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
               type="button"
               size="sm"
               variant="outline"
@@ -2012,7 +2016,7 @@ function LessonEditor({
             preserveClipboardFormatting
           />
         </div>
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="portal-form-grid min-w-0 grid gap-4 md:grid-cols-2">
           <div>
             <Label>Approved video link</Label>
             <Input
@@ -2025,13 +2029,13 @@ function LessonEditor({
           </div>
           <div>
             <Label>Downloadable resource</Label>
-            <div className="mt-1.5 flex gap-2">
+            <div className="min-w-0 mt-1.5 flex gap-2">
               <Input
                 value={draft.attachmentName}
                 readOnly
                 placeholder="No resource uploaded"
               />
-              <label className="inline-flex shrink-0 cursor-pointer items-center rounded-md border px-3 text-sm font-medium hover:bg-muted">
+              <label className="min-w-0 inline-flex shrink-0 cursor-pointer items-center rounded-md border px-3 text-sm font-medium hover:bg-muted">
                 <Upload className="mr-1" size={15} />
                 {uploading ? "Uploading" : "Upload"}
                 <input
@@ -2049,7 +2053,7 @@ function LessonEditor({
               </label>
             </div>
             {draft.attachmentUrl && (
-              <div className="mt-2 flex flex-wrap items-center gap-2">
+              <div className="min-w-0 portal-action-row mt-2 flex flex-wrap items-center gap-2 flex-col items-stretch sm:flex-row sm:items-center">
                 <a
                   className="inline-flex text-xs font-semibold text-primary hover:underline"
                   href={draft.attachmentUrl}
@@ -2062,7 +2066,7 @@ function LessonEditor({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-7 border-destructive/30 text-xs text-destructive hover:bg-destructive/5 hover:text-destructive"
+                  className="break-words max-w-full whitespace-normal h-auto min-h-9  border-destructive/30 text-xs text-destructive hover:bg-destructive/5 hover:text-destructive"
                   disabled={isSaving}
                   onClick={() => {
                     if (resourceBusy()) return;
@@ -2091,7 +2095,7 @@ function LessonEditor({
             )}
             {isAcademyPdfResource(draft) && (
               <div className="mt-3 space-y-1.5">
-                <label className="flex items-center gap-2 text-sm">
+                <label className="min-w-0 flex items-center gap-2 text-sm">
                   <Switch
                     aria-label="Display PDF inside lesson"
                     checked={draft.embedPdf}
@@ -2108,7 +2112,7 @@ function LessonEditor({
           </div>
         </div>
         <section className="rounded-xl border border-violet-200 bg-violet-50/45 p-4">
-          <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 flex flex-wrap items-start justify-between gap-2">
             <div>
               <Label htmlFor="academy-video-transcript">
                 Loom transcript for JLT knowledge
@@ -2133,7 +2137,7 @@ function LessonEditor({
               setDraft({ ...draft, videoTranscript: event.target.value })
             }
           />
-          <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
+          <div className="min-w-0 mt-2 flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
             <span>
               Use the transcript as a faithful searchable reference, not
               agent-facing lesson content.
@@ -2143,8 +2147,8 @@ function LessonEditor({
             </span>
           </div>
         </section>
-        <div className="grid gap-3 rounded-xl border bg-muted/15 p-4 md:grid-cols-2">
-          <label className="flex cursor-pointer items-start gap-2 text-sm">
+        <div className="portal-form-grid min-w-0 grid gap-3 rounded-xl border bg-muted/15 p-4 md:grid-cols-2">
+          <label className="min-w-0 flex cursor-pointer items-start gap-2 text-sm">
             <Checkbox
               checked={draft.isRequired}
               onCheckedChange={checked =>
@@ -2158,7 +2162,7 @@ function LessonEditor({
               </span>
             </span>
           </label>
-          <label className="flex cursor-pointer items-start gap-2 text-sm">
+          <label className="min-w-0 flex cursor-pointer items-start gap-2 text-sm">
             <Checkbox
               checked={draft.requiresAcknowledgement}
               onCheckedChange={checked =>
@@ -2175,7 +2179,7 @@ function LessonEditor({
               </span>
             </span>
           </label>
-          <label className="flex cursor-pointer items-start gap-2 text-sm">
+          <label className="min-w-0 flex cursor-pointer items-start gap-2 text-sm">
             <Checkbox
               checked={draft.requiresAssessment}
               onCheckedChange={checked =>
@@ -2215,9 +2219,9 @@ function LessonEditor({
                   <p className="mt-1 text-xs leading-5 text-muted-foreground">
                     PDF, Word or Excel · maximum 10 MB. The stored template and each learner submission are encrypted, and only authorised Portal users can download them.
                   </p>
-                  <div className="mt-2 flex gap-2">
+                  <div className="min-w-0 mt-2 flex gap-2">
                     <Input value={draft.assessmentTemplateName} readOnly placeholder="No template — learners upload their own document" />
-                    <label className="inline-flex shrink-0 cursor-pointer items-center rounded-md border px-3 text-sm font-medium hover:bg-muted">
+                    <label className="min-w-0 inline-flex shrink-0 cursor-pointer items-center rounded-md border px-3 text-sm font-medium hover:bg-muted">
                       <Upload className="mr-1" size={15} />
                       {uploadingAssessmentTemplate ? "Uploading" : "Upload"}
                       <input
@@ -2239,7 +2243,7 @@ function LessonEditor({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="mt-2"
+                    className="break-words max-w-full whitespace-normal h-auto min-h-9 mt-2"
                     disabled={isSaving}
                     onClick={() => {
                       if (resourceBusy()) return;
@@ -2255,7 +2259,7 @@ function LessonEditor({
           {draft.requiresAssessment && (
             <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2">
               <Label htmlFor="academy-written-pass-mark">Written assessment overall pass mark</Label>
-              <div className="mt-1.5 flex items-center gap-2">
+              <div className="min-w-0 mt-1.5 flex items-center gap-2">
                 <Input
                   id="academy-written-pass-mark"
                   className="w-24 bg-background"
@@ -2278,7 +2282,7 @@ function LessonEditor({
         </div>
         {draft.requiresAssessment && draft.assessmentMode === "quiz" && (
           <div className="rounded-xl border p-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <h3 className="font-bold">Knowledge-check questions</h3>
                 <p className="text-sm text-muted-foreground">
@@ -2293,8 +2297,8 @@ function LessonEditor({
                   Saving lesson wording, resources or layout does not update these questions. Live questions can be edited: you can revise question wording and private marking guides, edit answer-option wording, and change whether agents can paste written answers. Existing results are kept. The number of questions and answer options, marked correct answers, question types, question order and word limits stay protected.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
+              <div className="min-w-0 portal-action-row flex flex-wrap items-center gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+                <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                   type="button"
                   variant="outline"
                   size="sm"
@@ -2303,7 +2307,7 @@ function LessonEditor({
                   <Download className="mr-1" size={15} /> Download CSV template
                 </Button>
                 {editing && lessonId ? (
-                  <label className="inline-flex cursor-pointer items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted">
+                  <label className="min-w-0 inline-flex cursor-pointer items-center rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted">
                     <Upload className="mr-1" size={15} />
                     {importingQuizCsv ? "Importing..." : "Import CSV"}
                     <input
@@ -2322,7 +2326,7 @@ function LessonEditor({
                     Save this lesson first to import a CSV.
                   </span>
                 )}
-                <Button
+                <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                   type="button"
                   variant="outline"
                   size="sm"
@@ -2358,7 +2362,7 @@ function LessonEditor({
             <div className="mt-4 space-y-4">
               {draft.questions.map((question, index) => (
                 <div key={index} className="rounded-lg border bg-muted/10 p-3">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 portal-action-row flex flex-wrap items-center justify-between gap-2 flex-col items-stretch sm:flex-row sm:items-center">
                     <p className="text-sm font-semibold">
                       Question {index + 1}
                     </p>
@@ -2379,7 +2383,7 @@ function LessonEditor({
                       <Trash2 size={15} />
                     </Button>
                   </div>
-                  <div className="mt-2 grid gap-3 md:grid-cols-[180px_minmax(0,1fr)]">
+                  <div className="min-w-0 mt-2 grid gap-3 md:grid-cols-[180px_minmax(0,1fr)]">
                     <div>
                       <Label>Question type</Label>
                       <select
@@ -2427,7 +2431,7 @@ function LessonEditor({
                     </div>
                   </div>
                   {question.questionType === "free_text" ? (
-                    <div className="mt-3 grid gap-3 rounded-lg border border-amber-200 bg-amber-50/40 p-3 md:grid-cols-[180px_minmax(0,1fr)]">
+                    <div className="min-w-0 mt-3 grid gap-3 rounded-lg border border-amber-200 bg-amber-50/40 p-3 md:grid-cols-[180px_minmax(0,1fr)]">
                       <div>
                         <Label htmlFor={`academy-question-${index}-max-words`}>Maximum words</Label>
                         <Input
@@ -2450,7 +2454,7 @@ function LessonEditor({
                             })
                           }
                         />
-                        <div className="mt-3 flex items-center gap-2">
+                        <div className="min-w-0 mt-3 flex items-center gap-2">
                           <Switch
                             id={`academy-question-${index}-allow-paste`}
                             aria-label={`Allow pasting for question ${index + 1}`}
@@ -2491,7 +2495,7 @@ function LessonEditor({
                         {question.answerOptions.map((option, optionIndex) => (
                           <div
                             key={optionIndex}
-                            className="flex items-center gap-2"
+                            className="min-w-0 flex items-center gap-2"
                           >
                             <input
                               type="radio"
@@ -2541,7 +2545,7 @@ function LessonEditor({
                             )}
                           </div>
                         ))}
-                        <Button
+                        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                           type="button"
                           variant="ghost"
                           size="sm"
@@ -2570,11 +2574,11 @@ function LessonEditor({
             </div>
           </div>
         )}
-        <div className="flex justify-end gap-2 border-t pt-5">
-          <Button variant="outline" onClick={onCancel}>
+        <div className="min-w-0 portal-action-row flex flex-wrap justify-end gap-2 border-t pt-5 flex-col items-stretch sm:flex-row sm:items-center">
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" variant="outline" onClick={onCancel}>
             Cancel
           </Button>
-          <Button
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
             disabled={
               !draft.title.trim() ||
               isSaving ||
@@ -2697,8 +2701,8 @@ export function WrittenAssessmentQueue({
   };
 
   return (
-    <section className="rounded-2xl border bg-card p-5 shadow-sm">
-      <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+    <section className="min-w-0 portal-panel rounded-2xl border bg-card p-5 shadow-sm">
+      <div className="min-w-0 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[.16em] text-muted-foreground">
             Staff marking queue
@@ -2712,12 +2716,12 @@ export function WrittenAssessmentQueue({
             <strong>Written assessment rule:</strong> the overall average must meet this assessment&apos;s pass mark. Answers below 70% always need attention; otherwise, a resit returns only answers below the pass mark when the overall result falls short.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex flex-wrap items-center gap-2">
           <div className="rounded-full bg-amber-100 px-3 py-1.5 text-sm font-bold text-amber-800">
             {orderedSubmissions.length} awaiting review
           </div>
           {orderedSubmissions.length > 1 && (
-            <Button type="button" size="sm" variant="outline" onClick={toggleAllAssessments}>
+            <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" type="button" size="sm" variant="outline" onClick={toggleAllAssessments}>
               {allAssessmentsExpanded ? "Collapse all assessments" : "Expand all assessments"}
             </Button>
           )}
@@ -2756,7 +2760,7 @@ export function WrittenAssessmentQueue({
             return (
               <article
                 key={submission.attempt.id}
-                className={`overflow-hidden rounded-xl border transition-colors ${assessmentExpanded ? "border-amber-300 bg-amber-50/30 shadow-sm" : "bg-card hover:border-amber-200"}`}
+                className={`portal-panel overflow-hidden rounded-xl border transition-colors ${assessmentExpanded ? "border-amber-300 bg-amber-50/30 shadow-sm" : "bg-card hover:border-amber-200"}`}
               >
                 <button
                   type="button"
@@ -2791,9 +2795,9 @@ export function WrittenAssessmentQueue({
                 {assessmentExpanded && (
                   <div className="border-t border-amber-200/80 p-4">
                     <div className="rounded-xl border border-violet-200 bg-violet-50/60 p-3">
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                         <div>
-                          <div className="flex items-center gap-2 text-violet-950">
+                          <div className="min-w-0 flex items-center gap-2 text-violet-950">
                             <Sparkles size={17} />
                             <p className="text-sm font-bold">AI-assisted staff review</p>
                           </div>
@@ -2806,12 +2810,12 @@ export function WrittenAssessmentQueue({
                             </p>
                           )}
                         </div>
-                        <div className="flex shrink-0 flex-wrap gap-2">
+                        <div className="min-w-0 portal-action-row flex shrink-0 flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
                           <Button
                             type="button"
                             size="sm"
                             variant="outline"
-                            className="border-violet-300 bg-white text-violet-950 hover:bg-violet-100"
+                            className="break-words max-w-full whitespace-normal h-auto min-h-9 border-violet-300 bg-white text-violet-950 hover:bg-violet-100"
                             disabled={Boolean(aiReviewingAttemptId)}
                             onClick={() => onGenerateAiReview(submission.attempt.id)}
                           >
@@ -2827,7 +2831,7 @@ export function WrittenAssessmentQueue({
                               type="button"
                               size="sm"
                               variant="outline"
-                              className="border-violet-300 bg-white text-violet-950 hover:bg-violet-100"
+                              className="break-words max-w-full whitespace-normal h-auto min-h-9 border-violet-300 bg-white text-violet-950 hover:bg-violet-100"
                               onClick={() => useAiReviewAsDraft(submission, fallback)}
                             >
                               Use suggestions as editable draft
@@ -2856,7 +2860,7 @@ export function WrittenAssessmentQueue({
                         const meetsPassMark = hasScore && grade.score >= passMark;
                         const needsIntervention = hasScore && grade.score < 70;
                         return (
-                          <div key={response.questionId} className={`overflow-hidden rounded-lg border ${needsIntervention ? "border-rose-300 bg-rose-50/45" : hasScore ? meetsPassMark ? "border-emerald-200 bg-emerald-50/35" : "border-amber-300 bg-amber-50/45" : "bg-card"}`}>
+                          <div key={response.questionId} className={`portal-panel overflow-hidden rounded-lg border ${needsIntervention ? "border-rose-300 bg-rose-50/45" : hasScore ? meetsPassMark ? "border-emerald-200 bg-emerald-50/35" : "border-amber-300 bg-amber-50/45" : "bg-card"}`}>
                             <button
                               type="button"
                               className="flex w-full items-center gap-3 p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
@@ -2895,7 +2899,7 @@ export function WrittenAssessmentQueue({
                                 </div>
                                 {aiSuggestion && (
                                   <div className="mt-3 rounded-md border border-violet-200 bg-violet-50/70 p-3 text-sm text-violet-950">
-                                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                                    <div className="min-w-0 portal-action-row flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                                       <div>
                                         <p className="font-semibold">Internal AI suggestion · {aiSuggestion.suggestedScore}% · {aiSuggestion.confidence} confidence</p>
                                         <p className="mt-1 text-xs leading-5">Staff attention: <strong>{aiSuggestion.staffAttention}</strong>{aiSuggestion.attentionReason ? ` — ${aiSuggestion.attentionReason}` : ""}</p>
@@ -2904,7 +2908,7 @@ export function WrittenAssessmentQueue({
                                         type="button"
                                         size="sm"
                                         variant="outline"
-                                        className="shrink-0 border-violet-300 bg-white text-violet-950 hover:bg-violet-100"
+                                        className="break-words max-w-full whitespace-normal h-auto min-h-9 shrink-0 border-violet-300 bg-white text-violet-950 hover:bg-violet-100"
                                         onClick={() => updateDraft(submission.attempt.id, (current: any) => ({
                                           ...current,
                                           responses: {
@@ -2925,7 +2929,7 @@ export function WrittenAssessmentQueue({
                                         <p className="mt-1 font-medium leading-5">{aiSuggestion.staffSummary}</p>
                                       </div>
                                     )}
-                                    <div className="mt-3 grid gap-2 lg:grid-cols-3">
+                                    <div className="min-w-0 mt-3 grid gap-2 lg:grid-cols-3">
                                       <div className="rounded-md border border-emerald-200 bg-emerald-50/80 p-2.5">
                                         <p className="text-xs font-bold uppercase tracking-[.1em] text-emerald-800">Covered in the answer</p>
                                         {aiSuggestion.strengths.length ? (
@@ -2949,7 +2953,7 @@ export function WrittenAssessmentQueue({
                                     </div>
                                   </div>
                                 )}
-                                <div className="mt-3 grid gap-3 md:grid-cols-[150px_minmax(0,1fr)]">
+                                <div className="min-w-0 mt-3 grid gap-3 md:grid-cols-[150px_minmax(0,1fr)]">
                                   <div>
                                     <Label>Score (%) · overall pass mark {passMark}%</Label>
                                     <Input
@@ -3001,7 +3005,7 @@ export function WrittenAssessmentQueue({
                       })}
                     </div>
 
-                    <div className="mt-4 rounded-xl border bg-card p-3">
+                    <div className="min-w-0 portal-panel mt-4 rounded-xl border bg-card p-3">
                       <Label>Overall feedback for the agent</Label>
                       <Textarea
                         className="mt-1.5"
@@ -3014,7 +3018,7 @@ export function WrittenAssessmentQueue({
                         This message is shown alongside question-level feedback and must be acknowledged before the agent can continue.
                       </p>
                     </div>
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 portal-action-row mt-4 flex flex-wrap items-center justify-between gap-3 flex-col items-stretch sm:flex-row sm:items-center">
                       <p className="text-xs text-muted-foreground">
                         {readyToMark
                           ? draftWouldPass
@@ -3024,7 +3028,7 @@ export function WrittenAssessmentQueue({
                               : `Overall draft: ${draftOverallScore}% — below the ${passMark}% standard. ${resitDraftCount} ${resitDraftCount === 1 ? "answer is" : "answers are"} below ${passMark}% and will be returned.`
                           : "Open each question to add a score and at least three characters of feedback."}
                       </p>
-                      <Button
+                      <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                         disabled={!readyToMark || marking}
                         onClick={() => onMark(
                           submission.attempt.id,
@@ -3073,8 +3077,8 @@ export function DocumentAssessmentQueue({
     ...current,
     [attemptId]: { ...(current[attemptId] ?? { score: -1, feedback: "" }), ...patch },
   }));
-  return <section className="rounded-2xl border bg-card p-5 shadow-sm">
-    <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+  return <section className="min-w-0 portal-panel rounded-2xl border bg-card p-5 shadow-sm">
+    <div className="min-w-0 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
       <div>
         <p className="text-xs font-semibold uppercase tracking-[.16em] text-muted-foreground">Staff marking queue</p>
         <h2 className="mt-1 text-xl font-bold">Document assessment reviews</h2>
@@ -3088,16 +3092,16 @@ export function DocumentAssessmentQueue({
       const scoreValid = Number.isInteger(draft.score) && draft.score >= 0 && draft.score <= 100;
       const ready = scoreValid && draft.feedback.trim().length >= 3;
       const passed = scoreValid && draft.score >= submission.lesson.assessmentPassMark;
-      return <article key={submission.attempt.id} className={`overflow-hidden rounded-xl border ${open ? "border-sky-300 bg-sky-50/30" : "bg-card hover:border-sky-200"}`}>
+      return <article key={submission.attempt.id} className={`portal-panel overflow-hidden rounded-xl border ${open ? "border-sky-300 bg-sky-50/30" : "bg-card hover:border-sky-200"}`}>
         <button type="button" className="flex w-full items-start gap-3 p-4 text-left" aria-expanded={open} onClick={() => setExpanded(current => { const next = new Set(current); next.has(submission.attempt.id) ? next.delete(submission.attempt.id) : next.add(submission.attempt.id); return next; })}>
           <span className="mt-0.5 rounded-md bg-sky-100 p-1.5 text-sky-900">{open ? <ChevronDown size={18} /> : <ChevronRight size={18} />}</span>
           <span className="min-w-0 flex-1"><span className="font-bold">{submission.agent.name || submission.agent.email}</span><span className="mt-1 block text-sm text-muted-foreground">{submission.course.title} · {submission.lesson.title}</span><span className="mt-1 block text-xs text-muted-foreground">{submission.attempt.submissionFileName || "Submitted document"} · Submitted {formatDate(submission.attempt.takenAt)} · Pass mark {submission.lesson.assessmentPassMark}%</span></span>
           <span className="shrink-0 text-xs font-semibold text-sky-800">{open ? "Collapse" : "Review"}</span>
         </button>
         {open && <div className="border-t border-sky-200/80 p-4">
-          <div className="grid gap-3 sm:grid-cols-2"><a className="flex items-center justify-between gap-3 rounded-xl border bg-background p-3 text-sm font-semibold text-primary hover:bg-muted" href={submission.submissionDownloadUrl} target="_blank" rel="noreferrer"><span className="flex min-w-0 items-center gap-2"><FileText size={17} /><span className="truncate">Open submitted document</span></span><Download size={16} /></a>{submission.templateDownloadUrl ? <a className="flex items-center justify-between gap-3 rounded-xl border bg-background p-3 text-sm font-semibold text-primary hover:bg-muted" href={submission.templateDownloadUrl} target="_blank" rel="noreferrer"><span className="flex min-w-0 items-center gap-2"><FileText size={17} /><span className="truncate">Open original template</span></span><Download size={16} /></a> : <div className="rounded-xl border border-dashed p-3 text-sm text-muted-foreground">Original template was not available.</div>}</div>
-          <div className="mt-4 grid gap-3 md:grid-cols-[150px_minmax(0,1fr)]"><div><Label>Score (%) · pass mark {submission.lesson.assessmentPassMark}%</Label><Input className="mt-1.5" type="number" min="0" max="100" value={draft.score < 0 ? "" : draft.score} onChange={event => updateDraft(submission.attempt.id, { score: event.target.value === "" ? -1 : Math.max(0, Math.min(100, Number(event.target.value))) })} />{scoreValid && <p className={`mt-2 text-xs ${passed ? "text-emerald-800" : "text-amber-900"}`}>{passed ? "This score passes the document assessment." : "This score returns the assessment for an updated document submission."}</p>}</div><div><Label>Feedback for the agent</Label><Textarea className="mt-1.5" rows={4} value={draft.feedback} placeholder="Explain what was done well and what the agent should improve." onChange={event => updateDraft(submission.attempt.id, { feedback: event.target.value })} /></div></div>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-muted-foreground">Feedback is sent to the agent and must be acknowledged before progression.</p><Button disabled={!ready || marking} onClick={() => onMark(submission.attempt.id, draft.score, draft.feedback)}>{marking ? "Saving feedback..." : "Save grade and send feedback"}</Button></div>
+          <div className="min-w-0 grid gap-3 sm:grid-cols-2"><a className="flex items-center justify-between gap-3 rounded-xl border bg-background p-3 text-sm font-semibold text-primary hover:bg-muted" href={submission.submissionDownloadUrl} target="_blank" rel="noreferrer"><span className="flex min-w-0 items-center gap-2"><FileText size={17} /><span className="truncate">Open submitted document</span></span><Download size={16} /></a>{submission.templateDownloadUrl ? <a className="flex items-center justify-between gap-3 rounded-xl border bg-background p-3 text-sm font-semibold text-primary hover:bg-muted" href={submission.templateDownloadUrl} target="_blank" rel="noreferrer"><span className="flex min-w-0 items-center gap-2"><FileText size={17} /><span className="truncate">Open original template</span></span><Download size={16} /></a> : <div className="rounded-xl border border-dashed p-3 text-sm text-muted-foreground">Original template was not available.</div>}</div>
+          <div className="min-w-0 mt-4 grid gap-3 md:grid-cols-[150px_minmax(0,1fr)]"><div><Label>Score (%) · pass mark {submission.lesson.assessmentPassMark}%</Label><Input className="mt-1.5" type="number" min="0" max="100" value={draft.score < 0 ? "" : draft.score} onChange={event => updateDraft(submission.attempt.id, { score: event.target.value === "" ? -1 : Math.max(0, Math.min(100, Number(event.target.value))) })} />{scoreValid && <p className={`mt-2 text-xs ${passed ? "text-emerald-800" : "text-amber-900"}`}>{passed ? "This score passes the document assessment." : "This score returns the assessment for an updated document submission."}</p>}</div><div><Label>Feedback for the agent</Label><Textarea className="mt-1.5" rows={4} value={draft.feedback} placeholder="Explain what was done well and what the agent should improve." onChange={event => updateDraft(submission.attempt.id, { feedback: event.target.value })} /></div></div>
+          <div className="min-w-0 portal-action-row mt-4 flex flex-wrap items-center justify-between gap-3 flex-col items-stretch sm:flex-row sm:items-center"><p className="text-xs text-muted-foreground">Feedback is sent to the agent and must be acknowledged before progression.</p><Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" disabled={!ready || marking} onClick={() => onMark(submission.attempt.id, draft.score, draft.feedback)}>{marking ? "Saving feedback..." : "Save grade and send feedback"}</Button></div>
         </div>}
       </article>;
     })}</div> : <div className="mt-5 rounded-xl border border-dashed bg-muted/15 p-6 text-center text-sm text-muted-foreground">No document assessments are waiting for review.</div>}
@@ -3115,7 +3119,7 @@ export function AssessmentSupportQueue({
 }) {
   return (
     <section className="rounded-2xl border border-rose-200 bg-rose-50/35 p-5 shadow-sm">
-      <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+      <div className="min-w-0 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[.16em] text-rose-700">
             Staff support required
@@ -3136,9 +3140,9 @@ export function AssessmentSupportQueue({
           {items.map(item => (
             <article
               key={`${item.enrollment.id}-${item.question.id}`}
-              className="rounded-xl border border-rose-200 bg-card p-4"
+              className="min-w-0 portal-panel rounded-xl border border-rose-200 bg-card p-4"
             >
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="min-w-0 portal-action-row flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                 <div className="min-w-0">
                   <p className="font-bold">
                     {item.agent.name || item.agent.email}
@@ -3170,7 +3174,7 @@ export function AssessmentSupportQueue({
                   </p>
                 </div>
                 <Button
-                  className="shrink-0"
+                  className="break-words max-w-full whitespace-normal h-auto min-h-9 shrink-0"
                   variant="outline"
                   disabled={resetting}
                   onClick={() => onReset(item)}
@@ -3228,11 +3232,11 @@ export function LearnerManager({
   if (!reviewEnrollmentId) return null;
 
   return (
-    <section className="rounded-2xl border-2 border-[#70FFE8]/55 bg-muted/10 p-4 shadow-sm md:p-5">
+    <section className="rounded-2xl border-2 border-border bg-muted/10 p-4 shadow-sm md:p-5">
 
       <div>
           {learnerReview.isLoading ? (
-            <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+            <div className="min-w-0 flex items-center gap-2 py-8 text-sm text-muted-foreground">
               <RefreshCw className="animate-spin" size={16} /> Loading the
               learner’s Academy record…
             </div>
@@ -3246,7 +3250,7 @@ export function LearnerManager({
                   "Try opening the learner review again."}
               </p>
               <Button
-                className="mt-3"
+                className="break-words max-w-full whitespace-normal h-auto min-h-9 mt-3"
                 size="sm"
                 variant="outline"
                 onClick={() => learnerReview.refetch()}
@@ -3257,7 +3261,7 @@ export function LearnerManager({
             </div>
           ) : (
             <>
-              <div className="flex flex-col gap-3 border-b pb-4 md:flex-row md:items-start md:justify-between">
+              <div className="min-w-0 flex flex-col gap-3 border-b pb-4 md:flex-row md:items-start md:justify-between">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[.16em] text-primary">
                     Learner review
@@ -3271,12 +3275,12 @@ export function LearnerManager({
                     {review.agent.trainingStage || "Training"}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="min-w-0 portal-action-row flex flex-wrap items-center gap-2 flex-col items-stretch sm:flex-row sm:items-center">
                   <span className="rounded-full bg-card px-3 py-1.5 text-sm font-semibold shadow-sm">
                     {review.completion.percentage}% complete
                   </span>
                   {review.accreditation?.eligible && review.agent.trainingStage !== "Accredited" && (
-                    <Button
+                    <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                       size="sm"
                       onClick={() => onAccredit(review.agent.id)}
                     >
@@ -3285,7 +3289,7 @@ export function LearnerManager({
                     </Button>
                   )}
                   {["completed", "waived"].includes(review.enrollment.status) ? (
-                    <Button
+                    <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                       size="sm"
                       variant="outline"
                       onClick={() => onOverride(review.enrollment.id, "reopen")}
@@ -3294,14 +3298,14 @@ export function LearnerManager({
                     </Button>
                   ) : (
                     <>
-                      <Button
+                      <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                         size="sm"
                         variant="outline"
                         onClick={() => onOverride(review.enrollment.id, "complete")}
                       >
                         Mark course complete
                       </Button>
-                      <Button
+                      <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                         size="sm"
                         variant="outline"
                         onClick={() => onOverride(review.enrollment.id, "waive")}
@@ -3310,7 +3314,7 @@ export function LearnerManager({
                       </Button>
                     </>
                   )}
-                  <Button
+                  <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                     size="sm"
                     variant="outline"
                     onClick={() => setReviewEnrollmentId(null)}
@@ -3319,8 +3323,8 @@ export function LearnerManager({
                   </Button>
                 </div>
               </div>
-              <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                <div className="rounded-xl border bg-card p-3">
+              <div className="min-w-0 mt-4 grid gap-3 sm:grid-cols-3">
+                <div className="min-w-0 portal-panel rounded-xl border bg-card p-3">
                   <p className="text-xs font-semibold uppercase tracking-[.12em] text-muted-foreground">
                     Required lessons
                   </p>
@@ -3329,7 +3333,7 @@ export function LearnerManager({
                     {review.completion.requiredLessons}
                   </p>
                 </div>
-                <div className="rounded-xl border bg-card p-3">
+                <div className="min-w-0 portal-panel rounded-xl border bg-card p-3">
                   <p className="text-xs font-semibold uppercase tracking-[.12em] text-muted-foreground">
                     Current required lesson
                   </p>
@@ -3338,7 +3342,7 @@ export function LearnerManager({
                       "All required lessons complete"}
                   </p>
                 </div>
-                <div className="rounded-xl border bg-card p-3">
+                <div className="min-w-0 portal-panel rounded-xl border bg-card p-3">
                   <p className="text-xs font-semibold uppercase tracking-[.12em] text-muted-foreground">
                     Course status
                   </p>
@@ -3347,9 +3351,9 @@ export function LearnerManager({
                   </p>
                 </div>
               </div>
-              <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_330px]">
+              <div className="min-w-0 mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_330px]">
                 <div>
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                  <div className="min-w-0 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                     <div>
                       <p className="text-sm font-semibold">
                         Lesson progress and assessment history
@@ -3383,9 +3387,9 @@ export function LearnerManager({
                       return (
                       <section
                         key={module.id}
-                        className="overflow-hidden rounded-xl border bg-card"
+                        className="min-w-0 portal-panel overflow-hidden rounded-xl border bg-card"
                       >
-                        <div className="flex flex-col gap-3 border-b bg-muted/35 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0 portal-action-row flex flex-col gap-3 border-b bg-muted/35 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                           <button
                             type="button"
                             className="min-w-0 flex-1 text-left"
@@ -3409,7 +3413,7 @@ export function LearnerManager({
                           <Button
                             size="sm"
                             variant="outline"
-                            className="self-start text-xs sm:self-auto"
+                            className="break-words max-w-full whitespace-normal h-auto min-h-9 self-start text-xs sm:self-auto"
                             disabled={!module.completion.requiredLessons || module.completion.completedRequiredLessons === module.completion.requiredLessons}
                             onClick={() => onRecordMigrationCompletion({
                               enrollmentId: review.enrollment.id,
@@ -3425,7 +3429,7 @@ export function LearnerManager({
                             <Button
                               size="sm"
                               variant="outline"
-                              className="self-start text-xs text-rose-700 hover:text-rose-800 sm:self-auto"
+                              className="break-words max-w-full whitespace-normal h-auto min-h-9 self-start text-xs text-rose-700 hover:text-rose-800 sm:self-auto"
                               onClick={() => onResetModuleOriginalTrainingCompletion({
                                 enrollmentId: review.enrollment.id,
                                 moduleId: module.id,
@@ -3441,7 +3445,7 @@ export function LearnerManager({
                         <div id={`academy-module-${module.id}`} className="divide-y">
                           {visibleLessons.map((lesson: any) => (
                             <article key={lesson.id} className="p-4">
-                              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                              <div className="min-w-0 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                                 <div>
                                   <p className="font-semibold">
                                     {lesson.title}
@@ -3458,7 +3462,7 @@ export function LearnerManager({
                                       : ""}
                                   </p>
                                 </div>
-                                <div className="flex flex-wrap items-center justify-end gap-1.5 text-xs font-semibold">
+                                <div className="min-w-0 flex flex-wrap items-center justify-end gap-1.5 text-xs font-semibold">
                                   {lesson.progress?.completedAt ? (
                                     <span className="rounded-full bg-emerald-100 px-2 py-1 text-emerald-800">
                                       Completed
@@ -3490,7 +3494,7 @@ export function LearnerManager({
                                     <Button
                                       size="sm"
                                       variant="outline"
-                                      className="h-7 text-xs"
+                                      className="break-words max-w-full whitespace-normal h-auto min-h-9  text-xs"
                                       onClick={() => onRecordMigrationCompletion({
                                         enrollmentId: review.enrollment.id,
                                         scope: "lesson",
@@ -3503,7 +3507,7 @@ export function LearnerManager({
                                   )}
                                 </div>
                               </div>
-                              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                              <div className="min-w-0 mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                                 {lesson.progress && (
                                   <>
                                     <span>
@@ -3561,7 +3565,7 @@ export function LearnerManager({
                                         key={attempt.id}
                                         className="rounded-lg border bg-muted/15 p-3"
                                       >
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="min-w-0 flex flex-wrap items-center justify-between gap-2">
                                           <p className="text-sm font-semibold">
                                             Attempt{" "}
                                             {lesson.attempts.length -
@@ -3581,7 +3585,7 @@ export function LearnerManager({
                                           </span>
                                         </div>
                                         {(attempt.submissionDownloadUrl || attempt.templateDownloadUrl) && (
-                                          <div className="mt-3 flex flex-wrap gap-2">
+                                          <div className="min-w-0 mt-3 flex flex-wrap gap-2">
                                             {attempt.submissionDownloadUrl && (
                                               <a href={attempt.submissionDownloadUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium hover:bg-muted">
                                                 <Download size={14} aria-hidden="true" />
@@ -3696,7 +3700,7 @@ export function LearnerManager({
                   </div>
                 </div>
                 <aside className="space-y-4">
-                  <div className="rounded-xl border bg-card p-4">
+                  <div className="min-w-0 portal-panel rounded-xl border bg-card p-4">
                     <p className="text-sm font-semibold">Review guidance</p>
                     <ul className="mt-2 list-disc space-y-2 pl-5 text-sm leading-6 text-muted-foreground">
                       <li>
@@ -3713,14 +3717,14 @@ export function LearnerManager({
                       </li>
                     </ul>
                   </div>
-                  <div className="rounded-xl border bg-card p-4">
+                  <div className="min-w-0 portal-panel rounded-xl border bg-card p-4">
                     <p className="text-sm font-semibold">Academy activity</p>
                     {review.audit.length ? (
                       <div className="mt-3 space-y-3">
                         {review.audit.map((event: any) => (
                           <div
                             key={event.id}
-                            className="border-l-2 border-[#70FFE8] pl-3"
+                            className="border-l-2 border-border pl-3"
                           >
                             <p className="text-sm leading-5">{event.summary}</p>
                             <p className="mt-1 text-xs text-muted-foreground">

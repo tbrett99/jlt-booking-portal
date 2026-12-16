@@ -1115,10 +1115,29 @@ describe("real holiday page request and Max selection integration", () => {
     expect(reads()).toHaveLength(1);
     const form = host.querySelector("form")!;
     expect(form.querySelectorAll('input[type="date"]')).toHaveLength(2);
-    expect(
-      panels()[0].compareDocumentPosition(field("Private note (optional)")) &
-        Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
+    expect(panels()).toHaveLength(1);
+    const panel = panels()[0];
+    expect(form.querySelector('section[aria-label="Who’s off"]')).toBe(panel);
+    const rails = form.querySelectorAll('aside[aria-label="Selected leave dates context"]');
+    expect(rails).toHaveLength(1);
+    expect(panel.closest("aside")).toBe(rails[0]);
+    const start = field("Start date", form);
+    const end = field("End date (inclusive)", form);
+    const fieldset = start.closest("fieldset")!;
+    expect(fieldset).toBeTruthy();
+    expect(end.closest("fieldset")).toBe(fieldset);
+    expect(rails[0].parentElement).toBe(fieldset);
+    expect(form.querySelector("fieldset")).toBe(fieldset);
+    expect(fieldset.classList.contains("grid")).toBe(true);
+    expect(fieldset.classList.contains("@[38rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]")).toBe(true);
+    const dateNoteColumn = fieldset.firstElementChild!;
+    expect(dateNoteColumn.tagName).toBe("DIV");
+    expect(dateNoteColumn.contains(start)).toBe(true);
+    expect(dateNoteColumn.contains(end)).toBe(true);
+    expect(dateNoteColumn.contains(field("Private note (optional)", form))).toBe(true);
+    expect(dateNoteColumn.nextElementSibling).toBe(rails[0]);
+    for (const date of [start, end])
+      expect(date.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await change("Private note (optional)", "Private retained draft");
     await change("Private note (optional)", "Private retained draft edited");
     expect(reads()).toHaveLength(1);

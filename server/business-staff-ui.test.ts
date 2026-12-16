@@ -814,34 +814,74 @@ describe("Business-staff familiar Portal shell", () => {
   );
   it("opens mobile navigation, closes on links, close button and overlay, and expands a previously collapsed sidebar", async () => {
     staffIdentity();
+    // A phone drawer must be exercised at a phone viewport. At desktop widths
+    // the shared drawer hook deliberately closes modal navigation immediately.
+    vi.spyOn(window, "innerWidth", "get").mockReturnValue(390);
+    vi.spyOn(window, "matchMedia").mockImplementation(query => ({
+      matches: !query.includes("min-width: 1024px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
+    }));
     await renderStaffShell();
-    const sidebar = () => container.querySelector("aside")!;
+    const sidebar = () => container.querySelector<HTMLElement>('aside#business-staff-sidebar[aria-label="Portal sidebar"]')!;
     const openButton = () =>
       container.querySelector('button[aria-label="Open navigation"]')!;
-    expect(sidebar().classList.contains("-translate-x-full")).toBe(true);
-    expect(openButton().getAttribute("aria-expanded")).toBe("false");
+    const content = () => container.querySelector("main")!.parentElement!;
+    const assertClosed = () => {
+      expect(openButton().getAttribute("aria-controls")).toBe(sidebar().id);
+      expect(openButton().getAttribute("aria-expanded")).toBe("false");
+      expect(sidebar().hasAttribute("inert")).toBe(true);
+      expect(sidebar().getAttribute("aria-hidden")).toBe("true");
+      expect(content().hasAttribute("inert")).toBe(false);
+      expect(document.body.style.overflow).not.toBe("hidden");
+      expect(container.querySelector('[aria-label="Close navigation overlay"]')).toBeNull();
+    };
+    const assertOpen = () => {
+      expect(openButton().getAttribute("aria-expanded")).toBe("true");
+      expect(sidebar().hasAttribute("inert")).toBe(false);
+      expect(sidebar().hasAttribute("aria-hidden")).toBe(false);
+      expect(content().hasAttribute("inert")).toBe(true);
+      expect(document.body.style.overflow).toBe("hidden");
+      expect(document.activeElement).toBe(sidebar().querySelector('[aria-label="Close navigation"]'));
+      expect(container.querySelector('[aria-label="Close navigation overlay"]')).toBeTruthy();
+    };
+    assertClosed();
     await clickLabel("Open navigation");
-    expect(sidebar().classList.contains("translate-x-0")).toBe(true);
-    expect(openButton().getAttribute("aria-expanded")).toBe("true");
+    assertOpen();
     await act(async () =>
       container
         .querySelector<HTMLAnchorElement>('a[href="/suppliers"]')!
         .click()
     );
     await flush();
-    expect(sidebar().classList.contains("-translate-x-full")).toBe(true);
-    expect(
-      container.querySelector('[aria-label="Close navigation overlay"]')
-    ).toBeNull();
+    assertClosed();
+    expect(document.activeElement).toBe(openButton());
     await clickLabel("Open navigation");
+    assertOpen();
     await clickLabel("Close navigation");
-    expect(openButton().getAttribute("aria-expanded")).toBe("false");
+    assertClosed();
     await clickLabel("Open navigation");
+    assertOpen();
     await clickLabel("Close navigation overlay");
-    expect(openButton().getAttribute("aria-expanded")).toBe("false");
-    await clickLabel("Collapse sidebar");
+    assertClosed();
     await clickLabel("Open navigation");
+    assertOpen();
+    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await flush();
+    assertClosed();
+    await clickLabel("Collapse sidebar");
+    expect(sidebar().classList.contains("w-14")).toBe(true);
+    await clickLabel("Open navigation");
+    assertOpen();
     expect(sidebar().classList.contains("w-56")).toBe(true);
+    await clickLabel("Close navigation");
+    assertClosed();
+    expect(sidebar().classList.contains("w-14")).toBe(true);
     assertRestrictedShell();
   });
   it("collapses to accessible icons without changing external fee links and restores Explore portal navigation", async () => {
@@ -1011,7 +1051,10 @@ describe("Business-staff familiar Portal shell", () => {
     expect(container.textContent).toContain("Continue to use it directly");
     expect(container.textContent).not.toContain("Orbit access is not ready");
     expect(container.querySelector("table")).toBeNull();
-    expect(container.querySelectorAll("aside")).toHaveLength(1);
+    expect(container.querySelectorAll('aside#business-staff-sidebar[aria-label="Portal sidebar"]')).toHaveLength(1);
+    expect(container.querySelectorAll("[data-business-staff-portal]")).toHaveLength(1);
+    expect(container.querySelectorAll("main")).toHaveLength(1);
+    expect(container.querySelector('main aside[aria-label="Business assignment context"]')).toBeTruthy();
     expect(mock.hooks.every(hook => hook.path === "businessStaff.mine")).toBe(
       true
     );

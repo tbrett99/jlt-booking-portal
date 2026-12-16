@@ -60,7 +60,7 @@ export function BookingPicker({
   if (value) {
     return (
       <div className="flex items-center gap-2 h-9 px-3 rounded-md border border-border bg-muted/40 text-sm">
-        <Link2 size={13} className="text-[#70FFE8] flex-shrink-0" />
+        <Link2 size={13} className="text-primary flex-shrink-0" />
         <span className="flex-1 truncate font-medium">{value.label}</span>
         {!disabled && (
           <button
@@ -88,14 +88,14 @@ export function BookingPicker({
           onFocus={() => query.length >= 2 && setOpen(true)}
           onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
           disabled={disabled}
-          className="w-full h-9 pl-8 pr-3 text-sm rounded-md border border-border bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-[#70FFE8] disabled:opacity-50"
+          className="w-full h-9 pl-8 pr-3 text-sm rounded-md border border-border bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
         />
       </div>
       {open && query.length >= 2 && (
         <div className="absolute top-full left-0 right-0 mt-1 z-50 rounded-lg border border-border bg-card shadow-lg overflow-hidden max-h-52 overflow-y-auto">
           {isFetching ? (
             <div className="px-4 py-3 text-sm text-muted-foreground flex items-center gap-2">
-              <div className="w-3 h-3 rounded-full border-2 border-[#70FFE8] border-t-transparent animate-spin" />
+              <div className="w-3 h-3 rounded-full border-2 border-primary border-t-transparent animate-spin" />
               Searching…
             </div>
           ) : (results as any[]).length === 0 ? (
@@ -239,7 +239,7 @@ export default function TaskFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="portal-panel w-[calc(100%-2rem)] max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? "Edit Task" : "New Task"}</DialogTitle>
           <DialogDescription>
@@ -269,7 +269,7 @@ export default function TaskFormDialog({
               rows={3}
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="text-sm font-medium mb-1 block">Priority</label>
               <Select value={priority} onValueChange={(v) => setPriority(v as TaskPriority)}>
@@ -309,7 +309,7 @@ export default function TaskFormDialog({
             />
           </div>
           <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-3 space-y-2">
-            <div className="flex items-center justify-between gap-3">
+            <div className="portal-action-row flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div>
                 <label className="text-sm font-medium block">Repeat this task</label>
                 <p className="text-xs text-muted-foreground">When completed, the next dated occurrence is created automatically.</p>
@@ -344,7 +344,7 @@ export default function TaskFormDialog({
           {/* Link section */}
           <div className="space-y-3">
             {!bookingLocked && (
-              <div className="grid grid-cols-2 gap-3">
+              <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-sm font-medium mb-1 block">Link to</label>
                   <Select
@@ -397,7 +397,7 @@ export default function TaskFormDialog({
             )}
           </div>
         </div>
-        <DialogFooter>
+        <DialogFooter className="portal-action-row">
           <Button variant="outline" onClick={onClose} disabled={isPending}>
             Cancel
           </Button>

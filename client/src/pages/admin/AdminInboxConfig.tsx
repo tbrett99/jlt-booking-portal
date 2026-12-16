@@ -101,14 +101,14 @@ export default function AdminInboxConfig() {
 
   if (isLoading) {
     return (
-      <div className="p-8 text-muted-foreground">Loading IMAP configuration…</div>
+      <div className="portal-page p-8 text-muted-foreground">Loading IMAP configuration…</div>
     );
   }
 
   return (
-    <div className="max-w-3xl mx-auto p-6 space-y-6">
+    <div className="portal-page portal-v2-page space-y-6">
       {/* Header */}
-      <div className="flex items-center gap-3">
+      <div className="portal-page-header">
         <Link href="/admin/settings">
           <Button variant="ghost" size="sm" className="gap-1">
             <ArrowLeft className="h-4 w-4" />
@@ -121,10 +121,12 @@ export default function AdminInboxConfig() {
         </div>
       </div>
 
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_22rem] gap-5 items-start">
+      <section aria-label="Connection settings" className="min-w-0 space-y-5">
       {/* Status Card */}
-      <Card>
+      <Card className="portal-panel">
         <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
+          <div className="portal-action-row justify-between">
             <CardTitle className="text-base flex items-center gap-2">
               <Mail className="h-4 w-4 text-primary" />
               Connection Status
@@ -138,7 +140,7 @@ export default function AdminInboxConfig() {
         </CardHeader>
         <CardContent className="space-y-3">
           {config?.isConfigured ? (
-            <div className="grid grid-cols-2 gap-3 text-sm">
+            <div className="portal-form-grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm break-words">
               <div>
                 <span className="text-muted-foreground">Host:</span>
                 <span className="ml-2 font-mono">{config.host}</span>
@@ -168,7 +170,7 @@ export default function AdminInboxConfig() {
             <p className="text-sm text-muted-foreground">No IMAP connection has been configured yet. Click "Edit Configuration" to set one up.</p>
           )}
 
-          <div className="flex gap-2 pt-2">
+          <div className="portal-action-row flex-col sm:flex-row items-stretch sm:items-center pt-2">
             <Button variant="outline" size="sm" onClick={enterEditMode}>
               <Settings className="h-4 w-4 mr-1" />
               {config?.isConfigured ? "Edit Configuration" : "Configure IMAP"}
@@ -197,13 +199,15 @@ export default function AdminInboxConfig() {
 
       {/* Edit Form */}
       {editMode && (
-        <Card>
+        <Card className="portal-panel">
           <CardHeader>
             <CardTitle className="text-base">Edit IMAP Settings</CardTitle>
             <CardDescription>The password is stored AES-256 encrypted in the database.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <fieldset className="portal-v2-form-section space-y-4">
+              <legend className="text-sm font-semibold mb-3">Server and mailbox credentials</legend>
+            <div className="portal-form-grid grid-cols-1 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="host">IMAP Host</Label>
                 <Input id="host" value={host} onChange={(e) => setHost(e.target.value)} placeholder="mail.example.com" />
@@ -225,10 +229,15 @@ export default function AdminInboxConfig() {
               <Switch id="ssl" checked={useSsl} onCheckedChange={setUseSsl} />
               <Label htmlFor="ssl">Use SSL/TLS</Label>
             </div>
+            </fieldset>
+            <fieldset className="portal-v2-form-section space-y-3">
+              <legend className="text-sm font-semibold mb-2">Availability after configuration</legend>
             <div className="flex items-center gap-3">
               <Switch id="agentAccess" checked={agentAccessEnabled} onCheckedChange={setAgentAccessEnabled} />
               <Label htmlFor="agentAccess">Enable for agents <span className="text-muted-foreground text-xs">(keep off until testing is complete)</span></Label>
             </div>
+
+            </fieldset>
 
             {testResult && (
               <div className={`flex items-center gap-2 text-sm p-3 rounded-lg ${testResult.success ? "bg-green-50 text-green-800 border border-green-200" : "bg-red-50 text-red-800 border border-red-200"}`}>
@@ -237,7 +246,7 @@ export default function AdminInboxConfig() {
               </div>
             )}
 
-            <div className="flex gap-2 pt-2">
+            <div className="portal-action-row flex-col sm:flex-row items-stretch sm:items-center pt-2">
               <Button onClick={handleSave} disabled={saveConfig.isPending || !host || !email}>
                 {saveConfig.isPending ? "Saving…" : "Save Configuration"}
               </Button>
@@ -253,10 +262,12 @@ export default function AdminInboxConfig() {
         </Card>
       )}
 
+      </section>
+      <aside aria-label="Inbox availability and cache" className="min-w-0 space-y-5">
       {/* Import Status Card */}
-      <Card>
+      <Card className="portal-panel">
         <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
+          <div className="portal-action-row justify-between">
             <CardTitle className="text-base flex items-center gap-2">
               <Database className="h-4 w-4 text-primary" />
               Email Cache
@@ -267,7 +278,7 @@ export default function AdminInboxConfig() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="grid grid-cols-2 gap-3 text-sm">
+          <div className="portal-form-grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm break-words">
             <div>
               <span className="text-muted-foreground">Cached emails:</span>
               <span className="ml-2 font-semibold">{importStatus?.cachedEmailCount ?? 0}</span>
@@ -281,7 +292,7 @@ export default function AdminInboxConfig() {
               </span>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="portal-action-row flex-col sm:flex-row items-stretch sm:items-center">
             <Button
               variant="outline"
               size="sm"
@@ -302,7 +313,7 @@ export default function AdminInboxConfig() {
       </Card>
 
       {/* Agent Access Card */}
-      <Card>
+      <Card className="portal-panel">
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2">
             <Shield className="h-4 w-4 text-primary" />
@@ -313,7 +324,7 @@ export default function AdminInboxConfig() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="portal-action-row flex-col sm:flex-row items-start sm:items-center justify-between">
             <div>
               <p className="text-sm font-medium">Agents can search Booking Documents</p>
               <p className="text-xs text-muted-foreground mt-0.5">
@@ -323,6 +334,7 @@ export default function AdminInboxConfig() {
               </p>
             </div>
             <Switch
+              aria-label="Allow agents to search Booking Documents"
               checked={config?.agentAccessEnabled ?? false}
               onCheckedChange={(checked) => {
                 if (!config?.isConfigured) {
@@ -347,6 +359,8 @@ export default function AdminInboxConfig() {
           )}
         </CardContent>
       </Card>
+      </aside>
+      </div>
     </div>
   );
 }

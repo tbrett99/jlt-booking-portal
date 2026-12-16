@@ -251,26 +251,34 @@ const statusColors: Record<string, { bg: string; text: string }> = {
 
 export default function SystemWorkflows() {
   return (
-    <div className="max-w-4xl mx-auto px-4 py-8">
+    <div className="portal-page portal-v2-page space-y-6">
       {/* Header */}
-      <div className="mb-8">
-        <div className="flex items-center gap-3 mb-2">
-          <div className="p-2 rounded-lg" style={{ background: "rgba(112,255,232,0.15)" }}>
-            <Zap size={22} style={{ color: "#02E6D2" }} />
+      <div className="portal-page-header">
+        <div className="min-w-0">
+        <div className="portal-action-row mb-2">
+          <div className="p-2 rounded-lg" style={{ background: "#E6F4F1" }}>
+            <Zap size={22} style={{ color: "var(--primary)" }} />
           </div>
-          <h1 className="text-2xl font-bold" style={{ color: "#414141" }}>System Workflows</h1>
+          <h1 className="text-2xl font-bold" style={{ color: "var(--foreground)" }}>System Workflows</h1>
         </div>
-        <p className="text-sm text-gray-500 ml-12">
+        <p className="text-sm text-muted-foreground sm:ml-12">
           A reference guide to all automated rules and workflows built into the portal. Use this to understand what the system does automatically and what requires manual admin action.
         </p>
+        </div>
       </div>
 
+      <div className="grid grid-cols-1 lg:grid-cols-[16rem_minmax(0,1fr)] gap-5 items-start">
+      <aside aria-label="Workflow navigation and access reference" className="space-y-4 lg:sticky lg:top-5">
+        <nav aria-label="Workflow topics" className="portal-panel p-4 space-y-2">
+          <h2 className="text-sm font-semibold mb-3">Find a workflow</h2>
+          {sections.map((section) => <a key={section.id} href={`#${section.id}`} className="block text-sm py-2 border-b border-border last:border-0 text-primary">{section.title}</a>)}
+        </nav>
       {/* Quick reference: portal access states */}
-      <div className="mb-8 rounded-xl border border-gray-200 overflow-hidden">
-        <div className="px-5 py-3 border-b border-gray-100" style={{ background: "#f9fafb" }}>
-          <h2 className="font-semibold text-sm" style={{ color: "#414141" }}>Quick Reference — Portal Access by Status</h2>
+      <div className="portal-panel overflow-hidden">
+        <div className="px-4 sm:px-5 py-3 border-b border-border" style={{ background: "#F4F7F9" }}>
+          <h2 className="font-semibold text-sm" style={{ color: "var(--foreground)" }}>Quick Reference — Portal Access by Status</h2>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-5 divide-x divide-y sm:divide-y-0 divide-gray-100">
+        <div className="grid grid-cols-1 divide-y divide-border">
           {[
             { status: "Active", canLogin: true, color: "#d1fae5", text: "#065f46" },
             { status: "Paused", canLogin: false, color: "#fef3c7", text: "#92400e" },
@@ -278,7 +286,7 @@ export default function SystemWorkflows() {
             { status: "Suspended", canLogin: false, color: "#fee2e2", text: "#991b1b" },
             { status: "Cancelled", canLogin: false, color: "#f3f4f6", text: "#374151" },
           ].map((s) => (
-            <div key={s.status} className="flex flex-col items-center justify-center py-4 px-3 gap-2">
+            <div key={s.status} className="flex items-center justify-between py-3 px-3 gap-2">
               <span className="text-xs font-semibold px-2 py-0.5 rounded-full" style={{ background: s.color, color: s.text }}>{s.status}</span>
               {s.canLogin ? (
                 <span className="flex items-center gap-1 text-xs text-green-700"><CheckCircle size={12} /> Can log in</span>
@@ -290,37 +298,39 @@ export default function SystemWorkflows() {
         </div>
       </div>
 
+      </aside>
+      <section aria-label="Workflow rules" className="min-w-0">
       {/* Workflow sections */}
       <div className="space-y-6">
         {sections.map((section) => (
-          <div key={section.id} className="rounded-xl border border-gray-200 overflow-hidden">
+          <section id={section.id} aria-labelledby={`${section.id}-title`} key={section.id} className="portal-panel overflow-hidden scroll-mt-5">
             {/* Section header */}
-            <div className="flex items-start gap-3 px-5 py-4 border-b border-gray-100" style={{ background: section.color + "60" }}>
-              <div className="mt-0.5 shrink-0" style={{ color: "#414141" }}>{section.icon}</div>
-              <div>
-                <h2 className="font-semibold" style={{ color: "#414141" }}>{section.title}</h2>
-                <p className="text-xs text-gray-500 mt-0.5">{section.description}</p>
+            <div className="flex items-start gap-3 px-4 sm:px-5 py-4 border-b border-border" style={{ background: section.color + "60" }}>
+              <div className="mt-0.5 shrink-0" style={{ color: "var(--foreground)" }}>{section.icon}</div>
+              <div className="min-w-0">
+                <h2 id={`${section.id}-title`} className="font-semibold" style={{ color: "var(--foreground)" }}>{section.title}</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">{section.description}</p>
               </div>
             </div>
 
             {/* Rules */}
-            <div className="divide-y divide-gray-100">
+            <div className="divide-y divide-border">
               {section.rules.map((rule, i) => (
-                <div key={i} className="px-5 py-4">
+                <div key={i} className="px-4 sm:px-5 py-4 break-words grid grid-cols-1 xl:grid-cols-[12rem_minmax(0,1fr)] gap-x-5 gap-y-2">
                   <div className="flex items-start gap-2 mb-2">
-                    <Zap size={13} className="mt-0.5 shrink-0" style={{ color: "#02E6D2" }} />
-                    <span className="text-sm font-medium" style={{ color: "#414141" }}>{rule.trigger}</span>
+                    <Zap size={13} className="mt-0.5 shrink-0" style={{ color: "var(--primary)" }} />
+                    <span className="text-sm font-medium" style={{ color: "var(--foreground)" }}>{rule.trigger}</span>
                   </div>
-                  <ul className="ml-5 space-y-1">
+                  <ul className="ml-5 xl:ml-0 space-y-1">
                     {rule.actions.map((action, j) => (
-                      <li key={j} className="text-sm text-gray-600 flex items-start gap-2">
+                      <li key={j} className="text-sm text-muted-foreground flex items-start gap-2">
                         <span className="mt-1.5 w-1 h-1 rounded-full bg-gray-400 shrink-0" />
                         {action}
                       </li>
                     ))}
                   </ul>
                   {rule.note && (
-                    <div className="mt-3 ml-5 flex items-start gap-2 rounded-lg px-3 py-2" style={{ background: "#FFF6ED" }}>
+                    <div className="xl:col-start-2 mt-3 ml-5 xl:ml-0 flex items-start gap-2 rounded-lg px-3 py-2" style={{ background: "#FFF6ED" }}>
                       <AlertTriangle size={13} className="mt-0.5 shrink-0" style={{ color: "#d97706" }} />
                       <p className="text-xs text-amber-800">{rule.note}</p>
                     </div>
@@ -328,14 +338,17 @@ export default function SystemWorkflows() {
                 </div>
               ))}
             </div>
-          </div>
+          </section>
         ))}
       </div>
 
+      </section>
+      </div>
+
       {/* Footer note */}
-      <div className="mt-8 rounded-xl border border-gray-200 px-5 py-4 flex items-start gap-3" style={{ background: "#f9fafb" }}>
+      <div className="portal-panel px-4 sm:px-5 py-4 flex items-start gap-3" style={{ background: "#F4F7F9" }}>
         <Clock size={16} className="mt-0.5 shrink-0 text-gray-400" />
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-muted-foreground">
           This page reflects the actual automation code running in the portal. If a workflow is changed by a developer, this page should be updated to match. Last reviewed: May 2026.
         </p>
       </div>

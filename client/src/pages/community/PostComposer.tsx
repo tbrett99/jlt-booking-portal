@@ -41,6 +41,7 @@ interface PostComposerProps {
 
 export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, onSuccess }: PostComposerProps) {
   const isEditing = !!initialData;
+  const utils = trpc.useUtils();
 
   const availableCategories = isAdmin
     ? CATEGORIES
@@ -70,12 +71,12 @@ export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, o
   const uploadAttachment = trpc.community.uploadAttachment.useMutation();
 
   const createPost = trpc.community.create.useMutation({
-    onSuccess: () => { toast.success("Post published!"); onSuccess(); },
+    onSuccess: () => { utils.momentum.mine.invalidate(); toast.success("Post published!"); onSuccess(); },
     onError: (e) => toast.error(e.message),
   });
 
   const updatePost = trpc.community.update.useMutation({
-    onSuccess: () => { toast.success("Post updated!"); onSuccess(); },
+    onSuccess: () => { utils.momentum.mine.invalidate(); toast.success("Post updated!"); onSuccess(); },
     onError: (e) => toast.error(e.message),
   });
 
@@ -159,59 +160,13 @@ export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, o
 
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="portal-panel w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto max-w-5xl ">
         <DialogHeader>
           <DialogTitle>{isEditing ? "Edit Post" : "New Post"}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4">
-          {/* Category */}
-          <div className="space-y-1.5">
-            <Label>Category</Label>
-            <Select value={category} onValueChange={setCategory}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {availableCategories.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>{c.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Supplier sub-fields */}
-          {category === "supplier_news_deals" && (
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Post Type</Label>
-                <Select value={supplierPostType} onValueChange={(v) => setSupplierPostType(v as any)}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select type" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="news">News</SelectItem>
-                    <SelectItem value="deal">Deal</SelectItem>
-                    <SelectItem value="preferred_partner_spotlight">⭐ Preferred Partner Spotlight</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Supplier Category</Label>
-                <Select value={supplierSubCategory} onValueChange={setSupplierSubCategory}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select category" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SUPPLIER_SUBCATEGORIES.map((s) => (
-                      <SelectItem key={s} value={s.toLowerCase()}>{s}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          )}
-
+        <div className="portal-page grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
+          <section aria-labelledby="post-writing-heading" className="min-w-0 space-y-4"><div><h2 id="post-writing-heading" className="font-semibold">Write your post</h2><p className="text-sm text-muted-foreground">Add the message first, then include any supporting media.</p></div>
           {/* Title */}
           <div className="space-y-1.5">
             <Label>Title</Label>
@@ -254,7 +209,7 @@ export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, o
                     <button
                       type="button"
                       onClick={() => setImageUrls((prev) => prev.filter((_, j) => j !== i))}
-                      className="absolute -top-1.5 -right-1.5 bg-destructive text-white rounded-full w-5 h-5 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                      className="absolute -top-1.5 -right-1.5 bg-destructive text-white rounded-full w-5 h-5 flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -310,9 +265,58 @@ export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, o
             </div>
           )}
 
+          </section>
+          <aside aria-label="Post audience and publication" className="space-y-4"><h2 className="font-semibold">Audience & publication</h2>
+          {/* Category */}
+          <div className="space-y-1.5">
+            <Label>Category</Label>
+            <Select value={category} onValueChange={setCategory}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {availableCategories.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>{c.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* Supplier sub-fields */}
+          {category === "supplier_news_deals" && (
+            <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Post Type</Label>
+                <Select value={supplierPostType} onValueChange={(v) => setSupplierPostType(v as any)}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select type" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="news">News</SelectItem>
+                    <SelectItem value="deal">Deal</SelectItem>
+                    <SelectItem value="preferred_partner_spotlight">⭐ Preferred Partner Spotlight</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Supplier Category</Label>
+                <Select value={supplierSubCategory} onValueChange={setSupplierSubCategory}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select category" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SUPPLIER_SUBCATEGORIES.map((s) => (
+                      <SelectItem key={s} value={s.toLowerCase()}>{s}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          )}
+
           {/* Admin options */}
           {isAdmin && (
-            <div className="border border-border rounded-lg p-4 space-y-3 bg-muted/30">
+            <div className="portal-panel border border-border rounded-lg p-4 space-y-3 bg-muted/30">
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Admin Options</p>
               <div className="flex items-center justify-between">
                 <div>
@@ -338,10 +342,11 @@ export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, o
                 </div>
               )}
             </div>
-          )}
+          )}          </aside>
+
         </div>
 
-        <DialogFooter className="mt-4">
+        <DialogFooter className="portal-action-row mt-4 flex-col sm:flex-row">
           <Button variant="outline" onClick={onClose} disabled={isPending}>Cancel</Button>
           <Button onClick={handleSubmit} disabled={isPending || uploading}>
             {isPending ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Saving...</> : isEditing ? "Save Changes" : isDraft ? "Save Draft" : "Publish"}

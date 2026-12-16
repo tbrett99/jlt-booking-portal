@@ -31,6 +31,8 @@ type BookingWithClaim = {
   currentStage: string;
   expectedCommission: number | null;
   commissionPreAuthorised?: boolean;
+  ptsRef?: string | null;
+  finalSupplierPaymentDate?: Date | string | null;
   claim: {
     id: number;
     status: string;
@@ -142,7 +144,7 @@ export default function AgentCommissions() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <Loader2 className="h-8 w-8 animate-spin text-[#02E6D2]" />
+        <Loader2 className="h-8 w-8 animate-spin text-[#25736F]" />
       </div>
     );
   }
@@ -219,12 +221,12 @@ export default function AgentCommissions() {
     showStatus?: boolean;
     highlightMissing?: boolean;
   }) => (
-    <div className={`flex items-center justify-between p-4 border rounded-lg bg-card hover:bg-accent/30 transition-colors ${
+    <div data-commission-booking-row className={`grid min-w-0 grid-cols-1 items-center gap-x-3 gap-y-2 rounded-lg border px-3 py-2.5 text-sm lg:grid-cols-[minmax(0,1.3fr)_6rem_7.5rem_minmax(0,1fr)_minmax(9rem,1.2fr)] hover:bg-accent/30 transition-colors ${
       highlightMissing && booking.expectedCommission == null ? "border-amber-300" : "border-border"
     }`}>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
-          <p className="font-semibold text-foreground truncate">{booking.clientName}</p>
+          <p className="font-semibold text-foreground break-words">{booking.clientName}</p>
           {highlightMissing && booking.expectedCommission == null && (
             <span className="flex items-center gap-1 text-xs font-medium px-1.5 py-0.5 rounded-full"
               style={{ background: '#fef3c7', color: '#92400e' }}>
@@ -232,14 +234,25 @@ export default function AgentCommissions() {
             </span>
           )}
         </div>
-        <p className="text-sm text-muted-foreground">Departure: {fmt(booking.departureDate)}</p>
+        <p className="mt-0.5 break-words text-xs text-muted-foreground">Booking #{booking.id} · {booking.ptsRef ?? "No PTS reference"}</p>
+      </div>
+      <div className="min-w-0 text-xs text-muted-foreground">
+        <p className="mb-0.5 font-medium">Departure:</p>
+        <p>{fmt(booking.departureDate)}</p>
+      </div>
+      <div className="min-w-0 text-xs text-muted-foreground">
+        <p className="mb-0.5 font-medium">Supplier final payment</p>
+        <p>{fmt(booking.finalSupplierPaymentDate)} <span className="text-[10px]">· guide only</span></p>
+      </div>
+      <div className="min-w-0 space-y-0.5">
+        <p className="text-xs font-medium text-muted-foreground">Commission / review</p>
         {booking.expectedCommission != null ? (
           <p className="text-sm font-semibold mt-0.5" style={{ color: '#065f46' }}>
             £{Number(booking.expectedCommission).toFixed(2)}
           </p>
         ) : (
           <Link href={`/bookings/${booking.id}`}>
-            <p className="text-sm text-[#02E6D2] italic mt-0.5 hover:underline cursor-pointer">Add your expected commission →</p>
+            <p className="text-sm text-[#25736F] italic mt-0.5 hover:underline cursor-pointer">Add your expected commission →</p>
           </Link>
         )}
         {booking.claim?.claimedAt && (
@@ -254,7 +267,7 @@ export default function AgentCommissions() {
           <p className="text-xs text-emerald-600 font-medium">Processed: {fmt(booking.claim.paidAt)}</p>
         )}
       </div>
-      <div className="flex items-center gap-3 ml-4 flex-shrink-0">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
         {showStatus && (
           <Badge
             variant="outline"
@@ -268,7 +281,7 @@ export default function AgentCommissions() {
                 : booking.claim?.status === "notice_hold"
                 ? "border-purple-500 text-purple-600"
                 : booking.currentStage === "Commission Claimable"
-                ? "border-[#02E6D2] text-[#02E6D2]"
+                ? "border-[#25736F] text-[#25736F]"
                 : "border-muted text-muted-foreground"
             }
           >
@@ -300,7 +313,7 @@ export default function AgentCommissions() {
           return (
             <Button
               size="sm"
-              className="bg-[#02E6D2] hover:bg-[#70FFE8] text-[#414141] font-semibold"
+              className="bg-[#25736F] hover:bg-[#1D5C59] text-white font-semibold"
               onClick={() => openClaimDialog(booking)}
             >
               Claim Commission
@@ -317,14 +330,83 @@ export default function AgentCommissions() {
   );
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-6">
-      <div>
+    <div className="portal-page mx-auto flex min-w-0 flex-col gap-4 p-4 sm:p-6">
+      <header className="portal-page-header items-center gap-2">
+        <div>
+        <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[#25736F]">Commission workspace</p>
         <h1 className="text-2xl font-bold text-foreground">My Commissions</h1>
-        <p className="text-muted-foreground mt-1">Track and claim your commission for completed bookings.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Track and claim your commission for completed bookings.</p>
+        </div>
+        <Link href="/commission-timeline">
+          <Button size="sm" variant="outline" className="gap-1.5 text-xs"><CalendarDays size={14} /> View timeline</Button>
+        </Link>
+      </header>
+
+      {/* Financial summary bar */}
+      <div className="portal-commission-summary grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <Card className="portal-panel border-border">
+          <CardContent className="px-4 py-3">
+            <div className="flex items-start gap-2">
+              <Lock className="h-4 w-4 text-muted-foreground mt-0.5 flex-shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">Pending</p>
+                <p className="text-xl font-bold truncate">
+                  {pendingTotal > 0 ? `£${pendingTotal.toFixed(2)}` : <span className="text-muted-foreground text-base">—</span>}
+                </p>
+                <p className="text-xs text-muted-foreground">{notReady.length} booking{notReady.length !== 1 ? "s" : ""}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="portal-panel border-[#25736F]">
+          <CardContent className="px-4 py-3">
+            <div className="flex items-start gap-2">
+              <CheckCircle className="h-4 w-4 text-[#25736F] mt-0.5 flex-shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">Ready to Claim</p>
+                <p className="text-xl font-bold text-[#25736F] truncate">
+                  {claimableTotal > 0 ? `£${claimableTotal.toFixed(2)}` : <span className="text-muted-foreground text-base">—</span>}
+                </p>
+                <p className="text-xs text-muted-foreground">{claimable.length} booking{claimable.length !== 1 ? "s" : ""}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="portal-panel border-amber-400">
+          <CardContent className="px-4 py-3">
+            <div className="flex items-start gap-2">
+              <Clock className="h-4 w-4 text-amber-500 mt-0.5 flex-shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">Awaiting Payment</p>
+                <p className="text-xl font-bold text-amber-500 truncate">
+                  {awaitingTotal > 0 ? `£${awaitingTotal.toFixed(2)}` : <span className="text-muted-foreground text-base">—</span>}
+                </p>
+                <p className="text-xs text-muted-foreground">{awaitingPayment.length} booking{awaitingPayment.length !== 1 ? "s" : ""}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="portal-panel border-emerald-400">
+          <CardContent className="px-4 py-3">
+            <div className="flex items-start gap-2">
+              <Banknote className="h-4 w-4 text-emerald-500 mt-0.5 flex-shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">Total Paid</p>
+                <p className="text-xl font-bold text-emerald-500 truncate">
+                  {paidTotal > 0 ? `£${paidTotal.toFixed(2)}` : <span className="text-muted-foreground text-base">—</span>}
+                </p>
+                <p className="text-xs text-muted-foreground">{paid.length} booking{paid.length !== 1 ? "s" : ""}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
       {topUpRequired.length > 0 && (
-        <section aria-label="Top-up confirmation" className="rounded-xl border bg-card px-4 py-3">
+        <section aria-label="Top-up confirmation" className="portal-panel border-amber-200 bg-amber-50 px-4 py-2.5" style={{ background: "#fffbeb", borderColor: "#fcd34d" }}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-2.5">
               <Banknote className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -344,156 +426,25 @@ export default function AgentCommissions() {
         </section>
       )}
 
-      {/* Pre-Auth Explainer Banner */}
-      <div className="rounded-2xl overflow-hidden" style={{ border: '2px solid #02E6D2', background: 'linear-gradient(135deg, #f0fffe 0%, #e0fdfb 100%)' }}>
-        <div className="px-5 py-4">
-          <div className="flex items-start gap-4">
-            <div className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: '#02E6D2' }}>
-              <Zap size={22} className="text-[#414141]" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="font-bold text-base" style={{ color: '#0f4c4a' }}>Commission Pre-Authorisation — scheduled after travel</p>
-              <p className="text-sm mt-1 leading-relaxed" style={{ color: '#0f4c4a', opacity: 0.85 }}>
-                Pre-authorisation lets JLT process your commission without a manual claim, but only once seven full days have passed after the client’s departure date.
-              </p>
-            </div>
-          </div>
-          <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <div className="flex items-start gap-2 rounded-lg p-3" style={{ background: 'rgba(2,230,210,0.18)' }}>
-              <span className="text-lg mt-0.5">⚡</span>
-              <div>
-                <p className="text-xs font-bold" style={{ color: '#0f4c4a' }}>Post-travel safeguard</p>
-                <p className="text-xs mt-0.5" style={{ color: '#0f4c4a', opacity: 0.75 }}>Claims wait until seven full days after departure before entering the commission workflow.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-2 rounded-lg p-3" style={{ background: 'rgba(2,230,210,0.18)' }}>
-              <span className="text-lg mt-0.5">🔒</span>
-              <div>
-                <p className="text-xs font-bold" style={{ color: '#0f4c4a' }}>You stay in control</p>
-                <p className="text-xs mt-0.5" style={{ color: '#0f4c4a', opacity: 0.75 }}>Toggle on or off per booking at any time before it becomes claimable.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-2 rounded-lg p-3" style={{ background: 'rgba(2,230,210,0.18)' }}>
-              <span className="text-lg mt-0.5">💸</span>
-              <div>
-                <p className="text-xs font-bold" style={{ color: '#0f4c4a' }}>Get paid faster</p>
-                <p className="text-xs mt-0.5" style={{ color: '#0f4c4a', opacity: 0.75 }}>Faster claims mean faster payment — especially useful during busy booking periods.</p>
-              </div>
-            </div>
-          </div>
-          <div className="mt-4 flex items-center gap-2 rounded-lg px-4 py-3" style={{ background: '#02E6D2', color: '#414141' }}>
-            <Zap size={16} className="flex-shrink-0" />
-            <p className="text-sm font-bold">
-              To enable pre-auth on a booking: go to the{" "}<button className="underline font-bold cursor-pointer" style={{ color: '#414141' }} onClick={() => setActiveTab("not-ready")}>Pending</button>{" "}tab below and toggle it on for each booking you'd like to pre-authorise.
-            </p>
-          </div>
-        </div>
+      <div data-commission-process-strip className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#B6DDD8] bg-[#E6F4F1] px-3 py-2 text-xs text-[#244342]">
+        <span className="font-semibold">Commission process</span>
+        <span>Review booking</span><ChevronRight size={12} />
+        <span>Confirm & claim</span><ChevronRight size={12} />
+        <span>JLT processing</span><ChevronRight size={12} />
+        <span>Confirm receipt</span>
+        <span className="text-muted-foreground">Dates guide review; JLT approval is required.</span>
       </div>
 
-      {/* Missing commission prompt */}
-      {missingCommission.length > 0 && (
-        <div className="rounded-xl border-l-4 p-4 flex items-start gap-3"
-          style={{ borderLeftColor: '#f59e0b', background: '#fffbeb' }}>
-          <AlertCircle size={18} style={{ color: '#f59e0b' }} className="flex-shrink-0 mt-0.5" />
-          <div className="flex-1 min-w-0">
-            <p className="font-semibold text-sm" style={{ color: '#92400e' }}>
-              {missingCommission.length} booking{missingCommission.length > 1 ? "s are" : " is"} missing a commission amount
-            </p>
-            <p className="text-xs mt-0.5" style={{ color: '#92400e', opacity: 0.8 }}>
-              Open each booking to add your expected commission amount. This helps us track your earnings accurately.
-            </p>
-            <p className="text-xs mt-1 font-medium" style={{ color: '#92400e' }}>
-              {missingCommission.map((b) => b.clientName).join(", ")}
-            </p>
-          </div>
+      <div className="flex min-w-0 flex-col gap-4">
+      <section aria-labelledby="commission-claims-heading" className="portal-panel min-w-0 p-3 sm:p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <h2 id="commission-claims-heading" className="text-base font-semibold">Claims & payment status</h2>
+          <p className="text-xs text-muted-foreground">Choose a status to review your bookings and available actions.</p>
         </div>
-      )}
-
-      {/* Financial summary bar */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="border-border">
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-start gap-2">
-              <Lock className="h-4 w-4 text-muted-foreground mt-0.5 flex-shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs text-muted-foreground">Pending</p>
-                <p className="text-xl font-bold truncate">
-                  {pendingTotal > 0 ? `£${pendingTotal.toFixed(2)}` : <span className="text-muted-foreground text-base">—</span>}
-                </p>
-                <p className="text-xs text-muted-foreground">{notReady.length} booking{notReady.length !== 1 ? "s" : ""}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-[#02E6D2]">
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-start gap-2">
-              <CheckCircle className="h-4 w-4 text-[#02E6D2] mt-0.5 flex-shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs text-muted-foreground">Ready to Claim</p>
-                <p className="text-xl font-bold text-[#02E6D2] truncate">
-                  {claimableTotal > 0 ? `£${claimableTotal.toFixed(2)}` : <span className="text-muted-foreground text-base">—</span>}
-                </p>
-                <p className="text-xs text-muted-foreground">{claimable.length} booking{claimable.length !== 1 ? "s" : ""}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-amber-400">
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-start gap-2">
-              <Clock className="h-4 w-4 text-amber-500 mt-0.5 flex-shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs text-muted-foreground">Awaiting Payment</p>
-                <p className="text-xl font-bold text-amber-500 truncate">
-                  {awaitingTotal > 0 ? `£${awaitingTotal.toFixed(2)}` : <span className="text-muted-foreground text-base">—</span>}
-                </p>
-                <p className="text-xs text-muted-foreground">{awaitingPayment.length} booking{awaitingPayment.length !== 1 ? "s" : ""}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-emerald-400">
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-start gap-2">
-              <Banknote className="h-4 w-4 text-emerald-500 mt-0.5 flex-shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs text-muted-foreground">Total Paid</p>
-                <p className="text-xl font-bold text-emerald-500 truncate">
-                  {paidTotal > 0 ? `£${paidTotal.toFixed(2)}` : <span className="text-muted-foreground text-base">—</span>}
-                </p>
-                <p className="text-xs text-muted-foreground">{paid.length} booking{paid.length !== 1 ? "s" : ""}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Lifetime earnings callout */}
-      {(paidTotal + awaitingTotal + processingTotal + claimableTotal + pendingTotal) > 0 && (
-        <div className="rounded-xl p-4 flex items-center gap-3"
-          style={{ background: 'linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)', border: '1px solid #6ee7b7' }}>
-          <TrendingUp size={20} style={{ color: '#059669' }} className="flex-shrink-0" />
-          <div>
-            <p className="font-semibold text-sm" style={{ color: '#065f46' }}>
-              Total commissions across all bookings: £{(paidTotal + awaitingTotal + processingTotal + claimableTotal + pendingTotal).toFixed(2)}
-            </p>
-            <p className="text-xs mt-0.5" style={{ color: '#065f46', opacity: 0.75 }}>
-              {paidTotal > 0 && `£${paidTotal.toFixed(2)} paid`}{paidTotal > 0 && (awaitingTotal + processingTotal + claimableTotal + pendingTotal) > 0 ? ' · ' : ''}
-              {awaitingTotal > 0 && `£${awaitingTotal.toFixed(2)} awaiting payment`}{awaitingTotal > 0 && (processingTotal + claimableTotal + pendingTotal) > 0 ? ' · ' : ''}
-              {processingTotal > 0 && `£${processingTotal.toFixed(2)} processing`}{processingTotal > 0 && (claimableTotal + pendingTotal) > 0 ? ' · ' : ''}
-              {claimableTotal > 0 && `£${claimableTotal.toFixed(2)} ready to claim`}{claimableTotal > 0 && pendingTotal > 0 ? ' · ' : ''}
-              {pendingTotal > 0 && `£${pendingTotal.toFixed(2)} pending`}
-            </p>
-          </div>
-        </div>
-      )}
-
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="mb-4 flex-wrap h-auto gap-1">
+      <Tabs className="min-w-0" value={activeTab} onValueChange={setActiveTab}>
+        <TabsList aria-label="Commission status and remittances" className="mb-2 flex h-auto w-full flex-wrap items-start justify-start gap-1.5 bg-transparent p-0 [&_[role=tab]]:h-auto [&_[role=tab]]:flex-none [&_[role=tab]]:px-2 [&_[role=tab]]:py-1.5 [&_[role=tab]]:text-xs">
+          <div role="group" aria-label="Claims" className="flex min-w-0 flex-wrap items-center gap-0.5 rounded-lg bg-[#EFF7F5] p-1">
+            <span className="px-2 text-xs font-semibold text-muted-foreground">Claims</span>
           <TabsTrigger value="top-up">
             Top-ups required
             {topUpRequired.length > 0 && (
@@ -505,7 +456,7 @@ export default function AgentCommissions() {
           <TabsTrigger value="claimable">
             Ready to Claim
             {claimable.length > 0 && (
-              <span className="ml-2 bg-[#02E6D2] text-[#414141] text-xs font-bold rounded-full px-2 py-0.5">
+              <span className="ml-2 bg-[#25736F] text-white text-xs font-bold rounded-full px-2 py-0.5">
                 {claimable.length}
               </span>
             )}
@@ -527,14 +478,6 @@ export default function AgentCommissions() {
             )}
           </TabsTrigger>
           <TabsTrigger value="paid">Paid</TabsTrigger>
-          <TabsTrigger value="remittances">
-            Remittances
-            {((remittanceLines?.length ?? 0) > 0) && (
-              <span className="ml-2 bg-purple-500 text-white text-xs font-bold rounded-full px-2 py-0.5">
-                {remittanceLines!.length}
-              </span>
-            )}
-          </TabsTrigger>
           <TabsTrigger value="not-ready">
             Pending
             {notReady.length > 0 && (
@@ -543,37 +486,51 @@ export default function AgentCommissions() {
               </span>
             )}
           </TabsTrigger>
+          </div>
+          <div role="group" aria-label="Remittance statements" className="flex flex-wrap items-center gap-0.5 rounded-lg border border-border p-1">
+            <span className="text-xs font-semibold text-muted-foreground">Statements</span>
+          <TabsTrigger value="remittances">
+            Remittances
+            {((remittanceLines?.length ?? 0) > 0) && (
+              <span className="ml-2 bg-purple-500 text-white text-xs font-bold rounded-full px-2 py-0.5">
+                {remittanceLines!.length}
+              </span>
+            )}
+          </TabsTrigger>
+          </div>
         </TabsList>
 
-        <TabsContent value="top-up" id="agent-top-up-requests" ref={topUpSection} className="scroll-mt-24">
-          <h2 className="text-xl font-bold mb-2">Top-ups / Files in Minus</h2>
-          <p className="text-sm text-muted-foreground mb-4">Already paid your top-up? Select <strong>I've topped up — notify JLT</strong> on the correct booking below. JLT will review the file before resolving it. This button reports your payment; it does not take another payment.</p>
+        <TabsContent value="top-up" id="agent-top-up-requests" ref={topUpSection} className="min-w-0 scroll-mt-24">
+          <h2 className="mb-1 text-base font-semibold">Top-ups / Files in Minus</h2>
+          <p className="text-xs leading-relaxed text-muted-foreground mb-2">Already paid your top-up? Select <strong>I've topped up — notify JLT</strong> on the correct booking below. JLT will review the file before resolving it. This button reports your payment; it does not take another payment.</p>
           {topUpRequired.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center text-muted-foreground">
+            <Card className="portal-panel">
+              <CardContent className="py-6 text-center text-muted-foreground">
                 <TrendingDown className="h-10 w-10 mx-auto mb-3 opacity-30" />
                 <p>No files currently in minus.</p>
               </CardContent>
             </Card>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2">
               {topUpRequired.map((b) => (
-                <div key={b.id} id={`agent-top-up-booking-${b.id}`} className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 border rounded-xl bg-card scroll-mt-24 ${linkedBookingId === b.id ? "border-[#00c9b4] ring-1 ring-[#a7f3e8]" : "border-border"}`}>
+                <div key={b.id} id={`agent-top-up-booking-${b.id}`} data-commission-top-up-row className={`grid min-w-0 grid-cols-1 items-center gap-2 rounded-lg border px-3 py-2.5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] lg:gap-3 scroll-mt-24 ${linkedBookingId === b.id ? "border-[#25736F] ring-1 ring-[#B6DDD8]" : "border-border"}`}>
                   <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-foreground">{b.clientName}</p>
-                    <p className="text-sm font-medium text-muted-foreground">Booking #{b.id}</p>
-                    <p className="text-sm text-muted-foreground">Departure: {fmt(b.departureDate)}</p>
+                    <p className="text-sm font-semibold text-foreground break-words">{b.clientName}</p>
+                    <p className="text-xs font-medium text-muted-foreground">Booking #{b.id}</p>
+                    <p className="text-xs text-muted-foreground">Departure: {fmt(b.departureDate)}</p>
+                  </div>
+                  <div className="min-w-0">
                     {b.claim?.topUpAmountPence && (
-                      <p className="text-sm font-semibold mt-1">Amount to top up: £{(b.claim.topUpAmountPence / 100).toFixed(2)}</p>
+                      <p className="text-sm font-semibold">Amount to top up: £{(b.claim.topUpAmountPence / 100).toFixed(2)}</p>
                     )}
                     {b.claim?.topUpNote && (
-                      <p className="text-sm text-muted-foreground mt-1 italic">{b.claim.topUpNote}</p>
+                      <p className="text-xs text-muted-foreground mt-1 italic whitespace-pre-wrap break-words">{b.claim.topUpNote}</p>
                     )}
                   </div>
-                  <div className="flex flex-col gap-2 w-full sm:w-auto sm:max-w-xs flex-shrink-0">
+                  <div className="flex flex-col gap-1 w-full lg:w-auto lg:max-w-xs flex-shrink-0">
                     <Button
                       size="sm"
-                      className="bg-[#02E6D2] hover:bg-[#70FFE8] text-[#16413e] font-semibold"
+                      className="bg-[#25736F] hover:bg-[#1D5C59] text-white font-semibold"
                       aria-label={`I've topped up — notify JLT for ${b.clientName}, booking ${b.id}`}
                       onClick={() => setNotifyTopUpId(b.claim!.id)}
                       disabled={notifyTopUpMutation.isPending}
@@ -593,7 +550,7 @@ export default function AgentCommissions() {
           )}
           {/* Confirm top-up notify dialog */}
           <Dialog open={notifyTopUpId !== null} onOpenChange={(open) => { if (!open && !notifyTopUpMutation.isPending) setNotifyTopUpId(null); }}>
-              <DialogContent className="max-w-md">
+              <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-md">
                 <DialogHeader>
                   <DialogTitle>Confirm your top-up</DialogTitle>
                   <DialogDescription>Only confirm once you have made the top-up payment for this booking. This notifies JLT for review; it does not charge you or verify that the money has arrived.</DialogDescription>
@@ -608,10 +565,10 @@ export default function AgentCommissions() {
                 {topUpRequired.find(b => b.claim?.id === notifyTopUpId)?.claim?.topUpNote && (
                   <p className="text-sm whitespace-pre-wrap text-muted-foreground">{topUpRequired.find(b => b.claim?.id === notifyTopUpId)?.claim?.topUpNote}</p>
                 )}
-                <DialogFooter>
+                <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
                   <Button variant="outline" disabled={notifyTopUpMutation.isPending} onClick={() => setNotifyTopUpId(null)}>Cancel</Button>
                   <Button
-                    className="bg-[#02E6D2] text-[#414141] hover:bg-[#70FFE8]"
+                    className="bg-[#25736F] text-white hover:bg-[#1D5C59]"
                     onClick={() => {
                       if (topUpSubmitting.current || notifyTopUpMutation.isPending) return;
                       const target = topUpRequired.find(b => b.claim?.id === notifyTopUpId);
@@ -629,20 +586,20 @@ export default function AgentCommissions() {
           </Dialog>
         </TabsContent>
 
-        <TabsContent value="claimable">
-          <p className="text-sm text-muted-foreground mb-4">All suppliers have been paid and you can now claim your commission on these bookings.</p>
+        <TabsContent value="claimable" className="min-w-0">
+          <p className="text-xs leading-relaxed text-muted-foreground mb-2">All suppliers have been paid and you can now claim your commission on these bookings.</p>
           {claimable.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center text-muted-foreground">
+            <Card className="portal-panel">
+              <CardContent className="py-6 text-center text-muted-foreground">
                 <CheckCircle className="h-10 w-10 mx-auto mb-3 opacity-30" />
                 <p>No commissions ready to claim right now.</p>
                 <p className="text-sm mt-1">We'll notify you when a booking becomes claimable.</p>
               </CardContent>
             </Card>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2">
               {claimable.length > 1 && (
-                <div className="rounded-lg p-3 text-sm flex items-center gap-2"
+                <div className="rounded-lg px-3 py-2 text-xs flex items-center gap-2"
                   style={{ background: '#ecfdf5', color: '#065f46' }}>
                   <CheckCircle size={14} />
                   <span>You have <strong>£{claimableTotal.toFixed(2)}</strong> ready to claim across {claimable.length} bookings.</span>
@@ -655,19 +612,19 @@ export default function AgentCommissions() {
           )}
         </TabsContent>
 
-        <TabsContent value="processing">
-          <p className="text-sm text-muted-foreground mb-4">You have requested to claim commission on these bookings. We'll process this for you shortly.</p>
+        <TabsContent value="processing" className="min-w-0">
+          <p className="text-xs leading-relaxed text-muted-foreground mb-2">You have requested to claim commission on these bookings. We'll process this for you shortly.</p>
           {processing.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center text-muted-foreground">
+            <Card className="portal-panel">
+              <CardContent className="py-6 text-center text-muted-foreground">
                 <Clock className="h-10 w-10 mx-auto mb-3 opacity-30" />
                 <p>No commissions currently being processed.</p>
               </CardContent>
             </Card>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2">
               {processing.length > 1 && (
-                <div className="rounded-lg p-3 text-sm flex items-center gap-2"
+                <div className="rounded-lg px-3 py-2 text-xs flex items-center gap-2"
                   style={{ background: '#fff7ed', color: '#9a3412' }}>
                   <Clock size={14} />
                   <span><strong>£{processingTotal.toFixed(2)}</strong> across {processing.length} bookings is being processed by JLT.</span>
@@ -680,33 +637,33 @@ export default function AgentCommissions() {
           )}
         </TabsContent>
 
-        <TabsContent value="awaiting">
-          <p className="text-sm text-muted-foreground mb-4">Your commission has been claimed and will be paid to you in the next payment run. Once the money reaches your account, use <strong>Confirm payment received</strong> below. Please note, claims processed after Wednesday may fall into next week's payment run.</p>
+        <TabsContent value="awaiting" className="min-w-0">
+          <p className="text-xs leading-relaxed text-muted-foreground mb-2">Your commission has been claimed and will be paid to you in the next payment run. Once the money reaches your account, use <strong>Confirm payment received</strong> below. Please note, claims processed after Wednesday may fall into next week's payment run.</p>
           {awaitingPayment.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center text-muted-foreground">
+            <Card className="portal-panel">
+              <CardContent className="py-6 text-center text-muted-foreground">
                 <Clock className="h-10 w-10 mx-auto mb-3 opacity-30" />
                 <p>No commissions awaiting payment.</p>
               </CardContent>
             </Card>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2">
               {awaitingPayment.length > 1 && (
-                <div className="rounded-lg p-3 text-sm flex items-center gap-2"
+                <div className="rounded-lg px-3 py-2 text-xs flex items-center gap-2"
                   style={{ background: '#fffbeb', color: '#92400e' }}>
                   <Clock size={14} />
                   <span><strong>£{awaitingTotal.toFixed(2)}</strong> is awaiting payment across {awaitingPayment.length} bookings.</span>
                 </div>
               )}
               {awaitingPayment.map((b) => (
-                <div key={b.id} className="flex items-center gap-2">
-                  <div className="flex-1">
+                <div key={b.id} className="grid min-w-0 grid-cols-1 items-center gap-2 lg:grid-cols-[minmax(0,1fr)_11rem]">
+                  <div className="min-w-0 w-full">
                     <BookingRow booking={b} showStatus />
                   </div>
                   <Button
                     size="sm"
                     variant="outline"
-                    className="border-emerald-500 text-emerald-600 hover:bg-emerald-50 flex-shrink-0"
+                    className="h-auto min-h-8 whitespace-normal border-emerald-500 text-emerald-600 hover:bg-emerald-50 flex-shrink-0 text-xs"
                     disabled={markAgentPaidMutation.isPending}
                     onClick={() => {
                       if (b.claim) markAgentPaidMutation.mutate({ claimIds: [b.claim.id] });
@@ -720,11 +677,11 @@ export default function AgentCommissions() {
           )}
         </TabsContent>
 
-        <TabsContent value="paid">
-          <div className="flex items-center justify-between mb-4">
+        <TabsContent value="paid" className="min-w-0">
+          <div className="portal-page-header mb-2">
             <p className="text-sm text-muted-foreground">Your commission has been processed and paid into your account.</p>
             {paid.length > 0 && (
-              <Button variant="outline" size="sm" className="text-xs gap-1 flex-shrink-0 ml-3"
+              <Button variant="outline" size="sm" className="text-xs gap-1 flex-shrink-0 sm:ml-3"
                 onClick={() => {
                   const headers = ["Client", "Departure", "Expected Commission (£)", "Booking Type", "Claimed On", "Processed On"];
                   const rows = paid.map((b) => [
@@ -747,16 +704,16 @@ export default function AgentCommissions() {
             )}
           </div>
           {paid.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center text-muted-foreground">
+            <Card className="portal-panel">
+              <CardContent className="py-6 text-center text-muted-foreground">
                 <Banknote className="h-10 w-10 mx-auto mb-3 opacity-30" />
                 <p>No paid commissions yet.</p>
               </CardContent>
             </Card>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2">
               {paid.length > 0 && (
-                <div className="rounded-lg p-3 text-sm flex items-center gap-2"
+                <div className="rounded-lg px-3 py-2 text-xs flex items-center gap-2"
                   style={{ background: '#ecfdf5', color: '#065f46' }}>
                   <Banknote size={14} />
                   <span>Total paid to date: <strong>£{paidTotal.toFixed(2)}</strong></span>
@@ -769,11 +726,11 @@ export default function AgentCommissions() {
           )}
         </TabsContent>
 
-        <TabsContent value="remittances">
-          <div className="flex items-center justify-between mb-4">
+        <TabsContent value="remittances" className="min-w-0">
+          <div className="portal-page-header mb-2">
             <p className="text-sm text-muted-foreground">Remittances paid to JLT by PTS on your behalf. Your 80% share is shown below.</p>
             {(remittanceLines?.length ?? 0) > 0 && (
-              <Button variant="outline" size="sm" className="text-xs gap-1 flex-shrink-0 ml-3"
+              <Button variant="outline" size="sm" className="text-xs gap-1 flex-shrink-0 sm:ml-3"
                 onClick={() => {
                   const lines = remittanceLines ?? [];
                   const headers = ["Batch", "Week Of", "Client", "PTS Ref", "Return Date", "PAX", "Currency", "Total IN", "Total OUT", "SFI", "SAFI", "PTRC", "PTS", "VAT Deducted (£)", "Net Remittance (£)", "Your 80% (£)"];
@@ -812,25 +769,25 @@ export default function AgentCommissions() {
             )}
           </div>
           {(remittanceLines?.length ?? 0) === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center text-muted-foreground">
+            <Card className="portal-panel">
+              <CardContent className="py-6 text-center text-muted-foreground">
                 <FileSpreadsheet className="h-10 w-10 mx-auto mb-3 opacity-30" />
                 <p>No remittances have been pushed to you yet.</p>
                 <p className="text-sm mt-1">Remittances appear here once JLT uploads and processes the weekly PTS remittance file.</p>
               </CardContent>
             </Card>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-3">
               {/* Group by batch */}
               {Array.from(new Set((remittanceLines ?? []).map((l) => l.batchName))).map((batchName) => {
                 const batchLines = (remittanceLines ?? []).filter((l) => l.batchName === batchName);
                 const batchTotal = batchLines.reduce((acc, l) => acc + Number(l.remit80 ?? 0), 0);
                 const weekOf = batchLines[0]?.weekOf;
                 return (
-                  <Card key={batchName}>
-                    <CardHeader className="pb-2">
-                      <CardTitle className="text-sm flex items-center justify-between">
-                        <div className="flex items-center gap-2">
+                  <Card key={batchName} className="portal-panel gap-3 py-3">
+                    <CardHeader className="px-4 pb-0">
+                      <CardTitle className="portal-page-header text-sm">
+                        <div className="portal-action-row flex-wrap items-center">
                           <FileSpreadsheet size={14} className="text-purple-500" />
                           <span>{batchName}</span>
                           {weekOf && <span className="text-xs text-muted-foreground font-normal">Week of {fmt(weekOf)}</span>}
@@ -839,9 +796,10 @@ export default function AgentCommissions() {
                       </CardTitle>
                     </CardHeader>
                     <CardContent className="p-0">
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
-                          <thead>
+                      <div className="portal-table-scroll overflow-x-auto">
+                        <table className="w-full min-w-0 text-sm md:min-w-[64rem]">
+                          <caption className="sr-only">{batchName} — remittance breakdown</caption>
+                          <thead className="hidden md:table-header-group">
                             <tr className="border-b border-border text-muted-foreground">
                               <th className="py-2 px-4 text-left font-medium">Client</th>
                               <th className="py-2 px-4 text-left font-medium">PTS Ref</th>
@@ -859,23 +817,23 @@ export default function AgentCommissions() {
                               <th className="py-2 px-4 text-right font-medium text-purple-600">Your 80%</th>
                             </tr>
                           </thead>
-                          <tbody>
+                          <tbody className="grid gap-3 p-3 md:table-row-group md:p-0">
                             {batchLines.map((l) => (
-                              <tr key={l.id} className="border-b border-border hover:bg-accent/20">
-                                <td className="py-2 px-4 font-medium">{l.clientName}</td>
-                                <td className="py-2 px-4 font-mono text-xs">{l.ptsRef}</td>
-                                <td className="py-2 px-4">{l.returnDate ?? "—"}</td>
-                                <td className="py-2 px-4">{l.pax ?? "—"}</td>
-                                <td className="py-2 px-4">{(l as any).currency ?? "GBP"}</td>
-                                <td className="py-2 px-4 text-right">{l.totalIn ? `£${Number(l.totalIn).toFixed(2)}` : "—"}</td>
-                                <td className="py-2 px-4 text-right">{(l as any).totalOut ? `£${Number((l as any).totalOut).toFixed(2)}` : "—"}</td>
-                                <td className="py-2 px-4 text-right">{(l as any).sfi ? `£${Number((l as any).sfi).toFixed(2)}` : "—"}</td>
-                                <td className="py-2 px-4 text-right">{(l as any).safi ? `£${Number((l as any).safi).toFixed(2)}` : "—"}</td>
-                                <td className="py-2 px-4 text-right">{(l as any).ptrc ? `£${Number((l as any).ptrc).toFixed(2)}` : "—"}</td>
-                                <td className="py-2 px-4 text-right">{(l as any).pts ? `£${Number((l as any).pts).toFixed(2)}` : "—"}</td>
-                                <td className="py-2 px-4 text-right text-amber-600">{((l as any).vatFromPortal ?? (l as any).vatFromPts) ? `−£${Number((l as any).vatFromPortal ?? (l as any).vatFromPts).toFixed(2)}` : "—"}</td>
-                                <td className="py-2 px-4 text-right">{(() => { const gross = Number(l.remittance ?? 0); const vat = Number((l as any).vatFromPortal ?? (l as any).vatFromPts ?? 0); const net = gross - vat; return net > 0 ? `£${net.toFixed(2)}` : (gross > 0 ? `£${gross.toFixed(2)}` : "—"); })()}</td>
-                                <td className="py-2 px-4 text-right font-semibold text-purple-600">{l.remit80 ? `£${Number(l.remit80).toFixed(2)}` : "—"}</td>
+                              <tr key={l.id} className="grid grid-cols-2 rounded-lg border border-border md:table-row md:rounded-none md:border-0 md:border-b hover:bg-accent/20">
+                                <td className="py-2 px-4 font-medium"><span className="mb-1 block text-left text-[10px] font-medium text-muted-foreground md:hidden">Client</span>{l.clientName}</td>
+                                <td className="py-2 px-4 font-mono text-xs"><span className="mb-1 block text-left text-[10px] font-medium text-muted-foreground md:hidden">PTS Ref</span>{l.ptsRef}</td>
+                                <td className="py-2 px-4"><span className="mb-1 block text-left text-[10px] font-medium text-muted-foreground md:hidden">Return Date</span>{l.returnDate ?? "—"}</td>
+                                <td className="py-2 px-4"><span className="mb-1 block text-left text-[10px] font-medium text-muted-foreground md:hidden">PAX</span>{l.pax ?? "—"}</td>
+                                <td className="py-2 px-4"><span className="mb-1 block text-left text-[10px] font-medium text-muted-foreground md:hidden">Currency</span>{(l as any).currency ?? "GBP"}</td>
+                                <td className="py-2 px-4 text-right"><span className="mb-1 block text-left text-[10px] font-medium text-muted-foreground md:hidden">Total IN</span>{l.totalIn ? `£${Number(l.totalIn).toFixed(2)}` : "—"}</td>
+                                <td className="py-2 px-4 text-right"><span className="mb-1 block text-left text-[10px] font-medium text-muted-foreground md:hidden">Total OUT</span>{(l as any).totalOut ? `£${Number((l as any).totalOut).toFixed(2)}` : "—"}</td>
+                                <td className="py-2 px-4 text-right"><span className="mb-1 block text-left text-[10px] font-medium text-muted-foreground md:hidden">SFI</span>{(l as any).sfi ? `£${Number((l as any).sfi).toFixed(2)}` : "—"}</td>
+                                <td className="py-2 px-4 text-right"><span className="mb-1 block text-left text-[10px] font-medium text-muted-foreground md:hidden">SAFI</span>{(l as any).safi ? `£${Number((l as any).safi).toFixed(2)}` : "—"}</td>
+                                <td className="py-2 px-4 text-right"><span className="mb-1 block text-left text-[10px] font-medium text-muted-foreground md:hidden">PTRC</span>{(l as any).ptrc ? `£${Number((l as any).ptrc).toFixed(2)}` : "—"}</td>
+                                <td className="py-2 px-4 text-right"><span className="mb-1 block text-left text-[10px] font-medium text-muted-foreground md:hidden">PTS</span>{(l as any).pts ? `£${Number((l as any).pts).toFixed(2)}` : "—"}</td>
+                                <td className="py-2 px-4 text-right text-amber-600"><span className="mb-1 block text-left text-[10px] font-medium text-muted-foreground md:hidden">VAT (deducted)</span>{((l as any).vatFromPortal ?? (l as any).vatFromPts) ? `−£${Number((l as any).vatFromPortal ?? (l as any).vatFromPts).toFixed(2)}` : "—"}</td>
+                                <td className="py-2 px-4 text-right"><span className="mb-1 block text-left text-[10px] font-medium text-muted-foreground md:hidden">Net Remittance</span>{(() => { const gross = Number(l.remittance ?? 0); const vat = Number((l as any).vatFromPortal ?? (l as any).vatFromPts ?? 0); const net = gross - vat; return net > 0 ? `£${net.toFixed(2)}` : (gross > 0 ? `£${gross.toFixed(2)}` : "—"); })()}</td>
+                                <td className="py-2 px-4 text-right font-semibold text-purple-600"><span className="mb-1 block text-left text-[10px] font-medium text-muted-foreground md:hidden">Your 80%</span>{l.remit80 ? `£${Number(l.remit80).toFixed(2)}` : "—"}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -890,7 +848,7 @@ export default function AgentCommissions() {
         </TabsContent>
 
         {/* Timeline moved to /commission-timeline */}
-        <TabsContent value="timeline-removed">
+        <TabsContent value="timeline-removed" className="min-w-0">
           {/* Disclaimer */}
           <div className="rounded-xl border p-4 mb-5 flex items-start gap-3" style={{ background: '#fffbeb', borderColor: '#f59e0b' }}>
             <Info size={16} className="shrink-0 mt-0.5 text-amber-600" />
@@ -904,11 +862,11 @@ export default function AgentCommissions() {
 
           {timelineLoading ? (
             <div className="flex items-center justify-center h-40">
-              <Loader2 className="h-6 w-6 animate-spin text-[#02E6D2]" />
+              <Loader2 className="h-6 w-6 animate-spin text-[#25736F]" />
             </div>
           ) : !timelineBookings || timelineBookings.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center text-muted-foreground">
+            <Card className="portal-panel">
+              <CardContent className="py-6 text-center text-muted-foreground">
                 <CalendarDays className="h-10 w-10 mx-auto mb-3 opacity-30" />
                 <p>No upcoming commission dates yet.</p>
                 <p className="text-sm mt-1">Dates will appear here once JLT sets the final supplier payment date on your bookings.</p>
@@ -960,9 +918,9 @@ export default function AgentCommissions() {
                                     key={day.toISOString()}
                                     onClick={() => hasPayment ? setHighlightedDate(isHighlighted ? null : day) : undefined}
                                     className={`text-[11px] rounded-full w-6 h-6 mx-auto flex items-center justify-center transition-colors
-                                      ${ isHighlighted ? 'bg-[#02E6D2] text-[#414141] font-bold' :
-                                         hasPayment ? 'bg-[#02E6D2]/20 text-[#0f4c4a] font-bold hover:bg-[#02E6D2]/40 cursor-pointer' :
-                                         todayDay ? 'ring-1 ring-[#02E6D2] text-foreground' :
+                                      ${ isHighlighted ? 'bg-[#25736F] text-white font-bold' :
+                                         hasPayment ? 'bg-[#E6F4F1] text-[#0f4c4a] font-bold hover:bg-[#B6DDD8] cursor-pointer' :
+                                         todayDay ? 'ring-1 ring-[#25736F] text-foreground' :
                                          'text-muted-foreground' }
                                     `}
                                   >
@@ -999,7 +957,7 @@ export default function AgentCommissions() {
                 const further = filtered.filter((b) => isBefore(endOfNextMonth, new Date(b.finalSupplierPaymentDate)));
 
                 const TimelineRow = ({ b }: { b: typeof filtered[0] }) => (
-                  <div className="flex items-center justify-between p-4 border rounded-lg bg-card hover:bg-accent/30 transition-colors gap-3">
+                  <div className="portal-panel flex flex-col items-stretch justify-between gap-3 p-4 sm:flex-row sm:items-center hover:bg-accent/30 transition-colors">
                     <div className="flex-1 min-w-0">
                       <p className="font-semibold text-foreground truncate">{b.clientName}</p>
                       <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-0.5">
@@ -1017,7 +975,7 @@ export default function AgentCommissions() {
                       )}
                       {b.ptsRef && <p className="text-xs text-muted-foreground font-mono">{b.ptsRef}</p>}
                     </div>
-                    <div className="flex items-center gap-2 flex-shrink-0">
+                    <div className="portal-action-row flex-wrap items-center">
                       <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
                         b.claimStatus === 'processing' ? 'bg-orange-100 text-orange-700' :
                         b.claimStatus === 'top_up_required' ? 'bg-red-100 text-red-700' :
@@ -1056,8 +1014,8 @@ export default function AgentCommissions() {
           )}
         </TabsContent>
 
-        <TabsContent value="not-ready">
-          <div className="rounded-xl border p-4 mb-4 flex items-start gap-3" style={{ background: '#fffbeb', borderColor: '#fcd34d' }}>
+        <TabsContent value="not-ready" className="min-w-0">
+          <div className="rounded-lg border p-3 mb-2 flex items-start gap-2" style={{ background: '#fffbeb', borderColor: '#fcd34d' }}>
             <Zap size={16} className="shrink-0 mt-0.5" style={{ color: '#92400e' }} />
             <div>
               <p className="font-semibold text-sm" style={{ color: '#92400e' }}>Commission Pre-Authorisation</p>
@@ -1067,17 +1025,17 @@ export default function AgentCommissions() {
               </p>
             </div>
           </div>
-          <p className="text-sm text-muted-foreground mb-4">These bookings have commission due but aren't ready to claim yet — we'll notify you as each one moves to Ready to Claim.</p>
+          <p className="text-xs leading-relaxed text-muted-foreground mb-2">These bookings have commission due but aren't ready to claim yet — we'll notify you as each one moves to Ready to Claim.</p>
           {notReady.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center text-muted-foreground">
+            <Card className="portal-panel">
+              <CardContent className="py-6 text-center text-muted-foreground">
                 <p>All your bookings are either claimable or already processed.</p>
               </CardContent>
             </Card>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2">
               {missingCommission.length > 0 && (
-                <div className="rounded-lg p-3 text-sm flex items-center gap-2"
+                <div className="rounded-lg px-3 py-2 text-xs flex items-center gap-2"
                   style={{ background: '#fffbeb', color: '#92400e' }}>
                   <AlertCircle size={14} />
                   <span>{missingCommission.length} booking{missingCommission.length > 1 ? "s are" : " is"} missing a commission amount — open each booking to add your expected amount.</span>
@@ -1090,9 +1048,107 @@ export default function AgentCommissions() {
           )}
         </TabsContent>
       </Tabs>
+      </section>
+      <aside aria-label="Commission context" className="grid min-w-0 gap-3 lg:grid-cols-2">
+      <div className="portal-panel flex min-w-0 flex-col gap-2 p-3">
+      <h2 className="text-sm font-semibold">Commission overview</h2>
+      {/* Missing commission prompt */}
+      {missingCommission.length > 0 && (
+        <div className="rounded-lg border-l-2 p-3 flex items-start gap-2"
+          style={{ borderLeftColor: '#f59e0b', background: '#fffbeb' }}>
+          <AlertCircle size={18} style={{ color: '#f59e0b' }} className="flex-shrink-0 mt-0.5" />
+          <div className="flex-1 min-w-0">
+            <p className="font-semibold text-sm" style={{ color: '#92400e' }}>
+              {missingCommission.length} booking{missingCommission.length > 1 ? "s are" : " is"} missing a commission amount
+            </p>
+            <p className="text-xs mt-0.5" style={{ color: '#92400e', opacity: 0.8 }}>
+              Open each booking to add your expected commission amount. This helps us track your earnings accurately.
+            </p>
+            <p className="text-xs mt-1 font-medium" style={{ color: '#92400e' }}>
+              {missingCommission.map((b) => b.clientName).join(", ")}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Lifetime earnings callout */}
+      {(paidTotal + awaitingTotal + processingTotal + claimableTotal + pendingTotal) > 0 && (
+        <div className="rounded-lg px-3 py-2.5 flex items-center gap-2"
+          style={{ background: '#E6F4F1', border: '1px solid #B6DDD8' }}>
+          <TrendingUp size={20} style={{ color: '#059669' }} className="flex-shrink-0" />
+          <div>
+            <p className="font-semibold text-sm" style={{ color: '#065f46' }}>
+              Total commissions across all bookings: £{(paidTotal + awaitingTotal + processingTotal + claimableTotal + pendingTotal).toFixed(2)}
+            </p>
+            <p className="text-xs mt-0.5" style={{ color: '#065f46', opacity: 0.75 }}>
+              {paidTotal > 0 && `£${paidTotal.toFixed(2)} paid`}{paidTotal > 0 && (awaitingTotal + processingTotal + claimableTotal + pendingTotal) > 0 ? ' · ' : ''}
+              {awaitingTotal > 0 && `£${awaitingTotal.toFixed(2)} awaiting payment`}{awaitingTotal > 0 && (processingTotal + claimableTotal + pendingTotal) > 0 ? ' · ' : ''}
+              {processingTotal > 0 && `£${processingTotal.toFixed(2)} processing`}{processingTotal > 0 && (claimableTotal + pendingTotal) > 0 ? ' · ' : ''}
+              {claimableTotal > 0 && `£${claimableTotal.toFixed(2)} ready to claim`}{claimableTotal > 0 && pendingTotal > 0 ? ' · ' : ''}
+              {pendingTotal > 0 && `£${pendingTotal.toFixed(2)} pending`}
+            </p>
+          </div>
+        </div>
+      )}
+
+      </div>
+
+      {/* Pre-Auth Explainer Banner */}
+      <div className="portal-panel min-w-0 rounded-xl overflow-hidden" style={{ border: '1px solid #B6DDD8', background: '#E6F4F1' }}>
+        <div className="px-3 py-3">
+          <div className="flex items-start gap-2">
+            <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: '#B6DDD8' }}>
+              <Zap size={16} className="text-[#24343D]" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h2 className="font-semibold text-sm" style={{ color: '#0f4c4a' }}>Commission Pre-Authorisation — scheduled after travel</h2>
+              <p className="text-xs mt-1 leading-relaxed" style={{ color: '#0f4c4a', opacity: 0.85 }}>
+                Pre-authorisation lets JLT process your commission without a manual claim, but only once seven full days have passed after the client’s departure date.
+              </p>
+            </div>
+          </div>
+          <div className="mt-2 grid grid-cols-1 gap-2">
+            <div className="flex items-start gap-2 rounded-lg p-2" style={{ background: '#FFFFFF' }}>
+              <span className="text-lg mt-0.5">⚡</span>
+              <div>
+                <p className="text-xs font-bold" style={{ color: '#0f4c4a' }}>Post-travel safeguard</p>
+                <p className="text-xs mt-0.5" style={{ color: '#0f4c4a', opacity: 0.75 }}>Claims wait until seven full days after departure before entering the commission workflow.</p>
+              </div>
+            </div>
+          </div>
+          <details className="mt-2">
+            <summary className="cursor-pointer text-xs font-semibold">How pre-authorisation works</summary>
+            <div className="mt-2 space-y-2">
+            <div className="flex items-start gap-2 rounded-lg p-2" style={{ background: '#FFFFFF' }}>
+              <span className="text-lg mt-0.5">🔒</span>
+              <div>
+                <p className="text-xs font-bold" style={{ color: '#0f4c4a' }}>You stay in control</p>
+                <p className="text-xs mt-0.5" style={{ color: '#0f4c4a', opacity: 0.75 }}>Toggle on or off per booking at any time before it becomes claimable.</p>
+              </div>
+            </div>
+            <div className="flex items-start gap-2 rounded-lg p-2" style={{ background: '#FFFFFF' }}>
+              <span className="text-lg mt-0.5">💸</span>
+              <div>
+                <p className="text-xs font-bold" style={{ color: '#0f4c4a' }}>Get paid faster</p>
+                <p className="text-xs mt-0.5" style={{ color: '#0f4c4a', opacity: 0.75 }}>Faster claims mean faster payment — especially useful during busy booking periods.</p>
+              </div>
+            </div>
+            </div>
+          </details>
+          <div className="mt-2 flex items-start gap-2 rounded-lg px-2 py-2" style={{ background: '#B6DDD8', color: '#414141' }}>
+            <Zap size={16} className="flex-shrink-0" />
+            <p className="text-xs font-semibold">
+              To enable pre-auth on a booking: go to the{" "}<button className="underline font-bold cursor-pointer" style={{ color: '#414141' }} onClick={() => setActiveTab("not-ready")}>Pending</button>{" "}tab below and toggle it on for each booking you'd like to pre-authorise.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      </aside>
+      </div>
 
       <Dialog open={!!claimTarget} onOpenChange={(open) => { if (!open) { setClaimTarget(null); setClaimStep("confirmation"); } }}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{claimStep === "confirmation" ? "Before you claim" : "Claim Commission"}</DialogTitle>
             <DialogDescription>
@@ -1147,7 +1203,7 @@ export default function AgentCommissions() {
                 <RadioGroup
                   value={hasKeyTransferSupplier === null ? undefined : hasKeyTransferSupplier ? "yes" : "no"}
                   onValueChange={(value) => setHasKeyTransferSupplier(value === "yes")}
-                  className="flex gap-3"
+                  className="portal-action-row flex-col items-stretch sm:flex-row"
                 >
                   <div className="flex items-center gap-2 rounded-md border border-amber-200 bg-white px-3 py-2">
                     <RadioGroupItem value="yes" id="key-supplier-yes" />
@@ -1193,7 +1249,7 @@ export default function AgentCommissions() {
                 <RadioGroup
                   value={selectedType}
                   onValueChange={(v) => setSelectedType(v as BookingType)}
-                  className="grid grid-cols-2 gap-3"
+                  className="portal-form-grid grid-cols-1 sm:grid-cols-2 gap-3"
                 >
                   {(Object.entries(BOOKING_TYPE_LABELS) as [BookingType, string][]).map(([value, label]) => (
                     <div key={value} className="relative">
@@ -1202,8 +1258,8 @@ export default function AgentCommissions() {
                         htmlFor={`type-${value}`}
                         className={`flex items-center justify-center gap-2 p-3 rounded-lg border-2 cursor-pointer text-sm font-medium transition-all ${
                           selectedType === value
-                            ? "border-[#02E6D2] bg-[#02E6D2]/10 text-foreground"
-                            : "border-border bg-card text-muted-foreground hover:border-[#70FFE8]"
+                            ? "border-[#25736F] bg-[#E6F4F1] text-foreground"
+                            : "border-border bg-card text-muted-foreground hover:border-[#B6DDD8]"
                         }`}
                       >
                         {label}
@@ -1215,12 +1271,12 @@ export default function AgentCommissions() {
             </div>
           )}
 
-          <DialogFooter>
+          <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
             {claimStep === "confirmation" ? (
               <>
                 <Button variant="outline" onClick={() => setClaimTarget(null)}>Cancel</Button>
                 <Button
-                  className="bg-[#02E6D2] hover:bg-[#70FFE8] text-[#414141] font-semibold"
+                  className="bg-[#25736F] hover:bg-[#1D5C59] text-white font-semibold"
                   onClick={() => setClaimStep("details")}
                   disabled={!bookingCompleteConfirmed || hasKeyTransferSupplier === null}
                 >
@@ -1231,7 +1287,7 @@ export default function AgentCommissions() {
               <>
                 <Button variant="outline" onClick={() => setClaimStep("confirmation")}>Back</Button>
                 <Button
-                  className="bg-[#02E6D2] hover:bg-[#70FFE8] text-[#414141] font-semibold"
+                  className="bg-[#25736F] hover:bg-[#1D5C59] text-white font-semibold"
                   onClick={submitClaim}
                   disabled={claimMutation.isPending}
                 >

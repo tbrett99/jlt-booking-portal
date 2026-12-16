@@ -84,28 +84,28 @@ function HistoricalTaskEditor({ task, adminUsers, onClose, onSaved }: {
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
         <DialogHeader>
           <DialogTitle>Edit Task</DialogTitle>
           <DialogDescription>Edit this completed record. Dates, recurrence, links and activity attribution are preserved.</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4 py-2">
+        <div className="min-w-0 space-y-4 py-2">
           <div><label htmlFor={`history-title-${task.id}`} className="mb-1 block text-sm font-medium">Title *</label><Input id={`history-title-${task.id}`} value={title} onChange={(event) => setTitle(event.target.value)} autoFocus /></div>
           <div><label htmlFor={`history-description-${task.id}`} className="mb-1 block text-sm font-medium">Description</label><Textarea id={`history-description-${task.id}`} value={description} onChange={(event) => setDescription(event.target.value)} rows={3} /></div>
           <div><label className="mb-1 block text-sm font-medium">Priority</label><Select value={priority} onValueChange={(value) => setPriority(value as TaskPriority)}><SelectTrigger aria-label="Priority"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(PRIORITY_CONFIG).map(([value, config]) => <SelectItem key={value} value={value}>{config.label}</SelectItem>)}</SelectContent></Select></div>
-          <div className="rounded-xl border p-3">
+          <div className="min-w-0 rounded-xl border p-3">
             <p className="mb-1 text-sm font-medium">Original assignee</p>
             <p className="text-sm">{task.assigneeName ?? `Account #${task.assigneeId}`} <span className="text-xs text-muted-foreground">(#{task.assigneeId})</span></p>
             <p className="mt-1 text-xs text-muted-foreground">Original account history · Preserved unless you explicitly choose a new owner.</p>
-            {!changeOwner ? <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => setChangeOwner(true)}>Change owner</Button> : (
-              <div className="mt-2 space-y-2">
+            {!changeOwner ? <Button type="button" variant="outline" size="sm" className="mt-2 max-w-full h-auto min-h-9 whitespace-normal" onClick={() => setChangeOwner(true)}>Change owner</Button> : (
+              <div className="min-w-0 mt-2 space-y-2">
                 <Select value={assigneeId ?? undefined} onValueChange={setAssigneeId}><SelectTrigger aria-label="New owner"><SelectValue placeholder="Keep original owner until selected" /></SelectTrigger><SelectContent><SelectItem value="unassigned">Unassigned</SelectItem>{adminUsers.map((owner) => <SelectItem key={owner.id} value={String(owner.id)}>{owner.name}</SelectItem>)}</SelectContent></Select>
-                <Button type="button" variant="ghost" size="sm" onClick={() => { setChangeOwner(false); setAssigneeId(null); }}>Keep original owner</Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => { setChangeOwner(false); setAssigneeId(null); }} className="max-w-full h-auto min-h-9 whitespace-normal">Keep original owner</Button>
               </div>
             )}
           </div>
         </div>
-        <DialogFooter><Button variant="outline" onClick={onClose} disabled={updateTask.isPending}>Cancel</Button><Button onClick={save} disabled={updateTask.isPending || !title.trim()}>Save changes</Button></DialogFooter>
+        <DialogFooter><Button variant="outline" onClick={onClose} disabled={updateTask.isPending} className="max-w-full h-auto min-h-9 whitespace-normal">Cancel</Button><Button onClick={save} disabled={updateTask.isPending || !title.trim()} className="max-w-full h-auto min-h-9 whitespace-normal">Save changes</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -191,9 +191,9 @@ function WorkMetric({
     <button
       type="button"
       onClick={onClick}
-      className={`group rounded-2xl border p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-sm ${styles} ${active ? "ring-2 ring-offset-2 ring-[#70FFE8]" : ""}`}
+      className={`group rounded-2xl border p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-sm ${styles} ${active ? "ring-2 ring-offset-2 ring-primary" : ""}`}
     >
-      <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0 flex items-start justify-between gap-3">
         <div>
           <p className="text-2xl font-bold leading-none">{value}</p>
           <p className="mt-1 text-sm font-semibold">{label}</p>
@@ -225,8 +225,8 @@ function TaskSection({
   openTaskId?: number | null;
 }) {
   return (
-    <section className="space-y-3">
-      <div className="flex items-end justify-between gap-3">
+    <section className="min-w-0 space-y-3">
+      <div className="min-w-0 flex items-end justify-between gap-3">
         <div>
           <h2 className="text-base font-bold text-foreground">{title}</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
@@ -236,11 +236,11 @@ function TaskSection({
         </Badge>
       </div>
       {tasks.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 px-5 py-6 text-sm text-muted-foreground">
+        <div className="min-w-0 rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 px-5 py-6 text-sm text-muted-foreground">
           {emptyMessage}
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="min-w-0 space-y-3">
           {tasks.map((task) => (
             <TaskCard
               key={task.id}
@@ -319,16 +319,16 @@ function TaskCard({
 
   return (
     <>
-      <Card id={`task-${task.id}`} className={`overflow-hidden border transition-shadow hover:shadow-md ${isAtRisk ? "border-rose-200" : isMine && status !== "done" ? "border-[#70FFE8]/70" : "border-border"}`}>
+      <Card id={`task-${task.id}`} className={`overflow-hidden border transition-shadow hover:shadow-md ${isAtRisk ? "border-rose-200" : isMine && status !== "done" ? "border-[#B6DDD8]" : "border-border"}`}>
         <CardContent className="p-0">
           <div className={`h-1 ${status === "done" ? "bg-emerald-400" : isAtRisk ? "bg-rose-400" : status === "in_progress" ? "bg-sky-400" : "bg-amber-400"}`} />
           <div className="p-4 sm:p-5">
-            <div className="flex gap-3">
+            <div className="portal-action-row flex-col sm:flex-row min-w-0 flex gap-3 items-stretch">
               <div className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${status === "done" ? "bg-emerald-50 text-emerald-600" : status === "in_progress" ? "bg-sky-50 text-sky-600" : "bg-amber-50 text-amber-700"}`}>
                 {status === "done" ? <CheckCircle2 size={19} /> : status === "in_progress" ? <Clock size={19} /> : <Square size={18} />}
               </div>
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-start gap-2">
+                <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-2 items-stretch">
                   <h3 className={`text-[15px] font-bold leading-6 ${status === "done" ? "text-muted-foreground line-through" : "text-foreground"}`}>{task.title}</h3>
                   <Badge variant="outline" className={`text-[10px] ${PRIORITY_CONFIG[priority].color}`}>
                     <Flag size={10} className="mr-1" />{PRIORITY_CONFIG[priority].label}
@@ -351,51 +351,51 @@ function TaskCard({
                 {task.description && (
                   <p className="mt-1.5 max-w-4xl whitespace-pre-line text-sm leading-5 text-muted-foreground">{task.description}</p>
                 )}
-                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
+                <div className="min-w-0 mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
                   <span className={`inline-flex items-center gap-1 ${isMine ? "font-semibold text-foreground" : ""}`}><User size={12} />{task.assigneeName ?? "Unassigned"}{isMine ? " · You" : ""}</span>
                   {due && <span className={`inline-flex items-center gap-1 font-medium ${due.tone === "urgent" ? "text-rose-700" : due.tone === "today" ? "text-amber-800" : ""}`}><Calendar size={12} />{due.text}</span>}
                   {bookingLabel && task.linkedType === "booking" && task.linkedId && (
-                    <Link href={`/bookings/${task.linkedId}`} className="inline-flex items-center gap-1 font-medium text-[#168c7a] hover:underline">
+                    <Link href={`/bookings/${task.linkedId}`} className="min-w-0 inline-flex items-center gap-1 font-medium text-primary hover:underline">
                       <Link2 size={12} />{bookingLabel}
                     </Link>
                   )}
                   {task.linkedType !== "booking" && task.linkedType !== "none" && task.linkedId && (
-                    <span className="inline-flex items-center gap-1"><Link2 size={12} />{LINKED_TYPE_LABELS[task.linkedType as LinkedType]} #{task.linkedId}</span>
+                    <span className="min-w-0 inline-flex items-center gap-1"><Link2 size={12} />{LINKED_TYPE_LABELS[task.linkedType as LinkedType]} #{task.linkedId}</span>
                   )}
-                  <span className="inline-flex items-center gap-1"><Clock size={12} />Updated {format(new Date(lastActivity), "dd MMM, HH:mm")}</span>
+                  <span className="min-w-0 inline-flex items-center gap-1"><Clock size={12} />Updated {format(new Date(lastActivity), "dd MMM, HH:mm")}</span>
                 </div>
                 {(task.acknowledgedAt || task.completedAt) && (
-                  <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
-                    {task.acknowledgedAt && <span className="rounded-full bg-sky-50 px-2 py-1 text-sky-800">Acknowledged by {task.acknowledgedByName ?? "Admin"} · {format(new Date(task.acknowledgedAt), "dd MMM, HH:mm")}</span>}
-                    {task.completedAt && <span className="rounded-full bg-emerald-50 px-2 py-1 text-emerald-800">Completed by {task.completedByName ?? "Admin"} · {format(new Date(task.completedAt), "dd MMM, HH:mm")}</span>}
+                  <div className="min-w-0 mt-3 flex flex-wrap gap-2 text-[11px]">
+                    {task.acknowledgedAt && <span className="min-w-0 rounded-full bg-sky-50 px-2 py-1 text-sky-800">Acknowledged by {task.acknowledgedByName ?? "Admin"} · {format(new Date(task.acknowledgedAt), "dd MMM, HH:mm")}</span>}
+                    {task.completedAt && <span className="min-w-0 rounded-full bg-emerald-50 px-2 py-1 text-emerald-800">Completed by {task.completedByName ?? "Admin"} · {format(new Date(task.completedAt), "dd MMM, HH:mm")}</span>}
                   </div>
                 )}
               </div>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-0 mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+              <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-2 items-stretch">
                 {status === "open" && (
-                  <Button size="sm" className="gap-1.5 bg-[#168c7a] text-white hover:bg-[#116f61]" onClick={() => updateTask.mutate({ id: task.id, status: "in_progress" })} disabled={updateTask.isPending}>
+                  <Button size="sm" className="gap-1.5 bg-primary text-white hover:bg-[#1d5c59] max-w-full h-auto min-h-9 whitespace-normal" onClick={() => updateTask.mutate({ id: task.id, status: "in_progress" })} disabled={updateTask.isPending}>
                     {updateTask.isPending ? <Loader2 size={13} className="animate-spin" /> : <CircleDot size={13} />}Acknowledge & start
                   </Button>
                 )}
                 {status === "in_progress" && (
-                  <Button size="sm" className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => updateTask.mutate({ id: task.id, status: "done" })} disabled={updateTask.isPending}>
+                  <Button size="sm" className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700 max-w-full h-auto min-h-9 whitespace-normal" onClick={() => updateTask.mutate({ id: task.id, status: "done" })} disabled={updateTask.isPending}>
                     {updateTask.isPending ? <Loader2 size={13} className="animate-spin" /> : <CheckSquare size={13} />}Mark complete
                   </Button>
                 )}
                 {status === "done" && (
-                  <Button size="sm" variant="outline" className="gap-1.5" onClick={() => updateTask.mutate({ id: task.id, status: "open" })} disabled={updateTask.isPending}>
+                  <Button size="sm" variant="outline" className="gap-1.5 max-w-full h-auto min-h-9 whitespace-normal" onClick={() => updateTask.mutate({ id: task.id, status: "open" })} disabled={updateTask.isPending}>
                     <Square size={13} />Reopen
                   </Button>
                 )}
-                <Button size="sm" variant="ghost" className="h-8 gap-1.5 text-muted-foreground" onClick={() => setExpanded((value) => !value)}>
+                <Button size="sm" variant="ghost" className="h-8 gap-1.5 text-muted-foreground max-w-full h-auto min-h-9 whitespace-normal" onClick={() => setExpanded((value) => !value)}>
                   <MessageSquare size={13} />{(comments as any[]).length > 0 ? `${(comments as any[]).length} updates` : "Add update"}
                   {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                 </Button>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="min-w-0 flex items-center gap-1">
                 <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground" onClick={() => setEditOpen(true)} title="Edit task"><Edit3 size={14} /></Button>
                 <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-rose-600" onClick={() => { if (confirm("Delete this task?")) deleteTask.mutate({ id: task.id }); }} title="Delete task"><Trash2 size={14} /></Button>
               </div>
@@ -403,13 +403,13 @@ function TaskCard({
 
             {expanded && (
               <div className="mt-4 border-t border-border pt-4">
-                <div className="space-y-3">
+                <div className="min-w-0 space-y-3">
                   {(comments as any[]).length === 0 ? (
                     <p className="text-sm text-muted-foreground">No updates yet. Add a note so the next person can see what has happened.</p>
                   ) : (
                     (comments as any[]).map((entry) => (
-                      <div key={entry.id} className="flex gap-2.5">
-                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold">{(entry.authorName ?? "A")[0]}</div>
+                      <div key={entry.id} className="min-w-0 flex gap-2.5">
+                        <div className="min-w-0 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold">{(entry.authorName ?? "A")[0]}</div>
                         <div className="min-w-0 flex-1 rounded-xl bg-muted/50 px-3 py-2">
                           <p className="text-xs font-semibold">{entry.authorName ?? "Admin"} <span className="font-normal text-muted-foreground">· {format(new Date(entry.createdAt), "dd MMM, HH:mm")}</span></p>
                           <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">{entry.content}</p>
@@ -418,7 +418,7 @@ function TaskCard({
                     ))
                   )}
                 </div>
-                <div className="mt-4 flex gap-2">
+                <div className="portal-action-row min-w-0 mt-4 flex flex-col items-stretch gap-2 sm:flex-row">
                   <Textarea
                     placeholder="Add a useful progress update…"
                     value={comment}
@@ -427,11 +427,11 @@ function TaskCard({
                     className="resize-none text-sm"
                     onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) handleSendComment(); }}
                   />
-                  <Button size="sm" className="self-end gap-1.5" onClick={handleSendComment} disabled={!comment.trim() || addComment.isPending}>
+                  <Button size="sm" className="self-end gap-1.5 max-w-full h-auto min-h-9 whitespace-normal" onClick={handleSendComment} disabled={!comment.trim() || addComment.isPending}>
                     {addComment.isPending ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}Post
                   </Button>
                 </div>
-                {task.linkedType === "booking" && task.linkedId && <p className="mt-2 flex items-center gap-1 text-[11px] text-muted-foreground"><AlertCircle size={11} />This update is also added to the booking’s internal notes.</p>}
+                {task.linkedType === "booking" && task.linkedId && <p className="min-w-0 mt-2 flex items-center gap-1 text-[11px] text-muted-foreground"><AlertCircle size={11} />This update is also added to the booking’s internal notes.</p>}
               </div>
             )}
           </div>
@@ -570,29 +570,26 @@ export default function AdminTasks() {
   }, [isLoading, openTaskId, visibleTasks]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
-      <header className="rounded-3xl border border-slate-200 bg-gradient-to-br from-white via-white to-emerald-50/70 p-5 shadow-sm sm:p-7">
-        <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-start">
+    <div className="portal-page portal-v2-page min-w-0 mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+      <header className="portal-page-header portal-panel flex-col items-stretch min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+        <div className="min-w-0 w-full flex flex-col justify-between gap-5 sm:flex-row sm:items-start">
           <div className="max-w-2xl">
-            <div className="flex items-center gap-2 text-sm font-semibold text-[#168c7a]"><CheckSquare size={17} />Task workbench</div>
+            <div className="min-w-0 flex items-center gap-2 text-sm font-semibold text-primary"><CheckSquare size={17} />Task workbench</div>
             <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">Make the next action obvious.</h1>
             <p className="mt-2 text-sm leading-6 text-slate-600">Start with your priorities, acknowledge work that needs your attention, and leave a useful update before handing anything on.</p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="portal-action-row min-w-0 flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center items-stretch">
             <Link href="/dashboard"><Button variant="outline" size="icon" className="h-9 w-9" title="Back to dashboard"><ArrowLeft size={16} /></Button></Link>
-            <Button onClick={() => setCreateOpen(true)} className="h-9 gap-2 bg-[#168c7a] text-white hover:bg-[#116f61]"><Plus size={15} />New task</Button>
+            <Button onClick={() => setCreateOpen(true)} className="h-9 gap-2 bg-primary text-white hover:bg-[#1d5c59] max-w-full h-auto min-h-9 whitespace-normal"><Plus size={15} />New task</Button>
           </div>
         </div>
-        <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <WorkMetric label="Needs your acknowledgement" value={stats.unacknowledged} detail="Start these first so the team knows you own them." tone="amber" icon={Square} active={view === "focus" && focusFilter === "unacknowledged"} onClick={() => applyFocusFilter("unacknowledged")} />
-          <WorkMetric label="Your work in progress" value={stats.inProgress} detail="Keep these moving with a short update when needed." tone="sky" icon={Clock} active={view === "focus" && focusFilter === "all"} onClick={() => applyFocusFilter("all")} />
-          <WorkMetric label="Due today" value={stats.dueToday} detail="Prioritise these before the day gets away from you." tone="emerald" icon={Calendar} active={view === "focus" && focusFilter === "due_today"} onClick={() => applyFocusFilter("due_today")} />
-          <WorkMetric label="Team tasks overdue" value={stats.overdue} detail="A shared risk view so important work does not drift." tone="rose" icon={AlertCircle} active={view === "team" && focusFilter === "overdue"} onClick={() => applyFocusFilter("overdue", "team")} />
-        </div>
+
       </header>
 
-      <div className="flex flex-col gap-3 border-b border-border pb-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Task views">
+      <div className="portal-v2-workspace grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_19rem]">
+      <main className="portal-v2-main min-w-0 space-y-5" aria-label="Task queue">
+      <div className="min-w-0 flex flex-col gap-3 border-b border-border pb-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-2 items-stretch" role="tablist" aria-label="Task views">
           {([
             ["focus", "My focus", stats.mine, User],
             ["team", "Team queue", stats.active, Users],
@@ -603,7 +600,7 @@ export default function AdminTasks() {
               type="button"
               size="sm"
               variant={view === value ? "default" : "outline"}
-              className={`gap-1.5 ${view === value ? "bg-slate-900 text-white hover:bg-slate-800" : ""}`}
+              className={`gap-1.5 ${view === value ? "bg-primary text-white hover:bg-[#1d5c59]" : ""}`}
               onClick={() => switchView(value)}
             >
               <Icon size={14} />{label}<span className={`ml-0.5 rounded-full px-1.5 py-0.5 text-[10px] ${view === value ? "bg-white/20" : "bg-muted"}`}>{count}</span>
@@ -613,12 +610,12 @@ export default function AdminTasks() {
         <p className="text-xs text-muted-foreground">{view === "focus" ? "Your personal daily queue" : view === "team" ? "Every active task across the team" : "Recently completed work"}</p>
       </div>
 
-      <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-3 sm:flex-row sm:items-center sm:p-4">
-        <Input placeholder="Search a task, colleague or booking…" value={search} onChange={(event) => setSearch(event.target.value)} className="h-9 flex-1" />
-        <div className="flex flex-wrap gap-2">
+      <div className="portal-filters portal-panel min-w-0 flex flex-col gap-3 rounded-2xl border border-border bg-card p-3 sm:flex-row sm:items-center sm:p-4">
+        <Input placeholder="Search a task, colleague or booking…" value={search} onChange={(event) => setSearch(event.target.value)} className="min-w-0 h-9 w-full flex-1" />
+        <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-2 items-stretch">
           {view !== "focus" && (
             <Select value={ownerFilter} onValueChange={(value) => setOwnerFilter(value as OwnerFilter)}>
-              <SelectTrigger aria-label="Filter by assignee" className={`h-9 ${view === "done" ? "w-64" : "w-36"}`}><User size={13} className="mr-1.5 text-muted-foreground" /><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Filter by assignee" className={`h-9 ${view === "done" ? "w-full sm:w-64" : "w-full sm:w-36"}`}><User size={13} className="mr-1.5 text-muted-foreground" /><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All assignees</SelectItem>
                 <SelectItem value="mine">{view === "done" ? "Mine (including preserved history)" : "Assigned to me"}</SelectItem>
@@ -630,7 +627,7 @@ export default function AdminTasks() {
             </Select>
           )}
           <Select value={priorityFilter} onValueChange={(value) => setPriorityFilter(value as "all" | TaskPriority)}>
-            <SelectTrigger className="h-9 w-36"><Filter size={13} className="mr-1.5 text-muted-foreground" /><SelectValue /></SelectTrigger>
+            <SelectTrigger className="h-9 w-full sm:w-36"><Filter size={13} className="mr-1.5 text-muted-foreground" /><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All priorities</SelectItem>
               <SelectItem value="urgent">Urgent</SelectItem>
@@ -639,20 +636,20 @@ export default function AdminTasks() {
               <SelectItem value="low">Low</SelectItem>
             </SelectContent>
           </Select>
-          {isFiltered && <Button size="sm" variant="ghost" className="h-9 text-muted-foreground" onClick={() => { setSearch(""); setPriorityFilter("all"); setOwnerFilter("all"); setFocusFilter("all"); }}>Clear filters</Button>}
+          {isFiltered && <Button size="sm" variant="ghost" className="h-9 text-muted-foreground max-w-full h-auto min-h-9 whitespace-normal" onClick={() => { setSearch(""); setPriorityFilter("all"); setOwnerFilter("all"); setFocusFilter("all"); }}>Clear filters</Button>}
         </div>
       </div>
 
       {view === "done" && <p className="text-xs text-muted-foreground">Audited task-account links let one login include preserved history. Original assignees and activity attribution stay unchanged; this does not merge other account records.</p>}
 
       {isLoading ? (
-        <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#168c7a]" size={28} /></div>
+        <div className="min-w-0 flex justify-center py-20"><Loader2 className="animate-spin text-primary" size={28} /></div>
       ) : taskListError ? (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center">
+        <div className="min-w-0 rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center">
           <AlertCircle className="mx-auto h-6 w-6 text-rose-600" />
           <h2 className="mt-3 font-bold text-rose-950">Tasks could not be loaded</h2>
           <p className="mx-auto mt-1 max-w-xl text-sm text-rose-800">The task list has not been treated as empty. Please retry; if this continues, tell Support the time it occurred so the exact request can be traced.</p>
-          <Button className="mt-4" variant="outline" onClick={() => refetch()}>
+          <Button className="mt-4 max-w-full h-auto min-h-9 whitespace-normal" variant="outline" onClick={() => refetch()}>
             Try again
           </Button>
           {import.meta.env.DEV && taskListFailure?.message && <p className="mt-3 text-xs text-rose-700">{taskListFailure.message}</p>}
@@ -662,8 +659,8 @@ export default function AdminTasks() {
       ) : isFiltered && focusFilter !== "all" ? (
         <TaskSection title={focusFilter === "unacknowledged" ? "Tasks waiting for acknowledgement" : focusFilter === "due_today" ? "Tasks due today" : "Overdue tasks"} description="Filtered from the current work view." tasks={visibleTasks} emptyMessage="Nothing matches this focused view." adminUsers={adminUsers as any[]} currentUserIds={currentUserIds} onRefresh={refetch} openTaskId={openTaskId} />
       ) : shouldShowTeamFallback ? (
-        <div className="space-y-8">
-          <div className="rounded-2xl border border-sky-200 bg-sky-50 px-5 py-4 text-sm text-sky-950">
+        <div className="min-w-0 space-y-8">
+          <div className="min-w-0 rounded-2xl border border-sky-200 bg-sky-50 px-5 py-4 text-sm text-sky-950">
             <p className="font-semibold">No tasks are assigned to you yet.</p>
             <p className="mt-1 text-sky-800">Showing the active team queue instead, so work is still visible and nothing is missed. Use <strong>New task</strong> to add one for yourself.</p>
           </div>
@@ -671,11 +668,23 @@ export default function AdminTasks() {
           <TaskSection title="Everything else in the team queue" description="Active work that is currently on track." tasks={allTasks.filter((task) => task.status !== "done" && task.status !== "open" && !isOverdue(task) && !isDueToday(task)).sort(taskSort)} emptyMessage="The active team queue is clear." adminUsers={adminUsers as any[]} currentUserIds={currentUserIds} onRefresh={refetch} openTaskId={openTaskId} />
         </div>
       ) : (
-        <div className="space-y-8">
+        <div className="min-w-0 space-y-8">
           <TaskSection title={view === "focus" ? "Act on these first" : "Needs attention"} description={view === "focus" ? "Acknowledge new requests, deal with overdue work, and protect today’s deadlines." : "Unacknowledged, overdue, or due today across the team."} tasks={immediateTasks} emptyMessage={view === "focus" ? "You are clear on urgent work. Check your planned work below or help the team queue." : "No team tasks need immediate attention."} adminUsers={adminUsers as any[]} currentUserIds={currentUserIds} onRefresh={refetch} openTaskId={openTaskId} />
           <TaskSection title={view === "focus" ? "Your planned work" : "Everything else in the queue"} description={view === "focus" ? "Use these to plan the rest of your day and add an update whenever circumstances change." : "Active work that is currently on track."} tasks={plannedTasks} emptyMessage={view === "focus" ? "No further tasks are assigned to you." : "The active team queue is clear."} adminUsers={adminUsers as any[]} currentUserIds={currentUserIds} onRefresh={refetch} openTaskId={openTaskId} />
         </div>
       )}
+
+      </main>
+      <aside className="portal-v2-rail min-w-0 space-y-3" aria-label="Queue overview">
+        <div><h2 className="font-semibold">Queue overview</h2><p className="mt-1 text-xs text-muted-foreground">Choose a priority to focus the working queue.</p></div>
+        <div className="min-w-0 grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
+          <WorkMetric label="Needs your acknowledgement" value={stats.unacknowledged} detail="Start these first so the team knows you own them." tone="amber" icon={Square} active={view === "focus" && focusFilter === "unacknowledged"} onClick={() => applyFocusFilter("unacknowledged")} />
+          <WorkMetric label="Your work in progress" value={stats.inProgress} detail="Keep these moving with a short update when needed." tone="sky" icon={Clock} active={view === "focus" && focusFilter === "all"} onClick={() => applyFocusFilter("all")} />
+          <WorkMetric label="Due today" value={stats.dueToday} detail="Prioritise these before the day gets away from you." tone="emerald" icon={Calendar} active={view === "focus" && focusFilter === "due_today"} onClick={() => applyFocusFilter("due_today")} />
+          <WorkMetric label="Team tasks overdue" value={stats.overdue} detail="A shared risk view so important work does not drift." tone="rose" icon={AlertCircle} active={view === "team" && focusFilter === "overdue"} onClick={() => applyFocusFilter("overdue", "team")} />
+        </div>
+      </aside>
+      </div>
 
       {createOpen && <TaskFormDialog open={createOpen} onClose={() => setCreateOpen(false)} onSaved={refetch} adminUsers={adminUsers as any[]} defaultAssigneeId={currentUserId} />}
     </div>

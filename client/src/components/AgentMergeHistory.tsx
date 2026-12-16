@@ -133,7 +133,7 @@ function AuthorizedMergeHistory({ userId }: { userId: number }) {
                   {entry.reason}
                 </p>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-2 min-w-0 portal-form-grid">
                 <div>
                   <p className="font-medium">Moved to primary</p>
                   <ul className="mt-1 space-y-1 text-muted-foreground">
@@ -214,7 +214,7 @@ function ArchivedSourceDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="overflow-y-auto sm:max-w-3xl max-h-[calc(100dvh-2rem)] min-w-0">
         <DialogHeader>
           <DialogTitle>
             Original CRM record #{sourceUserId} — read-only
@@ -272,7 +272,7 @@ function ArchivedSourceDialog({
             <section className="space-y-2">
               <h3 className="font-semibold">Original source profile</h3>
               {data.profile.length ? (
-                <dl className="grid gap-2 sm:grid-cols-2">
+                <dl className="grid gap-2 sm:grid-cols-2 min-w-0 portal-form-grid">
                   {data.profile.map((item, index) => (
                     <div
                       key={`${item.label}:${index}`}
@@ -434,7 +434,7 @@ function ArchivedSourceDialog({
             </section>
           </div>
         )}
-        <div className="flex justify-end border-t pt-3">
+        <div className="flex justify-end border-t pt-3 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
           <Button variant="outline" onClick={onClose}>
             Close read-only record
           </Button>

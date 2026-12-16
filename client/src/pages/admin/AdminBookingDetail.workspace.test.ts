@@ -7,7 +7,9 @@ const source = readFileSync(fileURLToPath(new URL("./AdminBookingDetail.tsx", im
 describe("admin booking workspace overview", () => {
   it("uses a wider desktop workspace with a sticky, accessible action overview", () => {
     expect(source).toContain('max-w-[96rem]');
-    expect(source).toContain('xl:grid-cols-[minmax(0,1fr)_21rem]');
+    expect(source).toContain('admin-booking-reference-workspace');
+    expect(source).toContain('min-[1100px]:grid-cols-[minmax(0,1.5fr)_minmax(21rem,1fr)]');
+    expect(source).toContain('xl:grid-cols-[minmax(0,1.5fr)_minmax(21rem,1fr)]');
     expect(source).toContain('function BookingWorkspaceOverview');
     expect(source).toContain('aria-label="Booking quick overview"');
     expect(source).toContain('xl:sticky xl:top-5');

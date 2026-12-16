@@ -264,37 +264,31 @@ export default function LoginPage() {
 
   return (
     <div
-      className="min-h-screen flex items-center justify-center p-4"
+      className="portal-page min-w-0 font-[Manrope] text-[#24343D] min-h-screen flex items-center justify-center p-4 relative isolate py-6"
       style={{
-        background: "linear-gradient(135deg, #414141 0%, #2a2a2a 100%)",
+        background: "#F4F7F9",
       }}
     >
-      {/* Background decoration */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div
-          className="absolute -top-32 -right-32 w-96 h-96 rounded-full opacity-10"
-          style={{ background: "#70FFE8" }}
-        />
-        <div
-          className="absolute -bottom-32 -left-32 w-96 h-96 rounded-full opacity-10"
-          style={{ background: "#FFC3BC" }}
-        />
-      </div>
-
-      <div className="w-full max-w-md relative">
+      {/* Account context and sign-in workspace */}
+      <div className="w-full max-w-5xl relative grid items-start gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]" data-account-entry>
         {/* Logo */}
-        <div className="text-center mb-8">
+        <div className="portal-page-header flex-col items-start rounded-2xl bg-[#D9EFEC] p-6 sm:p-8 lg:sticky lg:top-8">
           <div
             className="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-4 font-bold text-xl"
-            style={{ background: "#70FFE8", color: "#414141" }}
+            style={{ background: "#D9EFEC", color: "#24343D" }}
           >
             JLT
           </div>
-          <h1 className="text-2xl font-bold text-white">JLT Group</h1>
-          <p className="text-white/60 text-sm mt-1">Booking Portal</p>
+          <h1 className="text-2xl font-bold text-[#24343D]">JLT Group</h1>
+          <p className="text-[#52636D] text-sm mt-1">Booking Portal</p>
+          <div className="mt-6 border-t border-[#B6DDD8] pt-4 space-y-2 text-sm leading-relaxed text-[#52636D]">
+            <p>Use your Portal account to access your JLT workspace.</p>
+            <p>Password, two-step verification and eligible staff passkey options are kept together here.</p>
+          </div>
         </div>
 
-        <Card className="shadow-2xl border-0">
+        <section className="min-w-0 space-y-4" aria-label="Portal sign-in">
+        <Card className="portal-panel border shadow-sm">
           <CardHeader className="pb-4">
             <h2 className="text-lg font-semibold text-center">
               Sign in to your account
@@ -341,7 +335,7 @@ export default function LoginPage() {
                       type="button"
                       onClick={() => setForgotOpen(true)}
                       className="text-xs font-medium hover:underline"
-                      style={{ color: "#02E6D2" }}
+                      style={{ color: "#25736F" }}
                     >
                       Forgot password?
                     </button>
@@ -377,8 +371,8 @@ export default function LoginPage() {
                 )}
                 <Button
                   type="submit"
-                  className="w-full font-semibold"
-                  style={{ background: "#70FFE8", color: "#414141" }}
+                  className="w-full font-semibold max-w-full whitespace-normal"
+                  style={{ background: "#25736F", color: "#FFFFFF" }}
                   disabled={
                     isLoading ||
                     session.locked ||
@@ -399,7 +393,7 @@ export default function LoginPage() {
                   <Button
                     type="button"
                     variant="outline"
-                    className="w-full text-sm"
+                    className="w-full text-sm max-w-full whitespace-normal"
                     onClick={handlePasskey}
                     disabled={
                       isLoading ||
@@ -444,9 +438,10 @@ export default function LoginPage() {
           </CardContent>
         </Card>
 
-        <p className="text-center text-white/40 text-xs mt-6">
+        <p className="text-center text-[#52636D] text-xs mt-6">
           © {new Date().getFullYear()} JLT Group. All rights reserved.
         </p>
+        </section>
       </div>
 
       {/* Forgot Password Dialog */}
@@ -456,7 +451,7 @@ export default function LoginPage() {
           if (!open) handleForgotClose();
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="portal-panel max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Reset your password</DialogTitle>
             <DialogDescription>
@@ -465,7 +460,7 @@ export default function LoginPage() {
             </DialogDescription>
           </DialogHeader>
           {forgotSent ? (
-            <div className="flex flex-col items-center gap-4 py-4 text-center">
+            <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex gap-4 py-4 text-center">
               <CheckCircle2 size={48} className="text-green-500" />
               <div>
                 <p className="font-semibold">Check your inbox</p>
@@ -480,7 +475,7 @@ export default function LoginPage() {
               <Button
                 variant="outline"
                 onClick={handleForgotClose}
-                className="w-full"
+                className="w-full max-w-full whitespace-normal"
               >
                 Back to login
               </Button>
@@ -499,19 +494,19 @@ export default function LoginPage() {
                   required
                 />
               </div>
-              <div className="flex gap-2">
+              <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex gap-2">
                 <Button
                   type="button"
                   variant="outline"
-                  className="flex-1"
+                  className="flex-1 max-w-full whitespace-normal"
                   onClick={handleForgotClose}
                 >
                   Cancel
                 </Button>
                 <Button
                   type="submit"
-                  className="flex-1"
-                  style={{ background: "#70FFE8", color: "#414141" }}
+                  className="flex-1 max-w-full whitespace-normal"
+                  style={{ background: "#25736F", color: "#FFFFFF" }}
                   disabled={forgotMutation.isPending}
                 >
                   {forgotMutation.isPending ? (

@@ -38,7 +38,7 @@ export function AgreementRecord({ record }: { record: MyAgreementDetail }) {
   );
   return (
     <>
-      <div className="space-y-2 border-b pb-4">
+      <div className="portal-page-header flex-col items-start space-y-2 border-b pb-4">
         <h2 className="text-xl font-bold">{record.title}</h2>
         <Badge variant="secondary">Electronic signing record held by JLT</Badge>
         <p className="text-sm text-muted-foreground">
@@ -53,7 +53,7 @@ export function AgreementRecord({ record }: { record: MyAgreementDetail }) {
           </p>
         )}
       </div>
-      <dl className="grid gap-4 sm:grid-cols-2">
+      <dl className="portal-form-grid grid gap-4 sm:grid-cols-2 grid-cols-1">
         <Field label="Recorded signer">
           {record.signerName ?? "Not recorded"}
         </Field>
@@ -81,7 +81,7 @@ export function AgreementRecord({ record }: { record: MyAgreementDetail }) {
       <section className="space-y-2" aria-label="Recorded electronic signature">
         <h3 className="text-sm font-semibold">Recorded electronic signature</h3>
         {record.signatureImage && !imageFailed ? (
-          <div className="rounded-lg border bg-white p-3">
+          <div className="portal-panel rounded-lg border bg-white p-3">
             <img
               src={record.signatureImage}
               alt={`Recorded signature of ${record.signerName ?? "the signatory"}`}
@@ -123,7 +123,7 @@ export function AgreementRecord({ record }: { record: MyAgreementDetail }) {
               original is unchanged.
             </p>
             <div
-              className="prose prose-sm max-w-none overflow-x-auto rounded-lg border bg-card p-4 [&_table]:w-full [&_a]:font-medium [&_a]:underline [&_a]:underline-offset-2 [&_a]:text-teal-700"
+              className="portal-table-scroll prose prose-sm max-w-none overflow-x-auto rounded-lg border bg-card p-4 [&_table]:w-full [&_a]:font-medium [&_a]:underline [&_a]:underline-offset-2 [&_a]:text-teal-700"
               dangerouslySetInnerHTML={{ __html: record.snapshotHtml }}
             />
           </>
@@ -155,7 +155,7 @@ export function AgreementRecord({ record }: { record: MyAgreementDetail }) {
         <summary className="cursor-pointer text-sm font-semibold">
           Signing evidence details
         </summary>
-        <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+        <dl className="portal-form-grid mt-3 grid gap-3 sm:grid-cols-2 grid-cols-1">
           <Field label="IP address evidence">
             {record.signingIpRecorded ? "Recorded by JLT" : "Not recorded"}
           </Field>
@@ -212,7 +212,7 @@ function SelectedAgreement({ item }: { item: MyAgreementSummary }) {
     );
   if (isError || !data || data.source !== item.source || data.id !== item.id)
     return (
-      <div className="space-y-3">
+      <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] space-y-3">
         <p className="text-sm text-muted-foreground">
           This agreement record could not be loaded. No signing data has been
           changed.
@@ -223,12 +223,12 @@ function SelectedAgreement({ item }: { item: MyAgreementSummary }) {
       </div>
     );
   return (
-    <div className="space-y-4">
-      <div className="flex justify-end">
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] space-y-4">
+      <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex justify-end">
         <Button
           size="sm"
           variant="outline"
-          className="gap-2"
+          className="gap-2 max-w-full whitespace-normal"
           onClick={() => void print()}
           disabled={printing}
         >
@@ -253,13 +253,13 @@ export default function MyAgreements() {
     data?.find(record => `${record.source}:${record.id}` === selected) ??
     data?.[0];
   return (
-    <div className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
-      <Button asChild variant="ghost" size="sm" className="gap-2">
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] mx-auto max-w-7xl portal-v2-page space-y-5 p-4 sm:p-6">
+      <Button asChild variant="ghost" size="sm" className="gap-2 max-w-full whitespace-normal">
         <Link href="/dashboard">
           <ArrowLeft size={14} /> Back to dashboard
         </Link>
       </Button>
-      <div>
+      <div className="portal-page-header flex-col items-start">
         <h1 className="flex items-center gap-2 text-2xl font-bold">
           <ShieldCheck size={23} /> Agreements &amp; Policies
         </h1>
@@ -268,8 +268,9 @@ export default function MyAgreements() {
           in one place.
         </p>
       </div>
-      <MyPolicyDocuments />
-      <div>
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]" data-account-workspace>
+      <main className="min-w-0 space-y-5" aria-label="Personal signing records">
+      <div className="portal-page-header flex-col items-start">
         <h2 className="text-lg font-semibold">
           {item && !isLoading && !isError
             ? "Your signed agency agreement"
@@ -278,7 +279,7 @@ export default function MyAgreements() {
         {item && !isLoading && !isError && (
           <p className="mt-1 text-sm text-muted-foreground">
             Your recorded electronic signing history and available agreement
-            content or document references. Current published policies above do
+            content or document references. Current published policies do
             not replace the wording saved at signing.
           </p>
         )}
@@ -298,7 +299,7 @@ export default function MyAgreements() {
           </Button>
         </div>
       ) : !item ? (
-        <Card>
+        <Card className="portal-panel">
           <CardContent className="space-y-3 pt-6">
             <CurrentAgencyTermsNotice />
           </CardContent>
@@ -331,7 +332,7 @@ export default function MyAgreements() {
               </select>
             </div>
           )}
-          <Card>
+          <Card className="portal-panel">
             <CardContent className="pt-5">
               <SelectedAgreement
                 key={`${item.source}:${item.id}`}
@@ -341,6 +342,9 @@ export default function MyAgreements() {
           </Card>
         </>
       )}
+      </main>
+      <aside className="min-w-0 space-y-5" aria-label="Current policies and guidance">
+        <MyPolicyDocuments />
       <p className="text-xs text-muted-foreground">
         <Link href="/terms" className="underline underline-offset-2">
           General Terms &amp; Policies
@@ -348,6 +352,8 @@ export default function MyAgreements() {
         are available separately and are not a substitute for your personal
         signing record.
       </p>
+      </aside>
+      </div>
     </div>
   );
 }

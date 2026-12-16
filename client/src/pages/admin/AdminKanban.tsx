@@ -270,23 +270,14 @@ export default function AdminKanban() {
   const pendingBooking = pendingMove ? bookings.find((b) => b.id === pendingMove.bookingId) : null;
 
   return (
-    <div className="space-y-4">
+    <div className="portal-page portal-v2-page min-w-0 space-y-4 break-words">
       <div className="flex flex-col gap-3">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-          <div>
+        <div className="portal-page-header flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="space-y-1">
             <h1 className="text-2xl font-bold">Booking Pipeline</h1>
             <p className="text-sm text-muted-foreground">{filtered.length} of {bookings.length} bookings</p>
           </div>
-          <div className="relative sm:ml-auto sm:w-72">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Search by client, Topdog ref, PTS ref..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-9"
-            />
-          </div>
-          <div className="flex gap-2">
+          <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -298,7 +289,7 @@ export default function AdminKanban() {
             </Button>
             <Button
               size="sm"
-              className="gap-1.5 bg-[#02E6D2] text-[#414141] hover:bg-[#70FFE8]"
+              className="gap-1.5 bg-[#25736F] text-white hover:bg-[#25736F]"
               onClick={() => setPtsExportDialogOpen(true)}
               disabled={ptsExportPending.count === 0}
               title={ptsExportPending.count === 0 ? "No new bookings are awaiting export to PTS" : "Export new bookings awaiting addition to PTS"}
@@ -308,8 +299,66 @@ export default function AdminKanban() {
             </Button>
           </div>
         </div>
+
+      </div>
+
+      <Dialog open={ptsExportDialogOpen} onOpenChange={setPtsExportDialogOpen}>
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><FileSpreadsheet size={18} className="text-[#25736F]" /> Export new PTS bookings</DialogTitle>
+            <DialogDescription className="leading-relaxed pt-2">
+              This will create a CSV using the PTS import template for the <strong>{ptsExportPending.count}</strong> booking{ptsExportPending.count === 1 ? "" : "s"} still awaiting addition to PTS. Each exported booking is recorded in an export ledger and cannot appear in a later export.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <strong>Before importing:</strong> review the generated CSV. This export does not move booking pipeline stages; move a booking to <em>Added to PTS</em> after it has been imported successfully.
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPtsExportDialogOpen(false)} disabled={createPtsExport.isPending}>Cancel</Button>
+            <Button className="gap-1.5 bg-[#25736F] text-white hover:bg-[#25736F]" onClick={() => createPtsExport.mutate()} disabled={createPtsExport.isPending}>
+              {createPtsExport.isPending ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+              Generate and download
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={ptsHistoryOpen} onOpenChange={setPtsHistoryOpen}>
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><History size={18} /> PTS export history</DialogTitle>
+            <DialogDescription>Prior exports are immutable and can be downloaded again without re-exporting their bookings.</DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[55vh] overflow-y-auto space-y-2">
+            {ptsExportHistory.length === 0 ? (
+              <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No PTS booking exports have been created yet.</p>
+            ) : ptsExportHistory.map((batch) => (
+              <div key={batch.id} className="min-w-0 flex-wrap flex items-center justify-between gap-3 rounded-lg border p-3">
+                <div>
+                  <p className="font-medium text-sm">Batch #{batch.id} · {batch.rowCount} booking{batch.rowCount === 1 ? "" : "s"}</p>
+                  <p className="text-xs text-muted-foreground">{format(new Date(batch.createdAt), "dd MMM yyyy, HH:mm")} · Exported by {batch.exportedByName ?? "Unknown user"}</p>
+                </div>
+                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => downloadPtsExportHistory.mutate({ batchId: batch.id })} disabled={downloadPtsExportHistory.isPending}>
+                  <Download size={13} /> Download
+                </Button>
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+<section aria-label="Booking board scope" className="portal-panel portal-booking-board-controls min-w-0 p-4 space-y-3"><h2 className="text-sm font-semibold">Focus the booking board</h2><div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(16rem,1fr)_minmax(0,2fr)] lg:items-end"><div className="min-w-0 space-y-1"><label htmlFor="pipeline-search" className="block text-xs font-medium">Search bookings</label><div className="relative">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              id="pipeline-search"
+              placeholder="Search by client, Topdog ref, PTS ref..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pl-9"
+            /></div>
+          </div>
         {/* Filter & Sort bar */}
-        <div className="flex flex-wrap items-center gap-2 p-3 rounded-xl border bg-muted/30">
+        <div className="portal-filters flex flex-wrap items-center gap-2">
           <SlidersHorizontal size={14} className="text-muted-foreground" />
           <span className="text-xs font-medium text-muted-foreground mr-1">Sort:</span>
           <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
@@ -378,8 +427,9 @@ export default function AdminKanban() {
             </button>
           )}
         </div>
+        </div>
         {/* Stage visibility filter chips */}
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs text-muted-foreground self-center mr-1">Show stages:</span>
           {STAGES.map((stage) => {
             const colors = STAGE_COLORS[stage] ?? { dot: "#9ca3af", border: "#e5e7eb" };
@@ -410,68 +460,23 @@ export default function AdminKanban() {
               Show all
             </button>
           )}
-        </div>
-      </div>
+        </div></section>
 
-      <Dialog open={ptsExportDialogOpen} onOpenChange={setPtsExportDialogOpen}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2"><FileSpreadsheet size={18} className="text-[#02E6D2]" /> Export new PTS bookings</DialogTitle>
-            <DialogDescription className="leading-relaxed pt-2">
-              This will create a CSV using the PTS import template for the <strong>{ptsExportPending.count}</strong> booking{ptsExportPending.count === 1 ? "" : "s"} still awaiting addition to PTS. Each exported booking is recorded in an export ledger and cannot appear in a later export.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-            <strong>Before importing:</strong> review the generated CSV. This export does not move booking pipeline stages; move a booking to <em>Added to PTS</em> after it has been imported successfully.
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setPtsExportDialogOpen(false)} disabled={createPtsExport.isPending}>Cancel</Button>
-            <Button className="gap-1.5 bg-[#02E6D2] text-[#414141] hover:bg-[#70FFE8]" onClick={() => createPtsExport.mutate()} disabled={createPtsExport.isPending}>
-              {createPtsExport.isPending ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-              Generate and download
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={ptsHistoryOpen} onOpenChange={setPtsHistoryOpen}>
-        <DialogContent className="sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2"><History size={18} /> PTS export history</DialogTitle>
-            <DialogDescription>Prior exports are immutable and can be downloaded again without re-exporting their bookings.</DialogDescription>
-          </DialogHeader>
-          <div className="max-h-[55vh] overflow-y-auto space-y-2">
-            {ptsExportHistory.length === 0 ? (
-              <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No PTS booking exports have been created yet.</p>
-            ) : ptsExportHistory.map((batch) => (
-              <div key={batch.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
-                <div>
-                  <p className="font-medium text-sm">Batch #{batch.id} · {batch.rowCount} booking{batch.rowCount === 1 ? "" : "s"}</p>
-                  <p className="text-xs text-muted-foreground">{format(new Date(batch.createdAt), "dd MMM yyyy, HH:mm")} · Exported by {batch.exportedByName ?? "Unknown user"}</p>
-                </div>
-                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => downloadPtsExportHistory.mutate({ batchId: batch.id })} disabled={downloadPtsExportHistory.isPending}>
-                  <Download size={13} /> Download
-                </Button>
-              </div>
-            ))}
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {isLoading ? (
+<div className="portal-v2-workspace portal-v2-workspace-single portal-booking-pipeline-full-width min-w-0">
+<main aria-label="Booking stage board" className="portal-v2-main min-w-0">      {isLoading ? (
         <div className="flex justify-center py-20">
-          <div className="animate-spin rounded-full h-10 w-10 border-b-2" style={{ borderColor: '#70FFE8' }} />
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2" style={{ borderColor: '#B6DDD8' }} />
         </div>
       ) : (
-        <div className="overflow-x-auto pb-4">
-          <div className="flex gap-4 min-w-max">
+        <div className="portal-table-scroll overflow-x-auto pb-4">
+          <div className="flex flex-col gap-4 min-w-0 sm:flex-row sm:min-w-max">
             {visibleStages.map((stage) => {
               const cols = byStage[stage] ?? [];
               const colors = STAGE_COLORS[stage] ?? { bg: "#f9fafb", border: "#e5e7eb", dot: "#9ca3af" };
               return (
                 <div
                   key={stage}
-                  className="w-72 flex-shrink-0 rounded-xl border-2 overflow-hidden"
+                  className="w-full sm:w-72 flex-shrink-0 rounded-xl border-2 overflow-hidden"
                   style={{ background: colors.bg, borderColor: colors.border }}
                 >
                   {/* Column header */}
@@ -499,7 +504,7 @@ export default function AdminKanban() {
                           className="bg-white rounded-lg border p-3 shadow-sm hover:shadow-md transition-shadow"
                           style={{ borderColor: colors.border }}
                         >
-                          <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-wrap flex items-start justify-between gap-2">
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <p className="font-semibold text-sm truncate">{booking.clientName}</p>
@@ -622,12 +627,15 @@ export default function AdminKanban() {
         </div>
       )}
 
+</main>
+
+</div>
       {/* Query Message Dialog */}
       {(() => {
         const queryBooking = queryMove ? bookings.find((b) => b.id === queryMove.bookingId) : null;
         return (
           <Dialog open={!!queryMove} onOpenChange={(open) => { if (!open) { setQueryMove(null); setQueryMessage(""); } }}>
-            <DialogContent className="max-w-lg">
+            <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-lg">
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <span className="inline-flex items-center justify-center w-7 h-7 rounded-full text-sm font-bold" style={{ background: '#fefce8', color: '#854d0e' }}>?</span>
@@ -668,7 +676,7 @@ export default function AdminKanban() {
 
       {/* Payment Date Guard Dialog */}
       <Dialog open={!!pendingMove} onOpenChange={(open) => { if (!open) { setPendingMove(null); setGuardPaymentDate(""); } }}>
-        <DialogContent>
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <AlertTriangle size={18} className="text-amber-500" />
@@ -701,7 +709,7 @@ export default function AdminKanban() {
             <Button
               onClick={handleGuardSaveAndMove}
               disabled={isSavingGuard || !guardPaymentDate}
-              style={{ background: '#70FFE8', color: '#414141' }}
+              style={{ background: '#25736F', color: '#FFFFFF' }}
             >
               {isSavingGuard ? <Loader2 size={14} className="animate-spin mr-2" /> : null}
               Save &amp; Move

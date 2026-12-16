@@ -133,9 +133,9 @@ function StatCard({
     purple: "border-l-purple-500",
   };
   const content = (
-    <Card className={`border-l-4 ${accent ? accentClasses[accent] : "border-l-transparent"} hover:shadow-md transition-shadow ${onClick || link ? "cursor-pointer" : ""}`}>
+    <Card className={`portal-panel min-w-0 border-l-4 ${accent ? accentClasses[accent] : "border-l-transparent"} hover:shadow-md transition-shadow ${onClick || link ? "cursor-pointer" : ""}`}>
       <CardContent className="pt-4 pb-3">
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex items-start justify-between gap-2 max-sm:flex-col max-sm:items-start">
           <div className="flex-1 min-w-0">
             <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide truncate">{title}</p>
             <p className="text-2xl font-bold mt-1 text-foreground">{value}</p>
@@ -163,7 +163,7 @@ function StatCard({
 function SectionHeader({ title, icon: Icon }: { title: string; icon: React.ElementType }) {
   return (
     <div className="flex items-center gap-2 mb-4">
-      <div className="w-8 h-8 rounded-lg bg-[#70FFE8]/20 flex items-center justify-center">
+      <div className="w-8 h-8 rounded-lg bg-[#E6F4F1]/20 flex items-center justify-center">
         <Icon size={16} className="text-[#1a8a78]" />
       </div>
       <h2 className="text-base font-semibold text-foreground">{title}</h2>
@@ -175,7 +175,7 @@ function LoadingSkeleton() {
   return (
     <div className="space-y-6">
       {[1, 2, 3].map((i) => (
-        <div key={i} className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div key={i} className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
           {[1, 2, 3, 4].map((j) => (
             <Skeleton key={j} className="h-24 rounded-xl" />
           ))}
@@ -198,34 +198,34 @@ function DepartureReasonInsights({ rangeStart, rangeEnd, title }: { rangeStart: 
     { staleTime: 60_000 },
   );
   if (isLoading) return <Skeleton className="h-64 rounded-xl" />;
-  if (error) return <Card className="border-rose-200 bg-rose-50"><CardContent className="pt-4 text-sm text-rose-700">Departure insights could not be loaded. Please retry.</CardContent></Card>;
+  if (error) return <Card className="portal-panel min-w-0 border-rose-200 bg-rose-50"><CardContent className="pt-4 text-sm text-rose-700">Departure insights could not be loaded. Please retry.</CardContent></Card>;
   if (!data) return null;
   const maxCount = Math.max(1, ...data.reasonBreakdown.map((item) => item.count));
   return (
-    <Card>
+    <Card className="portal-panel min-w-0">
       <CardHeader className="pb-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3 max-sm:flex-col max-sm:items-start">
           <div>
             <CardTitle className="flex items-center gap-2 text-base"><TrendingDown size={17} className="text-rose-600" />Departure reasons</CardTitle>
             <p className="mt-1 text-xs text-muted-foreground">{title}. Reasons are captured when an agent is moved to In Notice.</p>
           </div>
-          <div className="flex gap-2"><Badge variant="secondary">{data.records.length} notice{data.records.length === 1 ? "" : "s"} recorded</Badge><Badge variant="outline">{data.structuredCount}/{data.records.length} structured</Badge></div>
+          <div className="portal-action-row flex gap-2 flex-col items-stretch sm:flex-row sm:items-center"><Badge variant="secondary">{data.records.length} notice{data.records.length === 1 ? "" : "s"} recorded</Badge><Badge variant="outline">{data.structuredCount}/{data.records.length} structured</Badge></div>
         </div>
       </CardHeader>
       <CardContent className="space-y-5">
         {data.records.length === 0 ? <div className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">No agents were moved to In Notice in this period.</div> : <>
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.4fr)]">
+          <div className="min-w-0 grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.4fr)]">
             <div className="rounded-xl border bg-muted/20 p-4">
               <p className="mb-3 text-sm font-semibold">Reason trends</p>
               <div className="space-y-3">
                 {data.reasonBreakdown.map((reason) => <div key={reason.reasonKey}>
-                  <div className="mb-1 flex items-center justify-between gap-3 text-xs"><span className="truncate font-medium">{reason.label}</span><span className="font-bold">{reason.count}</span></div>
+                  <div className="mb-1 flex items-center justify-between gap-3 text-xs max-sm:flex-col max-sm:items-start"><span className="truncate font-medium">{reason.label}</span><span className="font-bold">{reason.count}</span></div>
                   <div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-rose-400" style={{ width: `${Math.round((reason.count / maxCount) * 100)}%` }} /></div>
                 </div>)}
               </div>
             </div>
-            <div className="overflow-x-auto rounded-xl border">
-              <Table>
+            <div className="portal-table-scroll overflow-x-auto rounded-xl border">
+              <div className="portal-table-scroll min-w-0"><Table>
                 <TableHeader><TableRow><TableHead>Agent</TableHead><TableHead>Reason(s)</TableHead><TableHead>Final date</TableHead><TableHead>Details</TableHead></TableRow></TableHeader>
                 <TableBody>{data.records.map((record) => <TableRow key={record.id}>
                   <TableCell><div className="font-medium">{record.agentName ?? "Unknown agent"}</div><div className="text-xs text-muted-foreground">{new Date(record.recordedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</div></TableCell>
@@ -233,7 +233,7 @@ function DepartureReasonInsights({ rangeStart, rangeEnd, title }: { rangeStart: 
                   <TableCell className="whitespace-nowrap text-sm">{record.noticeEndsAt ? new Date(record.noticeEndsAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—"}</TableCell>
                   <TableCell className="min-w-48 max-w-xs whitespace-pre-wrap text-xs text-muted-foreground">{record.departureDetails || record.notes || "—"}</TableCell>
                 </TableRow>)}</TableBody>
-              </Table>
+              </Table></div>
             </div>
           </div>
           {data.structuredCount < data.records.length && <p className="text-xs text-muted-foreground">Older notice records without a selected reason remain visible as “Not recorded”; the Portal does not infer a reason retrospectively.</p>}
@@ -312,9 +312,9 @@ function DrillDownDialog({
 
   return (
     <Dialog open={!!type} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="w-[calc(100%-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center justify-between">
+          <DialogTitle className="flex items-center justify-between max-sm:flex-col max-sm:items-start">
             {type ? titles[type] : ""}
             <DialogClose asChild>
               <Button variant="ghost" size="icon" className="h-7 w-7"><X size={14} /></Button>
@@ -327,7 +327,7 @@ function DrillDownDialog({
         {/* Sign-ups */}
         {type === "signups" && !signupsQ.isLoading && (
           signupsQ.data?.length === 0 ? <p className="text-sm text-muted-foreground py-4">No sign-ups this week.</p> :
-          <Table>
+          <div className="portal-table-scroll min-w-0"><Table>
             <TableHeader><TableRow>
               <TableHead>Name</TableHead><TableHead>Email</TableHead><TableHead>Joined</TableHead>
             </TableRow></TableHeader>
@@ -342,13 +342,13 @@ function DrillDownDialog({
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+          </Table></div>
         )}
 
         {/* Cancellations */}
         {type === "cancellations" && !cancellationsQ.isLoading && (
           cancellationsQ.data?.length === 0 ? <p className="text-sm text-muted-foreground py-4">No cancellations this week.</p> :
-          <Table>
+          <div className="portal-table-scroll min-w-0"><Table>
             <TableHeader><TableRow>
               <TableHead>Name</TableHead><TableHead>Email</TableHead><TableHead>Status</TableHead><TableHead>Date</TableHead>
             </TableRow></TableHeader>
@@ -364,13 +364,13 @@ function DrillDownDialog({
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+          </Table></div>
         )}
 
         {/* DD Payments */}
         {type === "ddPayments" && !ddPaymentsQ.isLoading && (
           ddPaymentsQ.data?.length === 0 ? <p className="text-sm text-muted-foreground py-4">No DD payments this week.</p> :
-          <Table>
+          <div className="portal-table-scroll min-w-0"><Table>
             <TableHeader><TableRow>
               <TableHead>Agent</TableHead><TableHead>Event</TableHead><TableHead className="text-right">Amount</TableHead><TableHead>Date</TableHead>
             </TableRow></TableHeader>
@@ -390,13 +390,13 @@ function DrillDownDialog({
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+          </Table></div>
         )}
 
         {/* Subscriptions */}
         {type === "subscriptions" && !subscriptionsQ.isLoading && (
           subscriptionsQ.data?.length === 0 ? <p className="text-sm text-muted-foreground py-4">No active subscriptions found.</p> :
-          <Table>
+          <div className="portal-table-scroll min-w-0"><Table>
             <TableHeader><TableRow>
               <TableHead>Agent</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Amount/mo</TableHead><TableHead>Since</TableHead>
             </TableRow></TableHeader>
@@ -414,13 +414,13 @@ function DrillDownDialog({
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+          </Table></div>
         )}
 
         {/* Open Refunds */}
         {type === "refunds" && !refundsQ.isLoading && (
           refundsQ.data?.length === 0 ? <p className="text-sm text-muted-foreground py-4">No open refunds.</p> :
-          <Table>
+          <div className="portal-table-scroll min-w-0"><Table>
             <TableHeader><TableRow>
               <TableHead>Client</TableHead><TableHead>Agent</TableHead><TableHead>Stage</TableHead>
               <TableHead className="text-right">Amount</TableHead><TableHead className="text-right">Days Open</TableHead><TableHead>Assigned To</TableHead>
@@ -446,13 +446,13 @@ function DrillDownDialog({
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+          </Table></div>
         )}
 
         {/* Pending Reimbursements */}
         {type === "reimbursements" && !reimbursementsQ.isLoading && (
           reimbursementsQ.data?.length === 0 ? <p className="text-sm text-muted-foreground py-4">No pending reimbursements.</p> :
-          <Table>
+          <div className="portal-table-scroll min-w-0"><Table>
             <TableHeader><TableRow>
               <TableHead>Client</TableHead><TableHead>Agent</TableHead><TableHead>Supplier</TableHead>
               <TableHead className="text-right">Amount</TableHead><TableHead>Status</TableHead>
@@ -481,13 +481,13 @@ function DrillDownDialog({
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+          </Table></div>
         )}
 
         {/* Open Amendments */}
         {type === "amendments" && !amendmentsQ.isLoading && (
           amendmentsQ.data?.length === 0 ? <p className="text-sm text-muted-foreground py-4">No open amendments.</p> :
-          <Table>
+          <div className="portal-table-scroll min-w-0"><Table>
             <TableHeader><TableRow>
               <TableHead>Client</TableHead><TableHead>Agent</TableHead><TableHead>Stage</TableHead>
               <TableHead className="text-right">Days Open</TableHead><TableHead>Assigned To</TableHead>
@@ -512,13 +512,13 @@ function DrillDownDialog({
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+          </Table></div>
         )}
 
         {/* Flight Ticketing */}
         {type === "flightTicketing" && !flightQ.isLoading && (
           flightQ.data?.length === 0 ? <p className="text-sm text-muted-foreground py-4">No pending flight requests.</p> :
-          <Table>
+          <div className="portal-table-scroll min-w-0"><Table>
             <TableHeader><TableRow>
               <TableHead>Client</TableHead><TableHead>Agent</TableHead><TableHead>Supplier</TableHead>
               <TableHead>Departure</TableHead><TableHead>Deadline</TableHead>
@@ -547,7 +547,7 @@ function DrillDownDialog({
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+          </Table></div>
         )}
       </DialogContent>
     </Dialog>
@@ -593,7 +593,7 @@ function CommissionMarginTab() {
       <SectionHeader title="Commission Margin by Agent" icon={Percent} />
 
       {/* Date range filter */}
-      <Card>
+      <Card className="portal-panel min-w-0">
         <CardContent className="pt-4">
           <div className="flex flex-wrap items-end gap-4">
             <div>
@@ -621,7 +621,7 @@ function CommissionMarginTab() {
       </Card>
 
       {/* Summary KPI cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
         <StatCard title="Agents Reporting" value={fmt(data.summary.totalAgentsReported)} icon={Users} accent="blue" />
         <StatCard title="Below 6% Threshold" value={fmt(data.summary.agentsBelowThreshold)} icon={AlertCircle} accent={data.summary.agentsBelowThreshold > 0 ? "red" : undefined} sub="Needs attention" />
         <StatCard title="Amber (6–8%)" value={fmt(data.summary.agentsAmber)} accent={data.summary.agentsAmber > 0 ? "amber" : undefined} />
@@ -630,9 +630,9 @@ function CommissionMarginTab() {
       </div>
 
       {/* Agent detail table */}
-      <Card>
+      <Card className="portal-panel min-w-0">
         <CardHeader className="pb-3">
-          <div className="flex items-center justify-between flex-wrap gap-3">
+          <div className="flex items-center justify-between flex-wrap gap-3 max-sm:flex-col max-sm:items-start">
             <CardTitle className="text-sm font-semibold">Agent Margin Detail</CardTitle>
             <div className="flex items-center gap-2">
               <input
@@ -655,8 +655,8 @@ function CommissionMarginTab() {
             </div>
           </div>
         </CardHeader>
-        <CardContent className="p-0 overflow-x-auto">
-          <Table>
+        <CardContent className="portal-table-scroll p-0 overflow-x-auto">
+          <div className="portal-table-scroll min-w-0"><Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Agent</TableHead>
@@ -735,7 +735,7 @@ function CommissionMarginTab() {
                 </TableRow>
               )}
             </TableBody>
-          </Table>
+          </Table></div>
         </CardContent>
       </Card>
       <div className="text-xs text-muted-foreground bg-muted/50 rounded-lg p-3">
@@ -756,7 +756,7 @@ function BusinessPerformanceComparison({ year }: { year: number }) {
   if (isLoading) return <LoadingSkeleton />;
   if (error) {
     return (
-      <Card className="border-rose-200 bg-rose-50">
+      <Card className="portal-panel min-w-0 border-rose-200 bg-rose-50">
         <CardContent className="pt-4 text-rose-700 text-sm">Failed to load comparison data. Please try refreshing.</CardContent>
       </Card>
     );
@@ -783,10 +783,10 @@ function BusinessPerformanceComparison({ year }: { year: number }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 lg:flex-row lg:items-center lg:justify-between max-sm:flex-col max-sm:items-start">
         <div>
           <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#70FFE8]/20 text-[#1a8a78]"><BarChart2 size={16} /></div>
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E6F4F1]/20 text-[#1a8a78]"><BarChart2 size={16} /></div>
             <h2 className="text-base font-semibold text-foreground">Year-at-a-Glance Comparison</h2>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -809,7 +809,7 @@ function BusinessPerformanceComparison({ year }: { year: number }) {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 max-sm:flex-col max-sm:items-start">
         <p className="text-sm font-medium text-foreground">{scopeLabel}</p>
         <p className="text-xs text-muted-foreground">
           {data.selectedYearIsCurrent ? `Actuals through ${dataThrough}` : "Recorded calendar-year values"}
@@ -817,7 +817,7 @@ function BusinessPerformanceComparison({ year }: { year: number }) {
       </div>
 
       <p className="text-xs text-muted-foreground">JLT retained uses recorded GBP shares and Europe/London periods; local history is unverified. Future or unavailable financial periods are not zero.</p>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
+      <div className="min-w-0 grid grid-cols-1 gap-4 lg:grid-cols-6">
         <StatCard title="Bookings registered" value={fmt(totals.bookingsRegistered)} icon={BookOpen} accent="blue" sub="Portal registration date" />
         <StatCard title="JLT commission retained" value={fmtRecordedGbp(totals.jltRevenue)} icon={PoundSterling} accent="green" sub="Recorded actual GBP retained share" />
         <StatCard title="Agent payouts" value={fmtGbp(totals.agentPayouts)} icon={PoundSterling} accent="blue" sub="PTS remittance runs" />
@@ -826,8 +826,8 @@ function BusinessPerformanceComparison({ year }: { year: number }) {
         <StatCard title="New agents" value={fmt(totals.newAgents)} icon={UserPlus} accent="green" sub="Confirmed joining-fee payments" />
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-2">
-        <Card>
+      <div className="min-w-0 grid gap-6 xl:grid-cols-2">
+        <Card className="portal-panel min-w-0">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-semibold">Bookings, Prospects & New Agents</CardTitle>
           </CardHeader>
@@ -846,7 +846,7 @@ function BusinessPerformanceComparison({ year }: { year: number }) {
             </ResponsiveContainer>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="portal-panel min-w-0">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-semibold">Commission Activity (£)</CardTitle>
           </CardHeader>
@@ -867,9 +867,9 @@ function BusinessPerformanceComparison({ year }: { year: number }) {
         </Card>
       </div>
 
-      <Card>
+      <Card className="portal-panel min-w-0">
         <CardHeader className="pb-3">
-          <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex flex-wrap items-start justify-between gap-2 max-sm:flex-col max-sm:items-start">
             <div>
               <CardTitle className="text-sm font-semibold">{cadence === "weekly" ? "Weekly" : "Monthly"} Comparison Table</CardTitle>
               <p className="mt-1 text-xs text-muted-foreground">Every period is shown, including quiet periods, so the year can be compared without gaps.</p>
@@ -877,8 +877,8 @@ function BusinessPerformanceComparison({ year }: { year: number }) {
             <Badge variant="secondary">{data.rows.length} {cadence === "weekly" ? "weeks" : "months"}</Badge>
           </div>
         </CardHeader>
-        <CardContent className="overflow-x-auto p-0">
-          <Table>
+        <CardContent className="portal-table-scroll overflow-x-auto p-0">
+          <div className="portal-table-scroll min-w-0"><Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Period</TableHead>
@@ -905,7 +905,7 @@ function BusinessPerformanceComparison({ year }: { year: number }) {
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+          </Table></div>
         </CardContent>
       </Card>
 
@@ -924,7 +924,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
   );
   if (isLoading) return <LoadingSkeleton />;
   if (error) return (
-    <Card className="border-rose-200 bg-rose-50">
+    <Card className="portal-panel min-w-0 border-rose-200 bg-rose-50">
       <CardContent className="pt-4 text-rose-700 text-sm">Failed to load monthly data. Please try refreshing.</CardContent>
     </Card>
   );
@@ -937,7 +937,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
   return (
     <div className="space-y-6">
       {/* Overview strip */}
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
+      <div className="min-w-0 grid grid-cols-2 md:grid-cols-4 gap-3">
         {[
           { label: "Active Agents", value: fmt(membership.totalActiveAgents), color: "text-emerald-600" },
           { label: "Joining-Fee Sign-Ups", value: fmt(membership.newSignupsThisMonth), color: "text-blue-600" },
@@ -970,7 +970,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
         {/* Membership */}
         <TabsContent value="membership" className="space-y-6">
           <SectionHeader title="Membership & Retention" icon={Users} />
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
             <StatCard title="Total Active Agents" value={fmt(membership.totalActiveAgents)} icon={Users} accent="green" sub={`${fmt(membership.totalPayingAgents)} incl. paused`} />
             <StatCard title="Joining-Fee Sign-Ups" value={fmt(membership.newSignupsThisMonth)} icon={UserPlus} accent="blue"
               wow={{ current: membership.newSignupsThisMonth, prev: membership.newSignupsPrevMonth }} wowLabel="MoM"
@@ -981,13 +981,13 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
             <StatCard title="Net Growth" value={`${membership.netGrowthThisMonth >= 0 ? "+" : ""}${fmt(membership.netGrowthThisMonth)}`}
               accent={membership.netGrowthThisMonth >= 0 ? "green" : "red"} sub="New minus cancellations" />
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+          <div className="min-w-0 grid grid-cols-1 md:grid-cols-3 gap-4">
             <StatCard title="In Notice Period" value={fmt(membership.inNoticeCount)} accent={membership.inNoticeCount > 0 ? "amber" : undefined} />
             <StatCard title="Paused Agents" value={fmt(membership.pausedCount)} accent={membership.pausedCount > 0 ? "amber" : undefined} />
           </div>
           <DepartureReasonInsights rangeStart={monthStart} rangeEnd={nextMonthStart} title="Agents placed In Notice this month" />
           {membership.tierBreakdown.length > 0 && (
-            <Card>
+            <Card className="portal-panel min-w-0">
               <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold">Active Agents by Tier</CardTitle></CardHeader>
               <CardContent>
                 <div className="space-y-3">
@@ -997,7 +997,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
                       <div key={tier.tier} className="flex items-center gap-3">
                         <div className="w-32 text-sm font-medium truncate">{tier.tier || "Unknown"}</div>
                         <div className="flex-1 bg-muted rounded-full h-2 overflow-hidden">
-                          <div className="h-full bg-[#70FFE8] rounded-full transition-all" style={{ width: `${pct}%` }} />
+                          <div className="h-full bg-[#E6F4F1] rounded-full transition-all" style={{ width: `${pct}%` }} />
                         </div>
                         <div className="text-sm font-semibold w-16 text-right">{tier.count} <span className="text-muted-foreground font-normal text-xs">({pct}%)</span></div>
                       </div>
@@ -1013,7 +1013,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
         <TabsContent value="dd" className="space-y-6">
           <SectionHeader title="Direct Debit Revenue" icon={CreditCard} />
           <RecordedFinanceNote metadata={ddRevenue.recordedFinance} />
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
             <StatCard title="Monthly Recurring Revenue" value={fmtGbp(ddRevenue.mrrGbp)} icon={PoundSterling} accent="blue" sub="Active subscriptions" />
             <StatCard title="DD Paid Out" value={fmtRecordedGbp(ddRevenue.paidOutThisMonthGbp)} icon={CheckCircle2} accent="green"
               wow={recordedComparison(ddRevenue.paidOutThisMonthGbp, ddRevenue.paidOutPrevMonthGbp)} wowLabel="MoM"
@@ -1026,7 +1026,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
               sub={`${fmtGbp(ddRevenue.failedThisMonthGbp)} at risk`} />
           </div>
           {/* DD split: subscription vs joining fees */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
             <StatCard title="Subscription DD Confirmed" value={fmtGbp((ddRevenue as any).subscriptionConfirmedThisMonthGbp)} icon={CreditCard} accent="blue"
               sub={`${fmt((ddRevenue as any).subscriptionConfirmedThisMonthCount)} monthly DD collections`} />
             <StatCard title="Joining Fees Confirmed" value={fmtGbp((ddRevenue as any).joiningFeeConfirmedThisMonthGbp)} icon={UserPlus} accent="green"
@@ -1037,7 +1037,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
         {/* Bookings */}
         <TabsContent value="bookings" className="space-y-6">
           <SectionHeader title="Bookings & Pipeline" icon={BookOpen} />
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
             <StatCard title="New Bookings" value={fmt(bookings.newBookingsThisMonth)} icon={BookOpen} accent="blue"
               wow={{ current: bookings.newBookingsThisMonth, prev: bookings.newBookingsPrevMonth }} wowLabel="MoM" />
             <StatCard title="Pipeline Moves" value={fmt(bookings.pipelineMovesThisMonth)} icon={ArrowRight} />
@@ -1045,7 +1045,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
               accent={bookings.amendmentsThisMonth > 0 ? "amber" : undefined} />
             <StatCard title="Amendments Actioned" value={fmt(bookings.amendmentsActionedThisMonth)} icon={CheckCircle2} accent="green" />
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
             <StatCard title="Refunds (New)" value={fmt(bookings.refundsThisMonth)} icon={RotateCcw}
               accent={bookings.refundsThisMonth > 0 ? "amber" : undefined} />
             <StatCard title="Flight Requests (New)" value={fmt(bookings.flightRequestsThisMonth)} />
@@ -1053,7 +1053,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
               accent={bookings.flightRequestsPending > 0 ? "amber" : undefined} />
           </div>
           {bookings.pipelineStageDistribution.length > 0 && (
-            <Card>
+            <Card className="portal-panel min-w-0">
               <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold">Current Pipeline Distribution</CardTitle></CardHeader>
               <CardContent>
                 <div className="space-y-3">
@@ -1064,7 +1064,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
                       <div key={s.stage} className="flex items-center gap-3">
                         <div className="w-40 text-sm font-medium truncate">{STAGE_LABELS[s.stage] ?? s.stage}</div>
                         <div className="flex-1 bg-muted rounded-full h-2 overflow-hidden">
-                          <div className="h-full bg-[#70FFE8] rounded-full transition-all" style={{ width: `${pct}%` }} />
+                          <div className="h-full bg-[#E6F4F1] rounded-full transition-all" style={{ width: `${pct}%` }} />
                         </div>
                         <div className="text-sm font-semibold w-16 text-right">{s.count} <span className="text-muted-foreground font-normal text-xs">({pct}%)</span></div>
                       </div>
@@ -1081,11 +1081,11 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
           <SectionHeader title="Financials" icon={PoundSterling} />
           <RecordedFinanceNote metadata={financials.recordedFinance} />
           {/* Income after VAT — prominent top card spanning full width */}
-          <div className="grid grid-cols-1 gap-4">
+          <div className="min-w-0 grid grid-cols-1 gap-4">
             <FinancialsIncomeCard income={financials.incomeAfterVat} periodLabel="This Month" />
             <PtsFileIncome reportingFrom={monthStart} recordedIncomeMinor={financials.incomeAfterVat?.available ? financials.incomeAfterVat.incomeAfterVatMinor : null} compact />
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
             <StatCard title="JLT Revenue (Remittance)" value={fmtRecordedGbp(financials.jltRevenueThisMonth)} icon={PoundSterling} accent="green"
               wow={recordedComparison(financials.jltRevenueThisMonth, financials.jltRevenuePrevMonth)} wowLabel="MoM" sub="Actual retained GBP share from PTS" />
             <StatCard title="Agent Payouts" value={fmtGbp(financials.agentPayoutsThisMonth)} icon={PoundSterling} accent="blue" sub="80% agent share from PTS remittance" />
@@ -1093,7 +1093,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
             <StatCard title="Commissions Paid" value={fmt(financials.commissionClaimsPaidThisMonth)} icon={CheckCircle2} accent="green"
               sub={`${fmtGbp(financials.commissionClaimsPaidGrossThisMonth)} from expected commission`} />
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
             <StatCard title="Reimbursements Paid" value={fmt(financials.reimbursementsPaidThisMonth)} icon={CheckCircle2} accent="green"
               sub={`${fmtGbp(financials.reimbursementsPaidTotalThisMonth)} total`} />
             <StatCard title="Reimbursements Scheduled" value={fmt(financials.reimbursementsScheduledCount)} icon={Clock}
@@ -1108,7 +1108,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
         {/* Recruitment */}
         <TabsContent value="recruitment" className="space-y-6">
           <SectionHeader title="Recruitment Pipeline" icon={UserPlus} />
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
             <StatCard title="New Prospects" value={fmt(recruitment.newProspectsThisMonth)} icon={UserPlus} accent="blue"
               wow={{ current: recruitment.newProspectsThisMonth, prev: recruitment.newProspectsPrevMonth }} wowLabel="MoM" />
             <StatCard title="Won in Recruitment" value={fmt(recruitment.wonProspectsThisMonth)} icon={CheckCircle2} accent="green"
@@ -1116,13 +1116,13 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
             <StatCard title="Conversion Rate (All Time)" value={fmtPct(recruitment.conversionRate)} icon={Target} accent="purple" />
             <StatCard title="Avg Time to Sign-Up" value={`${recruitment.avgTimeToSignupDays}d`} icon={Clock} sub="Enquiry to won" />
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+          <div className="min-w-0 grid grid-cols-1 md:grid-cols-3 gap-4">
             <StatCard title="Total Enquiries" value={fmt(recruitment.totalEnquiries)} />
             <StatCard title="Total Applications" value={fmt(recruitment.totalApplications)} />
             <StatCard title="Total Recruitment Wins" value={fmt(recruitment.totalWon)} accent="green" />
           </div>
           {recruitment.funnel.length > 0 && (
-            <Card>
+            <Card className="portal-panel min-w-0">
               <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold">Current Recruitment Funnel</CardTitle></CardHeader>
               <CardContent>
                 <div className="space-y-3">
@@ -1133,7 +1133,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
                       <div key={s.stage} className="flex items-center gap-3">
                         <div className="w-44 text-sm font-medium truncate">{RECRUITMENT_STAGE_LABELS[s.stage] ?? s.stage}</div>
                         <div className="flex-1 bg-muted rounded-full h-2 overflow-hidden">
-                          <div className="h-full bg-[#70FFE8] rounded-full transition-all" style={{ width: `${pct}%` }} />
+                          <div className="h-full bg-[#E6F4F1] rounded-full transition-all" style={{ width: `${pct}%` }} />
                         </div>
                         <div className="text-sm font-semibold w-16 text-right">{s.count} <span className="text-muted-foreground font-normal text-xs">({pct}%)</span></div>
                       </div>
@@ -1148,16 +1148,16 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
         {/* Staff */}
         <TabsContent value="staff" className="space-y-6">
           <SectionHeader title="Staff Productivity (This Month)" icon={Activity} />
-          <div className="grid grid-cols-2 gap-3 sm:max-w-md">
+          <div className="min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-3 sm:max-w-md">
             <StatCard title="Messages Sent" value={fmt(communications.sharedMessagesSentThisMonth)} icon={MessageSquare} accent="blue" />
             <StatCard title="Agent Replies" value={fmt(communications.agentRepliesThisMonth)} icon={MessageSquare} accent="green" />
           </div>
           {staffProductivity.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground text-sm">No staff activity recorded for this month.</div>
           ) : (
-            <Card>
-              <CardContent className="p-0 overflow-x-auto">
-                <Table>
+            <Card className="portal-panel min-w-0">
+              <CardContent className="portal-table-scroll p-0 overflow-x-auto">
+                <div className="portal-table-scroll min-w-0"><Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Team Member</TableHead>
@@ -1179,7 +1179,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
                       <TableRow key={s.adminId} className={idx === 0 ? "bg-[#70FFE8]/5" : ""}>
                         <TableCell>
                           <div className="flex items-center gap-2">
-                            {idx === 0 && <span className="text-[10px] font-bold text-[#1a8a78] bg-[#70FFE8]/20 px-1.5 py-0.5 rounded">TOP</span>}
+                            {idx === 0 && <span className="text-[10px] font-bold text-[#1a8a78] bg-[#E6F4F1]/20 px-1.5 py-0.5 rounded">TOP</span>}
                             {s.adminName}
                           </div>
                         </TableCell>
@@ -1197,7 +1197,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
+                </Table></div>
               </CardContent>
             </Card>
           )}
@@ -1210,7 +1210,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
           {monthlyTrend.length > 0 ? (
             <>
               {/* Revenue & DD */}
-              <Card>
+              <Card className="portal-panel min-w-0">
                 <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold">Revenue Trends (£)</CardTitle></CardHeader>
                 <CardContent>
                   <ResponsiveContainer width="100%" height={260}>
@@ -1228,7 +1228,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
               </Card>
 
               {/* Membership */}
-              <Card>
+              <Card className="portal-panel min-w-0">
                 <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold">Membership Trends</CardTitle></CardHeader>
                 <CardContent>
                   <ResponsiveContainer width="100%" height={240}>
@@ -1246,7 +1246,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
               </Card>
 
               {/* Bookings & Recruitment */}
-              <Card>
+              <Card className="portal-panel min-w-0">
                 <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold">Bookings & Recruitment Trends</CardTitle></CardHeader>
                 <CardContent>
                   <ResponsiveContainer width="100%" height={240}>
@@ -1265,10 +1265,10 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
               </Card>
 
               {/* Raw data table */}
-              <Card>
+              <Card className="portal-panel min-w-0">
                 <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold">Monthly Data Table</CardTitle></CardHeader>
-                <CardContent className="p-0 overflow-x-auto">
-                  <Table>
+                <CardContent className="portal-table-scroll p-0 overflow-x-auto">
+                  <div className="portal-table-scroll min-w-0"><Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead>Month</TableHead>
@@ -1295,7 +1295,7 @@ function MonthlyView({ monthStart }: { monthStart: string }) {
                         </TableRow>
                       ))}
                     </TableBody>
-                  </Table>
+                  </Table></div>
                 </CardContent>
               </Card>
             </>
@@ -1350,7 +1350,7 @@ function DiscountCodesTab() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between max-sm:flex-col max-sm:items-start">
         <div>
           <h3 className="text-lg font-semibold">Discount Codes</h3>
           <p className="text-sm text-muted-foreground">Manage joining fee discount codes for honoured prospects.</p>
@@ -1376,9 +1376,9 @@ function DiscountCodesTab() {
       ) : (
         <div className="space-y-3">
           {codes.map((dc) => (
-            <Card key={dc.id}>
+            <Card key={dc.id} className="portal-panel min-w-0">
               <CardContent className="p-4">
-                <div className="flex items-start justify-between gap-4">
+                <div className="flex items-start justify-between gap-4 max-sm:flex-col max-sm:items-start">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono font-bold text-base tracking-wide">{dc.code}</span>
@@ -1416,7 +1416,7 @@ function DiscountCodesTab() {
 
       {/* Create dialog */}
       <Dialog open={showCreate} onOpenChange={setShowCreate}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="w-[calc(100%-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-md">
           <DialogHeader><DialogTitle>Create Discount Code</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div>
@@ -1427,7 +1427,7 @@ function DiscountCodesTab() {
               <Label>Description (internal note)</Label>
               <Input value={form.description} onChange={e => setForm(f => ({...f, description: e.target.value}))} placeholder="e.g. Legacy price for pre-June 2026 prospects" className="mt-1" />
             </div>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="portal-form-grid min-w-0 grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <Label className="text-xs">Solo fee (£)</Label>
                 <Input type="number" value={form.soloFee} onChange={e => setForm(f => ({...f, soloFee: e.target.value}))} placeholder="297" className="mt-1" />
@@ -1442,7 +1442,7 @@ function DiscountCodesTab() {
               </div>
             </div>
             <p className="text-xs text-muted-foreground -mt-2">Leave blank to use legacy prices automatically.</p>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="portal-form-grid min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <Label className="text-xs">Max uses (blank = unlimited)</Label>
                 <Input type="number" value={form.maxUses} onChange={e => setForm(f => ({...f, maxUses: e.target.value}))} placeholder="Unlimited" className="mt-1" />
@@ -1452,7 +1452,7 @@ function DiscountCodesTab() {
                 <Input type="date" value={form.expiresAt} onChange={e => setForm(f => ({...f, expiresAt: e.target.value}))} className="mt-1" />
               </div>
             </div>
-            <div className="flex gap-2 pt-2">
+            <div className="portal-action-row flex flex-col gap-2 pt-2 sm:flex-row">
               <Button onClick={handleCreate} disabled={createMutation.isPending} className="flex-1">
                 {createMutation.isPending ? "Creating..." : "Create Code"}
               </Button>
@@ -1464,7 +1464,7 @@ function DiscountCodesTab() {
 
       {/* Delete confirmation */}
       <AlertDialog open={deleteId != null} onOpenChange={(o) => !o && setDeleteId(null)}>
-        <AlertDialogContent>
+        <AlertDialogContent className="w-[calc(100%-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
           <AlertDialogHeader>
             <AlertDialogTitle>Delete discount code?</AlertDialogTitle>
             <AlertDialogDescription>This cannot be undone. Prospects who already had this code applied to their session will still pay the discounted price.</AlertDialogDescription>
@@ -1572,21 +1572,22 @@ export default function SuperAdminDashboard() {
   }
 
   return (
-    <div className="space-y-6 p-6">
-      {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-4">
+    <div className="portal-page portal-v2-page space-y-5 p-0 sm:p-2">
+      <header className="portal-v2-hero flex flex-wrap items-start justify-between gap-3">
         <div>
+          <p className="portal-v2-eyebrow">Super Admin workspace</p>
           <h1 className="text-2xl font-bold text-foreground">Business Intelligence</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">Super Admin — performance overview</p>
+          <p className="mt-1 text-sm text-muted-foreground">Performance, workload and recorded income — choose the work you need to review.</p>
         </div>
-        <div className="flex items-center gap-3 flex-wrap">
+      </header>
+      <nav aria-label="Business intelligence views" className="portal-v2-toolbar">
           {/* View mode toggle */}
           <div className="flex flex-wrap items-center bg-muted rounded-lg p-1 gap-1">
             <button
               type="button"
               onClick={() => setViewMode("workload")}
               aria-pressed={viewMode === "workload"}
-              className={`px-3 py-1.5 rounded-md text-sm font-semibold transition-colors ${viewMode === "workload" ? "bg-[#70FFE8] text-slate-900 shadow-sm" : "text-[#1a8a78] bg-[#70FFE8]/15 hover:bg-[#70FFE8]/30"}`}
+              className={`px-3 py-1.5 rounded-md text-sm font-semibold transition-colors ${viewMode === "workload" ? "bg-[#B6DDD8] text-[#24343D] shadow-sm" : "text-[#25736F] bg-[#E6F4F1] hover:bg-[#D9EFEC]"}`}
             >
               <Activity size={13} className="inline mr-1" />Workload &amp; Productivity
             </button>
@@ -1616,11 +1617,18 @@ export default function SuperAdminDashboard() {
             </button>
           </div>
 
+      </nav>
+      <div className={`portal-v2-workspace grid items-start gap-5 ${viewMode === "workload" || viewMode === "payouts" ? "portal-v2-workspace-single" : "xl:grid-cols-[minmax(0,1fr)_280px]"}`}>
+        {viewMode !== "workload" && viewMode !== "payouts" && (
+        <aside className="portal-v2-rail min-w-0 space-y-4 min-[1100px]:order-2" aria-label="Reporting period and income context">
+          {(viewMode === "week" || viewMode === "month" || viewMode === "comparison") && (
+            <section className="portal-v2-section space-y-3 p-4" aria-label="Selected reporting period">
+              <h2 className="text-sm font-semibold">Reporting period</h2>
           {/* Period navigator */}
           {viewMode === "week" ? (
             <div className="flex items-center gap-2 bg-muted rounded-lg px-3 py-2">
               <Button variant="ghost" size="icon" className="h-7 w-7" onClick={prevWeek}><ChevronLeft size={16} /></Button>
-              <span className="text-sm font-medium min-w-[180px] text-center">
+              <span className="text-sm font-medium min-w-0 text-center">
                 {isCurrentWeek ? "This Week · " : ""}{formatWeekLabel(currentMonday)}
               </span>
               <Button variant="ghost" size="icon" className="h-7 w-7" onClick={nextWeek} disabled={isCurrentWeek}><ChevronRight size={16} /></Button>
@@ -1628,7 +1636,7 @@ export default function SuperAdminDashboard() {
           ) : viewMode === "month" ? (
             <div className="flex items-center gap-2 bg-muted rounded-lg px-3 py-2">
               <Button variant="ghost" size="icon" className="h-7 w-7" onClick={prevMonth}><ChevronLeft size={16} /></Button>
-              <span className="text-sm font-medium min-w-[160px] text-center">
+              <span className="text-sm font-medium min-w-0 text-center">
                 {isCurrentMonth ? "This Month · " : ""}{formatMonthLabel(currentMonth)}
               </span>
               <Button variant="ghost" size="icon" className="h-7 w-7" onClick={nextMonth} disabled={isCurrentMonth}><ChevronRight size={16} /></Button>
@@ -1636,15 +1644,19 @@ export default function SuperAdminDashboard() {
           ) : viewMode === "comparison" ? (
             <div className="flex items-center gap-2 bg-muted rounded-lg px-3 py-2">
               <Button variant="ghost" size="icon" className="h-7 w-7" onClick={prevComparisonYear}><ChevronLeft size={16} /></Button>
-              <span className="text-sm font-medium min-w-[132px] text-center">{comparisonYear} comparison</span>
+              <span className="text-sm font-medium min-w-0 text-center">{comparisonYear} comparison</span>
               <Button variant="ghost" size="icon" className="h-7 w-7" onClick={nextComparisonYear} disabled={comparisonYear >= new Date().getFullYear()}><ChevronRight size={16} /></Button>
             </div>
           ) : null}
-        </div>
-      </div>
+            </section>
+          )}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950 max-sm:flex-col max-sm:items-start"><div><p className="font-semibold">Joining fees and membership income already paid out</p><p className="mt-1 text-sm">Use the dedicated GoCardless report for exact payment counts, gross amounts, payers and acquisition sources by payout-event date—not collection or joining date.</p></div><Button variant="outline" onClick={() => setViewMode("payouts")}>View GoCardless payouts <ArrowRight className="ml-2" size={16} /></Button></div>
 
-      {viewMode === "workload" ? <StaffWorkloadReport /> : viewMode === "payouts" ? <GoCardlessIncomeReport /> : <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950"><div><p className="font-semibold">Joining fees and membership income already paid out</p><p className="mt-1 text-sm">Use the dedicated GoCardless report for exact payment counts, gross amounts, payers and acquisition sources by payout-event date—not collection or joining date.</p></div><Button variant="outline" onClick={() => setViewMode("payouts")}>View GoCardless payouts <ArrowRight className="ml-2" size={16} /></Button></div>}
-
+        </aside>
+        )}
+        <div className="portal-v2-main min-w-0 space-y-5 min-[1100px]:order-1" aria-label="Selected business report">
+          {viewMode === "workload" && <StaffWorkloadReport />}
+          {viewMode === "payouts" && <GoCardlessIncomeReport />}
       {/* Calendar-year comparison */}
       {viewMode === "comparison" && <BusinessPerformanceComparison year={comparisonYear} />}
 
@@ -1656,7 +1668,7 @@ export default function SuperAdminDashboard() {
         <>
           {isLoading && <LoadingSkeleton />}
           {error && (
-            <Card className="border-rose-200 bg-rose-50">
+            <Card className="portal-panel min-w-0 border-rose-200 bg-rose-50">
               <CardContent className="pt-4 text-rose-700 text-sm">Failed to load dashboard data. Please try refreshing.</CardContent>
             </Card>
           )}
@@ -1664,7 +1676,7 @@ export default function SuperAdminDashboard() {
           {data && (
             <>
               {/* Overview strip */}
-              <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
+              <div className="min-w-0 grid grid-cols-2 md:grid-cols-4 gap-3">
                 {[
                   { label: "Active Agents", value: fmt(data.membership.totalActiveAgents), color: "text-emerald-600" },
                   { label: "Joining-Fee Sign-Ups", value: fmt(data.membership.newSignupsThisWeek), color: "text-blue-600" },
@@ -1698,7 +1710,7 @@ export default function SuperAdminDashboard() {
                 {/* ── MEMBERSHIP TAB ── */}
                 <TabsContent value="membership" className="space-y-6">
                   <SectionHeader title="Membership & Retention" icon={Users} />
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
                     <StatCard title="Total Active Agents" value={fmt(data.membership.totalActiveAgents)} icon={Users} accent="green"
                       sub={`${fmt(data.membership.totalPayingAgents)} incl. paused`} />
                     <StatCard title="Joining-Fee Sign-Ups" value={fmt(data.membership.newSignupsThisWeek)} icon={UserPlus} accent="blue"
@@ -1712,7 +1724,7 @@ export default function SuperAdminDashboard() {
                     <StatCard title="Net Growth" value={`${data.membership.netGrowthThisWeek >= 0 ? "+" : ""}${fmt(data.membership.netGrowthThisWeek)}`}
                       accent={data.membership.netGrowthThisWeek >= 0 ? "green" : "red"} sub="New minus cancellations" />
                   </div>
-                  <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                  <div className="min-w-0 grid grid-cols-1 md:grid-cols-3 gap-4">
                     <StatCard title="In Notice Period" value={fmt(data.membership.inNoticeCount)} accent={data.membership.inNoticeCount > 0 ? "amber" : undefined}
                       sub="Agents serving notice" link="/crm/agents" />
                     <StatCard title="Paused Agents" value={fmt(data.membership.pausedCount)} accent={data.membership.pausedCount > 0 ? "amber" : undefined}
@@ -1720,7 +1732,7 @@ export default function SuperAdminDashboard() {
                   </div>
                   <DepartureReasonInsights rangeStart={weekStartStr} rangeEnd={addDaysToIsoDate(weekStartStr, 7)} title="Agents placed In Notice this week" />
                   {data.membership.tierBreakdown.length > 0 && (
-                    <Card>
+                    <Card className="portal-panel min-w-0">
                       <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold">Active Agents by Membership Tier</CardTitle></CardHeader>
                       <CardContent>
                         <div className="space-y-3">
@@ -1730,7 +1742,7 @@ export default function SuperAdminDashboard() {
                               <div key={tier.tier} className="flex items-center gap-3">
                                 <div className="w-32 text-sm font-medium truncate">{tier.tier || "Unknown"}</div>
                                 <div className="flex-1 bg-muted rounded-full h-2 overflow-hidden">
-                                  <div className="h-full bg-[#70FFE8] rounded-full transition-all" style={{ width: `${pct}%` }} />
+                                  <div className="h-full bg-[#E6F4F1] rounded-full transition-all" style={{ width: `${pct}%` }} />
                                 </div>
                                 <div className="text-sm font-semibold w-16 text-right">
                                   {tier.count} <span className="text-muted-foreground font-normal text-xs">({pct}%)</span>
@@ -1748,7 +1760,7 @@ export default function SuperAdminDashboard() {
                 <TabsContent value="dd" className="space-y-6">
                   <SectionHeader title="Direct Debit Revenue (GoCardless)" icon={CreditCard} />
                   <RecordedFinanceNote metadata={data.ddRevenue.recordedFinance} />
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
                     <StatCard title="Active Subscriptions" value={fmt(data.ddRevenue.activeSubscriptions)} icon={CheckCircle2} accent="green"
                       sub={`${fmt(data.ddRevenue.totalGcSubscriptions)} incl. paused`} onClick={() => setDrillDown("subscriptions")} />
                     <StatCard title="Monthly Recurring Revenue" value={fmtGbp(data.ddRevenue.mrrGbp)} icon={PoundSterling} accent="blue" sub="Based on active subscriptions" />
@@ -1760,13 +1772,13 @@ export default function SuperAdminDashboard() {
                       sub={`${fmt(data.ddRevenue.paymentsPaidOutThisWeek)} recorded GBP payments`} />
                   </div>
                   {/* DD split: subscription vs joining fees */}
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
                     <StatCard title="Subscription DD Confirmed" value={fmtGbp((data.ddRevenue as any).subscriptionConfirmedThisWeekGbp)} icon={CreditCard} accent="blue"
                       sub={`${fmt((data.ddRevenue as any).subscriptionConfirmedThisWeekCount)} monthly DD collections`} />
                     <StatCard title="Joining Fees Confirmed" value={fmtGbp((data.ddRevenue as any).joiningFeeConfirmedThisWeekGbp)} icon={UserPlus} accent="green"
                       sub={`${fmt((data.ddRevenue as any).joiningFeeConfirmedThisWeekCount)} new member joining fees`} />
                   </div>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
                     <StatCard title="Failed Payments" value={fmt(data.ddRevenue.failedPaymentsThisWeek)} icon={AlertCircle}
                       accent={data.ddRevenue.failedPaymentsThisWeek > 0 ? "red" : undefined} sub={`${fmtGbp(data.ddRevenue.failedAmountGbp)} at risk`} />
                     <StatCard title="New Mandates" value={fmt(data.ddRevenue.newMandatesThisWeek)} icon={UserPlus} accent="green" />
@@ -1774,7 +1786,7 @@ export default function SuperAdminDashboard() {
                     <StatCard title="Agents w/ Consecutive Failures" value={fmt(data.ddRevenue.agentsWithConsecutiveFailures)} icon={AlertCircle}
                       accent={data.ddRevenue.agentsWithConsecutiveFailures > 0 ? "amber" : undefined} link="/crm/memberships" />
                   </div>
-                  <div className="flex items-center justify-between bg-muted/50 rounded-lg p-3">
+                  <div className="flex items-center justify-between bg-muted/50 rounded-lg p-3 max-sm:flex-col max-sm:items-start">
                     <div className="text-sm">
                       <span className="font-medium">Reconcile Unlinked Subscriptions</span>
                       <p className="text-muted-foreground text-xs mt-0.5">Scans all active agents with no linked GC subscription and auto-links any found in GoCardless by email.</p>
@@ -1783,7 +1795,7 @@ export default function SuperAdminDashboard() {
                       {reconcileMutation.isPending ? "Scanning..." : "Run Reconciliation"}
                     </Button>
                   </div>
-                  <div className="flex items-center justify-between bg-muted/50 rounded-lg p-3">
+                  <div className="flex items-center justify-between bg-muted/50 rounded-lg p-3 max-sm:flex-col max-sm:items-start">
                     <div className="text-sm">
                       <span className="font-medium">Mandate Status Sync</span>
                       {mandateSummaryQ.data && (
@@ -1804,7 +1816,7 @@ export default function SuperAdminDashboard() {
                 {/* ── BOOKINGS TAB ── */}
                 <TabsContent value="bookings" className="space-y-6">
                   <SectionHeader title="Bookings & Pipeline" icon={BookOpen} />
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
                     <StatCard title="New Bookings" value={fmt(data.bookings.newBookingsThisWeek)} icon={BookOpen} accent="blue"
                       wow={{ current: data.bookings.newBookingsThisWeek, prev: data.bookings.newBookingsPrevWeek }} />
                     <StatCard title="Pipeline Moves" value={fmt(data.bookings.pipelineMovesThisWeek)} icon={ArrowRight} sub="Bookings moved between stages" />
@@ -1813,7 +1825,7 @@ export default function SuperAdminDashboard() {
                       onClick={() => setDrillDown("amendments")} />
                     <StatCard title="Amendments Actioned" value={fmt(data.bookings.amendmentsActionedThisWeek)} icon={CheckCircle2} accent="green" />
                   </div>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
                     <StatCard title="Refunds (New)" value={fmt(data.bookings.refundsThisWeek)} icon={RotateCcw}
                       accent={data.bookings.refundsThisWeek > 0 ? "amber" : undefined}
                       onClick={() => setDrillDown("refunds")} />
@@ -1824,9 +1836,9 @@ export default function SuperAdminDashboard() {
                   </div>
 
                   {data.bookings.refundsByStage.length > 0 && (
-                    <Card>
+                    <Card className="portal-panel min-w-0">
                       <CardHeader className="pb-3">
-                        <CardTitle className="text-sm font-semibold flex items-center justify-between">
+                        <CardTitle className="text-sm font-semibold flex items-center justify-between max-sm:flex-col max-sm:items-start">
                           <span className="flex items-center gap-2"><RotateCcw size={14} />Open Refunds by Stage</span>
                           <Button variant="ghost" size="sm" className="text-xs h-7" onClick={() => setDrillDown("refunds")}>
                             View All <ArrowRight size={12} className="ml-1" />
@@ -1834,7 +1846,7 @@ export default function SuperAdminDashboard() {
                         </CardTitle>
                       </CardHeader>
                       <CardContent>
-                        <div className="flex flex-wrap gap-2">
+                        <div className="portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
                           {data.bookings.refundsByStage.map((r) => (
                             <div key={r.stage} className="flex items-center gap-1.5 bg-muted rounded-full px-3 py-1 text-xs">
                               <span className="font-medium">{r.stage}</span>
@@ -1847,7 +1859,7 @@ export default function SuperAdminDashboard() {
                   )}
 
                   {data.bookings.pipelineStageDistribution.length > 0 && (
-                    <Card>
+                    <Card className="portal-panel min-w-0">
                       <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold">Current Pipeline Distribution</CardTitle></CardHeader>
                       <CardContent>
                         <div className="space-y-3">
@@ -1878,14 +1890,14 @@ export default function SuperAdminDashboard() {
                   )}
 
                   {data.bookings.pipelineDwellTime && data.bookings.pipelineDwellTime.length > 0 && (
-                    <Card>
+                    <Card className="portal-panel min-w-0">
                       <CardHeader className="pb-3">
                         <CardTitle className="text-sm font-semibold flex items-center gap-2">
                           <Timer size={14} />Average Days Files Sit in Each Stage
                         </CardTitle>
                       </CardHeader>
                       <CardContent>
-                        <Table>
+                        <div className="portal-table-scroll min-w-0"><Table>
                           <TableHeader>
                             <TableRow>
                               <TableHead>Pipeline Stage</TableHead>
@@ -1906,7 +1918,7 @@ export default function SuperAdminDashboard() {
                               </TableRow>
                             ))}
                           </TableBody>
-                        </Table>
+                        </Table></div>
                         <p className="text-xs text-muted-foreground mt-3">Avg time from entering a stage to moving to the next. Red = &gt;14 days, Amber = &gt;7 days.</p>
                       </CardContent>
                     </Card>
@@ -1918,11 +1930,11 @@ export default function SuperAdminDashboard() {
                   <SectionHeader title="Financials" icon={PoundSterling} />
                   <RecordedFinanceNote metadata={data.financials.recordedFinance} />
                   {/* Income after VAT — prominent top card spanning full width */}
-                  <div className="grid grid-cols-1 gap-4">
+                  <div className="min-w-0 grid grid-cols-1 gap-4">
                     <FinancialsIncomeCard income={data.financials.incomeAfterVat} periodLabel="This Week" />
                     <PtsFileIncome reportingFrom={weekStartStr} weekly compact />
                   </div>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
                     <StatCard title="JLT Revenue (Remittance)" value={fmtRecordedGbp(data.financials.jltRevenueThisWeek)} icon={PoundSterling} accent="green"
                       wow={recordedComparison(data.financials.jltRevenueThisWeek, data.financials.jltRevenuePrevWeek)} sub="Actual retained GBP share from PTS" />
                     <StatCard title="Agent Payouts" value={fmtGbp(data.financials.agentPayoutsThisWeek)} icon={PoundSterling} accent="blue" sub="80% agent share from PTS remittance" />
@@ -1931,7 +1943,7 @@ export default function SuperAdminDashboard() {
                     <StatCard title="Commissions Paid" value={fmt(data.financials.commissionClaimsPaidThisWeek)} icon={CheckCircle2} accent="green"
                       sub={`${fmtGbp(data.financials.commissionClaimsPaidGrossThisWeek)} from expected commission`} />
                   </div>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
                     <StatCard title="Reimbursements Paid" value={fmt(data.financials.reimbursementsPaidThisWeek)} icon={CheckCircle2} accent="green"
                       sub={`${fmtGbp(data.financials.reimbursementsPaidTotalThisWeek)} total`} />
                     <StatCard title="Reimbursements Scheduled" value={fmt(data.financials.reimbursementsScheduledCount)} icon={Clock}
@@ -1948,7 +1960,7 @@ export default function SuperAdminDashboard() {
                 {/* ── RECRUITMENT TAB ── */}
                 <TabsContent value="recruitment" className="space-y-6">
                   <SectionHeader title="Recruitment Pipeline" icon={UserPlus} />
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4">
                     <StatCard title="New Prospects" value={fmt(data.recruitment.newProspectsThisWeek)} icon={UserPlus} accent="blue"
                       wow={{ current: data.recruitment.newProspectsThisWeek, prev: data.recruitment.newProspectsPrevWeek }} />
                     <StatCard title="Won in Recruitment" value={fmt(data.recruitment.wonProspectsThisWeek)} icon={CheckCircle2} accent="green"
@@ -1956,9 +1968,9 @@ export default function SuperAdminDashboard() {
                     <StatCard title="Stage Moves" value={fmt(data.recruitment.stageMovesThisWeek)} sub="Prospects moved through funnel" />
                   </div>
                   {data.recruitment.funnel.length > 0 && (
-                    <Card>
+                    <Card className="portal-panel min-w-0">
                       <CardHeader className="pb-3">
-                        <CardTitle className="text-sm font-semibold flex items-center justify-between">
+                        <CardTitle className="text-sm font-semibold flex items-center justify-between max-sm:flex-col max-sm:items-start">
                           Current Recruitment Funnel
                           <Link href="/crm/recruitment">
                             <Button variant="ghost" size="sm" className="text-xs h-7">View Pipeline <ArrowRight size={12} className="ml-1" /></Button>
@@ -1974,7 +1986,7 @@ export default function SuperAdminDashboard() {
                               <div key={s.stage} className="flex items-center gap-3">
                                 <div className="w-44 text-sm font-medium truncate">{RECRUITMENT_STAGE_LABELS[s.stage] ?? s.stage}</div>
                                 <div className="flex-1 bg-muted rounded-full h-2 overflow-hidden">
-                                  <div className="h-full bg-[#70FFE8] rounded-full transition-all" style={{ width: `${pct}%` }} />
+                                  <div className="h-full bg-[#E6F4F1] rounded-full transition-all" style={{ width: `${pct}%` }} />
                                 </div>
                                 <div className="text-sm font-semibold w-16 text-right">
                                   {s.count} <span className="text-muted-foreground font-normal text-xs">({pct}%)</span>
@@ -1992,8 +2004,10 @@ export default function SuperAdminDashboard() {
                 <TabsContent value="staff" className="space-y-6">
                   <SectionHeader title="Staff Productivity" icon={Activity} />
                   <p className="text-sm text-muted-foreground -mt-2">Actions recorded for each team member during the selected week.</p>
+                  <div className="grid items-start gap-5 2xl:grid-cols-[minmax(0,1fr)_minmax(280px,1fr)]">
+                    <div className="min-w-0">
                   <section className="space-y-4" aria-label="Outstanding booking mention tasks">
-                    <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div className="flex flex-wrap items-end justify-between gap-3 max-sm:flex-col max-sm:items-start">
                       <div>
                         <h3 className="text-base font-semibold">Outstanding Admin Tasks</h3>
                         <p className="text-xs text-muted-foreground">Live booking-note action tasks. Open means not yet acknowledged.</p>
@@ -2002,7 +2016,7 @@ export default function SuperAdminDashboard() {
                         <Button variant="outline" size="sm" className="gap-1.5">Open Tasks <ArrowRight size={13} /></Button>
                       </Link>
                     </div>
-                    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                    <div className="min-w-0 grid grid-cols-1 gap-3 md:grid-cols-4">
                       <StatCard title="Outstanding" value={fmt(mentionTaskOversight?.summary.outstanding ?? 0)} icon={CheckSquare}
                         accent={(mentionTaskOversight?.summary.outstanding ?? 0) > 0 ? "amber" : "green"} />
                       <StatCard title="Unacknowledged" value={fmt(mentionTaskOversight?.summary.unacknowledged ?? 0)} icon={AlertCircle}
@@ -2013,7 +2027,7 @@ export default function SuperAdminDashboard() {
                         accent={(mentionTaskOversight?.summary.overdue ?? 0) > 0 ? "red" : "green"} />
                     </div>
                     {(mentionTaskOversight?.byAssignee.length ?? 0) > 0 && (
-                      <div className="flex flex-wrap gap-2">
+                      <div className="portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
                         {mentionTaskOversight!.byAssignee.map((admin) => (
                           <div key={admin.adminId} className="rounded-lg border bg-card px-3 py-2 text-xs">
                             <span className="font-semibold">{admin.adminName}</span>
@@ -2023,7 +2037,7 @@ export default function SuperAdminDashboard() {
                         ))}
                       </div>
                     )}
-                    <div className="flex flex-wrap gap-2">
+                    <div className="portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
                       {([
                         ["all", "All outstanding"],
                         ["open", "Unacknowledged"],
@@ -2041,12 +2055,12 @@ export default function SuperAdminDashboard() {
                         </Button>
                       ))}
                     </div>
-                    <Card>
-                      <CardContent className="p-0 overflow-x-auto">
+                    <Card className="portal-panel min-w-0">
+                      <CardContent className="portal-table-scroll p-0 overflow-x-auto">
                         {filteredMentionTasks.length === 0 ? (
                           <p className="px-4 py-6 text-center text-sm text-muted-foreground">No outstanding booking-note tasks match this view.</p>
                         ) : (
-                          <Table>
+                          <div className="portal-table-scroll min-w-0"><Table>
                             <TableHeader>
                               <TableRow>
                                 <TableHead>Booking</TableHead>
@@ -2088,17 +2102,19 @@ export default function SuperAdminDashboard() {
                                 </TableRow>
                               ))}
                             </TableBody>
-                          </Table>
+                          </Table></div>
                         )}
                       </CardContent>
                     </Card>
                   </section>
+                    </div>
+                    <aside className="min-w-0" aria-label="Selected-week staff activity">
                   {data.staffProductivity.length === 0 ? (
                     <div className="text-center py-12 text-muted-foreground text-sm">No staff activity recorded for this week.</div>
                   ) : (
-                    <Card>
-                      <CardContent className="p-0 overflow-x-auto">
-                        <Table>
+                    <Card className="portal-panel min-w-0">
+                      <CardContent className="portal-table-scroll p-0 overflow-x-auto">
+                        <div className="portal-table-scroll min-w-0"><Table>
                           <TableHeader>
                             <TableRow>
                               <TableHead>Team Member</TableHead>
@@ -2124,7 +2140,7 @@ export default function SuperAdminDashboard() {
                               <TableRow key={s.adminId} className={idx === 0 ? "bg-[#70FFE8]/5" : ""}>
                                 <TableCell>
                                   <div className="flex items-center gap-2">
-                                    {idx === 0 && <span className="text-[10px] font-bold text-[#1a8a78] bg-[#70FFE8]/20 px-1.5 py-0.5 rounded">TOP</span>}
+                                    {idx === 0 && <span className="text-[10px] font-bold text-[#1a8a78] bg-[#E6F4F1]/20 px-1.5 py-0.5 rounded">TOP</span>}
                                     {s.adminName}
                                     {s.role === "super_admin" && <Badge variant="secondary" className="text-[10px]">Super</Badge>}
                                   </div>
@@ -2151,12 +2167,14 @@ export default function SuperAdminDashboard() {
                               </TableRow>
                             ))}
                           </TableBody>
-                        </Table>
+                        </Table></div>
                       </CardContent>
                     </Card>
                   )}
                   <div className="text-xs text-muted-foreground bg-muted/50 rounded-lg p-3">
                     <strong>What's counted:</strong> Pipeline moves, tasks completed, tasks created, amendments actioned, commission claims marked paid, reimbursements marked paid, reimbursements scheduled, agent status changes, booking notes/messages written, recruitment stage moves, and flight request actions. <strong>Messages Sent</strong> counts agent-visible messages written by that staff member. <strong>Agent Replies</strong> counts agent messages attributed to the most recent staff member who messaged that booking. “Flights Ticketed” is the subset of flight actions that completed ticketing.
+                  </div>
+                    </aside>
                   </div>
                 </TabsContent>
 
@@ -2165,7 +2183,7 @@ export default function SuperAdminDashboard() {
                   <SectionHeader title="Communications" icon={Mail} />
                   {data.communications ? (
                     <>
-                      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
+                      <div className="min-w-0 grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-4">
                         <StatCard title="Emails Sent (Total)" value={fmt(data.communications.emailsSentThisWeek)} icon={Mail} accent="blue"
                           wow={{ current: data.communications.emailsSentThisWeek, prev: data.communications.emailsSentPrevWeek }} />
                         <StatCard title="Portal Messages Sent" value={fmt(data.communications.sharedMessagesSentThisWeek)} icon={MessageSquare} accent="blue"
@@ -2179,10 +2197,10 @@ export default function SuperAdminDashboard() {
                           accent={data.communications.campaignBounceRate > 5 ? "red" : undefined} />
                       </div>
                       {data.communications.campaignsSentThisWeek.length > 0 && (
-                        <Card>
+                        <Card className="portal-panel min-w-0">
                           <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold">Campaigns Sent This Week</CardTitle></CardHeader>
                           <CardContent>
-                            <Table>
+                            <div className="portal-table-scroll min-w-0"><Table>
                               <TableHeader><TableRow>
                                 <TableHead>Campaign Name</TableHead><TableHead>Audience</TableHead>
                                 <TableHead className="text-right">Recipients</TableHead><TableHead>Sent By</TableHead><TableHead>Sent At</TableHead>
@@ -2200,12 +2218,12 @@ export default function SuperAdminDashboard() {
                                   </TableRow>
                                 ))}
                               </TableBody>
-                            </Table>
+                            </Table></div>
                           </CardContent>
                         </Card>
                       )}
                       {data.communications.emailTypeBreakdown.length > 0 && (
-                        <Card>
+                        <Card className="portal-panel min-w-0">
                           <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold">Email Volume by Type</CardTitle></CardHeader>
                           <CardContent>
                             <div className="space-y-2">
@@ -2216,7 +2234,7 @@ export default function SuperAdminDashboard() {
                                   <div key={e.triggerKey} className="flex items-center gap-3">
                                     <div className="w-48 text-xs font-mono text-muted-foreground truncate">{e.triggerKey}</div>
                                     <div className="flex-1 bg-muted rounded-full h-1.5 overflow-hidden">
-                                      <div className="h-full bg-[#70FFE8] rounded-full" style={{ width: `${pct}%` }} />
+                                      <div className="h-full bg-[#E6F4F1] rounded-full" style={{ width: `${pct}%` }} />
                                     </div>
                                     <div className="text-sm font-semibold w-10 text-right">{e.count}</div>
                                   </div>
@@ -2248,13 +2266,13 @@ export default function SuperAdminDashboard() {
 
               {/* GC Reconciliation results dialog */}
               <Dialog open={showReconcileDialog} onOpenChange={setShowReconcileDialog}>
-                <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+                <DialogContent className="w-[calc(100%-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-2xl">
                   <DialogHeader>
                     <DialogTitle>GoCardless Reconciliation Results</DialogTitle>
                   </DialogHeader>
                   {reconcileResults && (
                     <div className="space-y-4">
-                      <div className="grid grid-cols-3 gap-3">
+                      <div className="portal-form-grid min-w-0 grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div className="bg-green-50 dark:bg-green-950/30 rounded-lg p-3 text-center">
                           <div className="text-2xl font-bold text-green-600">{reconcileResults.linked}</div>
                           <div className="text-xs text-muted-foreground mt-1">Linked</div>
@@ -2272,7 +2290,7 @@ export default function SuperAdminDashboard() {
                       {reconcileResults.linked > 0 && (
                         <div>
                           <p className="text-sm font-medium mb-2">Newly linked:</p>
-                          <Table>
+                          <div className="portal-table-scroll min-w-0"><Table>
                             <TableHeader><TableRow>
                               <TableHead>Agent</TableHead>
                               <TableHead>Email</TableHead>
@@ -2287,7 +2305,7 @@ export default function SuperAdminDashboard() {
                                 </TableRow>
                               ))}
                             </TableBody>
-                          </Table>
+                          </Table></div>
                         </div>
                       )}
                       {reconcileResults.errors > 0 && (
@@ -2310,6 +2328,8 @@ export default function SuperAdminDashboard() {
           )}
         </>
       )}
+        </div>
+      </div>
     </div>
   );
 }

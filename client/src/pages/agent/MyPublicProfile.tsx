@@ -214,33 +214,32 @@ export default function MyPublicProfile() {
   };
 
   if (isLoading) {
-    return <div className="p-6 space-y-4 max-w-5xl mx-auto">{[1, 2, 3].map(item => <div className="h-40 rounded-2xl bg-muted animate-pulse" key={item} />)}</div>;
+    return <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] p-4 sm:p-6 space-y-4 max-w-5xl mx-auto">{[1, 2, 3].map(item => <div className="h-40 rounded-2xl bg-muted animate-pulse" key={item} />)}</div>;
   }
 
   return (
-    <div className="p-6 max-w-5xl mx-auto space-y-6 pb-12">
-      <section className="relative overflow-hidden rounded-3xl bg-[#0d1a26] text-white px-6 py-8 sm:px-8 sm:py-10">
-        <div className="absolute -right-12 -top-10 w-48 h-48 rounded-full bg-[#70ffe8]/15 blur-2xl" />
-        <div className="relative max-w-3xl">
-          <Badge className="bg-[#70ffe8] text-[#0d1a26] hover:bg-[#70ffe8] border-0 mb-4">JLT Consumer Website</Badge>
+    <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] p-4 sm:p-6 max-w-7xl mx-auto space-y-6 pb-12">
+      <section className="portal-v2-hero rounded-xl border bg-white px-5 py-5">
+        <div className="portal-page-header flex-col relative max-w-3xl">
+          <Badge className="bg-[#D9EFEC] text-[#0d1a26] hover:bg-[#D9EFEC] border-0 mb-4">JLT Consumer Website</Badge>
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">Create your public travel profile</h1>
-          <p className="mt-3 text-slate-300 leading-relaxed">Tell prospective customers what you specialise in and how you can help. Your draft is never public until the JLT team has reviewed and published it.</p>
+          <p className="mt-3 text-[#52636D] leading-relaxed">Tell prospective customers what you specialise in and how you can help. Your draft is never public until the JLT team has reviewed and published it.</p>
           <div className="flex flex-wrap gap-2 mt-5 text-sm">
-            <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5"><ShieldCheck size={15} className="text-[#70ffe8]" /> No contact details are published</span>
-            <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5"><CheckCircle2 size={15} className="text-[#70ffe8]" /> Active agents only</span>
+            <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5"><ShieldCheck size={15} className="text-[#25736F]" /> No contact details are published</span>
+            <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5"><CheckCircle2 size={15} className="text-[#25736F]" /> Active agents only</span>
           </div>
         </div>
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_290px]">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]" data-account-workspace>
         <div className="space-y-6">
-          <Card className="rounded-2xl border-slate-200 shadow-sm">
+          <Card className="portal-panel rounded-2xl border-slate-200 shadow-sm">
             <CardHeader>
-              <CardTitle className="flex items-center gap-2"><Sparkles size={18} className="text-[#02b9a6]" /> Your public introduction</CardTitle>
+              <CardTitle className="flex items-center gap-2"><Sparkles size={18} className="text-[#25736F]" /> Your public introduction</CardTitle>
               <CardDescription>This content will be reviewed by JLT before it can appear on the consumer website.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="portal-form-grid grid gap-4 sm:grid-cols-2 grid-cols-1">
                 <Field label="Display name" required><Input value={form.displayName} onChange={event => update("displayName", event.target.value)} placeholder="Your professional name" /></Field>
                 <Field label="Business / trading name"><Input value={form.businessName} onChange={event => update("businessName", event.target.value)} placeholder="Optional" /></Field>
               </div>
@@ -251,16 +250,16 @@ export default function MyPublicProfile() {
                   <p className="text-muted-foreground">{biographyLength}/2,000</p>
                 </div>
               </Field>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="portal-form-grid grid gap-4 sm:grid-cols-2 grid-cols-1">
                 <Field label="Listing town" hint="Only your town will be shown on the map — never your address or postcode." required><Input value={form.listingTown} onChange={event => update("listingTown", event.target.value)} placeholder="e.g. Chester" /></Field>
                 <Field label="Private enquiry delivery email" hint="This is not displayed online. Website enquiries are securely sent here." required><Input type="email" value={form.enquiryDeliveryEmail} onChange={event => update("enquiryDeliveryEmail", event.target.value)} placeholder="you@yourbusiness.co.uk" /></Field>
               </div>
             </CardContent>
           </Card>
 
-          <Card className="rounded-2xl border-slate-200 shadow-sm">
+          <Card className="portal-panel rounded-2xl border-slate-200 shadow-sm">
             <CardHeader>
-              <CardTitle className="flex items-center gap-2"><MapPin size={18} className="text-[#02b9a6]" /> Your travel specialities</CardTitle>
+              <CardTitle className="flex items-center gap-2"><MapPin size={18} className="text-[#25736F]" /> Your travel specialities</CardTitle>
               <CardDescription>{tags.length ? "Choose the destinations and holiday types you want customers to be able to find you for. Select at least one before submitting." : "JLT has not added speciality choices yet, so you can submit your profile without selecting one. You can add them when JLT makes the choices available."}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
@@ -273,22 +272,39 @@ export default function MyPublicProfile() {
             </CardContent>
           </Card>
 
-          <Card className="rounded-2xl border-slate-200 shadow-sm">
+          <Card className="portal-panel rounded-2xl border-slate-200 shadow-sm">
             <CardHeader>
-              <CardTitle className="flex items-center gap-2"><Globe2 size={18} className="text-[#02b9a6]" /> Optional website and social links</CardTitle>
+              <CardTitle className="flex items-center gap-2"><Globe2 size={18} className="text-[#25736F]" /> Optional website and social links</CardTitle>
               <CardDescription>Use full secure links. Clean icons only appear on your public profile where an approved link has been provided.</CardDescription>
             </CardHeader>
-            <CardContent className="grid gap-4 sm:grid-cols-2">
+            <CardContent className="portal-form-grid grid gap-4 sm:grid-cols-2 grid-cols-1">
               {channels.map(([field, label]) => <Field label={label} key={field}><Input type="url" value={form[field]} onChange={event => update(field, event.target.value)} placeholder={field === "websiteUrl" ? "https://yourwebsite.co.uk" : `https://${label.toLowerCase()}.com/...`} /></Field>)}
             </CardContent>
           </Card>
 
-          <Card className="rounded-2xl border-slate-200 shadow-sm">
+          <Card className="portal-panel rounded-2xl border-slate-200 shadow-sm">
+            <CardContent className="pt-6">
+              <label className="flex gap-3 cursor-pointer items-start">
+                <Checkbox checked={consent} onCheckedChange={value => setConsent(value === true)} className="mt-0.5" />
+                <span className="text-sm leading-relaxed"><strong>I confirm that this is accurate public-facing information</strong> and I give JLT permission to review and publish it on the JLT consumer website. I understand that my direct email address and personal contact details will not be shown publicly.</span>
+              </label>
+              <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex flex-col-reverse gap-3 justify-end mt-6">
+                <Button variant="outline" onClick={handleSave} disabled={!hasChanges || busy}>{saveDraft.isPending ? "Saving…" : "Save draft"}</Button>
+                <Button className="bg-[#25736F] hover:bg-[#1D5C59] text-white max-w-full whitespace-normal" onClick={handleSubmitForReview} disabled={!canSubmit || busy}>{submitForReview.isPending ? "Submitting…" : <><Send size={16} className="mr-2" /> Submit for review</>}</Button>
+              </div>
+              {feedback && <p role="status" aria-live="polite" className={`mt-3 text-sm sm:text-right ${hasChanges ? "text-amber-800" : "text-emerald-800"}`}>{feedback}</p>}
+              {writeError && <p role="alert" className="mt-3 text-sm text-destructive sm:text-right">{writeError} Your changes have been kept. Please try again.</p>}
+            </CardContent>
+          </Card>
+        </div>
+
+        <aside className="min-w-0 space-y-4" aria-label="Profile photograph and publication status">
+          <Card className="portal-panel rounded-2xl border-slate-200 shadow-sm">
             <CardHeader>
-              <CardTitle className="flex items-center gap-2"><FileImage size={18} className="text-[#02b9a6]" /> Profile photograph</CardTitle>
+              <CardTitle className="flex items-center gap-2"><FileImage size={18} className="text-[#25736F]" /> Profile photograph</CardTitle>
               <CardDescription>Use a clear, professional headshot. JPG and PNG files up to 5 MB are accepted.</CardDescription>
             </CardHeader>
-            <CardContent className="flex flex-col sm:flex-row sm:items-center gap-5">
+            <CardContent className="flex flex-col items-start gap-4">
               <div className="w-24 h-24 rounded-2xl bg-slate-100 overflow-hidden flex items-center justify-center border border-slate-200 shrink-0">
                 {photoPreviewUrl ? <img src={photoPreviewUrl} alt="Your uploaded profile" className="w-full h-full object-cover" /> : <FileImage className="text-slate-400" size={28} />}
               </div>
@@ -300,30 +316,14 @@ export default function MyPublicProfile() {
             </CardContent>
           </Card>
 
-          <Card className="rounded-2xl border-slate-200 shadow-sm">
-            <CardContent className="pt-6">
-              <label className="flex gap-3 cursor-pointer items-start">
-                <Checkbox checked={consent} onCheckedChange={value => setConsent(value === true)} className="mt-0.5" />
-                <span className="text-sm leading-relaxed"><strong>I confirm that this is accurate public-facing information</strong> and I give JLT permission to review and publish it on the JLT consumer website. I understand that my direct email address and personal contact details will not be shown publicly.</span>
-              </label>
-              <div className="flex flex-col-reverse sm:flex-row gap-3 justify-end mt-6">
-                <Button variant="outline" onClick={handleSave} disabled={!hasChanges || busy}>{saveDraft.isPending ? "Saving…" : "Save draft"}</Button>
-                <Button className="bg-[#02b9a6] hover:bg-[#019b8c] text-white" onClick={handleSubmitForReview} disabled={!canSubmit || busy}>{submitForReview.isPending ? "Submitting…" : <><Send size={16} className="mr-2" /> Submit for review</>}</Button>
-              </div>
-              {feedback && <p role="status" aria-live="polite" className={`mt-3 text-sm sm:text-right ${hasChanges ? "text-amber-800" : "text-emerald-800"}`}>{feedback}</p>}
-              {writeError && <p role="alert" className="mt-3 text-sm text-destructive sm:text-right">{writeError} Your changes have been kept. Please try again.</p>}
-            </CardContent>
-          </Card>
-        </div>
 
-        <aside className="space-y-4">
-          <Card className="rounded-2xl border-slate-200 shadow-sm sticky top-6">
+          <Card className="portal-panel rounded-2xl border-slate-200 shadow-sm sticky top-6">
             <CardHeader className="pb-3"><CardTitle className="text-base">Publication status</CardTitle></CardHeader>
             <CardContent className="space-y-4">
               <Badge variant="outline" className={`capitalize ${statusStyle[profile?.reviewStatus ?? "draft"]}`}>{profile?.reviewStatus === "in_review" ? <Clock3 className="mr-1.5" size={13} /> : <Info className="mr-1.5" size={13} />}{statusLabel(profile?.reviewStatus)}</Badge>
               {profile?.reviewNote && <div className="rounded-xl bg-slate-50 border border-slate-100 p-3 text-sm"><p className="font-medium text-slate-800">JLT review note</p><p className="mt-1 text-slate-600 leading-relaxed">{profile.reviewNote}</p></div>}
               {profile?.isPublished ? <div className="rounded-xl bg-emerald-50 border border-emerald-100 p-3 text-sm text-emerald-900"><p className="font-medium flex items-center gap-1.5"><CheckCircle2 size={15} /> Profile live</p><p className="mt-1 text-emerald-800">Your currently approved profile is visible while your agent status remains Active.</p>{liveProfileUrl && <a href={liveProfileUrl} target="_blank" rel="noreferrer" className="inline-block mt-2 font-medium underline">View public profile</a>}</div> : <div className="rounded-xl bg-slate-50 border border-slate-100 p-3 text-sm text-slate-600">Your profile is not public yet. It will only go live after a JLT team member approves it and your agent status is Active.</div>}
-              <div className="rounded-xl border border-[#bdebe3] bg-[#effbf8] p-3 text-sm text-[#315d59]"><p className="font-medium text-[#102632]">Share a holiday idea from Orbit</p><p className="mt-1 leading-relaxed">Create a public holiday showcase in Orbit, then control its visibility, order and expiry here in the Portal.</p><Link href="/my-holiday-showcases" className="mt-2 inline-block font-medium text-[#007e72] underline underline-offset-2">Manage My Holiday Showcases</Link></div>
+              <div className="rounded-xl border border-[#bdebe3] bg-[#effbf8] p-3 text-sm text-[#315d59]"><p className="font-medium text-[#102632]">Share a holiday idea from Orbit</p><p className="mt-1 leading-relaxed">Create a public holiday showcase in Orbit, then control its visibility, order and expiry here in the Portal.</p><Link href="/my-holiday-showcases" className="mt-2 inline-block font-medium text-[#25736F] underline underline-offset-2">Manage My Holiday Showcases</Link></div>
               <div className="border-t pt-4 text-xs leading-relaxed text-muted-foreground"><p className="font-medium text-slate-700 mb-1">How it works</p><ol className="space-y-2 list-decimal list-inside"><li>Save your draft.</li><li>Submit it for JLT review.</li><li>JLT publishes your approved profile.</li><li>Any later update remains a draft until approved.</li></ol></div>
             </CardContent>
           </Card>
@@ -334,9 +334,9 @@ export default function MyPublicProfile() {
 }
 
 function Field({ label, hint, required, children }: { label: string; hint?: string; required?: boolean; children: React.ReactNode }) {
-  return <div className="space-y-1.5"><Label>{label}{required && <span className="text-rose-600"> *</span>}</Label>{children}{hint && <p className="text-xs text-muted-foreground leading-relaxed">{hint}</p>}</div>;
+  return <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] space-y-1.5"><Label>{label}{required && <span className="text-rose-600"> *</span>}</Label>{children}{hint && <p className="text-xs text-muted-foreground leading-relaxed">{hint}</p>}</div>;
 }
 
 function TagPicker({ label, emptyText, tags, selectedTagIds, onToggle }: { label: string; emptyText: string; tags: Array<{ id: number; label: string }>; selectedTagIds: number[]; onToggle: (id: number, checked: boolean) => void }) {
-  return <div><p className="text-sm font-medium mb-3">{label}</p>{tags.length === 0 ? <p className="text-sm text-muted-foreground">{emptyText}</p> : <div className="flex flex-wrap gap-2">{tags.map(tag => <label key={tag.id} className={`cursor-pointer rounded-full border px-3 py-1.5 text-sm transition-colors ${selectedTagIds.includes(tag.id) ? "border-[#02b9a6] bg-[#e6fbf7] text-[#056b61]" : "border-slate-200 hover:border-slate-300 text-slate-700"}`}><Checkbox className="sr-only" checked={selectedTagIds.includes(tag.id)} onCheckedChange={checked => onToggle(tag.id, checked === true)} />{tag.label}</label>)}</div>}</div>;
+  return <div><p className="text-sm font-medium mb-3">{label}</p>{tags.length === 0 ? <p className="text-sm text-muted-foreground">{emptyText}</p> : <div className="flex flex-wrap gap-2">{tags.map(tag => <label key={tag.id} className={`cursor-pointer rounded-full border px-3 py-1.5 text-sm transition-colors ${selectedTagIds.includes(tag.id) ? "border-[#25736F] bg-[#e6fbf7] text-[#056b61]" : "border-slate-200 hover:border-slate-300 text-slate-700"}`}><Checkbox className="sr-only" checked={selectedTagIds.includes(tag.id)} onCheckedChange={checked => onToggle(tag.id, checked === true)} />{tag.label}</label>)}</div>}</div>;
 }

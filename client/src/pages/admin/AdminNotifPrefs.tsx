@@ -116,17 +116,17 @@ export default function AdminNotifPrefs() {
     .filter((item) => !item.emailNotApplicable).length;
 
   return (
-    <div className="p-6 max-w-3xl mx-auto">
+    <div className="portal-page portal-v2-page space-y-6">
       {/* Header */}
-      <div className="flex items-center gap-3 mb-6">
+      <div className="portal-page-header">
         <Link href="/dashboard">
-          <Button variant="ghost" size="icon" className="h-8 w-8">
+          <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Back to dashboard">
             <ArrowLeft size={16} />
           </Button>
         </Link>
         <div className="flex-1 min-w-0">
           <h1 className="text-xl font-bold flex items-center gap-2">
-            <Bell size={20} className="text-[#70FFE8]" />
+            <Bell size={20} className="text-primary shrink-0" />
             My Notification Preferences
           </h1>
           <p className="text-sm text-muted-foreground mt-0.5">
@@ -139,20 +139,16 @@ export default function AdminNotifPrefs() {
         </Badge>
       </div>
 
-      {/* Info banner */}
-      <div className="flex items-start gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 mb-6 text-sm text-blue-800">
-        <Info size={16} className="mt-0.5 flex-shrink-0" />
-        <p>These preferences apply only to your account. Other admins manage their own preferences independently. Changes take effect immediately.</p>
-      </div>
-
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_18rem] gap-5 items-start">
+      <section aria-label="Email delivery settings" className="min-w-0">
       {isLoading ? (
         <div className="flex justify-center py-16">
-          <Loader2 className="animate-spin" size={28} style={{ color: '#70FFE8' }} />
+          <Loader2 className="animate-spin" size={28} style={{ color: 'var(--primary)' }} />
         </div>
       ) : (
-        <div className="space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
           {ADMIN_TRIGGERS.map((group) => (
-            <Card key={group.group}>
+            <Card key={group.group} className="portal-panel">
               <CardHeader className="pb-2 pt-4 px-5">
                 <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
                   {group.group}
@@ -164,7 +160,7 @@ export default function AdminNotifPrefs() {
                     const enabled = isEnabled(item.key);
                     const isPending = updatePref.isPending && updatePref.variables?.triggerKey === item.key;
                     return (
-                      <div key={item.key} className="flex items-start gap-4 py-3.5 first:pt-0 last:pb-0">
+                      <div key={item.key} className="flex flex-col sm:flex-row items-start gap-3 py-3.5 first:pt-0 last:pb-0">
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <p className="text-sm font-medium">{item.label}</p>
@@ -208,6 +204,20 @@ export default function AdminNotifPrefs() {
           ))}
         </div>
       )}
+      </section>
+      <aside aria-label="Notification delivery context" className="space-y-4">
+        <section className="portal-panel p-5 space-y-2">
+          <h2 className="font-semibold text-sm">Your delivery channels</h2>
+          <p className="text-sm text-muted-foreground">Email can be turned on or off by event. In-app notifications stay available, including the task events marked in-app only.</p>
+        </section>
+      {/* Info banner */}
+      <div className="flex items-start gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 mb-6 text-sm text-blue-800">
+        <Info size={16} className="mt-0.5 flex-shrink-0" />
+        <p>These preferences apply only to your account. Other admins manage their own preferences independently. Changes take effect immediately.</p>
+      </div>
+
+      </aside>
+      </div>
     </div>
   );
 }

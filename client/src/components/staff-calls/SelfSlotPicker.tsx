@@ -95,7 +95,7 @@ export default function SelfSlotPicker({
     }
   }, [slots.error, slots.isFetching, slots.data?.connected]);
   return (
-    <section className="space-y-3" aria-label="Choose an available time">
+    <section className="min-w-0 space-y-3" aria-label="Choose an available time">
       <BookingDatePicker
         label={`Slot date (${localZone()})`}
         day={day}
@@ -127,7 +127,7 @@ export default function SelfSlotPicker({
         <>
           <p className="text-sm font-medium">Available times</p>
           <div
-            className="grid grid-cols-2 gap-2 sm:grid-cols-3"
+            className="portal-form-grid min-w-0 grid grid-cols-1 gap-2 sm:grid-cols-3"
             role="group"
             aria-label="Available appointment times"
           >
@@ -147,7 +147,7 @@ export default function SelfSlotPicker({
                 }
                 aria-label={`${callTime(slot.startAt)} – ${callTime(slot.endAt)}`}
                 disabled={disabled}
-                className="h-auto min-w-0 whitespace-normal px-2 py-3"
+                className="h-auto min-w-0 whitespace-normal px-2 py-3 max-w-full h-auto min-h-9 whitespace-normal"
                 onClick={() => {
                   onSelect({ ...slot, selectionKey });
                   onVerified(true);
@@ -158,7 +158,7 @@ export default function SelfSlotPicker({
             ))}
           </div>
           {!available.length && (
-            <p className="rounded-xl border border-dashed p-5 text-sm text-muted-foreground">
+            <p className="min-w-0 rounded-xl border border-dashed p-5 text-sm text-muted-foreground">
               No available times for this date and call type. Try another date.
             </p>
           )}
@@ -173,7 +173,7 @@ export default function SelfSlotPicker({
           onSelect(null);
           onVerified(false);
           void slots.refetch();
-        }}
+        }} className="max-w-full h-auto min-h-9 whitespace-normal"
       >
         Re-check availability
       </Button>

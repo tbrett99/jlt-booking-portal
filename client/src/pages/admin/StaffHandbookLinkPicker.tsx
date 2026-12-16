@@ -67,7 +67,7 @@ export function HandbookLinkPicker({
             : "Draft";
   }
   return (
-    <section className="space-y-2" aria-label={label}>
+    <section className="portal-panel min-w-0 space-y-2 p-3" aria-label={label}>
       <p className="text-sm font-medium">{label}</p>
       {value !== null && (
         <div className="rounded-md bg-muted/30 p-2 text-sm">
@@ -84,7 +84,7 @@ export function HandbookLinkPicker({
                 The linked item could not be loaded. Retry before choosing
                 another.
               </p>
-              <Button
+              <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
                 type="button"
                 size="sm"
                 variant="outline"
@@ -103,8 +103,8 @@ export function HandbookLinkPicker({
           )}
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
-        <Button
+      <div className="min-w-0 portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
           type="button"
           size="sm"
           variant="outline"
@@ -120,7 +120,7 @@ export function HandbookLinkPicker({
               : "Change selection"}
         </Button>
         {value !== null && (
-          <Button
+          <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
             type="button"
             size="sm"
             variant="ghost"

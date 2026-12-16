@@ -1,0 +1,494 @@
+/* Approved JLT Portal design. The consumer site deliberately keeps its own theme.
+   The root marker also covers Radix dialogs rendered through document.body. */
+:root[data-jlt-portal] {
+  --jlt-turquoise: #d9efec;
+  --jlt-dark-turquoise: #25736f;
+  --jlt-dark-grey: #244342;
+  --radius: 0.75rem;
+  --background: #f4f7f9;
+  --foreground: #24343d;
+  --card: #ffffff;
+  --card-foreground: #24343d;
+  --popover: #ffffff;
+  --popover-foreground: #24343d;
+  --primary: #25736f;
+  --primary-foreground: #ffffff;
+  --secondary: #e6f4f1;
+  --secondary-foreground: #244342;
+  --muted: #edf2f4;
+  --muted-foreground: #52636d;
+  --accent: #e6f4f1;
+  --accent-foreground: #244342;
+  --border: #dce5e8;
+  --input: #dce5e8;
+  --ring: #25736f;
+  --sidebar: #d9efec;
+  --sidebar-foreground: #244342;
+  --sidebar-primary: #b6ddd8;
+  --sidebar-primary-foreground: #244342;
+  --sidebar-accent: #c8e6e2;
+  --sidebar-accent-foreground: #244342;
+  --sidebar-border: #bdddd8;
+  --sidebar-ring: #25736f;
+}
+
+html[data-jlt-portal] body {
+  font-family: 'Manrope', Arial, sans-serif;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+html[data-jlt-portal] :where(h1, h2, h3) {
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+html[data-jlt-portal] :where(h1) { line-height: 1.2; }
+html[data-jlt-portal] :where(input, textarea, select) { max-width: 100%; }
+html[data-jlt-portal] :where(a, button, input, select, textarea, [role='tab']):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+html[data-jlt-portal] :where([data-slot='card']) {
+  border-color: var(--border);
+  box-shadow: 0 2px 7px rgb(36 52 61 / 3%);
+}
+html[data-jlt-portal] :where([data-slot='tabs-list']) {
+  max-width: 100%;
+  height: auto;
+  min-height: 2.5rem;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+html[data-jlt-portal] :where([data-slot='dialog-content']) {
+  background: var(--card);
+  border-color: var(--border);
+  border-radius: 1rem;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+html[data-jlt-portal] :where([data-slot='sheet-content']) {
+  max-width: 100vw;
+  overflow-y: auto;
+}
+html[data-jlt-portal] :where([data-slot='table-container']) {
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+}
+/* Tailwind utilities retain precedence over common fallbacks: a page can keep
+   its explicit four/six-column desktop grid or a meaningful amber/blue panel. */
+@layer components {
+html[data-jlt-portal] .portal-page {
+  width: 100%;
+  min-width: 0;
+  margin-inline: auto;
+}
+html[data-jlt-portal] .portal-page:not(.flex):not(.grid):not(.portal-v2-page) > * + * { margin-top: 1.25rem; }
+html[data-jlt-portal] .portal-page-header {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+html[data-jlt-portal] .portal-page-header h1 {
+  font-size: clamp(1.5rem, 2.2vw, 2rem);
+  font-weight: 800;
+}
+html[data-jlt-portal] .portal-panel {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.875rem;
+  background: var(--card);
+  color: var(--card-foreground);
+  box-shadow: 0 2px 7px rgb(36 52 61 / 3%);
+}
+html[data-jlt-portal] .portal-filters,
+html[data-jlt-portal] .portal-action-row {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+html[data-jlt-portal] .portal-filters :where(input, select, [role='combobox']) {
+  min-width: 0;
+}
+html[data-jlt-portal] .portal-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+html[data-jlt-portal] .portal-form-grid {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+}
+html[data-jlt-portal] .portal-sidebar {
+  top: 0;
+  box-shadow: 1px 0 0 var(--sidebar-border);
+}
+html[data-jlt-portal] .portal-sidebar-scroll {
+  scrollbar-color: #90b8b3 transparent;
+  overscroll-behavior: contain;
+}
+html[data-jlt-portal] .portal-sidebar-scroll::-webkit-scrollbar-thumb {
+  background-color: #90b8b3;
+}
+html[data-jlt-portal] .portal-sidebar-scroll:hover::-webkit-scrollbar-thumb {
+  background-color: #739e99;
+}
+html[data-jlt-portal] .portal-nav-group {
+  min-height: 2.75rem;
+  color: var(--sidebar-foreground);
+}
+html[data-jlt-portal] .portal-nav-group[data-open='true'] {
+  background: #c8e6e2;
+  border-color: #adcfc9;
+}
+html[data-jlt-portal] .portal-nav-group[data-open='false'] {
+  background: transparent;
+  border-color: transparent;
+}
+html[data-jlt-portal] .portal-nav-group:hover { background: #c8e6e2; }
+html[data-jlt-portal] .portal-nav-group-icon {
+  background: #e6f4f1;
+  color: #25736f;
+}
+html[data-jlt-portal] .portal-nav-chevron { color: #25736f; }
+html[data-jlt-portal] .portal-header {
+  border-color: var(--border);
+  box-shadow: 0 1px 6px rgb(36 52 61 / 3%);
+}
+html[data-jlt-portal] .portal-main {
+  width: 100%;
+  min-width: 0;
+  overscroll-behavior-x: contain;
+}
+html[data-jlt-portal] .portal-momentum {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid #ded9f1;
+  border-radius: 999px;
+  background: #f1eefb;
+  color: #57428d;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+html[data-jlt-portal] .portal-momentum svg { flex-shrink: 0; }
+html[data-jlt-portal] .portal-momentum-unavailable { color: #52636d; background: #edf2f4; border-color: #dce5e8; }
+html[data-jlt-portal] .portal-momentum-mobile { display: none; }
+html[data-jlt-portal] .portal-not-found { background: var(--background); }
+html[data-jlt-portal] .portal-not-found [data-slot='card'] { background: var(--card); border: 1px solid var(--border); box-shadow: 0 2px 7px rgb(36 52 61 / 3%); }
+html[data-jlt-portal] .portal-not-found button { background: var(--primary); color: var(--primary-foreground); }
+html[data-jlt-portal] .portal-not-found button:hover { background: #1d5c59; }
+
+@media (min-width: 1024px) {
+  html[data-jlt-portal] .portal-main { padding: 1.75rem 2rem; }
+}
+@media (max-width: 1023px) {
+  html[data-jlt-portal] .portal-sidebar { width: min(18rem, calc(100vw - 3rem)); }
+  html[data-jlt-portal] .portal-sidebar :where(nav a, nav button) { min-height: 2.75rem; }
+  html[data-jlt-portal] .portal-menu-button { min-width: 2.75rem; min-height: 2.75rem; }
+}
+@media (max-width: 767px) {
+  html[data-jlt-portal] .portal-form-grid { grid-template-columns: minmax(0, 1fr); }
+  html[data-jlt-portal] .portal-page-header { flex-direction: column; }
+  html[data-jlt-portal] .portal-filters > * { max-width: 100%; }
+  html[data-jlt-portal] .portal-filters :where(input, select, [role='combobox']) { width: 100%; }
+  html[data-jlt-portal] .portal-action-row :where(button, a) { white-space: normal; }
+  html[data-jlt-portal] :where(input:not([type='checkbox']):not([type='radio']), select, textarea) { font-size: max(1rem, 1em); }
+  html[data-jlt-portal] .portal-momentum-desktop { display: none; }
+  html[data-jlt-portal] .portal-momentum-mobile { display: flex; padding: 0; width: 100%; flex-basis: 100%; order: 10; }
+  html[data-jlt-portal] .portal-momentum-mobile .portal-momentum { border-radius: 0.65rem; width: 100%; }
+  html[data-jlt-portal] .portal-page:not(.flex):not(.grid):not(.portal-v2-page) > * + * { margin-top: 1rem; }
+  html[data-jlt-portal] :where([data-slot='dialog-content']) { padding: 1.25rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-jlt-portal] *, html[data-jlt-portal] *::before, html[data-jlt-portal] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* 15 December structural compositions. These are opt-in page primitives, not
+   overrides that pretend an old page's colour change is a new layout. */
+html[data-jlt-portal] .portal-v2-page {
+  width: 100%;
+  min-width: 0;
+  max-width: 1480px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+html[data-jlt-portal] .portal-v2-hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1.5rem;
+  min-width: 0;
+  padding: 0.25rem 0 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+html[data-jlt-portal] .portal-v2-hero-copy { min-width: 0; max-width: 52rem; }
+html[data-jlt-portal] .portal-v2-hero h1 {
+  font-size: clamp(1.6rem, 2.2vw, 2.15rem);
+  font-weight: 800;
+  line-height: 1.15;
+  margin: 0;
+  color: var(--foreground);
+}
+html[data-jlt-portal] .portal-v2-eyebrow {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--primary);
+  margin: 0 0 0.55rem;
+}
+html[data-jlt-portal] .portal-v2-description {
+  color: var(--muted-foreground);
+  font-size: 0.85rem;
+  line-height: 1.6;
+  margin-top: 0.4rem;
+  max-width: 70ch;
+}
+html[data-jlt-portal] .portal-v2-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  min-width: 0;
+}
+html[data-jlt-portal] .portal-v2-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1.25rem;
+  min-width: 0;
+}
+html[data-jlt-portal] .portal-v2-main,
+html[data-jlt-portal] .portal-v2-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-width: 0;
+}
+html[data-jlt-portal] .portal-v2-section {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--card);
+  box-shadow: 0 3px 12px rgb(36 52 61 / 3%);
+  overflow: clip;
+}
+html[data-jlt-portal] .portal-v2-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding: 1.1rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+html[data-jlt-portal] .portal-v2-section-head h2 {
+  font-size: 0.95rem;
+  font-weight: 750;
+  color: var(--foreground);
+  margin: 0;
+  line-height: 1.4;
+}
+html[data-jlt-portal] .portal-v2-section-head .portal-v2-description { font-size: 0.75rem; }
+html[data-jlt-portal] .portal-v2-section-body { min-width: 0; padding: 1.25rem; }
+html[data-jlt-portal] .portal-v2-section-body > :first-child { margin-top: 0; }
+html[data-jlt-portal] .portal-v2-section-body > :last-child { margin-bottom: 0; }
+html[data-jlt-portal] .portal-v2-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: 0.85rem;
+  min-width: 0;
+}
+html[data-jlt-portal] .portal-v2-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  gap: 0.35rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: white;
+}
+html[data-jlt-portal] .portal-v2-metric-label {
+  color: var(--muted-foreground);
+  font-size: 0.7rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+html[data-jlt-portal] .portal-v2-metric-value {
+  font-size: clamp(1.3rem, 2vw, 1.85rem);
+  line-height: 1.2;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+html[data-jlt-portal] .portal-v2-metric-detail { color: var(--muted-foreground); font-size: 0.7rem; line-height: 1.5; }
+html[data-jlt-portal] .portal-v2-metric-teal { background: #e6f4f1; border-color: #bdddd8; }
+html[data-jlt-portal] .portal-v2-metric-amber { border-top: 3px solid #d69a37; }
+html[data-jlt-portal] .portal-v2-metric-red { border-top: 3px solid #c56969; }
+html[data-jlt-portal] .portal-v2-metric-violet { border-top: 3px solid #9e8acb; }
+html[data-jlt-portal] .portal-v2-metric-blue { border-top: 3px solid #7b9ebc; }
+html[data-jlt-portal] .portal-v2-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  min-width: 0;
+  padding: 1.1rem 1.25rem;
+  border: 1px solid #bdddd8;
+  border-radius: 1rem;
+  background: #e6f4f1;
+}
+html[data-jlt-portal] .portal-v2-form-section {
+  min-width: 0;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+  background: white;
+}
+html[data-jlt-portal] .portal-v2-form-section + .portal-v2-form-section { margin-top: 1rem; }
+html[data-jlt-portal] .portal-v2-queue { min-width: 0; display: flex; flex-direction: column; gap: 0.65rem; }
+html[data-jlt-portal] .portal-v2-rail .portal-v2-section-head { padding: 1rem; }
+html[data-jlt-portal] .portal-v2-rail .portal-v2-section-body { padding: 1rem; }
+html[data-jlt-portal] .portal-shell-brand { display: none; flex-direction: column; gap: 0.2rem; min-width: 0; }
+html[data-jlt-portal] .portal-shell-brand strong { font-size: 0.75rem; line-height: 1.3; }
+html[data-jlt-portal] .portal-shell-brand span { color: var(--muted-foreground); font-size: 0.65rem; }
+@media (min-width: 768px) {
+  html[data-jlt-portal] .portal-shell-brand { display: flex; }
+}
+@media (min-width: 1100px) {
+  html[data-jlt-portal] .portal-v2-workspace { grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem); }
+  html[data-jlt-portal] .portal-v2-workspace-single { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 767px) {
+  html[data-jlt-portal] .portal-v2-page { gap: 1rem; }
+  html[data-jlt-portal] .portal-v2-hero { flex-direction: column; gap: 1rem; padding-bottom: 1rem; }
+  html[data-jlt-portal] .portal-v2-hero .portal-v2-toolbar { width: 100%; }
+  html[data-jlt-portal] .portal-v2-workspace { gap: 1rem; }
+  html[data-jlt-portal] .portal-v2-section-head, html[data-jlt-portal] .portal-v2-section-body { padding: 1rem; }
+  html[data-jlt-portal] .portal-v2-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem; }
+  html[data-jlt-portal] .portal-v2-metric { padding: 0.9rem; }
+  html[data-jlt-portal] .portal-v2-form-section { padding: 1rem; }
+}
+@media (max-width: 359px) {
+  html[data-jlt-portal] .portal-v2-metrics { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Summary bands need content padding once, not Card's outer padding plus it. */
+html[data-jlt-portal] .portal-home-attention [data-slot='card'],
+html[data-jlt-portal] .portal-commission-summary [data-slot='card'] { padding-block: 0; }
+@media (max-width: 767px) {
+  html[data-jlt-portal] .portal-home-attention [data-slot='card-content'] { gap: 0.5rem; padding: 0.85rem; }
+  html[data-jlt-portal] .portal-home-attention [data-slot='card-content'] > svg { display: none; }
+  html[data-jlt-portal] .portal-home-attention [data-slot='card-content'] > div:first-child { padding: 0.35rem; }
+  html[data-jlt-portal] .portal-home-attention [data-slot='card-content'] .text-2xl { font-size: 1.3rem; }
+  html[data-jlt-portal] .portal-commission-summary [data-slot='card-content'] { padding-inline: 0.85rem; }
+}
+@media (max-width: 359px) {
+  html[data-jlt-portal] .portal-home-attention,
+  html[data-jlt-portal] .portal-commission-summary { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Reference-aligned homepage: work rows first, compact support context second. */
+@media (min-width: 1100px) {
+  html[data-jlt-portal] .portal-home-workspace { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+}
+html[data-jlt-portal] .portal-home-attention [data-slot='card'] { border-left-width: 1px; border-color: var(--border); }
+html[data-jlt-portal] .portal-home-request-row { background: white !important; border-color: var(--border) !important; }
+html[data-jlt-portal] .portal-home-request-row > div > .min-w-0 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.2rem 0.65rem;
+}
+html[data-jlt-portal] .portal-home-request-row .text-2xl { grid-column: 2; grid-row: 1; font-size: 1rem; line-height: 1.4; }
+html[data-jlt-portal] .portal-home-request-row .text-sm { grid-column: 1; grid-row: 1; margin: 0; font-size: 0.8rem; }
+html[data-jlt-portal] .portal-home-request-row .text-\[11px\] { grid-column: 1 / -1; grid-row: 2; margin: 0; }
+html[data-jlt-portal] .portal-home-academy-actions { padding: 1rem; }
+html[data-jlt-portal] .portal-home-secondary [data-slot='card'] { padding-block: 0; }
+@media (min-width: 768px) {
+  html[data-jlt-portal] .portal-home-quick-access .group { padding: 0.85rem 0.6rem; background: white !important; border-color: var(--border) !important; }
+  html[data-jlt-portal] .portal-home-quick-access .group > div { flex-direction: column; align-items: center; gap: 0.5rem; text-align: center; }
+  html[data-jlt-portal] .portal-home-quick-access .group .pr-4 { padding-right: 0; }
+  html[data-jlt-portal] .portal-home-quick-access .group p,
+  html[data-jlt-portal] .portal-home-quick-access .group > div > svg { display: none; }
+  html[data-jlt-portal] .portal-home-quick-access h3 { font-size: 0.7rem; }
+}
+@media (min-width: 1400px) {
+  html[data-jlt-portal] .portal-home-quick-access { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+}
+/* Compiled-reference review: scoped proportions and single card padding. */
+@media (min-width: 1100px) {
+  html[data-jlt-portal] .agent-booking-reference-workspace { grid-template-columns: minmax(0, 1.85fr) minmax(20rem, 1fr); }
+  html[data-jlt-portal] .admin-booking-reference-workspace { grid-template-columns: minmax(0, 1.5fr) minmax(21rem, 1fr); }
+}
+html[data-jlt-portal] .portal-home-workspace [data-slot='card'] { padding-block: 0; gap: 0; }
+html[data-jlt-portal] .portal-home-workspace [data-slot='card-header'] { padding: 1rem 1.25rem 0.75rem; }
+html[data-jlt-portal] .portal-home-workspace [data-slot='card-content'] { padding: 0.75rem 1.25rem 1rem; }
+html[data-jlt-portal] :is(.portal-home-workspace, .agent-booking-reference-workspace, .admin-booking-reference-workspace) > :is(.portal-v2-main, .portal-v2-rail) { gap: 1rem; }
+html[data-jlt-portal] :is(.portal-home-workspace, .agent-booking-reference-workspace, .admin-booking-reference-workspace) > :is(.portal-v2-main, .portal-v2-rail) > * { margin-block: 0; }
+@media (max-width: 767px) {
+  html[data-jlt-portal] .portal-v2-page > :is([aria-label='Booking summary'], [aria-label='Booking key dates and values']) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem; }
+  html[data-jlt-portal] .portal-v2-page > [aria-label='Booking key dates and values'] > article { padding: 0.85rem; }
+  html[data-jlt-portal] .portal-v2-page > [aria-label='Booking key dates and values'] .text-lg { font-size: 0.95rem; }
+}
+
+/* Approved supplier directory extension, 15 December 2026. No consumer or
+   other Portal dialog layout is changed by these selectors. */
+html[data-jlt-portal] .supplier-detail-dialog[data-slot="dialog-content"] {
+  display: flex;
+  width: min(1050px, calc(100vw - 3rem));
+  max-width: min(1050px, calc(100vw - 3rem));
+  height: min(860px, calc(100dvh - 3rem));
+  max-height: calc(100dvh - 3rem);
+  padding: 0;
+  overflow: hidden;
+}
+html[data-jlt-portal] .supplier-detail-dialog [data-slot="tabs-list"] {
+  max-width: none;
+  flex-wrap: nowrap;
+}
+html[data-jlt-portal] .supplier-detail-dialog .supplier-urgent[open] {
+  max-height: min(32dvh, 16rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+html[data-jlt-portal] .supplier-detail-dialog :where(a, p, li) {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 639px) {
+  html[data-jlt-portal] .supplier-detail-dialog[data-slot="dialog-content"] {
+    inset: 0;
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    transform: none;
+    translate: none;
+    border-radius: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}

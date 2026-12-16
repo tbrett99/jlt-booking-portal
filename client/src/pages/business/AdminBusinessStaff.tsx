@@ -23,7 +23,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { inferRouterInputs, inferRouterOutputs } from "@trpc/server";
 import type { businessStaffRouter } from "../../../../server/business-staff-management-router";
 import {
-
   BUSINESS_STAFF_PERMISSION_LABELS,
   BUSINESS_STAFF_ORBIT_NOTICE,
   DEFAULT_BUSINESS_STAFF_PERMISSIONS,
@@ -43,7 +42,12 @@ type ManagementOutputs = inferRouterOutputs<typeof businessStaffRouter>;
 type ManagementInputs = inferRouterInputs<typeof businessStaffRouter>;
 type Member = ManagementOutputs["adminList"]["items"][number];
 type Person = ManagementOutputs["searchOwners"]["items"][number];
-const NORMAL_PERMISSION_KEYS = ["viewBookings", "manageBookings", "resourceAccess", "academyAccess"] as const;
+const NORMAL_PERMISSION_KEYS = [
+  "viewBookings",
+  "manageBookings",
+  "resourceAccess",
+  "academyAccess",
+] as const;
 
 export function BusinessPermissionEditor({
   value,
@@ -61,23 +65,27 @@ export function BusinessPermissionEditor({
         <label key={key} className="flex items-start gap-3 text-sm leading-6">
           <input
             type="checkbox"
-            className="mt-1 size-4 accent-emerald-700"
+            className="mt-1 size-4 accent-[#25736F]"
             checked={value[key]}
-            disabled={
-              key === "manageBookings" &&
-              !value.viewBookings
-            }
+            disabled={key === "manageBookings" && !value.viewBookings}
             onChange={event =>
-              onChange(
-                { ...value, [key]: event.target.checked, ...(key === "viewBookings" && !event.target.checked ? { manageBookings: false } : {}) }
-              )
+              onChange({
+                ...value,
+                [key]: event.target.checked,
+                ...(key === "viewBookings" && !event.target.checked
+                  ? { manageBookings: false }
+                  : {}),
+              })
             }
           />
           <span>{BUSINESS_STAFF_PERMISSION_LABELS[key]}</span>
         </label>
       ))}
       <p className="text-xs leading-5 text-muted-foreground">
-        Booking visibility includes standard booking figures. Management requires booking visibility. Commission claims and pre-authorisation always remain owner-only. Academy access uses this person's own enrolments. Legacy channel permissions are retained unchanged.
+        Booking visibility includes standard booking figures. Management
+        requires booking visibility. Commission claims and pre-authorisation
+        always remain owner-only. Academy access uses this person's own
+        enrolments. Legacy channel permissions are retained unchanged.
       </p>
     </fieldset>
   );
@@ -95,7 +103,7 @@ export function BusinessOrbitRequest({
     <div className="rounded-lg border bg-muted/30 p-4">
       <label className="flex items-start gap-3 text-sm">
         <input
-          className="mt-1 size-4 accent-emerald-700"
+          className="mt-1 size-4 accent-[#25736F]"
           type="checkbox"
           checked={checked}
           disabled={disabled}
@@ -153,20 +161,23 @@ export default function AdminBusinessStaff() {
       </BusinessNotice>
     );
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <header>
-        <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700">
-          <ShieldCheck size={19} />
-          Restricted business access
+    <div className="portal-page mx-auto max-w-6xl space-y-6">
+      <header className="portal-page-header">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-sm font-semibold text-[#25736F]">
+            <ShieldCheck size={19} />
+            Restricted business access
+          </div>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight">
+            Business staff
+          </h1>
+          <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">
+            Choose a business owner first, then link an existing account or
+            create a separate staff login. Every change requires an audit
+            reason. Revoke access rather than deleting a person or merging
+            accounts.
+          </p>
         </div>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-          Business staff
-        </h1>
-        <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">
-          Choose a business owner first, then link an existing account or create
-          a separate staff login. Every change requires an audit reason. Revoke
-          access rather than deleting a person or merging accounts.
-        </p>
       </header>
       <AdminManagement />
     </div>
@@ -211,108 +222,132 @@ function AdminManagement() {
   };
   return (
     <>
-      <section className="space-y-4 rounded-xl border bg-card p-5">
-        <h2 className="text-lg font-semibold">1. Choose the business owner</h2>
-        <form
-          className="flex items-end gap-3"
-          onSubmit={event => {
-            event.preventDefault();
-            if (ownerDraft.trim().length < 2) return;
-            setOwner(null);
-            setOwnerPage(1);
-            setOwnerSearch(ownerDraft.trim());
-          }}
-        >
-          <div className="flex-1">
-            <BusinessField label="Search business owners">
-              <input
-                className={businessControl}
-                value={ownerDraft}
-                maxLength={100}
-                onChange={event => setOwnerDraft(event.target.value)}
-                placeholder="Name or email (at least 2 characters)"
-              />
-            </BusinessField>
-          </div>
-          <Button type="submit" disabled={ownerDraft.trim().length < 2}>
-            Find owner
-          </Button>
-        </form>
-        {ownerSearch.length >= 2 && !owner && (
-          <>
-            <BusinessQueryState
-              query={owners}
-              empty={!owners.data?.items.length}
-            >
-              <Table>
-                <TableCaption>
-                  Eligible owners matching your explicit search.
-                </TableCaption>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead scope="col">Name</TableHead>
-                    <TableHead scope="col">Email</TableHead>
-                    <TableHead scope="col">Choose</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {owners.data?.items.map(person => (
-                    <TableRow key={person.id}>
-                      <TableCell>
-                        {person.name || `Owner #${person.id}`}
-                      </TableCell>
-                      <TableCell>{person.email}</TableCell>
-                      <TableCell>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          aria-label={`Choose owner ${person.id}`}
-                          onClick={() => setOwner(person)}
-                        >
-                          Choose owner
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </BusinessQueryState>
-            <BusinessPagination
-              page={ownerPage}
-              hasMore={!owners.error && owners.data?.hasMore}
-              busy={owners.isLoading || owners.isFetching || !!owners.error}
-              onPage={setOwnerPage}
-              label="Owner search pagination"
-            />
-          </>
-        )}
-        {owner && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/40 p-4">
-            <div>
-              <p className="font-semibold">
-                {owner.name || `Owner #${owner.id}`}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {owner.email} · Account #{owner.id}
-              </p>
+      <section
+        aria-label="Business owner selection"
+        className="portal-panel grid min-w-0 items-start gap-5 rounded-xl border bg-card p-5 lg:grid-cols-[minmax(0,1fr)_280px]"
+      >
+        <div className="min-w-0 space-y-4">
+          <h2 className="text-lg font-semibold">
+            1. Choose the business owner
+          </h2>
+          <form
+            className="portal-filters flex flex-col items-stretch gap-3 sm:flex-row sm:items-end"
+            onSubmit={event => {
+              event.preventDefault();
+              if (ownerDraft.trim().length < 2) return;
+              setOwner(null);
+              setOwnerPage(1);
+              setOwnerSearch(ownerDraft.trim());
+            }}
+          >
+            <div className="min-w-0 flex-1">
+              <BusinessField label="Search business owners">
+                <input
+                  className={businessControl}
+                  value={ownerDraft}
+                  maxLength={100}
+                  onChange={event => setOwnerDraft(event.target.value)}
+                  placeholder="Name or email (at least 2 characters)"
+                />
+              </BusinessField>
             </div>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setOwner(null);
-                setSecret(null);
-              }}
-            >
-              Change owner
+            <Button type="submit" disabled={ownerDraft.trim().length < 2}>
+              Find owner
             </Button>
-          </div>
-        )}
-        {!owner && !ownerSearch && (
-          <p className="text-sm text-muted-foreground">
-            No agent directory is loaded. Search for and explicitly choose an
-            owner to continue.
+          </form>
+        </div>
+        <aside
+          aria-label="Owner selection context"
+          className="space-y-2 border-l-2 border-[#B6DDD8] pl-4"
+        >
+          <h3 className="text-sm font-semibold">
+            Work on one business at a time
+          </h3>
+          <p className="text-sm leading-6 text-muted-foreground">
+            Choose the owner before reviewing memberships or adding a separate
+            staff login. Account identities and existing history remain
+            separate.
           </p>
-        )}
+        </aside>
+        <div className="min-w-0 space-y-4 lg:col-span-2">
+          {ownerSearch.length >= 2 && !owner && (
+            <>
+              <BusinessQueryState
+                query={owners}
+                empty={!owners.data?.items.length}
+              >
+                <div className="portal-table-scroll">
+                  <Table className="min-w-[36rem]">
+                    <TableCaption>
+                      Eligible owners matching your explicit search.
+                    </TableCaption>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead scope="col">Name</TableHead>
+                        <TableHead scope="col">Email</TableHead>
+                        <TableHead scope="col">Choose</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {owners.data?.items.map(person => (
+                        <TableRow key={person.id}>
+                          <TableCell>
+                            {person.name || `Owner #${person.id}`}
+                          </TableCell>
+                          <TableCell>{person.email}</TableCell>
+                          <TableCell>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              aria-label={`Choose owner ${person.id}`}
+                              onClick={() => setOwner(person)}
+                            >
+                              Choose owner
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </BusinessQueryState>
+              <BusinessPagination
+                page={ownerPage}
+                hasMore={!owners.error && owners.data?.hasMore}
+                busy={owners.isLoading || owners.isFetching || !!owners.error}
+                onPage={setOwnerPage}
+                label="Owner search pagination"
+              />
+            </>
+          )}
+          {owner && (
+            <div className="portal-action-row flex flex-wrap justify-between gap-3 rounded-lg bg-muted/40 p-4 flex-col items-stretch sm:flex-row sm:items-center">
+              <div>
+                <p className="font-semibold">
+                  {owner.name || `Owner #${owner.id}`}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {owner.email} · Account #{owner.id}
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setOwner(null);
+                  setSecret(null);
+                }}
+              >
+                Change owner
+              </Button>
+            </div>
+          )}
+          {!owner && !ownerSearch && (
+            <p className="text-sm text-muted-foreground">
+              No agent directory is loaded. Search for and explicitly choose an
+              owner to continue.
+            </p>
+          )}
+        </div>
       </section>
       {owner && (
         <OwnerManagement key={owner.id} owner={owner} onSecret={showSecret} />
@@ -332,7 +367,7 @@ function AdminManagement() {
           }
         }}
       >
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Private staff password setup link</DialogTitle>
             <DialogDescription>
@@ -419,8 +454,8 @@ function OwnerManagement({
   const visible =
     members.data?.items.filter(member => member.ownerUserId === owner.id) ?? [];
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_390px]">
-      <section className="space-y-4">
+    <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_390px]">
+      <section className="min-w-0 space-y-4">
         <h2 className="text-lg font-semibold">
           Staff for {owner.name || `owner #${owner.id}`}
         </h2>
@@ -430,84 +465,88 @@ function OwnerManagement({
           </p>
         )}
         <BusinessQueryState query={members} empty={!visible.length}>
-          <Table>
-            <TableCaption>
-              Business-staff memberships for the chosen owner.
-            </TableCaption>
-            <TableHeader>
-              <TableRow>
-                <TableHead scope="col">Staff account</TableHead>
-                <TableHead scope="col">Status / revision</TableHead>
-                <TableHead scope="col">Permissions</TableHead>
-                <TableHead scope="col">Manage</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {visible.map(member => (
-                <TableRow key={member.id}>
-                  <TableCell>
-                    <p className="font-medium">
-                      {member.staff.name || `Staff #${member.staffUserId}`}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {member.staff.email}
-                    </p>
-                  </TableCell>
-                  <TableCell>
-                    {member.status} · v{member.revision}
-                    <p className="text-xs text-muted-foreground">
-                      Orbit:{" "}
-                      {member.orbitRequested
-                        ? "requested, pending"
-                        : "not requested"}
-                    </p>
-                  </TableCell>
-                  <TableCell>
-                    <ul className="max-w-56 whitespace-normal text-xs leading-5">
-                      {NORMAL_PERMISSION_KEYS.filter(
-                        key => member.permissions[key]
-                      ).map(key => (
-                        <li key={key}>
-                          {BUSINESS_STAFF_PERMISSION_LABELS[key]}
-                        </li>
-                      ))}
-                    </ul>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-col items-start gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          setEditing({ member, mode: "permissions" })
-                        }
-                      >
-                        Adjust permissions
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setEditing({ member, mode: "status" })}
-                      >
-                        {member.status === "active"
-                          ? "Revoke access"
-                          : "Reactivate access"}
-                      </Button>
-                      {member.status === "active" && (
+          <div className="portal-table-scroll">
+            <Table className="min-w-[36rem]">
+              <TableCaption>
+                Business-staff memberships for the chosen owner.
+              </TableCaption>
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col">Staff account</TableHead>
+                  <TableHead scope="col">Status / revision</TableHead>
+                  <TableHead scope="col">Permissions</TableHead>
+                  <TableHead scope="col">Manage</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {visible.map(member => (
+                  <TableRow key={member.id}>
+                    <TableCell>
+                      <p className="font-medium">
+                        {member.staff.name || `Staff #${member.staffUserId}`}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {member.staff.email}
+                      </p>
+                    </TableCell>
+                    <TableCell>
+                      {member.status} · v{member.revision}
+                      <p className="text-xs text-muted-foreground">
+                        Orbit:{" "}
+                        {member.orbitRequested
+                          ? "requested, pending"
+                          : "not requested"}
+                      </p>
+                    </TableCell>
+                    <TableCell>
+                      <ul className="max-w-56 whitespace-normal text-xs leading-5">
+                        {NORMAL_PERMISSION_KEYS.filter(
+                          key => member.permissions[key]
+                        ).map(key => (
+                          <li key={key}>
+                            {BUSINESS_STAFF_PERMISSION_LABELS[key]}
+                          </li>
+                        ))}
+                      </ul>
+                    </TableCell>
+                    <TableCell>
+                      <div className="portal-action-row flex flex-col items-start gap-2">
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => setEditing({ member, mode: "setup" })}
+                          onClick={() =>
+                            setEditing({ member, mode: "permissions" })
+                          }
                         >
-                          Create setup link
+                          Adjust permissions
                         </Button>
-                      )}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setEditing({ member, mode: "status" })}
+                        >
+                          {member.status === "active"
+                            ? "Revoke access"
+                            : "Reactivate access"}
+                        </Button>
+                        {member.status === "active" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              setEditing({ member, mode: "setup" })
+                            }
+                          >
+                            Create setup link
+                          </Button>
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         </BusinessQueryState>
         <BusinessPagination
           page={page}
@@ -523,22 +562,27 @@ function OwnerManagement({
           {BUSINESS_STAFF_ORBIT_NOTICE}
         </BusinessNotice>
       </section>
-      <NewStaffForm
-        owner={owner}
-        onSaved={async (message, setupUrl) => {
-          setNotice(message);
-          if (setupUrl) onSecret(setupUrl);
-          setPage(1);
-          await refresh();
-        }}
-      />
+      <aside
+        aria-label="Add staff to selected business"
+        className="min-w-0 space-y-4"
+      >
+        <NewStaffForm
+          owner={owner}
+          onSaved={async (message, setupUrl) => {
+            setNotice(message);
+            if (setupUrl) onSecret(setupUrl);
+            setPage(1);
+            await refresh();
+          }}
+        />
+      </aside>
       <Dialog
         open={!!editing}
         onOpenChange={open => {
           if (!open) setEditing(null);
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>
               {editing?.mode === "permissions"
@@ -632,150 +676,154 @@ function NewStaffForm({
     setReason("");
   };
   return (
-    <section className="space-y-4 rounded-xl border bg-card p-5">
+    <section className="portal-panel min-w-0 break-words space-y-4 rounded-xl border bg-card p-5">
       <h2 className="text-lg font-semibold">2. Add business staff</h2>
-      <Tabs
-        value={tab}
-        onValueChange={value => {
-          if (!busy) {
-            setTab(value);
-            link.reset();
-            create.reset();
-            setClassified(false);
-            setPreserve(false);
-          }
-        }}
-      >
-        <TabsList aria-label="Add staff method">
-          <TabsTrigger value="existing" disabled={busy}>
-            Link existing
-          </TabsTrigger>
-          <TabsTrigger value="create" disabled={busy}>
-            Create staff
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="existing" className="space-y-3">
-          <p className="text-sm text-muted-foreground">
-            Select a separate eligible existing login. This does not merge
-            records.
-          </p>
-          <form
-            className="space-y-3"
-            onSubmit={event => {
-              event.preventDefault();
-              if (accountDraft.trim().length < 2) return;
-              setAccount(null);
-              setAccountPage(1);
-              setAccountSearch(accountDraft.trim());
-            }}
-          >
-            <BusinessField label="Search existing accounts">
+      <section aria-label="Staff account method" className="space-y-4">
+        <h3 className="text-sm font-semibold">Account identity</h3>
+        <Tabs
+          value={tab}
+          onValueChange={value => {
+            if (!busy) {
+              setTab(value);
+              link.reset();
+              create.reset();
+              setClassified(false);
+              setPreserve(false);
+            }
+          }}
+        >
+          <TabsList aria-label="Add staff method">
+            <TabsTrigger value="existing" disabled={busy}>
+              Link existing
+            </TabsTrigger>
+            <TabsTrigger value="create" disabled={busy}>
+              Create staff
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="existing" className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              Select a separate eligible existing login. This does not merge
+              records.
+            </p>
+            <form
+              className="space-y-3"
+              onSubmit={event => {
+                event.preventDefault();
+                if (accountDraft.trim().length < 2) return;
+                setAccount(null);
+                setAccountPage(1);
+                setAccountSearch(accountDraft.trim());
+              }}
+            >
+              <BusinessField label="Search existing accounts">
+                <input
+                  className={businessControl}
+                  maxLength={100}
+                  disabled={busy}
+                  value={accountDraft}
+                  onChange={event => setAccountDraft(event.target.value)}
+                />
+              </BusinessField>
+              <Button
+                variant="outline"
+                type="submit"
+                disabled={busy || accountDraft.trim().length < 2}
+              >
+                Find existing account
+              </Button>
+            </form>
+            {accountSearch.length >= 2 && (
+              <>
+                <BusinessQueryState
+                  query={accounts}
+                  empty={
+                    !accounts.data?.items.filter(
+                      person => person.id !== owner.id
+                    ).length
+                  }
+                >
+                  <div className="max-h-52 space-y-2 overflow-y-auto">
+                    {accounts.data?.items
+                      .filter(person => person.id !== owner.id)
+                      .map(person => (
+                        <label
+                          key={person.id}
+                          className="flex min-w-0 items-start gap-2 rounded-lg border p-3 text-sm"
+                        >
+                          <input
+                            type="radio"
+                            name="existing-staff-account"
+                            disabled={busy}
+                            className="mt-1"
+                            checked={account?.id === person.id}
+                            onChange={() => {
+                              setAccount(person);
+                              setClassified(false);
+                              setPreserve(false);
+                            }}
+                          />
+                          <span>
+                            {person.name || `Account #${person.id}`}
+                            <span className="block text-xs text-muted-foreground">
+                              {person.email} · #{person.id}
+                            </span>
+                          </span>
+                        </label>
+                      ))}
+                  </div>
+                </BusinessQueryState>
+                <BusinessPagination
+                  page={accountPage}
+                  hasMore={!accounts.error && accounts.data?.hasMore}
+                  busy={
+                    busy ||
+                    accounts.isLoading ||
+                    accounts.isFetching ||
+                    !!accounts.error
+                  }
+                  onPage={page => {
+                    setAccount(null);
+                    setAccountPage(page);
+                  }}
+                  label="Existing accounts pagination"
+                />
+              </>
+            )}
+            {account && (
+              <p className="text-sm font-medium">
+                Selected staff: {account.name || account.email} · Account #
+                {account.id}
+              </p>
+            )}
+          </TabsContent>
+          <TabsContent value="create" className="space-y-3">
+            <p className="text-sm leading-6 text-muted-foreground">
+              Creates this person's own password login. No membership billing or
+              agent CRM profile is created. A private password setup link is
+              returned once; no automatic email is sent.
+            </p>
+            <BusinessField label="New staff name">
               <input
                 className={businessControl}
-                maxLength={100}
+                maxLength={255}
+                value={name}
                 disabled={busy}
-                value={accountDraft}
-                onChange={event => setAccountDraft(event.target.value)}
+                onChange={event => setName(event.target.value)}
               />
             </BusinessField>
-            <Button
-              variant="outline"
-              type="submit"
-              disabled={busy || accountDraft.trim().length < 2}
-            >
-              Find existing account
-            </Button>
-          </form>
-          {accountSearch.length >= 2 && (
-            <>
-              <BusinessQueryState
-                query={accounts}
-                empty={
-                  !accounts.data?.items.filter(person => person.id !== owner.id)
-                    .length
-                }
-              >
-                <div className="max-h-52 space-y-2 overflow-y-auto">
-                  {accounts.data?.items
-                    .filter(person => person.id !== owner.id)
-                    .map(person => (
-                      <label
-                        key={person.id}
-                        className="flex items-start gap-2 rounded-lg border p-3 text-sm"
-                      >
-                        <input
-                          type="radio"
-                          name="existing-staff-account"
-                          disabled={busy}
-                          className="mt-1"
-                          checked={account?.id === person.id}
-                          onChange={() => {
-                            setAccount(person);
-                            setClassified(false);
-                            setPreserve(false);
-                          }}
-                        />
-                        <span>
-                          {person.name || `Account #${person.id}`}
-                          <span className="block text-xs text-muted-foreground">
-                            {person.email} · #{person.id}
-                          </span>
-                        </span>
-                      </label>
-                    ))}
-                </div>
-              </BusinessQueryState>
-              <BusinessPagination
-                page={accountPage}
-                hasMore={!accounts.error && accounts.data?.hasMore}
-                busy={
-                  busy ||
-                  accounts.isLoading ||
-                  accounts.isFetching ||
-                  !!accounts.error
-                }
-                onPage={page => {
-                  setAccount(null);
-                  setAccountPage(page);
-                }}
-                label="Existing accounts pagination"
+            <BusinessField label="New staff email">
+              <input
+                className={businessControl}
+                type="email"
+                maxLength={320}
+                value={email}
+                disabled={busy}
+                onChange={event => setEmail(event.target.value)}
               />
-            </>
-          )}
-          {account && (
-            <p className="text-sm font-medium">
-              Selected staff: {account.name || account.email} · Account #
-              {account.id}
-            </p>
-          )}
-        </TabsContent>
-        <TabsContent value="create" className="space-y-3">
-          <p className="text-sm leading-6 text-muted-foreground">
-            Creates this person's own password login. No membership billing or
-            agent CRM profile is created. A private password setup link is
-            returned once; no automatic email is sent.
-          </p>
-          <BusinessField label="New staff name">
-            <input
-              className={businessControl}
-              maxLength={255}
-              value={name}
-              disabled={busy}
-              onChange={event => setName(event.target.value)}
-            />
-          </BusinessField>
-          <BusinessField label="New staff email">
-            <input
-              className={businessControl}
-              type="email"
-              maxLength={320}
-              value={email}
-              disabled={busy}
-              onChange={event => setEmail(event.target.value)}
-            />
-          </BusinessField>
-        </TabsContent>
-      </Tabs>
+            </BusinessField>
+          </TabsContent>
+        </Tabs>
+      </section>
       <form
         className="space-y-4"
         onSubmit={async event => {
@@ -816,54 +864,67 @@ function NewStaffForm({
           }
         }}
       >
-        <BusinessPermissionEditor
-          value={permissions}
-          onChange={setPermissions}
-          disabled={busy}
-        />
-        <BusinessOrbitRequest
-          checked={orbitRequested}
-          onChange={setOrbitRequested}
-          disabled={busy}
-        />
-        <BusinessClassification
-          checked={classified}
-          onChange={setClassified}
-          disabled={busy}
-        />
-        <label className="flex items-start gap-3 text-sm leading-6">
-          <input
-            type="checkbox"
-            className="mt-1 size-4"
-            checked={preserve}
+        <section
+          aria-label="New staff permissions"
+          className="space-y-4 border-t pt-4"
+        >
+          <BusinessPermissionEditor
+            value={permissions}
+            onChange={setPermissions}
             disabled={busy}
-            onChange={event => setPreserve(event.target.checked)}
           />
-          <span>
-            I confirm existing fees, bookings, records and history must be
-            preserved without edits or account merging.
-          </span>
-        </label>
-        <BusinessField label="Audit reason (at least 10 characters)">
-          <textarea
-            className={businessControl}
-            maxLength={1000}
-            rows={3}
-            value={reason}
+          <BusinessOrbitRequest
+            checked={orbitRequested}
+            onChange={setOrbitRequested}
             disabled={busy}
-            onChange={event => setReason(event.target.value)}
           />
-        </BusinessField>
-        <BusinessMutationError
-          error={tab === "existing" ? link.error : create.error}
-        />
-        <Button type="submit" disabled={!valid || busy}>
-          {busy
-            ? "Saving…"
-            : tab === "existing"
-              ? "Confirm link existing account"
-              : "Confirm create staff login"}
-        </Button>
+        </section>
+        <section
+          aria-label="Classification confirmation and audit"
+          className="space-y-4 border-t pt-4"
+        >
+          <h3 className="text-sm font-semibold">
+            Confirm classification & preserve records
+          </h3>
+          <BusinessClassification
+            checked={classified}
+            onChange={setClassified}
+            disabled={busy}
+          />
+          <label className="flex items-start gap-3 text-sm leading-6">
+            <input
+              type="checkbox"
+              className="mt-1 size-4"
+              checked={preserve}
+              disabled={busy}
+              onChange={event => setPreserve(event.target.checked)}
+            />
+            <span>
+              I confirm existing fees, bookings, records and history must be
+              preserved without edits or account merging.
+            </span>
+          </label>
+          <BusinessField label="Audit reason (at least 10 characters)">
+            <textarea
+              className={businessControl}
+              maxLength={1000}
+              rows={3}
+              value={reason}
+              disabled={busy}
+              onChange={event => setReason(event.target.value)}
+            />
+          </BusinessField>
+          <BusinessMutationError
+            error={tab === "existing" ? link.error : create.error}
+          />
+          <Button type="submit" disabled={!valid || busy}>
+            {busy
+              ? "Saving…"
+              : tab === "existing"
+                ? "Confirm link existing account"
+                : "Confirm create staff login"}
+          </Button>
+        </section>
       </form>
     </section>
   );
@@ -962,7 +1023,7 @@ function EditMembership({
         />
       </BusinessField>
       <BusinessMutationError error={mutation.error} />
-      <div className="flex flex-wrap gap-3">
+      <div className="portal-action-row flex flex-wrap gap-3 flex-col items-stretch sm:flex-row sm:items-center">
         <Button type="submit" disabled={reason.trim().length < 10 || busy}>
           {busy
             ? "Saving…"

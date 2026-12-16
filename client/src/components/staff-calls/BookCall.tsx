@@ -221,7 +221,7 @@ export default function BookCall({
   }
   return (
     <section className={bookingSurface} aria-label="Book a private call">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b p-5 sm:p-6">
+      <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap justify-between gap-3 border-b p-5 sm:p-6 items-stretch">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">
             New appointment
@@ -238,7 +238,7 @@ export default function BookCall({
           type="button"
           variant="ghost"
           disabled={operation.pending}
-          onClick={close}
+          onClick={close} className="max-w-full h-auto min-h-9 whitespace-normal"
         >
           Close booking
         </Button>
@@ -283,7 +283,7 @@ export default function BookCall({
       >
         <fieldset disabled={locked} className={`${bookingGrid} min-w-0`}>
           <legend className="sr-only">Private call booking details</legend>
-          <div className="grid min-w-0 gap-7 p-5 sm:p-6 @[48rem]:grid-cols-2 @[48rem]:[&>section:first-child]:row-span-2">
+          <div className="grid min-w-0 gap-7 p-5 sm:p-6 @[48rem]:grid-cols-2 @[48rem]:[&>section:last-child]:col-span-2">
             <BookingStep
               number={1}
               title="People & call type"
@@ -316,13 +316,13 @@ export default function BookCall({
                 disabled={locked}
               />
               <details
-                className="rounded-xl border bg-muted/20 p-3"
+                className="min-w-0 rounded-xl border bg-muted/20 p-3"
                 open={format === "group" || undefined}
               >
                 <summary className="cursor-pointer text-sm font-medium">
                   Group call options
                 </summary>
-                <div className="mt-3 space-y-2">
+                <div className="min-w-0 mt-3 space-y-2">
                   <Field label="Call format">
                     <select
                       className={control}
@@ -364,7 +364,7 @@ export default function BookCall({
               {format === "one_to_one" && selected.length > 1 && (
                 <p
                   role="alert"
-                  className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900"
+                  className="min-w-0 rounded-lg bg-amber-50 p-3 text-sm text-amber-900"
                 >
                   A 1:1 needs exactly one agent. Remove extra selections or
                   deliberately choose a private group.
@@ -373,11 +373,60 @@ export default function BookCall({
             </BookingStep>
             <BookingStep
               number={2}
+              title="What’s the call about?"
+              description="Record a reason for reporting. This does not change the call type or duration."
+            >
+              <Field label="Required call reason">
+                <select
+                  className={control}
+                  required
+                  value={reason}
+                  onChange={event => {
+                    setReviewedKey(null);
+                    setReason(event.target.value as typeof reason);
+                  }}
+                >
+                  <option value="">Select a reason</option>
+                  {context.reasons.map(item => (
+                    <option key={item.key} value={item.key}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="What would you like help with?">
+                <textarea
+                  className={`${control} min-h-24 resize-y`}
+                  aria-label={
+                    reason === "other" ? "Explain Other reason" : undefined
+                  }
+                  aria-describedby="staff-call-explanation-help"
+                  required={reason === "other"}
+                  minLength={reason === "other" ? 3 : undefined}
+                  maxLength={1000}
+                  value={explanation}
+                  onChange={event => {
+                    setReviewedKey(null);
+                    setExplanation(event.target.value);
+                  }}
+                />
+              </Field>
+              <p
+                id="staff-call-explanation-help"
+                className="text-xs leading-5 text-muted-foreground"
+              >
+                {reason === "other"
+                  ? "Required for Other: at least 3 characters. Maximum 1,000 characters."
+                  : "Optional: add anything you’d like your host to know. Maximum 1,000 characters."}
+              </p>
+            </BookingStep>
+            <BookingStep
+              number={3}
               title="Find an available time"
               description="Choose a date to see the selected host’s verified availability."
             >
               {mayUseAdHoc && (
-                <label className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium">
+                <label className="min-w-0 flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium">
                   <input
                     type="checkbox"
                     checked={adHocMode}
@@ -449,65 +498,16 @@ export default function BookCall({
               {!context.provider.connected && !context.canViewTeam && (
                 <p
                   role="status"
-                  className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+                  className="min-w-0 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
                 >
                   {context.provider.message} Booking remains disabled. An empty
                   diary does not verify availability.
                 </p>
               )}
             </BookingStep>
-            <BookingStep
-              number={3}
-              title="What’s the call about?"
-              description="Record a reason for reporting. This does not change the call type or duration."
-            >
-              <Field label="Required call reason">
-                <select
-                  className={control}
-                  required
-                  value={reason}
-                  onChange={event => {
-                    setReviewedKey(null);
-                    setReason(event.target.value as typeof reason);
-                  }}
-                >
-                  <option value="">Select a reason</option>
-                  {context.reasons.map(item => (
-                    <option key={item.key} value={item.key}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="What would you like help with?">
-                <textarea
-                  className={`${control} min-h-24 resize-y`}
-                  aria-label={
-                    reason === "other" ? "Explain Other reason" : undefined
-                  }
-                  aria-describedby="staff-call-explanation-help"
-                  required={reason === "other"}
-                  minLength={reason === "other" ? 3 : undefined}
-                  maxLength={1000}
-                  value={explanation}
-                  onChange={event => {
-                    setReviewedKey(null);
-                    setExplanation(event.target.value);
-                  }}
-                />
-              </Field>
-              <p
-                id="staff-call-explanation-help"
-                className="text-xs leading-5 text-muted-foreground"
-              >
-                {reason === "other"
-                  ? "Required for Other: at least 3 characters. Maximum 1,000 characters."
-                  : "Optional: add anything you’d like your host to know. Maximum 1,000 characters."}
-              </p>
-            </BookingStep>
           </div>
           <aside className="min-w-0 border-t bg-muted/30 p-5 @[64rem]:border-l @[64rem]:border-t-0">
-            <div className="space-y-5 lg:sticky lg:top-6">
+            <div className="min-w-0 space-y-5 lg:sticky lg:top-6">
               <BookingSummary
                 hostName={hostName}
                 appointmentType={appointmentType}
@@ -519,7 +519,7 @@ export default function BookCall({
               {reviewing ? (
                 <section
                   aria-label="Review booking"
-                  className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4"
+                  className="min-w-0 space-y-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4"
                 >
                   <div>
                     <h3
@@ -554,7 +554,7 @@ export default function BookCall({
                   </dl>
                   <Button
                     type="submit"
-                    className="w-full"
+                    className="w-full max-w-full h-auto min-h-9 whitespace-normal"
                     disabled={!valid || locked}
                   >
                     {adHocMode && adHocVerification?.overrideBusy
@@ -564,7 +564,7 @@ export default function BookCall({
                   <Button
                     type="button"
                     variant="ghost"
-                    className="w-full"
+                    className="w-full max-w-full h-auto min-h-9 whitespace-normal"
                     disabled={locked}
                     onClick={() => setReviewedKey(null)}
                   >
@@ -572,7 +572,7 @@ export default function BookCall({
                   </Button>
                 </section>
               ) : (
-                <div className="space-y-3 border-t pt-5">
+                <div className="min-w-0 space-y-3 border-t pt-5">
                   <p className="text-sm leading-6 text-muted-foreground">
                     {locked
                       ? "This request is saved. Use the booking status above before continuing."
@@ -580,7 +580,7 @@ export default function BookCall({
                   </p>
                   <Button
                     type="button"
-                    className="w-full"
+                    className="w-full max-w-full h-auto min-h-9 whitespace-normal"
                     disabled={!valid || locked}
                     onClick={() => {
                       if (valid && !locked) setReviewedKey(selectionKey);

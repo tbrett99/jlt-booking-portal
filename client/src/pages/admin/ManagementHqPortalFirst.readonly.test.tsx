@@ -14,6 +14,7 @@ import { emptyHqHistoricalBaseline } from "@shared/management-hq-history";
 import { emptyHqTargetPlan } from "@shared/management-hq-targets";
 import { emptyHqActionBoard } from "@shared/management-hq-actions";
 import { emptyHqCostPlan } from "@shared/management-hq-costs";
+import { buildPtsFileIncomeReport } from "@shared/pts-file-income";
 import ManagementHqPortalFirst from "./ManagementHqPortalFirst";
 
 (globalThis as any).React = React;
@@ -97,6 +98,10 @@ function transport(initial: Actor = { ...bot }): Transport {
     if (path === "auth.me") return actor;
     if (path === "managementHq.portalAccess") return access;
     if (path === "managementHq.portalFinance") return financeResult(input.year);
+    if (path === "managementHq.ptsFileIncome") return {
+      actorId: actor?.id,
+      report: buildPtsFileIncomeReport({ year: input.year, counts: Array(12).fill(null) }, new Date(checkedAt)),
+    };
     if (path === "managementHq.businessOverview")
       return {
         status: "unavailable",

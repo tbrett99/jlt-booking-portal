@@ -84,7 +84,7 @@ function HomeNavigationTile({
         <div className="min-w-0 flex-1 pr-4">
           <div className="flex flex-wrap items-center gap-1.5">
             <h3 className="text-sm font-bold text-foreground">{title}</h3>
-            {comingSoon && <span className="rounded-full bg-[#70FFE8] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#414141]">Coming soon</span>}
+            {comingSoon && <span className="rounded-full bg-[#E6F4F1] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#24343D]">Coming soon</span>}
           </div>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p>
         </div>
@@ -211,39 +211,36 @@ export default function AgentDashboard() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      <section className="flex flex-col gap-4 rounded-2xl border bg-card p-5 shadow-sm sm:p-6 lg:flex-row lg:items-center lg:justify-between">
+    <div className="portal-page portal-v2-page mx-auto max-w-7xl space-y-5">
+      <section className="portal-v2-hero flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#059669]">Your JLT home</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#25736F]">Your JLT home</p>
           <h1 className="mt-1 text-2xl font-bold text-foreground sm:text-3xl">Welcome back, {firstName}</h1>
-          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Everything you need to stay up to date, get support and make the most of your JLT membership.</p>
+          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Review your files, track requests and choose your next action.</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
           {myProfile?.orbitEnabled && (
-            <Button onClick={handleOpenOrbit} disabled={openOrbit.isPending} className="gap-2 bg-[#70FFE8] font-semibold text-[#414141] hover:bg-[#54ead4]">
+            <Button onClick={handleOpenOrbit} disabled={openOrbit.isPending} className="gap-2 bg-[#25736F] font-semibold text-white hover:bg-[#1D5C59]">
               <ExternalLink size={15} />
               {openOrbit.isPending ? "Opening Orbit..." : "Open Orbit"}
             </Button>
           )}
-          <Link href="/my-bookings">
-            <Button variant="outline" className="gap-2 font-semibold"><BookOpen size={15} /> My bookings</Button>
-          </Link>
-          <Link href="/messages">
-            <Button variant="outline" className="gap-2 font-semibold"><MessageSquare size={15} /> Message support</Button>
-          </Link>
           <Button
             asChild
-            className="gap-2 bg-emerald-700 font-semibold text-white hover:bg-emerald-800"
+            className="gap-2 bg-[#25736F] font-semibold text-white hover:bg-[#1D5C59]"
           >
             <Link href="/my-calls?book=1">
               <Calendar size={15} aria-hidden="true" /> Book a support call
             </Link>
           </Button>
+          <Link href="/my-bookings">
+            <Button variant="outline" className="gap-2 font-semibold"><BookOpen size={15} /> My bookings</Button>
+          </Link>
         </div>
       </section>
 
       <section>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 max-sm:flex-col max-sm:items-start">
           <div>
             <h2 className="text-base font-bold text-foreground">Your attention</h2>
             <p className="mt-0.5 text-sm text-muted-foreground">The things most worth looking at today.</p>
@@ -259,18 +256,9 @@ export default function AgentDashboard() {
             <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700"><CheckCircle2 size={16} /> All caught up</span>
           )}
         </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-          <Link href="/community">
-            <Card className={`h-full border-l-4 transition-shadow hover:shadow-md ${unconfirmedUpdates.length > 0 ? "border-l-amber-500" : "border-l-slate-300"}`}>
-              <CardContent className="flex items-center gap-3 p-4">
-                <div className="rounded-xl bg-amber-100 p-2 text-amber-700"><Bell size={18} /></div>
-                <div className="min-w-0 flex-1"><p className="text-2xl font-bold">{unconfirmedUpdates.length}</p><p className="text-xs font-medium text-muted-foreground">Business update{unconfirmedUpdates.length === 1 ? "" : "s"} to read</p></div>
-                <ChevronRight size={17} className="text-muted-foreground" />
-              </CardContent>
-            </Card>
-          </Link>
+        <div className="portal-home-attention min-w-0 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-5">
           <Link href="/my-bookings">
-            <Card className={`h-full border-l-4 transition-shadow hover:shadow-md ${bookingActionCount > 0 ? "border-l-orange-500" : "border-l-slate-300"}`}>
+            <Card className={`portal-panel min-w-0 h-full border-l-4 transition-shadow hover:shadow-md ${bookingActionCount > 0 ? "border-l-orange-500" : "border-l-slate-300"}`}>
               <CardContent className="flex items-center gap-3 p-4">
                 <div className="rounded-xl bg-orange-100 p-2 text-orange-700"><AlertCircle size={18} /></div>
                 <div className="min-w-0 flex-1"><p className="text-2xl font-bold">{bookingActionCount}</p><p className="text-xs font-medium text-muted-foreground">Booking action{bookingActionCount === 1 ? "" : "s"} to review</p></div>
@@ -278,17 +266,8 @@ export default function AgentDashboard() {
               </CardContent>
             </Card>
           </Link>
-          <Link href="/academy/actions">
-            <Card className={`h-full border-l-4 transition-shadow hover:shadow-md ${outstandingAcademyActions.length > 0 ? "border-l-[#00c9b4]" : "border-l-slate-300"}`}>
-              <CardContent className="flex items-center gap-3 p-4">
-                <div className="rounded-xl bg-[#70FFE8]/30 p-2 text-[#047857]"><ClipboardCheck size={18} /></div>
-                <div className="min-w-0 flex-1"><p className="text-2xl font-bold">{outstandingAcademyActions.length}</p><p className="text-xs font-medium text-muted-foreground">Academy action{outstandingAcademyActions.length === 1 ? "" : "s"} to complete</p></div>
-                <ChevronRight size={17} className="text-muted-foreground" />
-              </CardContent>
-            </Card>
-          </Link>
           <Link href="/commissions">
-            <Card className={`h-full border-l-4 transition-shadow hover:shadow-md ${commissionClaimable.length > 0 ? "border-l-[#02E6D2]" : "border-l-slate-300"}`}>
+            <Card className={`portal-panel min-w-0 h-full border-l-4 transition-shadow hover:shadow-md ${commissionClaimable.length > 0 ? "border-l-[#25736F]" : "border-l-slate-300"}`}>
               <CardContent className="flex items-center gap-3 p-4">
                 <div className="rounded-xl bg-emerald-100 p-2 text-emerald-700"><Sparkles size={18} /></div>
                 <div className="min-w-0 flex-1"><p className="text-2xl font-bold">{commissionClaimable.length}</p><p className="text-xs font-medium text-muted-foreground">Commission{commissionClaimable.length === 1 ? "" : "s"} ready to claim</p></div>
@@ -296,8 +275,17 @@ export default function AgentDashboard() {
               </CardContent>
             </Card>
           </Link>
+          <Link href="/academy/actions">
+            <Card className={`portal-panel min-w-0 h-full border-l-4 transition-shadow hover:shadow-md ${outstandingAcademyActions.length > 0 ? "border-l-[#00c9b4]" : "border-l-slate-300"}`}>
+              <CardContent className="flex items-center gap-3 p-4">
+                <div className="rounded-xl bg-[#E6F4F1]/30 p-2 text-[#047857]"><ClipboardCheck size={18} /></div>
+                <div className="min-w-0 flex-1"><p className="text-2xl font-bold">{outstandingAcademyActions.length}</p><p className="text-xs font-medium text-muted-foreground">Academy action{outstandingAcademyActions.length === 1 ? "" : "s"} to complete</p></div>
+                <ChevronRight size={17} className="text-muted-foreground" />
+              </CardContent>
+            </Card>
+          </Link>
           <Link href="/messages">
-            <Card className={`h-full border-l-4 transition-shadow hover:shadow-md ${unansweredThreads.length > 0 ? "border-l-violet-500" : "border-l-slate-300"}`}>
+            <Card className={`portal-panel min-w-0 h-full border-l-4 transition-shadow hover:shadow-md ${unansweredThreads.length > 0 ? "border-l-violet-500" : "border-l-slate-300"}`}>
               <CardContent className="flex items-center gap-3 p-4">
                 <div className="rounded-xl bg-violet-100 p-2 text-violet-700"><MessageSquare size={18} /></div>
                 <div className="min-w-0 flex-1"><p className="text-2xl font-bold">{unansweredThreads.length}</p><p className="text-xs font-medium text-muted-foreground">Message{unansweredThreads.length === 1 ? "" : "s"} to reply to</p></div>
@@ -305,11 +293,40 @@ export default function AgentDashboard() {
               </CardContent>
             </Card>
           </Link>
+          <Link href="/community">
+            <Card className={`portal-panel min-w-0 h-full border-l-4 transition-shadow hover:shadow-md ${unconfirmedUpdates.length > 0 ? "border-l-amber-500" : "border-l-slate-300"}`}>
+              <CardContent className="flex items-center gap-3 p-4">
+                <div className="rounded-xl bg-amber-100 p-2 text-amber-700"><Bell size={18} /></div>
+                <div className="min-w-0 flex-1"><p className="text-2xl font-bold">{unconfirmedUpdates.length}</p><p className="text-xs font-medium text-muted-foreground">Business update{unconfirmedUpdates.length === 1 ? "" : "s"} to read</p></div>
+                <ChevronRight size={17} className="text-muted-foreground" />
+              </CardContent>
+            </Card>
+          </Link>
         </div>
       </section>
 
-      <section className={`rounded-2xl border-2 p-4 shadow-sm sm:p-5 ${openRequestTotal > 0 ? "border-[#a7f3e8] bg-[#f0fffb]/55" : "border-slate-200 bg-card"}`}>
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+      <div className="portal-v2-workspace portal-home-workspace grid items-start gap-5">
+        <div className="portal-v2-main min-w-0 space-y-5" aria-label="Booking work and actions">
+        <Card className="portal-panel min-w-0">
+          <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-base"><AlertCircle size={17} className={bookingActionCount > 0 ? "text-orange-600" : "text-emerald-600"} /> Your next steps</CardTitle><p className="text-xs text-muted-foreground">Files requiring your attention</p></CardHeader>
+          <CardContent>
+            {actionPreview.length > 0 ? <div className="space-y-2">{actionPreview.map((item, index) => <Link key={`${item.bookingId}-${index}`} href={"href" in item && typeof item.href === "string" ? item.href : `/bookings/${item.bookingId}`}><div className="flex items-center gap-3 rounded-xl border border-orange-100 bg-orange-50/60 p-3 transition-colors hover:bg-orange-50"><div className="rounded-lg bg-orange-100 p-1.5 text-orange-700"><AlertCircle size={15} /></div><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-foreground">{item.clientName}</p><p className="mt-0.5 text-xs text-muted-foreground">{item.label}</p></div><ChevronRight size={16} className="text-muted-foreground" /></div></Link>)}<Link href="/my-bookings"><Button variant="ghost" size="sm" className="mt-1 gap-1 px-0 text-xs">View all booking actions <ArrowRight size={13} /></Button></Link></div> : <div className="rounded-xl bg-emerald-50 p-4"><div className="flex items-center gap-2 text-emerald-800"><CheckCircle2 size={18} /><p className="font-semibold">No booking actions are waiting for you.</p></div><p className="mt-1 text-sm text-emerald-700">We&apos;ll keep this area up to date whenever a file needs your input.</p></div>}
+          </CardContent>
+        </Card>
+      {outstandingAcademyActions.length > 0 && (
+        <section className="portal-panel portal-home-academy-actions min-w-0 rounded-xl border border-[#B6DDD8] bg-white p-4 shadow-sm">
+          <div className="mb-3 flex flex-wrap items-start gap-3">
+            <div className="rounded-xl bg-white p-2 text-[#047857]"><ClipboardCheck size={18} /></div>
+            <div className="min-w-0 flex-1"><h2 className="font-bold text-foreground">Your Academy actions need attention</h2><p className="mt-0.5 text-sm text-muted-foreground">Complete the requested evidence or update anything returned by the JLT team.</p></div>
+            <Link href="/academy/actions"><Button size="sm" className="shrink-0 bg-[#047857] text-white hover:bg-[#065f46]">Open actions</Button></Link>
+          </div>
+          <div className="min-w-0 grid gap-2 sm:grid-cols-1">
+            {outstandingAcademyActions.slice(0, 4).map((item) => <Link key={item.assignment.id} href="/academy/actions"><div className="flex items-center gap-3 rounded-xl border border-[#a7f3e8] bg-white/90 p-3 transition-colors hover:bg-white"><div className="rounded-lg bg-[#E6F4F1]/30 p-1.5 text-[#047857]"><ClipboardCheck size={15} /></div><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-foreground">{item.plan.title}</p><p className="mt-0.5 text-xs text-muted-foreground">{item.assignment.status === "needs_revision" ? "JLT has requested an update" : item.plan.dueAt ? `Due ${format(new Date(item.plan.dueAt), "d MMMM")}` : "Open to complete"}</p></div><ChevronRight size={16} className="text-muted-foreground" /></div></Link>)}
+          </div>
+        </section>
+      )}
+      <section className="portal-v2-section portal-home-requests p-4 sm:p-5">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3 max-sm:flex-col max-sm:items-start">
           <div className="flex items-start gap-3">
             <div className={`rounded-xl p-2.5 ${openRequestTotal > 0 ? "bg-[#70FFE8]/35 text-[#047857]" : "bg-slate-100 text-slate-600"}`}><ClipboardCheck size={19} /></div>
             <div>
@@ -321,11 +338,11 @@ export default function AgentDashboard() {
         </div>
 
         {isLoadingOpenRequests ? (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">{Array.from({ length: 5 }).map((_, index) => <div key={index} className="h-24 animate-pulse rounded-xl border bg-muted/45" />)}</div>
+          <div className="min-w-0 grid gap-2">{Array.from({ length: 5 }).map((_, index) => <div key={index} className="h-24 animate-pulse rounded-xl border bg-muted/45" />)}</div>
         ) : isOpenRequestsError ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800"><span>We couldn&apos;t load your request progress. No request records have been removed.</span><Button size="sm" variant="outline" onClick={() => refetchOpenRequests()}>Retry</Button></div>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 max-sm:flex-col max-sm:items-start"><span>We couldn&apos;t load your request progress. No request records have been removed.</span><Button size="sm" variant="outline" onClick={() => refetchOpenRequests()}>Retry</Button></div>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="min-w-0 grid gap-2">
             {openRequestCards.map(({ key, title, count, icon: Icon, href, tone, emptyCopy }) => {
               const styles = {
                 sky: { background: "#eff6ff", border: "#bfdbfe", icon: "#1d4ed8" },
@@ -334,46 +351,69 @@ export default function AgentDashboard() {
                 rose: { background: "#fff1f2", border: "#fecdd3", icon: "#be123c" },
               } as const;
               const style = styles[tone];
-              return <Link key={key} href={href}><div className="group h-full rounded-xl border p-3.5 transition-all hover:-translate-y-0.5 hover:shadow-md" style={{ background: style.background, borderColor: style.border }}><div className="flex items-start gap-2.5"><div className="rounded-lg bg-white/80 p-2 shadow-sm" style={{ color: style.icon }}><Icon size={16} /></div><div className="min-w-0 flex-1"><p className="text-2xl font-bold text-foreground">{count}</p><p className="mt-0.5 text-sm font-bold leading-4 text-foreground">{title}</p><p className="mt-1 text-[11px] leading-4 text-muted-foreground">{count === 0 ? emptyCopy : "Open to see the latest status"}</p></div><ChevronRight size={16} className="mt-1 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" /></div></div></Link>;
+              return <Link key={key} href={href}><div className="portal-home-request-row group rounded-lg border p-3 transition-colors hover:shadow-sm" style={{ background: style.background, borderColor: style.border }}><div className="flex items-center gap-2.5"><div className="rounded-lg bg-white/80 p-2 shadow-sm" style={{ color: style.icon }}><Icon size={16} /></div><div className="min-w-0 flex-1"><p className="text-2xl font-bold text-foreground">{count}</p><p className="mt-0.5 text-sm font-bold leading-4 text-foreground">{title}</p><p className="mt-1 text-[11px] leading-4 text-muted-foreground">{count === 0 ? emptyCopy : "Open to see the latest status"}</p></div><ChevronRight size={16} className="mt-1 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" /></div></div></Link>;
             })}
           </div>
         )}
       </section>
 
+        </div>
+        <aside className="portal-v2-rail min-w-0 space-y-5" aria-label="Community, learning and support">
+          <section className="portal-v2-section p-4 sm:p-5" aria-labelledby="agent-commission-glance-title">
+            <h2 id="agent-commission-glance-title" className="flex items-center gap-2 text-base font-bold"><Wallet size={18} className="text-[#25736F]" /> Commission at a glance</h2>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+              <div><p className="text-2xl font-bold">{commissionClaimable.length} booking{commissionClaimable.length === 1 ? "" : "s"}</p><p className="mt-1 text-sm text-muted-foreground">Ready to claim</p></div>
+              <Link href="/commissions" className="inline-flex items-center gap-1 text-xs font-semibold text-[#25736F]">View my commissions <ArrowRight size={13} /></Link>
+            </div>
+            <div className="mt-4 border-t pt-3"><Link href="/commission-timeline" className="inline-flex items-center gap-1 text-xs font-semibold text-[#25736F]">View review timeline <ArrowRight size={13} /></Link><p className="mt-2 text-xs leading-5 text-muted-foreground">Review follows the final supplier payment date. It is not a payment date.</p></div>
+          </section>
+          <section className="portal-v2-section p-4 sm:p-5" aria-labelledby="agent-keep-learning-title">
+            <h2 id="agent-keep-learning-title" className="flex items-center gap-2 text-base font-bold"><GraduationCap size={18} className="text-[#25736F]" /> Keep learning</h2>
+            <p className="mt-3 text-lg font-semibold">JLT Academy</p><p className="mt-1 text-sm text-muted-foreground">Continue your learning and view assigned actions.</p>
+            <div className="mt-3 flex flex-wrap gap-3"><Link href="/academy"><Button size="sm" className="bg-[#25736F] text-white hover:bg-[#1D5C59]">Open Academy</Button></Link><Link href="/academy/actions" className="inline-flex items-center gap-1 text-xs font-semibold text-[#25736F]">View learning actions <ArrowRight size={13} /></Link></div>
+          </section>
       {unconfirmedUpdates.length > 0 && (
-        <section className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 shadow-sm">
+        <section className="portal-panel min-w-0 rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 shadow-sm">
           <div className="mb-3 flex items-start gap-3">
             <div className="rounded-xl bg-amber-200 p-2 text-amber-800"><AlertCircle size={18} /></div>
             <div><h2 className="font-bold text-amber-900">Important business update{unconfirmedUpdates.length === 1 ? "" : "s"}</h2><p className="mt-0.5 text-sm text-amber-800">Please read and confirm these updates so nothing is missed.</p></div>
           </div>
-          <div className="grid gap-2">
+          <div className="min-w-0 grid gap-2">
             {(unconfirmedUpdates as any[]).slice(0, 3).map((update) => (
-              <div key={update.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-white/90 p-3">
+              <div key={update.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-white/90 p-3 max-sm:flex-col max-sm:items-start">
                 <div className="min-w-0"><p className="text-sm font-semibold text-foreground">{update.title}</p><p className="mt-0.5 text-xs text-muted-foreground">Posted {format(new Date(update.createdAt), "d MMMM")}</p></div>
-                <div className="flex gap-2"><Link href={`/community?postId=${update.id}`}><Button size="sm" variant="outline">Read</Button></Link><Button size="sm" onClick={() => confirmPost.mutate({ postId: update.id })} disabled={confirmPost.isPending} className="bg-amber-500 text-white hover:bg-amber-600"><CheckCircle2 size={14} className="mr-1" />Confirm</Button></div>
+                <div className="portal-action-row flex gap-2 flex-col items-stretch sm:flex-row sm:items-center"><Link href={`/community?postId=${update.id}`}><Button size="sm" variant="outline">Read</Button></Link><Button size="sm" onClick={() => confirmPost.mutate({ postId: update.id })} disabled={confirmPost.isPending} className="bg-amber-500 text-white hover:bg-amber-600"><CheckCircle2 size={14} className="mr-1" />Confirm</Button></div>
               </div>
             ))}
           </div>
         </section>
       )}
+          <section className="portal-v2-section space-y-3 p-4" aria-labelledby="agent-support-title">
+            <h2 id="agent-support-title" className="text-base font-bold">Support</h2>
+            <div className="flex flex-wrap gap-2">
+          <Link href="/messages">
+            <Button variant="outline" className="gap-2 font-semibold"><MessageSquare size={15} /> Message support</Button>
+          </Link>
 
-      {outstandingAcademyActions.length > 0 && (
-        <section className="rounded-2xl border-2 border-[#70FFE8]/70 bg-[#f0fffb] p-4 shadow-sm">
-          <div className="mb-3 flex items-start gap-3">
-            <div className="rounded-xl bg-white p-2 text-[#047857]"><ClipboardCheck size={18} /></div>
-            <div className="min-w-0 flex-1"><h2 className="font-bold text-foreground">Your Academy actions need attention</h2><p className="mt-0.5 text-sm text-muted-foreground">Complete the requested evidence or update anything returned by the JLT team.</p></div>
-            <Link href="/academy/actions"><Button size="sm" className="shrink-0 bg-[#047857] text-white hover:bg-[#065f46]">Open actions</Button></Link>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {outstandingAcademyActions.slice(0, 4).map((item) => <Link key={item.assignment.id} href="/academy/actions"><div className="flex items-center gap-3 rounded-xl border border-[#a7f3e8] bg-white/90 p-3 transition-colors hover:bg-white"><div className="rounded-lg bg-[#70FFE8]/30 p-1.5 text-[#047857]"><ClipboardCheck size={15} /></div><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-foreground">{item.plan.title}</p><p className="mt-0.5 text-xs text-muted-foreground">{item.assignment.status === "needs_revision" ? "JLT has requested an update" : item.plan.dueAt ? `Due ${format(new Date(item.plan.dueAt), "d MMMM")}` : "Open to complete"}</p></div><ChevronRight size={16} className="text-muted-foreground" /></div></Link>)}
-          </div>
-        </section>
-      )}
+            </div>
+          </section>
+        </aside>
+      </div>
+      <section>
+        <div className="mb-3"><h2 className="text-base font-bold text-foreground">Quick access</h2><p className="mt-0.5 text-sm text-muted-foreground">Training, tools, supplier support and the places to grow your business.</p></div>
+        <div className="portal-home-quick-access min-w-0 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {AGENT_HOME_TILES.map(({ key, ...tile }) => (
+            <HomeNavigationTile key={key} {...tile} icon={HOME_TILE_ICONS[key]} />
+          ))}
+        </div>
+      </section>
 
-      <section className="grid gap-6 xl:grid-cols-[1.55fr_1fr]">
-        <Card className="overflow-hidden">
+      <details className="portal-home-secondary portal-v2-section">
+        <summary className="cursor-pointer px-5 py-4 text-sm font-semibold">More from JLT — news, events and competitions</summary>
+        <div className="grid min-w-0 items-start gap-4 p-4 lg:grid-cols-2">
+        <Card className="portal-panel min-w-0 overflow-hidden">
           <CardHeader className="border-b bg-[#FFF6ED]/65 pb-4">
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start justify-between gap-3 max-sm:flex-col max-sm:items-start">
               <div><CardTitle className="flex items-center gap-2 text-base"><Newspaper size={17} className="text-[#c2410c]" /> What&apos;s happening at JLT</CardTitle><p className="mt-1 text-sm font-normal text-muted-foreground">Business news, supplier updates, agent wins and what&apos;s coming up.</p></div>
               <Link href="/community"><Button variant="ghost" size="sm" className="gap-1 text-xs">View all <ArrowRight size={13} /></Button></Link>
             </div>
@@ -382,7 +422,7 @@ export default function AgentDashboard() {
             {featuredPost ? (
               <Link href={`/community?postId=${featuredPost.id}`}>
                 <div className="border-b p-5 transition-colors hover:bg-muted/35">
-                  <span className="inline-flex rounded-full bg-[#70FFE8]/40 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#065f46]">{featuredPost.category ?? "JLT update"}</span>
+                  <span className="inline-flex rounded-full bg-[#E6F4F1]/40 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#065f46]">{featuredPost.category ?? "JLT update"}</span>
                   <h3 className="mt-3 text-lg font-bold text-foreground">{featuredPost.title}</h3>
                   <p className="mt-2 text-sm text-muted-foreground">Posted {format(new Date(featuredPost.createdAt), "d MMMM yyyy")}</p>
                 </div>
@@ -394,33 +434,17 @@ export default function AgentDashboard() {
           </CardContent>
         </Card>
 
-        <CompetitionsWidget />
-      </section>
-
-      <section>
-        <div className="mb-3"><h2 className="text-base font-bold text-foreground">Explore your portal</h2><p className="mt-0.5 text-sm text-muted-foreground">Training, tools, supplier support and the places to grow your business.</p></div>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {AGENT_HOME_TILES.map(({ key, ...tile }) => (
-            <HomeNavigationTile key={key} {...tile} icon={HOME_TILE_ICONS[key]} />
-          ))}
-        </div>
-      </section>
-
-      <section className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-base"><AlertCircle size={17} className={bookingActionCount > 0 ? "text-orange-600" : "text-emerald-600"} /> Files requiring your attention</CardTitle></CardHeader>
-          <CardContent>
-            {actionPreview.length > 0 ? <div className="space-y-2">{actionPreview.map((item, index) => <Link key={`${item.bookingId}-${index}`} href={"href" in item && typeof item.href === "string" ? item.href : `/bookings/${item.bookingId}`}><div className="flex items-center gap-3 rounded-xl border border-orange-100 bg-orange-50/60 p-3 transition-colors hover:bg-orange-50"><div className="rounded-lg bg-orange-100 p-1.5 text-orange-700"><AlertCircle size={15} /></div><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-foreground">{item.clientName}</p><p className="mt-0.5 text-xs text-muted-foreground">{item.label}</p></div><ChevronRight size={16} className="text-muted-foreground" /></div></Link>)}<Link href="/my-bookings"><Button variant="ghost" size="sm" className="mt-1 gap-1 px-0 text-xs">View all booking actions <ArrowRight size={13} /></Button></Link></div> : <div className="rounded-xl bg-emerald-50 p-4"><div className="flex items-center gap-2 text-emerald-800"><CheckCircle2 size={18} /><p className="font-semibold">No booking actions are waiting for you.</p></div><p className="mt-1 text-sm text-emerald-700">We&apos;ll keep this area up to date whenever a file needs your input.</p></div>}
-          </CardContent>
-        </Card>
-        <Card>
+        <Card className="portal-panel min-w-0">
           <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-base"><Rocket size={17} className="text-[#047857]" /> Coming up</CardTitle></CardHeader>
           <CardContent>
             {upcomingItem ? <Link href={`/community?postId=${upcomingItem.id}`}><div className="flex items-start gap-3 rounded-xl border border-[#a7f3e8] bg-[#f0fffb] p-4 transition-colors hover:bg-[#e5fff9]"><div className="rounded-xl bg-white p-2 text-[#047857]"><Calendar size={18} /></div><div className="min-w-0 flex-1"><span className="text-[10px] font-bold uppercase tracking-wide text-[#047857]">{upcomingItem.category}</span><p className="mt-1 text-sm font-bold text-foreground">{upcomingItem.title}</p><p className="mt-1 text-xs text-muted-foreground">Open to view details and save the date.</p></div><ChevronRight size={16} className="mt-1 text-muted-foreground" /></div></Link> : <Link href="/events"><div className="flex items-start gap-3 rounded-xl border border-[#a7f3e8] bg-[#f0fffb] p-4 transition-colors hover:bg-[#e5fff9]"><div className="rounded-xl bg-white p-2 text-[#047857]"><Calendar size={18} /></div><div className="min-w-0 flex-1"><p className="text-sm font-bold text-foreground">Events and webinars</p><p className="mt-1 text-xs text-muted-foreground">Watch this space for new JLT sessions, events and business-building opportunities.</p></div><ChevronRight size={16} className="mt-1 text-muted-foreground" /></div></Link>}
           </CardContent>
         </Card>
-      </section>
+          <CompetitionsWidget />
+        </div>
+      </details>
 
+      <div className={`grid items-start gap-4 ${myProfile?.orbitEnabled ? "lg:grid-cols-2" : ""}`} aria-label="Portal and Orbit context">
       <Link href="/roadmap">
         <div className="group flex items-center gap-3 rounded-2xl border border-violet-200 bg-violet-50/55 px-4 py-3 transition-all hover:-translate-y-0.5 hover:shadow-sm">
           <div className="rounded-xl bg-white p-2 text-violet-700"><Rocket size={17} /></div>
@@ -429,8 +453,9 @@ export default function AgentDashboard() {
         </div>
       </Link>
 
-      {myProfile?.orbitEnabled && <div className="flex items-center justify-between gap-4 rounded-2xl border border-[#a7f3e8] bg-[#f0fffb] px-5 py-4"><div className="flex min-w-0 items-center gap-3"><div className="rounded-xl bg-white p-2 text-[#047857]"><ExternalLink size={17} /></div><div><p className="text-sm font-bold text-foreground">Orbit is your live booking system</p><p className="mt-0.5 text-xs text-muted-foreground">Use Orbit to make and manage live bookings. Use this Portal for support, requests and your JLT resources.</p></div></div><Button onClick={handleOpenOrbit} disabled={openOrbit.isPending} variant="outline" className="shrink-0 border-[#70FFE8] bg-white">{openOrbit.isPending ? "Opening..." : "Open Orbit"}</Button></div>}
+      {myProfile?.orbitEnabled && <div className="flex items-center justify-between gap-4 rounded-2xl border border-[#a7f3e8] bg-[#f0fffb] px-5 py-4 max-sm:flex-col max-sm:items-start"><div className="flex min-w-0 items-center gap-3"><div className="rounded-xl bg-white p-2 text-[#047857]"><ExternalLink size={17} /></div><div><p className="text-sm font-bold text-foreground">Orbit is your live booking system</p><p className="mt-0.5 text-xs text-muted-foreground">Use Orbit to make and manage live bookings. Use this Portal for support, requests and your JLT resources.</p></div></div><Button onClick={handleOpenOrbit} disabled={openOrbit.isPending} variant="outline" className="shrink-0 border-[#B6DDD8] bg-white">{openOrbit.isPending ? "Opening..." : "Open Orbit"}</Button></div>}
 
+      </div>
       {unreadNotifications.length > 0 && <p className="text-center text-xs text-muted-foreground">You also have {unreadNotifications.length} unread notification{unreadNotifications.length === 1 ? "" : "s"} in the bell at the top of the page.</p>}
     </div>
   );

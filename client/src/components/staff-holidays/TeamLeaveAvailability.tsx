@@ -182,9 +182,9 @@ export function TeamLeaveAvailability({
   return (
     <section
       aria-label="Who’s off"
-      className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50/40 p-4 text-sm text-slate-800"
+      className="min-w-0 space-y-3 portal-panel rounded-lg border border-[#B6DDD8] bg-[#E6F4F1] p-4 text-sm text-foreground"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap justify-between gap-2 items-stretch">
         <h3 className="font-semibold text-emerald-950">Who’s off</h3>
         {enabled && (
           <Button
@@ -192,7 +192,7 @@ export function TeamLeaveAvailability({
             variant="outline"
             size="sm"
             disabled={query.isFetching}
-            onClick={() => void query.refetch()}
+            onClick={() => void query.refetch()} className="max-w-full h-auto min-h-9 whitespace-normal"
           >
             Refresh who’s off
           </Button>
@@ -240,7 +240,7 @@ export function TeamLeaveAvailability({
                 {count} {count === 1 ? "colleague has" : "colleagues have"}{" "}
                 approved leave overlapping the selected dates.
               </p>
-              <ul className="max-h-64 space-y-3 overflow-y-auto">
+              <ul className="min-w-0 max-h-64 space-y-3 overflow-y-auto">
                 {visible.items.map((item, index) => (
                   <li
                     key={`${item.staffId}:${item.startDate}:${item.endDate}:${index}`}
@@ -274,7 +274,7 @@ export function TeamLeaveAvailability({
                 the selected dates.
               </p>
               <ul
-                className="max-h-64 space-y-3 overflow-y-auto"
+                className="min-w-0 max-h-64 space-y-3 overflow-y-auto"
                 aria-label="Legacy calendar holidays"
               >
                 {visible.legacyItems.map((item, index) => (

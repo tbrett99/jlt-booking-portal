@@ -14,6 +14,18 @@ import {
 } from "../drizzle/schema";
 import { eq, like, or, and, asc, desc, sql } from "drizzle-orm";
 import { getBusinessStaffAuthority, type BusinessStaffActor } from "./business-staff-access";
+import {
+  normalizeSupplierTravelTypes, parseSupplierTags,
+  SUPPLIER_TAG_MAX_LENGTH, SUPPLIER_TRAVEL_TYPES_MAX_LENGTH,
+} from "../shared/supplier-taxonomy";
+
+// A filter is one literal tag, never a list or a SQL LIKE pattern.
+const travelTypeFilterInput = z.string().trim().min(1).max(SUPPLIER_TAG_MAX_LENGTH)
+  .refine(value => !/[;\u0000-\u001f\u007f]/.test(value), "Choose one travel type.");
+const travelTypesInput = z.string().max(SUPPLIER_TRAVEL_TYPES_MAX_LENGTH)
+  .refine(value => !/[\u0000-\u001f\u007f]/.test(value), "Travel types must be plain labels.")
+  .refine(value => parseSupplierTags(value).every(tag => tag.length <= SUPPLIER_TAG_MAX_LENGTH), "Travel type labels are too long.")
+  .nullable().transform(value => normalizeSupplierTravelTypes(value)).optional();
 
 // Positive projection: staff resource reads never select stored credentials or
 // personal-login configuration. Null/private slots retain the familiar UI DTO.
@@ -48,6 +60,7 @@ const businessStaffSupplierFields = {
   video5: suppliers.video5,
   categories: suppliers.categories,
   locations: suppliers.locations,
+  travelTypes: suppliers.travelTypes,
   imageUrl: suppliers.imageUrl,
   adminUsername: sql<string | null>`NULL`,
   adminPassword: sql<string | null>`NULL`,
@@ -126,6 +139,8 @@ export const suppliersRouter = router({
         search: z.string().optional(),
         category: z.string().optional(),
         location: z.string().optional(),
+        travelType: travelTypeFilterInput.optional(),
+        preferredOnly: z.boolean().optional(),
         page: z.number().int().min(1).default(1),
         pageSize: z.number().int().min(1).max(100).default(24),
       })
@@ -153,6 +168,16 @@ export const suppliersRouter = router({
 
       if (input.location) {
         conditions.push(like(suppliers.locations, `%${input.location}%`));
+      }
+
+      if (input.travelType) {
+        // New travelTypes writes are canonical semicolon tokens. Binary LOCATE
+        // matches a whole literal token; %, _ and backslashes are not wildcards.
+        conditions.push(sql`LOCATE(CAST(CONCAT(';', ${input.travelType}, ';') AS BINARY), CAST(CONCAT(';', COALESCE(${suppliers.travelTypes}, ''), ';') AS BINARY)) > 0`);
+      }
+
+      if (input.preferredOnly) {
+        conditions.push(eq(suppliers.isPreferredPartner, true));
       }
 
       const offset = (input.page - 1) * input.pageSize;
@@ -262,6 +287,19 @@ export const suppliersRouter = router({
     return Array.from(locs).sort();
   }),
 
+  // ── Optional editorial travel-type facet (active suppliers only) ────────────
+  travelTypes: protectedProcedure.query(async ({ ctx }) => {
+    await supplierResourceAccess(ctx.user);
+    const { getDb } = await import("./db");
+    const db = await getDb();
+    if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
+    const rows = await db
+      .selectDistinct({ travelTypes: suppliers.travelTypes })
+      .from(suppliers)
+      .where(eq(suppliers.isActive, 1));
+    return Array.from(new Set(rows.flatMap(row => parseSupplierTags(row.travelTypes)))).sort();
+  }),
+
   // ── Get all suppliers for dropdown (name + id only) ─────────────────────────
   dropdown: protectedProcedure.query(async () => {
     const { getDb } = await import("./db");
@@ -311,6 +349,7 @@ export const suppliersRouter = router({
         video5: z.string().optional(),
         categories: z.string().optional(),
         locations: z.string().optional(),
+        travelTypes: travelTypesInput,
         imageUrl: z.string().optional(),
         adminUsername: z.string().optional(),
         adminPassword: z.string().optional(),
@@ -365,6 +404,7 @@ export const suppliersRouter = router({
         video5: z.string().optional(),
         categories: z.string().optional(),
         locations: z.string().optional(),
+        travelTypes: travelTypesInput,
         imageUrl: z.string().optional(),
         adminUsername: z.string().optional(),
         adminPassword: z.string().optional(),

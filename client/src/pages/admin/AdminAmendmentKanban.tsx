@@ -85,9 +85,9 @@ export default function AdminAmendmentKanban() {
   const shownCount = visibleStages.reduce((count, stage) => count + byStage(stage).length, 0) + rejectedAmendments.length;
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
+    <div className="portal-page portal-v2-page portal-list-full-width min-w-0 p-3 sm:p-6 space-y-6 break-words">
+      <div className="portal-page-header flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-1">
           <h1 className="text-2xl font-bold text-foreground">Amendment Pipeline</h1>
           <p className="text-muted-foreground text-sm mt-1">Manage and track all amendment requests across stages</p>
         </div>
@@ -104,7 +104,9 @@ export default function AdminAmendmentKanban() {
         )}
       </div>
 
-      <AmendmentListFilterControls
+<div className="portal-v2-workspace portal-v2-workspace-single grid items-start gap-6">
+<section aria-label="Amendment filters and scope" className="min-w-0 space-y-4"><section aria-label="Pipeline scope and sorting" className="amendment-board-controls rounded-xl border bg-card p-4 space-y-3">
+<h2 className="text-sm font-semibold">Focus the amendment board</h2>      <AmendmentListFilterControls
         filters={filters}
         onChange={setFilters}
         rows={rows}
@@ -115,6 +117,10 @@ export default function AdminAmendmentKanban() {
 
       <p className="text-xs text-muted-foreground">Sorting applies within each stage.</p>
 
+
+</section>
+</section>
+<main aria-label="Amendment stage board" className="portal-v2-main min-w-0 space-y-4">
       {isError ? (
         <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 space-y-3">
           <p className="text-sm text-red-800">Unable to load amendments. Previously loaded records are hidden until a successful refresh.</p>
@@ -128,7 +134,7 @@ export default function AdminAmendmentKanban() {
         </div>
       ) : (
       <>
-      <div className={`grid grid-cols-1 gap-6 ${visibleStages.length === 3 ? 'md:grid-cols-3' : visibleStages.length === 2 ? 'md:grid-cols-2' : ''}`}>
+      <div className={`portal-form-grid grid grid-cols-1 gap-6 ${visibleStages.length === 3 ? 'md:grid-cols-3' : visibleStages.length === 2 ? 'md:grid-cols-2' : ''}`}>
         {visibleStages.map((stage) => (
           <div key={stage} data-amendment-stage={stage} className="space-y-3">
             <div className={`flex items-center justify-between px-3 py-2 rounded-lg border ${STAGE_COLORS[stage]}`}>
@@ -160,23 +166,25 @@ export default function AdminAmendmentKanban() {
 
       {/* Rejected amendments section */}
       {rejectedAmendments.length > 0 && (
-        <div className="space-y-3">
+        <section aria-label="Rejected amendment archive" className="space-y-3">
           <div className="flex items-center justify-between px-3 py-2 rounded-lg border bg-red-50 text-red-800 border-red-300">
             <span className="font-semibold text-sm flex items-center gap-2"><XCircle size={14} /> Rejected</span>
             <Badge variant="outline" className="text-xs">{rejectedAmendments.length}</Badge>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="portal-form-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {rejectedAmendments.map((amendment) => (
               <RejectedAmendmentCard key={amendment.id} amendment={amendment} />
             ))}
           </div>
-        </div>
+        </section>
       )}
       {filteredAmendments.length === 0 && (
         <p role="status" className="text-center text-sm text-muted-foreground py-4">No amendments match these filters.</p>
       )}
       </>
       )}
+</main>
+</div>
     </div>
   );
 }
@@ -204,14 +212,14 @@ export function AmendmentBookingContext({ amendment, now = new Date() }: { amend
       <div className="min-w-0">
         <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/80">Agent</span>
         <span className="flex items-center gap-1 font-medium text-foreground truncate" title={amendment.agentName ?? "Agent unavailable"}>
-          <User className="h-3 w-3 shrink-0 text-[#02BFAE]" />
+          <User className="h-3 w-3 shrink-0 text-[#25736F]" />
           {amendment.agentName ?? "Agent unavailable"}
         </span>
       </div>
       <div>
         <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/80">Departure</span>
         <span className="flex items-center gap-1 font-medium text-foreground">
-          <Calendar className="h-3 w-3 shrink-0 text-[#02BFAE]" />
+          <Calendar className="h-3 w-3 shrink-0 text-[#25736F]" />
           {departureDate ? format(departureDate, "dd MMM yyyy") : "Not recorded"}
         </span>
         <span className={`mt-1 inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium ${urgent ? 'bg-amber-100 text-amber-800' : 'bg-muted text-muted-foreground'}`}>
@@ -221,7 +229,7 @@ export function AmendmentBookingContext({ amendment, now = new Date() }: { amend
       <div>
         <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/80">Submitted</span>
         <span className="flex items-center gap-1 font-medium text-foreground" title="Displayed in your local time">
-          <Clock className="h-3 w-3 shrink-0 text-[#02BFAE]" />
+          <Clock className="h-3 w-3 shrink-0 text-[#25736F]" />
           {submittedAt ? format(submittedAt, "dd MMM yyyy, HH:mm") : "Not recorded"}
         </span>
       </div>
@@ -231,12 +239,12 @@ export function AmendmentBookingContext({ amendment, now = new Date() }: { amend
 
 function RejectedAmendmentCard({ amendment }: { amendment: any }) {
   return (
-    <Card data-amendment-id={amendment.id} className="shadow-sm border-l-4 border-l-red-400 opacity-80">
+    <Card data-amendment-id={amendment.id} className="portal-panel shadow-sm border-l-4 border-l-red-400 opacity-80">
       <CardHeader className="pb-2 pt-3 px-4">
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-wrap flex-1">
             <Link href={`/bookings/${amendment.bookingId}?from=amendments`}>
-              <span className="font-semibold text-sm text-foreground hover:text-[#02E6D2] cursor-pointer block truncate">
+              <span className="font-semibold text-sm text-foreground hover:text-[#25736F] cursor-pointer block truncate">
                 {amendment.clientName ?? `Booking #${amendment.bookingId}`}
               </span>
             </Link>
@@ -290,7 +298,7 @@ function RejectModal({
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) { setReason(""); onClose(); } }}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-red-700">
             <XCircle size={18} /> Reject Amendment
@@ -364,7 +372,7 @@ function AmendmentCard({
 
   return (
     <>
-      <Card data-amendment-id={amendment.id} className={`shadow-sm hover:shadow-md transition-shadow border-l-4 ${isReimb ? 'border-l-red-500' : 'border-l-[#70FFE8]'}`}>
+      <Card data-amendment-id={amendment.id} className={`portal-panel shadow-sm hover:shadow-md transition-shadow border-l-4 ${isReimb ? 'border-l-red-500' : 'border-l-[#70FFE8]'}`}>
         {isReimb && (
           <div className="flex items-center gap-2 px-4 pt-3 pb-1">
             <div className="flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-bold" style={{ background: '#fee2e2', color: '#991b1b' }}>
@@ -376,9 +384,9 @@ function AmendmentCard({
         )}
         <CardHeader className="pb-2 pt-3 px-4">
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-wrap flex-1">
               <Link href={`/bookings/${amendment.bookingId}?from=amendments`}>
-                <span className="font-semibold text-sm text-foreground hover:text-[#02E6D2] cursor-pointer block truncate">
+                <span className="font-semibold text-sm text-foreground hover:text-[#25736F] cursor-pointer block truncate">
                   {amendment.clientName ?? `Booking #${amendment.bookingId}`}
                 </span>
               </Link>
@@ -437,7 +445,7 @@ function AmendmentCard({
                 <button
                   onClick={() => setExpanded((v) => !v)}
                   className="text-xs font-medium hover:underline"
-                  style={{ color: '#02E6D2' }}
+                  style={{ color: '#25736F' }}
                 >
                   {expanded ? 'Show less' : 'Show more'}
                 </button>
@@ -469,7 +477,7 @@ function AmendmentCard({
           </div>
 
           {/* Stage movement + Reject */}
-          <div className="flex gap-1 flex-wrap items-center">
+          <div className="min-w-0 flex-wrap flex gap-1 items-center portal-action-row max-sm:flex-col max-sm:items-stretch">
             {stages.filter((s) => s !== stage).map((s) => (
               <Button
                 key={s}

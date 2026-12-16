@@ -183,7 +183,7 @@ export default function WeeklyDigestAdmin() {
 
   if (digestsLoading) {
     return (
-      <div className="max-w-3xl mx-auto p-6 space-y-4">
+      <div className="portal-page max-w-3xl mx-auto p-6 space-y-4">
         <Skeleton className="h-10 w-48" />
         <Skeleton className="h-64" />
       </div>
@@ -191,9 +191,9 @@ export default function WeeklyDigestAdmin() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto p-4 lg:p-6 space-y-6">
+    <div className="portal-page portal-v2-page max-w-7xl mx-auto p-4 lg:p-6 space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="portal-page-header">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Agent Digests</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
@@ -212,7 +212,7 @@ export default function WeeklyDigestAdmin() {
         </Button>
       </div>
 
-      <div className="flex flex-wrap gap-2 rounded-xl border border-border bg-muted/30 p-2">
+      <div className="portal-filters flex flex-wrap gap-2 rounded-xl border border-border bg-muted/30 p-2">
         <Button type="button" variant={digestType === "weekly" ? "default" : "ghost"} onClick={() => { setDigestType("weekly"); setCustomSubject(""); }}>
           Weekly Update
         </Button>
@@ -239,68 +239,10 @@ export default function WeeklyDigestAdmin() {
             </div>
           )}
 
-          {/* Stats block */}
-          {stats && currentFigures && (
-            <section className="rounded-xl border border-border bg-card p-4">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold text-foreground">Reporting figures</h3>
-                  <p className="text-xs text-muted-foreground">{editingFigures ? "Amend a figure when a manual adjustment is needed." : "Calculated from this completed reporting period."}</p>
-                </div>
-                {!editingFigures && <Button size="sm" variant="outline" disabled={draft.status === "sent"} onClick={beginFigureEditing}>Edit figures</Button>}
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="rounded-lg border border-border p-3 text-center">
-                  {editingFigures ? <Input aria-label="Bookings figure" min="0" type="number" value={currentFigures.bookingsThisWeek} onChange={(event) => setFigureEdits((existing) => ({ ...existing, [draft.id]: { ...currentFigures, bookingsThisWeek: Math.max(0, Number(event.target.value) || 0) } }))} /> : <p className="text-2xl font-bold text-foreground">{currentFigures.bookingsThisWeek}</p>}
-                  <p className="mt-1 text-xs text-muted-foreground">Bookings this {digestType === "monthly" ? "month" : "week"}</p>
-                </div>
-                <div className="rounded-lg border border-border p-3 text-center">
-                  {editingFigures ? <Input aria-label="Commission figure" min="0" step="0.01" type="number" value={currentFigures.totalCommissionClaimed} onChange={(event) => setFigureEdits((existing) => ({ ...existing, [draft.id]: { ...currentFigures, totalCommissionClaimed: Math.max(0, Number(event.target.value) || 0) } }))} /> : <p className="text-2xl font-bold text-foreground">{currentFigures.totalCommissionClaimed ? `£${currentFigures.totalCommissionClaimed.toLocaleString("en-GB", { maximumFractionDigits: 0 })}` : "£0"}</p>}
-                  <p className="mt-1 text-xs text-muted-foreground">Commission claimed</p>
-                </div>
-                <div className="rounded-lg border border-border p-3 text-center">
-                  {editingFigures ? <Input aria-label="Reimbursements figure" min="0" type="number" value={currentFigures.reimbursementsCount} onChange={(event) => setFigureEdits((existing) => ({ ...existing, [draft.id]: { ...currentFigures, reimbursementsCount: Math.max(0, Number(event.target.value) || 0) } }))} /> : <p className="text-2xl font-bold text-foreground">{currentFigures.reimbursementsCount}</p>}
-                  <p className="mt-1 text-xs text-muted-foreground">Reimbursements</p>
-                </div>
-              </div>
-              {editingFigures && (
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs text-muted-foreground">Saved figures are used in previews and the final email. Regenerate replaces them with fresh live calculations.</p>
-                  <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setEditingFigures(false)}>Cancel</Button><Button size="sm" disabled={updateDraft.isPending} onClick={saveFigures}>{updateDraft.isPending ? "Saving…" : "Save figures"}</Button></div>
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* Agent highlights */}
-          {highlightItems.length > 0 && (
-            <div className="bg-card border border-border rounded-xl p-4">
-              <h3 className="font-semibold text-sm text-foreground mb-3 flex items-center gap-2">
-                <Award className="w-4 h-4 text-amber-500" /> Agent Highlights
-              </h3>
-              <div className="space-y-2">
-                {highlightItems.map((h, i) => (
-                  <div key={i} className="flex items-center gap-2.5 text-sm">
-                    <span className="text-base">{h.emoji}</span>
-                    <span className="text-foreground">{h.message}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Included posts count */}
-          {includedPostIds.length > 0 && (
-            <div className="bg-card border border-border rounded-xl p-4">
-              <h3 className="font-semibold text-sm text-foreground flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-primary" />
-                {includedPostIds.length} post{includedPostIds.length !== 1 ? "s" : ""} included from this {digestType === "monthly" ? "month" : "week"}
-              </h3>
-            </div>
-          )}
-
+          <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+            <main aria-label="Digest writing workspace" className="min-w-0 space-y-4"><div><p className="portal-v2-eyebrow">Prepare the message</p><h2 className="text-lg font-bold">Compose your agent digest</h2><p className="text-sm text-muted-foreground">Review the completed period alongside your introduction before previewing or sending.</p></div>
           {/* Customisation */}
-          <div className="bg-card border border-border rounded-xl p-4 space-y-3">
+          <div className="portal-panel bg-card border border-border rounded-xl p-4 space-y-3">
             <h3 className="font-semibold text-sm text-foreground">Customise (optional)</h3>
             <div className="space-y-1.5">
               <Label className="text-xs">Custom subject line</Label>
@@ -329,9 +271,71 @@ export default function WeeklyDigestAdmin() {
             <p className="mt-1">Every digest includes an <strong>Open Orbit</strong> button linking agents to Travel Updates for the relevant sales report.</p>
           </div>
 
+            </main>
+            <aside aria-label="Reporting review and send controls" className="min-w-0 space-y-4">          {/* Stats block */}
+          {stats && currentFigures && (
+            <section className="portal-panel rounded-xl border border-border bg-card p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">Reporting figures</h3>
+                  <p className="text-xs text-muted-foreground">{editingFigures ? "Amend a figure when a manual adjustment is needed." : "Calculated from this completed reporting period."}</p>
+                </div>
+                {!editingFigures && <Button size="sm" variant="outline" disabled={draft.status === "sent"} onClick={beginFigureEditing}>Edit figures</Button>}
+              </div>
+              <div className="grid grid-cols-1 gap-3">
+                <div className="rounded-lg border border-border p-3 text-center">
+                  {editingFigures ? <Input aria-label="Bookings figure" min="0" type="number" value={currentFigures.bookingsThisWeek} onChange={(event) => setFigureEdits((existing) => ({ ...existing, [draft.id]: { ...currentFigures, bookingsThisWeek: Math.max(0, Number(event.target.value) || 0) } }))} /> : <p className="text-2xl font-bold text-foreground">{currentFigures.bookingsThisWeek}</p>}
+                  <p className="mt-1 text-xs text-muted-foreground">Bookings this {digestType === "monthly" ? "month" : "week"}</p>
+                </div>
+                <div className="rounded-lg border border-border p-3 text-center">
+                  {editingFigures ? <Input aria-label="Commission figure" min="0" step="0.01" type="number" value={currentFigures.totalCommissionClaimed} onChange={(event) => setFigureEdits((existing) => ({ ...existing, [draft.id]: { ...currentFigures, totalCommissionClaimed: Math.max(0, Number(event.target.value) || 0) } }))} /> : <p className="text-2xl font-bold text-foreground">{currentFigures.totalCommissionClaimed ? `£${currentFigures.totalCommissionClaimed.toLocaleString("en-GB", { maximumFractionDigits: 0 })}` : "£0"}</p>}
+                  <p className="mt-1 text-xs text-muted-foreground">Commission claimed</p>
+                </div>
+                <div className="rounded-lg border border-border p-3 text-center">
+                  {editingFigures ? <Input aria-label="Reimbursements figure" min="0" type="number" value={currentFigures.reimbursementsCount} onChange={(event) => setFigureEdits((existing) => ({ ...existing, [draft.id]: { ...currentFigures, reimbursementsCount: Math.max(0, Number(event.target.value) || 0) } }))} /> : <p className="text-2xl font-bold text-foreground">{currentFigures.reimbursementsCount}</p>}
+                  <p className="mt-1 text-xs text-muted-foreground">Reimbursements</p>
+                </div>
+              </div>
+              {editingFigures && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-muted-foreground">Saved figures are used in previews and the final email. Regenerate replaces them with fresh live calculations.</p>
+                  <div className="portal-action-row flex-col sm:flex-row gap-2"><Button size="sm" variant="outline" onClick={() => setEditingFigures(false)}>Cancel</Button><Button size="sm" disabled={updateDraft.isPending} onClick={saveFigures}>{updateDraft.isPending ? "Saving…" : "Save figures"}</Button></div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Agent highlights */}
+          {highlightItems.length > 0 && (
+            <div className="portal-panel bg-card border border-border rounded-xl p-4">
+              <h3 className="font-semibold text-sm text-foreground mb-3 flex items-center gap-2">
+                <Award className="w-4 h-4 text-amber-500" /> Agent Highlights
+              </h3>
+              <div className="space-y-2">
+                {highlightItems.map((h, i) => (
+                  <div key={i} className="flex items-center gap-2.5 text-sm">
+                    <span className="text-base">{h.emoji}</span>
+                    <span className="text-foreground">{h.message}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Included posts count */}
+          {includedPostIds.length > 0 && (
+            <div className="portal-panel bg-card border border-border rounded-xl p-4">
+              <h3 className="font-semibold text-sm text-foreground flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-primary" />
+                {includedPostIds.length} post{includedPostIds.length !== 1 ? "s" : ""} included from this {digestType === "monthly" ? "month" : "week"}
+              </h3>
+            </div>
+          )}
+
+<section className="portal-panel p-4 space-y-3"><h2 className="font-semibold">Review & send</h2><p className="text-xs leading-5 text-muted-foreground">Preview the digest, check a test email, then confirm the final send to all active agents.</p>
           {/* Actions */}
           {draft.status !== "sent" && (
-            <div className="flex gap-3 flex-wrap">
+            <div className="flex flex-col gap-2">
               <Button variant="outline" onClick={() => setPreviewOpen(true)} className="flex-1">
                 <Eye className="w-4 h-4 mr-2" /> Preview
               </Button>
@@ -342,7 +346,10 @@ export default function WeeklyDigestAdmin() {
                 <Send className="w-4 h-4 mr-2" /> Send to All Agents
               </Button>
             </div>
-          )}
+          )}            </section>
+
+            </aside>
+          </div>
         </>
       )}
 
@@ -378,7 +385,7 @@ export default function WeeklyDigestAdmin() {
       {/* Preview Dialog */}
       {previewOpen && draft && (
         <Dialog open onOpenChange={() => setPreviewOpen(false)}>
-          <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+          <DialogContent className="portal-panel w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto max-w-2xl ">
             <DialogHeader>
               <DialogTitle>Digest Preview</DialogTitle>
             </DialogHeader>
@@ -420,7 +427,7 @@ export default function WeeklyDigestAdmin() {
       {/* Test Email Dialog */}
       {testEmailOpen && draft && (
         <Dialog open onOpenChange={() => setTestEmailOpen(false)}>
-          <DialogContent className="max-w-sm">
+          <DialogContent className="portal-panel w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto max-w-sm">
             <DialogHeader>
               <DialogTitle>Send Test Email</DialogTitle>
             </DialogHeader>
@@ -437,7 +444,7 @@ export default function WeeklyDigestAdmin() {
                 onKeyDown={(e) => e.key === "Enter" && handleSendTest()}
               />
             </div>
-            <DialogFooter>
+            <DialogFooter className="portal-action-row flex-col sm:flex-row">
               <Button variant="outline" onClick={() => setTestEmailOpen(false)}>Cancel</Button>
               <Button
                 onClick={handleSendTest}
@@ -455,14 +462,14 @@ export default function WeeklyDigestAdmin() {
       {/* Send Confirm Dialog */}
       {sendConfirmOpen && (
         <Dialog open onOpenChange={() => setSendConfirmOpen(false)}>
-          <DialogContent className="max-w-sm">
+          <DialogContent className="portal-panel w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto max-w-sm">
             <DialogHeader>
               <DialogTitle>Send {digestTitle}?</DialogTitle>
             </DialogHeader>
             <p className="text-sm text-muted-foreground">
               This will send the digest email to all active agents. This action cannot be undone.
             </p>
-            <DialogFooter>
+            <DialogFooter className="portal-action-row flex-col sm:flex-row">
               <Button variant="outline" onClick={() => setSendConfirmOpen(false)}>Cancel</Button>
               <Button
                 onClick={() => sendDigest.mutate({

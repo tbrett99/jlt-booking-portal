@@ -294,11 +294,17 @@ describe("agent booking workspace", () => {
     expect(container.querySelector('input[value="development"]')).toBeNull();
     for (const label of [
       "1. Choose your call",
-      "2. Find a time",
-      "3. Help your host prepare",
+      "2. Help your host prepare",
+      "3. Find a time",
       "4. Review & confirm",
     ])
       expect(container.querySelector(`[aria-label="${label}"]`)).toBeTruthy();
+    const preparation = container.querySelector('section[aria-label="2. Help your host prepare"]')!;
+    expect(field("Call reason").closest("section")).toBe(preparation);
+    expect(field("What would you like help with?").closest("section")).toBe(preparation);
+    const timePicker = container.querySelector('section[aria-label="Choose an available time"]');
+    expect(timePicker).toBeTruthy();
+    expect(timePicker!.parentElement?.closest("section")?.getAttribute("aria-label")).toBe("3. Find a time");
     expect(container.textContent).toContain("signed-in Portal account");
     expect(
       container.querySelector(

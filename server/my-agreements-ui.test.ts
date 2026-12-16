@@ -128,9 +128,19 @@ function assertAgreementsHub() {
   const expectedHeading = hasLoadedItem ? "Your signed agency agreement" : "Agency agreement";
   const agreementHeading = Array.from(container.querySelectorAll("h2")).find(heading => normalize(heading.textContent) === expectedHeading);
   expect(agreementHeading).toBeTruthy();
-  expect(card!.compareDocumentPosition(agreementHeading!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const workspaces = container.querySelectorAll("[data-account-workspace]");
+  const records = container.querySelectorAll('main[aria-label="Personal signing records"]');
+  const policies = container.querySelectorAll('aside[aria-label="Current policies and guidance"]');
+  expect(workspaces).toHaveLength(1);
+  expect(records).toHaveLength(1);
+  expect(policies).toHaveLength(1);
+  expect(records[0].parentElement).toBe(workspaces[0]);
+  expect(policies[0].parentElement).toBe(workspaces[0]);
+  expect(records[0].contains(agreementHeading!)).toBe(true);
+  expect(policies[0].contains(card!)).toBe(true);
+  expect(records[0].compareDocumentPosition(policies[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(Array.from(container.querySelectorAll("h2")).some(heading => normalize(heading.textContent) === (hasLoadedItem ? "Agency agreement" : "Your signed agency agreement"))).toBe(false);
-  const intro = "Your recorded electronic signing history and available agreement content or document references. Current published policies above do not replace the wording saved at signing.";
+  const intro = "Your recorded electronic signing history and available agreement content or document references. Current published policies do not replace the wording saved at signing.";
   if (hasLoadedItem) expect(normalize(container.textContent)).toContain(intro);
   else expect(normalize(container.textContent)).not.toContain(intro);
   for (const link of container.querySelectorAll('article a[href^="/terms?section="]')) {

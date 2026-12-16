@@ -120,7 +120,7 @@ export type RequestDto = {
 export const controlClass =
   "w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 export const panelClass =
-  "min-w-0 rounded-xl border bg-card p-4 shadow-sm space-y-4";
+  "portal-panel min-w-0 rounded-xl border bg-card p-4 shadow-sm space-y-4";
 export const staffHandbookQueryKey = [["staffHandbook"]];
 export function isHandbookMutationKey(
   key: readonly unknown[] | undefined
@@ -328,7 +328,7 @@ export function QueryState({
           error
           message={`Unable to load ${label}. No cached content is shown.`}
         />
-        <Button
+        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
           type="button"
           variant="outline"
           size="sm"
@@ -367,8 +367,8 @@ export function Pagination({
       <span className="text-xs text-muted-foreground">
         Page {page} · {total} result{total === 1 ? "" : "s"}
       </span>
-      <div className="flex gap-2">
-        <Button
+      <div className="min-w-0 portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
           size="sm"
           variant="outline"
           disabled={pending || page <= 1}
@@ -376,7 +376,7 @@ export function Pagination({
         >
           Previous
         </Button>
-        <Button
+        <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words"
           size="sm"
           variant="outline"
           disabled={pending || page * pageSize >= total}
@@ -527,6 +527,8 @@ export function GuideReading({
           <p className="mt-1 text-xs">{content.tags.join(" · ")}</p>
         )}
       </header>
+      <div className={`grid min-w-0 items-start gap-5 ${allowedResources.length > 0 ? "lg:grid-cols-[minmax(0,1fr)_240px]" : ""}`}>
+      <div className="min-w-0 space-y-5" aria-label="Guide content">
       {content.format === "article" ? (
         <SafeProse html={content.contentHtml} resources={allowedResources} />
       ) : (
@@ -540,8 +542,9 @@ export function GuideReading({
           </section>
         ))
       )}
+      </div>
       {allowedResources.length > 0 && (
-        <section>
+        <section className="min-w-0 rounded-xl border bg-muted/20 p-4" aria-label="Private guide attachments">
           <h3 className="text-sm font-semibold">Attachments</h3>
           <p className="mt-1 text-xs text-muted-foreground">
             Private files for staff only.
@@ -574,6 +577,7 @@ export function GuideReading({
           </ul>
         </section>
       )}
+      </div>
     </article>
   );
 }
@@ -586,7 +590,7 @@ export function SafeProse({
 }) {
   return (
     <div
-      className="prose prose-sm max-w-none break-words overflow-x-auto [&_table]:w-full [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2"
+      className="portal-table-scroll prose prose-sm max-w-none break-words overflow-x-auto [&_table]:w-full [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2"
       dangerouslySetInnerHTML={{ __html: safeHandbookHtml(html, resources) }}
     />
   );

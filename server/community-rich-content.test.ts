@@ -7,7 +7,12 @@ const portalCss = readFileSync(resolve(process.cwd(), "client/src/index.css"), "
 
 describe("Community rich-post rendering", () => {
   it("uses an explicit renderer rather than optional Typography utilities", () => {
-    expect(communityPage).toContain('"community-post-content mt-3 max-w-none text-[15px] leading-7 text-foreground"');
+    const renderer = communityPage.match(/<div\s+className=\{cn\(\s*"([^"]*community-post-content(?=\s|")[^"]*)"[\s\S]*?\)\}\s+dangerouslySetInnerHTML=\{\{\s*__html:\s*bodyText\s*\}\}/);
+    expect(renderer).not.toBeNull();
+    const classes = renderer![1].split(/\s+/);
+    for (const token of ["community-post-content", "mt-3", "max-w-none", "text-[15px]", "leading-7", "text-foreground"]) {
+      expect(classes).toContain(token);
+    }
     expect(communityPage).not.toContain('"prose prose-sm mt-3 max-w-none text-foreground prose-p:leading-6"');
   });
 

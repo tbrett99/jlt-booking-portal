@@ -99,7 +99,7 @@ function SubmitEntryDialog({ competition, onSuccess }: { competition: Competitio
           <Plus className="w-4 h-4" /> Submit Booking
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-md">
+      <DialogContent className="portal-panel w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto max-w-md">
         <DialogHeader>
           <DialogTitle>Submit a Booking Entry</DialogTitle>
         </DialogHeader>
@@ -173,7 +173,8 @@ function CompetitionTab({ competition, currentUserId }: { competition: Competiti
 
   return (
     <div className="space-y-6">
-      {/* Competition header */}
+      {/* Competition identity and entry action */}
+      <h2 className="text-xl font-bold">{competition.title}</h2>
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 mb-1">
@@ -198,20 +199,20 @@ function CompetitionTab({ competition, currentUserId }: { competition: Competiti
       </div>
 
       {/* My stats */}
-      <div className="grid grid-cols-3 gap-3">
-        <Card className="bg-muted/40">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <Card className="portal-panel bg-muted/40">
           <CardContent className="pt-4 pb-3 text-center">
             <div className="text-2xl font-bold text-primary">{myApproved}</div>
             <div className="text-xs text-muted-foreground mt-0.5">Approved Tickets</div>
           </CardContent>
         </Card>
-        <Card className="bg-muted/40">
+        <Card className="portal-panel bg-muted/40">
           <CardContent className="pt-4 pb-3 text-center">
             <div className="text-2xl font-bold text-amber-500">{myPending}</div>
             <div className="text-xs text-muted-foreground mt-0.5">Pending</div>
           </CardContent>
         </Card>
-        <Card className="bg-muted/40">
+        <Card className="portal-panel bg-muted/40">
           <CardContent className="pt-4 pb-3 text-center">
             <div className="text-2xl font-bold">{myRank ? `#${myRank.rank}` : "—"}</div>
             <div className="text-xs text-muted-foreground mt-0.5">Your Rank</div>
@@ -219,8 +220,37 @@ function CompetitionTab({ competition, currentUserId }: { competition: Competiti
         </Card>
       </div>
 
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]"><div className="min-w-0">
+      {/* My entries */}
+      {myEntries && myEntries.length > 0 && (
+        <section aria-label="My competition entries" className="portal-panel p-4">
+          <h3 className="font-semibold mb-3 flex items-center gap-2">
+            <Ticket className="w-4 h-4" /> My Submitted Entries
+          </h3>
+          <div className="space-y-2">
+            {myEntries.map((entry) => (
+              <div key={entry.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-lg border bg-card text-sm">
+                <div>
+                  <span className="font-mono font-medium">{entry.bookingReference}</span>
+                  <span className="text-muted-foreground ml-2">
+                    booked {formatDate(entry.bookingDate)}
+                  </span>
+                  {entry.adminNotes && entry.verifiedStatus === "rejected" && (
+                    <p className="text-xs text-red-600 mt-0.5 flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3" /> {entry.adminNotes}
+                    </p>
+                  )}
+                </div>
+                <StatusBadge status={entry.verifiedStatus} />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+      {(!myEntries || myEntries.length === 0) && <section className="portal-panel p-6"><h3 className="font-semibold">My Submitted Entries</h3><p className="mt-2 text-sm text-muted-foreground">Your booking entries and their verification status will appear here.</p></section>}
+      </div>
       {/* Leaderboard */}
-      <div>
+      <aside aria-label="Competition leaderboard" className="portal-panel p-4">
         <h3 className="font-semibold mb-3 flex items-center gap-2">
           <Trophy className="w-4 h-4 text-amber-500" /> Leaderboard
         </h3>
@@ -235,7 +265,7 @@ function CompetitionTab({ competition, currentUserId }: { competition: Competiti
               return (
                 <div
                   key={entry.agentId}
-                  className={`flex items-center justify-between px-4 py-3 rounded-lg border transition-colors ${
+                  className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-lg border transition-colors ${
                     isMe
                       ? "bg-primary/10 border-primary/30 font-semibold"
                       : "bg-card border-border"
@@ -269,35 +299,8 @@ function CompetitionTab({ competition, currentUserId }: { competition: Competiti
             })}
           </div>
         )}
+      </aside>
       </div>
-
-      {/* My entries */}
-      {myEntries && myEntries.length > 0 && (
-        <div>
-          <Separator className="my-2" />
-          <h3 className="font-semibold mb-3 mt-4 flex items-center gap-2">
-            <Ticket className="w-4 h-4" /> My Submitted Entries
-          </h3>
-          <div className="space-y-2">
-            {myEntries.map((entry) => (
-              <div key={entry.id} className="flex items-center justify-between px-4 py-3 rounded-lg border bg-card text-sm">
-                <div>
-                  <span className="font-mono font-medium">{entry.bookingReference}</span>
-                  <span className="text-muted-foreground ml-2">
-                    booked {formatDate(entry.bookingDate)}
-                  </span>
-                  {entry.adminNotes && entry.verifiedStatus === "rejected" && (
-                    <p className="text-xs text-red-600 mt-0.5 flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3" /> {entry.adminNotes}
-                    </p>
-                  )}
-                </div>
-                <StatusBadge status={entry.verifiedStatus} />
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -310,7 +313,7 @@ export default function Competitions() {
 
   if (isLoading) {
     return (
-      <div className="container py-8">
+      <div className="portal-page container py-4 sm:py-6">
         <div className="animate-pulse space-y-4">
           <div className="h-8 bg-muted rounded w-48" />
           <div className="h-64 bg-muted rounded" />
@@ -321,12 +324,12 @@ export default function Competitions() {
 
   if (!activeComps || activeComps.length === 0) {
     return (
-      <div className="container py-8">
-        <div className="flex items-center gap-3 mb-6">
+      <div className="portal-page container py-4 sm:py-6">
+        <div className="portal-page-header flex items-center gap-3 mb-6">
           <Trophy className="w-6 h-6 text-amber-500" />
           <h1 className="text-2xl font-bold">Competitions</h1>
         </div>
-        <Card>
+        <Card className="portal-panel">
           <CardContent className="py-16 text-center text-muted-foreground">
             <Trophy className="w-10 h-10 mx-auto mb-3 opacity-30" />
             <p className="font-medium">No active competitions right now</p>
@@ -338,8 +341,8 @@ export default function Competitions() {
   }
 
   return (
-    <div className="container py-8 max-w-3xl">
-      <div className="flex items-center gap-3 mb-6">
+    <div className="portal-page portal-v2-page container py-4 sm:py-6 max-w-7xl">
+      <div className="portal-page-header flex items-center gap-3 mb-6">
         <Trophy className="w-6 h-6 text-amber-500" />
         <h1 className="text-2xl font-bold">Competitions</h1>
         <Badge className="bg-emerald-100 text-emerald-700 border-emerald-200">
@@ -348,7 +351,7 @@ export default function Competitions() {
       </div>
 
       {activeComps.length === 1 ? (
-        <Card>
+        <Card className="portal-panel">
           <CardContent className="pt-6">
             <CompetitionTab competition={activeComps[0]} currentUserId={user?.id ?? 0} />
           </CardContent>
@@ -364,7 +367,7 @@ export default function Competitions() {
           </TabsList>
           {activeComps.map((comp) => (
             <TabsContent key={comp.id} value={String(comp.id)}>
-              <Card>
+              <Card className="portal-panel">
                 <CardContent className="pt-6">
                   <CompetitionTab competition={comp} currentUserId={user?.id ?? 0} />
                 </CardContent>

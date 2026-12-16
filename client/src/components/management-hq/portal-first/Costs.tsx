@@ -178,7 +178,7 @@ export function CostsSummary({ period, finance, costs, onEdit }: SummaryProps) {
       </p>
       <dl
         aria-label="Selected-month costs summary"
-        className="mt-4 grid gap-3 sm:grid-cols-3"
+        className="min-w-0 mt-4 grid gap-3 sm:grid-cols-3"
       >
         {[
           [
@@ -256,8 +256,8 @@ export function CostsSummary({ period, finance, costs, onEdit }: SummaryProps) {
       </button>
       <div id={tableId} hidden={!expanded}>
         {expanded && (
-          <div className="mt-3 min-w-0 overflow-x-auto rounded-lg border border-slate-200">
-            <table className="w-full min-w-[420px] text-left text-xs">
+          <div className="portal-table-scroll mt-3 min-w-0 overflow-x-auto rounded-lg border border-slate-200">
+            <div className="portal-table-scroll min-w-0"><table className="w-full min-w-[420px] text-left text-xs">
               <caption className="p-3 text-left text-[11px] text-slate-500">
                 {MONTHS[period.month - 1]} {period.year} · saved manual GBP
                 entries. Blank is unknown, not zero. Budgets cover the full
@@ -296,7 +296,7 @@ export function CostsSummary({ period, finance, costs, onEdit }: SummaryProps) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </div>
         )}
       </div>
@@ -582,8 +582,8 @@ export function CostEditor({
       )}
       <fieldset disabled={disabled} className="min-w-0 space-y-3">
         <legend className="sr-only">Monthly cost entries in GBP</legend>
-        <div className="min-w-0 overflow-x-auto rounded-lg border border-slate-200">
-          <table className="w-full min-w-[480px] text-left text-xs">
+        <div className="portal-table-scroll min-w-0 overflow-x-auto rounded-lg border border-slate-200">
+          <div className="portal-table-scroll min-w-0"><table className="w-full min-w-[480px] text-left text-xs">
             <caption className="sr-only">
               {MONTHS[month - 1]} {plan.year} actual costs and full-month
               budgets, GBP
@@ -633,7 +633,7 @@ export function CostEditor({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </div>
         {(
           [
@@ -711,10 +711,10 @@ export function CostEditor({
           {message}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
         <button
           type="submit"
-          className={`${control} !border-teal-700 !bg-teal-700 !text-white`}
+          className={`${control} !border-[#25736F] !bg-[#25736F] !text-white`}
           disabled={disabled || needsReload || !changed || !valid}
         >
           {busy ? "Saving / loading…" : "Save costs"}

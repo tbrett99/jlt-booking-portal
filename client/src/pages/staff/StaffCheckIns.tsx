@@ -16,7 +16,12 @@ import {
 
 type CaseDetail =
   inferRouterOutputs<AppRouter>["agentDevelopment"]["admin"]["getEngagementCase"];
-type CaseStatus = "active" | "waiting" | "monitoring" | "closed" | "one_to_one_required";
+type CaseStatus =
+  | "active"
+  | "waiting"
+  | "monitoring"
+  | "closed"
+  | "one_to_one_required";
 export default function StaffCheckIns({
   learners,
 }: {
@@ -31,8 +36,8 @@ export default function StaffCheckIns({
     { enabled: access.engagement && access.schemaAvailable, retry: false }
   );
   return (
-    <section className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <section className="portal-page space-y-5">
+      <div className="portal-action-row flex flex-wrap justify-between gap-3 flex-col items-stretch sm:flex-row sm:items-center">
         <div>
           <h2 className="text-xl font-semibold">Agent check-ins</h2>
           <p className="mt-2 text-sm text-muted-foreground">
@@ -42,66 +47,86 @@ export default function StaffCheckIns({
         </div>
         <Button onClick={() => setCreating(true)}>Open check-in</Button>
       </div>
-      {creating && (
-        <NewCheckIn
-          learners={learners}
-          close={() => setCreating(false)}
-          saved={id => {
-            setSelected(id);
-            setCreating(false);
-            void cases.refetch();
-          }}
-        />
-      )}
-      <StaffField label="Check-in status">
-        <select
-          className={`${staffControl} max-w-xs`}
-          value={status}
-          onChange={event => {
-            setStatus(event.target.value as typeof status);
-            setSelected(null);
-          }}
-        >
-          <option value="active">Active</option>
-          <option value="waiting">Waiting</option>
-          <option value="monitoring">Monitoring</option>
-          <option value="closed">Closed</option>
-          <option value="one_to_one_required">1:1 required</option>
-          <option value="all">All</option>
-        </select>
-      </StaffField>
-      <div className="grid items-start gap-5 lg:grid-cols-[310px_minmax(0,1fr)]">
-        <StaffQueryState query={cases} empty={!cases.data?.length}>
-          <div className="space-y-3">
-            {cases.data?.map(row => (
-              <button
-                key={row.case.id}
-                onClick={() => setSelected(row.case.id)}
-                className={`block w-full rounded-xl border bg-card p-4 text-left text-card-foreground ${selected === row.case.id ? "border-emerald-500 ring-1 ring-emerald-500" : "hover:border-emerald-300"}`}
+      <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[310px_minmax(0,1fr)]">
+        <section aria-label="Check-in queue" className="min-w-0 space-y-4">
+          <div className="portal-filters [&>label]:w-full">
+            <StaffField label="Check-in status">
+              <select
+                className={`${staffControl} max-w-xs`}
+                value={status}
+                onChange={event => {
+                  setStatus(event.target.value as typeof status);
+                  setSelected(null);
+                }}
               >
-                <h3 className="font-semibold">
-                  {row.agent.name || `Agent #${row.agent.id}`}
-                </h3>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {row.case.status === "one_to_one_required" ? (
-                    <span className="rounded-full bg-violet-100 px-2 py-0.5 font-semibold text-violet-800">1:1 required</span>
-                  ) : row.case.status} · follow-up{" "}
-                  {staffDate(row.case.nextFollowUpAt)}
-                </p>
-                <p className="mt-3 line-clamp-2 text-sm">
-                  {row.case.riskReason}
-                </p>
-              </button>
-            ))}
+                <option value="active">Active</option>
+                <option value="waiting">Waiting</option>
+                <option value="monitoring">Monitoring</option>
+                <option value="closed">Closed</option>
+                <option value="one_to_one_required">1:1 required</option>
+                <option value="all">All</option>
+              </select>
+            </StaffField>
           </div>
-        </StaffQueryState>
-        {selected && (
-          <CheckInDetail
-            key={selected}
-            caseId={selected}
-            refresh={() => void cases.refetch()}
-          />
-        )}
+
+          <StaffQueryState query={cases} empty={!cases.data?.length}>
+            <div className="space-y-3">
+              {cases.data?.map(row => (
+                <button
+                  key={row.case.id}
+                  onClick={() => setSelected(row.case.id)}
+                  className={`portal-panel min-w-0 break-words block w-full rounded-xl border bg-card p-4 text-left text-card-foreground ${selected === row.case.id ? "border-[#25736F] ring-1 ring-[#25736F]" : "hover:border-[#B6DDD8]"}`}
+                >
+                  <h3 className="font-semibold">
+                    {row.agent.name || `Agent #${row.agent.id}`}
+                  </h3>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {row.case.status === "one_to_one_required" ? (
+                      <span className="rounded-full bg-violet-100 px-2 py-0.5 font-semibold text-violet-800">
+                        1:1 required
+                      </span>
+                    ) : (
+                      row.case.status
+                    )}{" "}
+                    · follow-up {staffDate(row.case.nextFollowUpAt)}
+                  </p>
+                  <p className="mt-3 line-clamp-2 text-sm">
+                    {row.case.riskReason}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </StaffQueryState>
+        </section>
+        <div className="min-w-0 space-y-5">
+          {creating && (
+            <NewCheckIn
+              learners={learners}
+              close={() => setCreating(false)}
+              saved={id => {
+                setSelected(id);
+                setCreating(false);
+                void cases.refetch();
+              }}
+            />
+          )}
+          {!selected && !creating && (
+            <section className="portal-panel rounded-xl border bg-card p-6">
+              <h3 className="font-semibold">Choose a check-in to continue</h3>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                Select a learner from the queue to review recent contact and
+                record the next follow-up, or open a check-in.
+              </p>
+            </section>
+          )}
+          {selected && (
+            <CheckInDetail
+              key={selected}
+              caseId={selected}
+              refresh={() => void cases.refetch()}
+            />
+          )}
+        </div>
       </div>
     </section>
   );
@@ -127,7 +152,7 @@ function NewCheckIn({
   });
   return (
     <form
-      className="space-y-4 rounded-xl border bg-card p-5 text-card-foreground"
+      className="portal-panel min-w-0 break-words space-y-4 rounded-xl border bg-card p-5 text-card-foreground"
       onSubmit={event => {
         event.preventDefault();
         if (access.engagement && agentId && reason.trim().length >= 3)
@@ -182,7 +207,7 @@ function NewCheckIn({
           general CRM note is created.
         </p>
         <StaffMutationError error={create.error} />
-        <div className="flex gap-2">
+        <div className="portal-action-row flex gap-2 flex-col items-stretch sm:flex-row sm:items-center">
           <Button
             type="submit"
             disabled={!agentId || reason.trim().length < 3 || create.isPending}
@@ -247,21 +272,53 @@ function InteractionForm({
     },
   });
   return (
-    <section className="space-y-5 rounded-xl border bg-card p-5 text-card-foreground">
+    <section className="portal-panel min-w-0 break-words space-y-5 rounded-xl border bg-card p-5 text-card-foreground">
       <header>
         <h3 className="text-lg font-semibold">
           {data.agent.name || `Agent #${data.agent.id}`}
         </h3>
-        <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">
+        <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground break-words">
           {data.case.riskReason}
         </p>
         <p className="mt-2 text-xs text-muted-foreground">
-          Current status: {data.case.status === "one_to_one_required" ? "1:1 required" : data.case.status} · last contact{" "}
-          {staffDate(data.case.lastContactAt)}
+          Current status:{" "}
+          {data.case.status === "one_to_one_required"
+            ? "1:1 required"
+            : data.case.status}{" "}
+          · last contact {staffDate(data.case.lastContactAt)}
         </p>
       </header>
+      <section aria-label="Recent contact context">
+        <div className="space-y-3 border-t pt-4">
+          <h4 className="font-semibold">Contact history</h4>
+          {data.interactions.map(({ interaction, staff }) => (
+            <article
+              key={interaction.id}
+              className="rounded-lg bg-muted/30 p-3"
+            >
+              <p className="text-xs text-muted-foreground">
+                {staffDate(interaction.occurredAt)} · {interaction.channel} ·{" "}
+                {staff?.name || "Staff"}
+              </p>
+              <p className="mt-2 whitespace-pre-wrap text-sm leading-6 break-words">
+                {interaction.summary}
+              </p>
+              {interaction.outcome && (
+                <p className="mt-2 text-sm">
+                  <strong>Outcome:</strong> {interaction.outcome}
+                </p>
+              )}
+            </article>
+          ))}
+          {!data.interactions.length && (
+            <p className="text-sm text-muted-foreground">
+              No contact logged yet.
+            </p>
+          )}
+        </div>
+      </section>
       <form
-        className="space-y-4"
+        className="space-y-4 border-t pt-5"
         onSubmit={event => {
           event.preventDefault();
           if (access.engagement && summary.trim().length >= 3)
@@ -320,29 +377,31 @@ function InteractionForm({
               onChange={event => setOutcome(event.target.value)}
             />
           </StaffField>
-          <StaffField label="Status after contact">
-            <select
-              className={staffControl}
-              value={status}
-              onChange={event => setStatus(event.target.value as CaseStatus)}
-            >
-              <option value="active">Active</option>
-              <option value="waiting">Waiting</option>
-              <option value="monitoring">Monitoring</option>
-              <option value="closed">Closed</option>
-              <option value="one_to_one_required">1:1 required</option>
-            </select>
-          </StaffField>
-          {status !== "closed" && (
-            <StaffField label="Next follow-up (your local time)">
-              <input
+          <div className="portal-form-grid grid-cols-1 md:grid-cols-2">
+            <StaffField label="Status after contact">
+              <select
                 className={staffControl}
-                type="datetime-local"
-                value={next}
-                onChange={event => setNext(event.target.value)}
-              />
+                value={status}
+                onChange={event => setStatus(event.target.value as CaseStatus)}
+              >
+                <option value="active">Active</option>
+                <option value="waiting">Waiting</option>
+                <option value="monitoring">Monitoring</option>
+                <option value="closed">Closed</option>
+                <option value="one_to_one_required">1:1 required</option>
+              </select>
             </StaffField>
-          )}
+            {status !== "closed" && (
+              <StaffField label="Next follow-up (your local time)">
+                <input
+                  className={staffControl}
+                  type="datetime-local"
+                  value={next}
+                  onChange={event => setNext(event.target.value)}
+                />
+              </StaffField>
+            )}
+          </div>
           <StaffMutationError error={log.error} />
           <Button
             type="submit"
@@ -352,30 +411,6 @@ function InteractionForm({
           </Button>
         </fieldset>
       </form>
-      <div className="space-y-3 border-t pt-4">
-        <h4 className="font-semibold">Contact history</h4>
-        {data.interactions.map(({ interaction, staff }) => (
-          <article key={interaction.id} className="rounded-lg bg-muted/30 p-3">
-            <p className="text-xs text-muted-foreground">
-              {staffDate(interaction.occurredAt)} · {interaction.channel} ·{" "}
-              {staff?.name || "Staff"}
-            </p>
-            <p className="mt-2 whitespace-pre-wrap text-sm leading-6">
-              {interaction.summary}
-            </p>
-            {interaction.outcome && (
-              <p className="mt-2 text-sm">
-                <strong>Outcome:</strong> {interaction.outcome}
-              </p>
-            )}
-          </article>
-        ))}
-        {!data.interactions.length && (
-          <p className="text-sm text-muted-foreground">
-            No contact logged yet.
-          </p>
-        )}
-      </div>
     </section>
   );
 }

@@ -3,9 +3,9 @@ import { ArrowUpRight, RefreshCw } from "lucide-react";
 import type { ReadState } from "./contracts";
 
 export const panel =
-  "min-w-0 rounded-2xl border border-slate-200/90 bg-white shadow-sm shadow-slate-200/30";
+  "portal-panel min-w-0 rounded-2xl border border-[#DCE5E8] bg-white shadow-sm";
 export const control =
-  "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:border-teal-600 hover:bg-teal-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
+  "max-w-full rounded-lg border border-[#DCE5E8] bg-white px-3 py-2 text-sm font-medium text-[#24343D] transition hover:border-[#25736F] hover:bg-[#E6F4F1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25736F] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
 export function SourceBadge({ children }: { children: ReactNode }) {
   return (
     <span className="inline-flex rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-slate-500">
@@ -23,7 +23,7 @@ export function PanelHeader({
   children?: ReactNode;
 }) {
   return (
-    <header className="flex flex-wrap items-start justify-between gap-3">
+    <header className="portal-page-header flex flex-wrap items-start justify-between gap-3 max-sm:flex-col max-sm:items-start">
       <div>
         {eyebrow && (
           <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
@@ -48,7 +48,7 @@ export function DrillLink({
   return (
     <a
       href={href}
-      className="inline-flex items-center gap-1 rounded text-xs font-semibold text-teal-800 hover:text-teal-950 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
+      className="inline-flex items-center gap-1 rounded text-xs font-semibold text-teal-800 hover:text-teal-950 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25736F]"
     >
       {children}
       <ArrowUpRight size={13} aria-hidden="true" />
@@ -128,7 +128,7 @@ export function MiniStat({
   return (
     <div className="min-w-0">
       <dt className="text-xs text-slate-500">{label}</dt>
-      <dd className="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-slate-900">
+      <dd className="mt-1 break-words text-2xl font-semibold tabular-nums tracking-tight text-[#24343D]">
         {value}
       </dd>
       {note && (

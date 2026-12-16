@@ -136,15 +136,15 @@ export default function RegisterBooking() {
   if (!canManage) return <p>Booking management is not assigned.</p>;
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      <div className="flex items-center gap-3">
+    <div className="portal-page portal-v2-page min-w-0 max-w-6xl mx-auto space-y-6 break-words">
+      <div className="portal-page-header min-w-0 flex-wrap flex items-center gap-3">
         <Link href="/my-bookings">
           <Button variant="ghost" size="sm" className="gap-2">
             <ArrowLeft size={16} />
             Back
           </Button>
         </Link>
-        <div>
+        <div className="space-y-1">
           <h1 className="text-xl font-bold">Register a historic booking</h1>
           <p className="text-sm text-muted-foreground">Add an older booking that is missing from the Portal.</p>
         </div>
@@ -159,14 +159,15 @@ export default function RegisterBooking() {
         </div>
       </div>
 
-      <Card>
+      <Card className="portal-panel">
         <CardHeader>
           <CardTitle className="text-base">Booking Details</CardTitle>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-5">
-            {/* Personal Booking Toggle */}
-            {!isBusinessStaff && <div className="rounded-lg border-2 border-dashed p-4 space-y-2" style={{ borderColor: isPersonalBooking ? '#70FFE8' : undefined, background: isPersonalBooking ? '#F0FFFB' : undefined }}>
+<div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(19rem,0.8fr)]"><section aria-label="Historic booking details" className="space-y-4">
+<fieldset className="portal-v2-form-section min-w-0 rounded-xl border p-4 space-y-4"><legend className="px-2 text-sm font-semibold">1. Traveller and travel details</legend>            {/* Personal Booking Toggle */}
+            {!isBusinessStaff && <div className="rounded-lg border-2 border-dashed p-4 space-y-2" style={{ borderColor: isPersonalBooking ? '#B6DDD8' : undefined, background: isPersonalBooking ? '#F0FFFB' : undefined }}>
               <label className="flex items-start gap-3 cursor-pointer">
                 <input
                   type="checkbox"
@@ -239,7 +240,7 @@ export default function RegisterBooking() {
             </div>
 
             {/* Passengers & Nights */}
-            <div className="grid grid-cols-2 gap-4">
+            <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="passengers">
                   Passengers (excl. infants) <span className="text-destructive">*</span>
@@ -273,7 +274,7 @@ export default function RegisterBooking() {
             </div>
 
             {/* Topdog Ref */}
-            <div className="space-y-2">
+            <div hidden className="space-y-2">
               <Label htmlFor="topdogRef">Topdog Booking Reference <span className="text-muted-foreground text-xs font-medium text-amber-600">(mandatory if you have one)</span></Label>
               <Input
                 id="topdogRef"
@@ -283,107 +284,9 @@ export default function RegisterBooking() {
               />
             </div>
 
-            {/* Gross Cost & Commission */}
-            <div className="rounded-lg border p-4 space-y-4 bg-muted/30">
-              <div className="flex items-center gap-2">
-                <PoundSterling size={16} className="text-primary" />
-                <h3 className="text-sm font-semibold">Booking Value</h3>
-              </div>
-              <div className={`grid gap-4 ${isPersonalBooking ? '' : 'grid-cols-2'}`}>
-                <div className="space-y-2">
-                  <Label htmlFor="grossCost">Gross Price (£) <span className="text-destructive">*</span></Label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">£</span>
-                    <Input
-                      id="grossCost"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="0.00"
-                      value={grossCost}
-                      onChange={(e) => setGrossCost(e.target.value)}
-                      className="pl-7"
-                      required
-                    />
-                  </div>
-                </div>
-                {!isPersonalBooking && (
-                  <div className="space-y-2">
-                    <Label htmlFor="expectedCommission">Expected Commission (£) <span className="text-destructive">*</span> <span className="text-muted-foreground text-xs font-normal">(gross, before fees & split)</span></Label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">£</span>
-                      <Input
-                        id="expectedCommission"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        placeholder="0.00"
-                        value={expectedCommission}
-                        onChange={(e) => setExpectedCommission(e.target.value)}
-                        className="pl-7"
-                        required
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-              {/* Live margin preview — only for non-personal */}
-              {!isPersonalBooking && marginPct !== null && (
-                <div className={`flex items-center gap-2 text-sm rounded-md px-3 py-2 ${
-                  marginPct < 6 && !useFnfVoucher
-                    ? "bg-red-50 text-red-700 border border-red-200"
-                    : "bg-green-50 text-green-700 border border-green-200"
-                }`}>
-                  <Info size={14} />
-                  <span>
-                    Margin: <strong>{marginPct.toFixed(1)}%</strong>
-                    {marginPct < 6 && !useFnfVoucher && " — below the 6% monthly average threshold"}
-                    {useFnfVoucher && " — F&F voucher active, NET rate permitted"}
-                  </span>
-                </div>
-              )}
-              {/* F&F Voucher toggle — only show if agent has remaining vouchers and not personal */}
-              {!isBusinessStaff && !isPersonalBooking && fnfBalance && fnfBalance.hasAllocation && (
-                <div
-                  className="rounded-lg border p-3 flex items-center gap-3 cursor-pointer select-none"
-                  style={{ background: useFnfVoucher ? '#fdf2f8' : '#f9fafb', borderColor: useFnfVoucher ? '#f9a8d4' : '#e5e7eb' }}
-                  onClick={() => {
-                    if (fnfBalance.remaining <= 0 && !useFnfVoucher) {
-                      toast.error('No Friends & Family vouchers remaining');
-                      return;
-                    }
-                    setUseFnfVoucher((v) => !v);
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={useFnfVoucher}
-                    onChange={() => {}}
-                    className="w-4 h-4 accent-pink-600"
-                    disabled={fnfBalance.remaining <= 0 && !useFnfVoucher}
-                  />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold" style={{ color: '#9d174d' }}>
-                      Use a Friends &amp; Family voucher
-                      <span className="ml-2 text-xs font-normal" style={{ color: '#db2777' }}>
-                        ({fnfBalance.remaining} remaining)
-                      </span>
-                    </p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Allows you to sell at NET rate — PTS fees still apply. Once applied, only an admin can remove it.
-                    </p>
-                  </div>
-                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill={useFnfVoucher ? '#db2777' : '#d1d5db'} stroke={useFnfVoucher ? '#db2777' : '#d1d5db'} strokeWidth="0"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-                </div>
-              )}
-              <p className="text-xs text-muted-foreground flex items-start gap-1">
-                <Info size={12} className="mt-0.5 shrink-0" />
-                You can update these amounts at any time from your booking page.
-              </p>
-            </div>
-
-            {/* Reimbursements */}
-            <div className="rounded-lg border-2 border-dashed p-4 space-y-3" style={{ borderColor: reimbursementsRequired ? '#02E6D2' : '#e5e7eb', background: reimbursementsRequired ? '#f0fffb' : undefined }}>
+</fieldset>
+<fieldset className="portal-v2-form-section min-w-0 rounded-xl border p-4 space-y-4"><legend className="px-2 text-sm font-semibold">2. Reimbursements</legend>            {/* Reimbursements */}
+            <div className="rounded-lg border-2 border-dashed p-4 space-y-3" style={{ borderColor: reimbursementsRequired ? '#25736F' : '#e5e7eb', background: reimbursementsRequired ? '#f0fffb' : undefined }}>
               <label className="flex items-start gap-3 cursor-pointer">
                 <input
                   type="checkbox"
@@ -505,7 +408,7 @@ export default function RegisterBooking() {
                     type="button"
                     onClick={() => setReimbItems([...reimbItems, { supplierName: "", amount: "", jltCompanyCard: false }])}
                     className="text-xs font-medium underline"
-                    style={{ color: '#02E6D2' }}
+                    style={{ color: '#25736F' }}
                   >
                     + Add another reimbursement
                   </button>
@@ -514,34 +417,111 @@ export default function RegisterBooking() {
               )}
             </div>
 
-            {/* JLT Company Card confirmation dialog */}
-            <Dialog open={jltCardConfirmIdx !== null} onOpenChange={(open) => { if (!open) setJltCardConfirmIdx(null); }}>
-              <DialogContent className="max-w-sm">
-                <DialogHeader>
-                  <DialogTitle className="flex items-center gap-2">
-                    <AlertTriangle className="text-amber-500" size={18} />
-                    JLT Company Card — Are you sure?
-                  </DialogTitle>
-                </DialogHeader>
-                <div className="text-sm text-muted-foreground space-y-2 py-2">
-                  <p>Only select this if the reimbursement was paid using the <strong>JLT company card</strong>.</p>
-                  <p>This means the funds will be <strong>retained by JLT</strong> and will <strong>not</strong> be paid back to you.</p>
-                </div>
-                <div className="flex gap-2 justify-end pt-2">
-                  <Button variant="outline" size="sm" onClick={() => setJltCardConfirmIdx(null)}>Cancel</Button>
-                  <Button size="sm" className="bg-amber-500 hover:bg-amber-600 text-white" onClick={() => {
-                    if (jltCardConfirmIdx !== null) {
-                      const updated = [...reimbItems];
-                      updated[jltCardConfirmIdx] = { ...updated[jltCardConfirmIdx], jltCompanyCard: true };
-                      setReimbItems(updated);
-                    }
-                    setJltCardConfirmIdx(null);
-                  }}>Yes, JLT Company Card</Button>
-                </div>
-              </DialogContent>
-            </Dialog>
+</fieldset>
 
-            {/* Preserve the existing optional skip-to-PTS behaviour; historic-only acknowledgement is separate. */}
+</section>
+<section aria-label="Booking value and registration review" className="space-y-4">
+<fieldset className="portal-v2-form-section min-w-0 rounded-xl border p-4 space-y-4"><legend className="px-2 text-sm font-semibold">3. Value and commission</legend>            {/* Gross Cost & Commission */}
+            <div className="rounded-lg border p-4 space-y-4 bg-muted/30">
+              <div className="flex items-center gap-2">
+                <PoundSterling size={16} className="text-primary" />
+                <h3 className="text-sm font-semibold">Booking Value</h3>
+              </div>
+              <div className={`portal-form-grid grid grid-cols-1 gap-4 ${isPersonalBooking ? '' : 'sm:grid-cols-2'}`}>
+                <div className="space-y-2">
+                  <Label htmlFor="grossCost">Gross Price (£) <span className="text-destructive">*</span></Label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">£</span>
+                    <Input
+                      id="grossCost"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="0.00"
+                      value={grossCost}
+                      onChange={(e) => setGrossCost(e.target.value)}
+                      className="pl-7"
+                      required
+                    />
+                  </div>
+                </div>
+                {!isPersonalBooking && (
+                  <div className="space-y-2">
+                    <Label htmlFor="expectedCommission">Expected Commission (£) <span className="text-destructive">*</span> <span className="text-muted-foreground text-xs font-normal">(gross, before fees & split)</span></Label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">£</span>
+                      <Input
+                        id="expectedCommission"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="0.00"
+                        value={expectedCommission}
+                        onChange={(e) => setExpectedCommission(e.target.value)}
+                        className="pl-7"
+                        required
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+              {/* Live margin preview — only for non-personal */}
+              {!isPersonalBooking && marginPct !== null && (
+                <div className={`flex items-center gap-2 text-sm rounded-md px-3 py-2 ${
+                  marginPct < 6 && !useFnfVoucher
+                    ? "bg-red-50 text-red-700 border border-red-200"
+                    : "bg-green-50 text-green-700 border border-green-200"
+                }`}>
+                  <Info size={14} />
+                  <span>
+                    Margin: <strong>{marginPct.toFixed(1)}%</strong>
+                    {marginPct < 6 && !useFnfVoucher && " — below the 6% monthly average threshold"}
+                    {useFnfVoucher && " — F&F voucher active, NET rate permitted"}
+                  </span>
+                </div>
+              )}
+              {/* F&F Voucher toggle — only show if agent has remaining vouchers and not personal */}
+              {!isBusinessStaff && !isPersonalBooking && fnfBalance && fnfBalance.hasAllocation && (
+                <div
+                  className="rounded-lg border p-3 flex items-center gap-3 cursor-pointer select-none"
+                  style={{ background: useFnfVoucher ? '#fdf2f8' : '#f9fafb', borderColor: useFnfVoucher ? '#f9a8d4' : '#e5e7eb' }}
+                  onClick={() => {
+                    if (fnfBalance.remaining <= 0 && !useFnfVoucher) {
+                      toast.error('No Friends & Family vouchers remaining');
+                      return;
+                    }
+                    setUseFnfVoucher((v) => !v);
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={useFnfVoucher}
+                    onChange={() => {}}
+                    className="w-4 h-4 accent-pink-600"
+                    disabled={fnfBalance.remaining <= 0 && !useFnfVoucher}
+                  />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold" style={{ color: '#9d174d' }}>
+                      Use a Friends &amp; Family voucher
+                      <span className="ml-2 text-xs font-normal" style={{ color: '#db2777' }}>
+                        ({fnfBalance.remaining} remaining)
+                      </span>
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Allows you to sell at NET rate — PTS fees still apply. Once applied, only an admin can remove it.
+                    </p>
+                  </div>
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill={useFnfVoucher ? '#db2777' : '#d1d5db'} stroke={useFnfVoucher ? '#db2777' : '#d1d5db'} strokeWidth="0"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground flex items-start gap-1">
+                <Info size={12} className="mt-0.5 shrink-0" />
+                You can update these amounts at any time from your booking page.
+              </p>
+            </div>
+
+</fieldset>
+<fieldset className="portal-v2-form-section min-w-0 rounded-xl border p-4 space-y-4"><legend className="px-2 text-sm font-semibold">4. PTS status and historic confirmation</legend>            {/* Preserve the existing optional skip-to-PTS behaviour; historic-only acknowledgement is separate. */}
             <div className={`rounded-lg border-2 border-dashed p-4 space-y-2 transition-colors`} style={{ borderColor: isHistoricBooking ? '#FFC3BC' : '#e5e7eb', background: isHistoricBooking ? '#FFF6ED' : undefined }}>
               <label className="flex items-start gap-3 cursor-pointer">
                 <input
@@ -580,11 +560,11 @@ export default function RegisterBooking() {
               </span>
             </label>
 
-            <div className="flex gap-3 pt-2">
+            <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-3 pt-2">
               <Button
                 type="submit"
                 disabled={isSubmitting || !historicBookingAcknowledged}
-                style={{ background: '#70FFE8', color: '#414141' }}
+                style={{ background: '#25736F', color: '#FFFFFF' }}
                 className="font-semibold"
               >
                 {isSubmitting ? <><Loader2 size={16} className="animate-spin mr-2" />Submitting...</> : "Register historic booking"}
@@ -593,12 +573,43 @@ export default function RegisterBooking() {
                 <Button type="button" variant="outline">Cancel</Button>
               </Link>
             </div>
+</fieldset>
+
+</section>
+</div>
+            {/* JLT Company Card confirmation dialog */}
+            <Dialog open={jltCardConfirmIdx !== null} onOpenChange={(open) => { if (!open) setJltCardConfirmIdx(null); }}>
+              <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-sm">
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2">
+                    <AlertTriangle className="text-amber-500" size={18} />
+                    JLT Company Card — Are you sure?
+                  </DialogTitle>
+                </DialogHeader>
+                <div className="text-sm text-muted-foreground space-y-2 py-2">
+                  <p>Only select this if the reimbursement was paid using the <strong>JLT company card</strong>.</p>
+                  <p>This means the funds will be <strong>retained by JLT</strong> and will <strong>not</strong> be paid back to you.</p>
+                </div>
+                <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-2 justify-end pt-2">
+                  <Button variant="outline" size="sm" onClick={() => setJltCardConfirmIdx(null)}>Cancel</Button>
+                  <Button size="sm" className="bg-amber-500 hover:bg-amber-600 text-white" onClick={() => {
+                    if (jltCardConfirmIdx !== null) {
+                      const updated = [...reimbItems];
+                      updated[jltCardConfirmIdx] = { ...updated[jltCardConfirmIdx], jltCompanyCard: true };
+                      setReimbItems(updated);
+                    }
+                    setJltCardConfirmIdx(null);
+                  }}>Yes, JLT Company Card</Button>
+                </div>
+              </DialogContent>
+            </Dialog>
+
           </form>
         </CardContent>
       </Card>
       {/* Historic Booking Confirmation Dialog */}
       <Dialog open={showHistoricConfirm} onOpenChange={(open) => { if (!open) setShowHistoricConfirm(false); }}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <span style={{ color: '#FFC3BC', fontSize: 20 }}>⚠</span>
@@ -612,7 +623,7 @@ export default function RegisterBooking() {
             <p className="text-sm font-semibold" style={{ color: '#92400e' }}>
               New or recent bookings must be added and registered in Orbit.
             </p>
-            <div className="flex gap-3 pt-1">
+            <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-3 pt-1">
               <Button
                 className="flex-1 font-semibold"
                 style={{ background: '#FFC3BC', color: '#414141' }}
@@ -635,7 +646,7 @@ export default function RegisterBooking() {
       {/* Success Modal */}
       {successBooking && (
         <Dialog open onOpenChange={() => setSuccessBooking(null)}>
-          <DialogContent className="sm:max-w-md">
+          <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-md">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <CheckCircle2 size={20} className="text-green-500" />
@@ -658,10 +669,10 @@ export default function RegisterBooking() {
                 </div>
               </div>
               <p className="text-sm text-muted-foreground">Your historic booking has been registered. New or recent bookings must be added and registered in Orbit.</p>
-              <div className="flex gap-3">
+              <div className="portal-action-row max-sm:flex-col max-sm:items-stretch flex gap-3">
                 <Button
                   className="flex-1 font-semibold"
-                  style={{ background: '#70FFE8', color: '#414141' }}
+                  style={{ background: '#25736F', color: '#FFFFFF' }}
                   onClick={() => { setSuccessBooking(null); navigate(`/bookings/${successBooking.id}`); }}
                 >
                   View Booking

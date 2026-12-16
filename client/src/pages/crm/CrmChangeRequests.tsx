@@ -39,38 +39,30 @@ export default function CrmChangeRequests() {
   };
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className=" p-4 sm:p-6 space-y-6 portal-page min-w-0">
+      <div className="flex items-center justify-between portal-page-header portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
         <div>
           <h1 className="text-2xl font-bold">Change Requests</h1>
           <p className="text-muted-foreground text-sm mt-1">Review and approve agent profile update requests.</p>
         </div>
-        <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as StatusFilter)}>
-          <SelectTrigger className="w-36">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="pending">Pending</SelectItem>
-            <SelectItem value="approved">Approved</SelectItem>
-            <SelectItem value="rejected">Rejected</SelectItem>
-            <SelectItem value="all">All</SelectItem>
-          </SelectContent>
-        </Select>
       </div>
 
+      <div className="portal-v2-workspace grid gap-5 lg:grid-cols-[minmax(0,1fr)_16rem]">
+      <section aria-label="Profile update review queue" className="portal-v2-main min-w-0 space-y-3">
+      <h2 className="font-semibold">Requested updates</h2>
       {isLoading ? (
         <div className="space-y-3">
           {[1,2,3].map(i => <div key={i} className="h-20 rounded-lg bg-muted animate-pulse" />)}
         </div>
       ) : !data || data.length === 0 ? (
-        <div className="rounded-xl border bg-card p-12 text-center">
+        <div className="rounded-xl border bg-card p-12 text-center portal-panel">
           <CheckCircle2 className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
           <p className="text-muted-foreground">No {statusFilter === "all" ? "" : statusFilter} change requests.</p>
         </div>
       ) : (
         <div className="space-y-3">
           {data.map(({ request: req, agentName, agentEmail }) => (
-            <div key={req.id} className="rounded-xl border bg-card p-4 flex items-start justify-between gap-4">
+            <div key={req.id} className="rounded-xl border bg-card p-4 flex items-start justify-between gap-4 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch portal-panel">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 mb-1">
                   <User className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0" />
@@ -124,9 +116,27 @@ export default function CrmChangeRequests() {
         </div>
       )}
 
+      </section>
+      <aside aria-label="Review scope" className="portal-v2-rail portal-v2-section p-4 space-y-3">
+        <h2 className="font-semibold">Review scope</h2>
+        <p className="text-sm text-muted-foreground">Choose a status, then compare the saved value with the requested update.</p>
+        <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as StatusFilter)}>
+          <SelectTrigger className="w-36 max-sm:w-full max-sm:max-w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="pending">Pending</SelectItem>
+            <SelectItem value="approved">Approved</SelectItem>
+            <SelectItem value="rejected">Rejected</SelectItem>
+            <SelectItem value="all">All</SelectItem>
+          </SelectContent>
+        </Select>
+      </aside>
+      </div>
+
       {/* Review Dialog */}
       <Dialog open={!!reviewDialog} onOpenChange={(o) => !o && setReviewDialog(null)}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-0">
           <DialogHeader>
             <DialogTitle>Review Change Request</DialogTitle>
           </DialogHeader>

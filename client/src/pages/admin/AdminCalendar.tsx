@@ -218,11 +218,11 @@ function EventFormDialog({ open, onClose, event, defaultDate, adminUsers, onSave
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-md  w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
         <DialogHeader>
           <DialogTitle>{event ? "Edit Event" : "New Event"}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4 py-2">
+        <div className="min-w-0 space-y-4 py-2">
           {/* Title */}
           <div>
             <Label>Title *</Label>
@@ -248,14 +248,14 @@ function EventFormDialog({ open, onClose, event, defaultDate, adminUsers, onSave
           </div>
 
           {/* All day toggle */}
-          <div className="flex items-center gap-3">
+          <div className="min-w-0 flex items-center gap-3">
             <Switch id="allday" checked={allDay} onCheckedChange={setAllDay} />
             <Label htmlFor="allday">All day</Label>
           </div>
 
           {/* Start / End */}
           {allDay ? (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="min-w-0 portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <Label>Start Date</Label>
                 <Input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="mt-1" />
@@ -266,7 +266,7 @@ function EventFormDialog({ open, onClose, event, defaultDate, adminUsers, onSave
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="min-w-0 portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <Label>Date</Label>
                 <Input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="mt-1" />
@@ -284,12 +284,12 @@ function EventFormDialog({ open, onClose, event, defaultDate, adminUsers, onSave
               <Label>{type === "rota" ? "Who is working?" : "Assigned to"}</Label>
               <Popover open={assigneeOpen} onOpenChange={setAssigneeOpen}>
                 <PopoverTrigger asChild>
-                  <Button variant="outline" role="combobox" className="w-full mt-1 justify-between">
-                    <span className="flex items-center gap-2"><User size={14} />{assigneeName}</span>
+                  <Button variant="outline" role="combobox" className="w-full mt-1 justify-between max-w-full h-auto min-h-9 whitespace-normal">
+                    <span className="min-w-0 flex items-center gap-2"><User size={14} />{assigneeName}</span>
                     <ChevronsUpDown size={14} className="opacity-50" />
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent className="w-[300px] p-0">
+                <PopoverContent className="w-[min(300px,calc(100vw-2rem))] p-0">
                   <Command>
                     <CommandInput placeholder="Search admin..." />
                     <CommandList>
@@ -316,7 +316,7 @@ function EventFormDialog({ open, onClose, event, defaultDate, adminUsers, onSave
           {/* Task Due Date */}
           {type === "task" && (
             <div>
-              <Label className="flex items-center gap-1"><Clock size={13} /> Due Date (optional)</Label>
+              <Label className="min-w-0 flex items-center gap-1"><Clock size={13} /> Due Date (optional)</Label>
               <Input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} className="mt-1" />
               <p className="text-xs text-muted-foreground mt-1">The assignee will receive a reminder the day before this date.</p>
             </div>
@@ -324,7 +324,7 @@ function EventFormDialog({ open, onClose, event, defaultDate, adminUsers, onSave
 
           {/* Recurrence */}
           <div>
-            <Label className="flex items-center gap-1"><RefreshCw size={13} /> Repeat</Label>
+            <Label className="min-w-0 flex items-center gap-1"><RefreshCw size={13} /> Repeat</Label>
             <Select value={recurrenceRule} onValueChange={v => setRecurrenceRule(v as RecurrenceRule)}>
               <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -344,7 +344,7 @@ function EventFormDialog({ open, onClose, event, defaultDate, adminUsers, onSave
           {/* Duration (for timed events) */}
           {!allDay && (
             <div>
-              <Label className="flex items-center gap-1"><Clock size={13} /> Duration (minutes)</Label>
+              <Label className="min-w-0 flex items-center gap-1"><Clock size={13} /> Duration (minutes)</Label>
               <Input
                 type="number" min={1} value={duration}
                 onChange={e => setDuration(e.target.value)}
@@ -363,8 +363,8 @@ function EventFormDialog({ open, onClose, event, defaultDate, adminUsers, onSave
 
           {/* Agent-facing section */}
           {(type === "event") && (
-            <div className="border rounded-lg p-3 space-y-3 bg-[#70FFE8]/10">
-              <div className="flex items-center gap-3">
+            <div className="min-w-0 portal-panel border rounded-lg p-3 space-y-3 bg-[#E6F4F1]">
+              <div className="min-w-0 flex items-center gap-3">
                 <Switch id="agentfacing" checked={!!agentFacing} onCheckedChange={setAgentFacing} />
                 <Label htmlFor="agentfacing" className="font-semibold">Visible to Agents</Label>
               </div>
@@ -391,7 +391,7 @@ function EventFormDialog({ open, onClose, event, defaultDate, adminUsers, onSave
                       placeholder="https://zoom.us/j/..."
                     />
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="min-w-0 flex items-center gap-3">
                     <Switch id="regenabled" checked={!!registrationEnabled} onCheckedChange={setRegistrationEnabled} />
                     <Label htmlFor="regenabled">Enable RSVP (agents can mark attendance)</Label>
                   </div>
@@ -401,8 +401,8 @@ function EventFormDialog({ open, onClose, event, defaultDate, adminUsers, onSave
           )}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={isLoading}>Cancel</Button>
-          <Button onClick={handleSubmit} disabled={isLoading || !title.trim()} style={{ background: "#02E6D2", color: "#414141" }}>
+          <Button variant="outline" onClick={onClose} disabled={isLoading} className="max-w-full h-auto min-h-9 whitespace-normal">Cancel</Button>
+          <Button onClick={handleSubmit} disabled={isLoading || !title.trim()} style={{ background: "#25736F", color: "#FFFFFF" }} className="max-w-full h-auto min-h-9 whitespace-normal">
             {isLoading ? "Saving..." : event ? "Save Changes" : "Create Event"}
           </Button>
         </DialogFooter>
@@ -432,14 +432,14 @@ function EventDetail({ event, onEdit, onDelete, onCancelAndNotify, isCancelling,
     { enabled: event.id > 0 && event.type === "event" && !!event.registrationEnabled }
   );
   return (
-    <div className="p-4 space-y-3 min-w-[280px]">
-      <div className="flex items-start justify-between gap-2">
+    <div className="min-w-0 max-w-full break-words p-2 space-y-3 sm:p-4">
+      <div className="min-w-0 flex items-start justify-between gap-2">
         <div>
           <p className="font-semibold text-sm">{calendarEventTitle(event)}</p>
-          <div className="flex items-center gap-1 mt-1 flex-wrap">
+          <div className="min-w-0 flex items-center gap-1 mt-1 flex-wrap">
             <Badge className={`text-xs ${colors.badge}`}>{TYPE_LABELS[event.type]}</Badge>
             {event.agentFacing && (
-              <Badge className="text-xs bg-[#02E6D2] text-[#414141]">Agent Visible</Badge>
+              <Badge className="text-xs bg-[#B6DDD8] text-[#414141]">Agent Visible</Badge>
             )}
             {event.eventCategory && (
               <Badge variant="outline" className="text-xs">{CATEGORY_LABELS[event.eventCategory]}</Badge>
@@ -451,7 +451,7 @@ function EventDetail({ event, onEdit, onDelete, onCancelAndNotify, isCancelling,
         </div>
         <Button variant="ghost" size="icon" onClick={onClose} className="h-6 w-6 shrink-0"><X size={14} /></Button>
       </div>
-      <div className="text-xs text-muted-foreground space-y-1">
+      <div className="min-w-0 text-xs text-muted-foreground space-y-1">
         <p>
           {event.allDay
             ? isSameDay(start, end)
@@ -461,16 +461,16 @@ function EventDetail({ event, onEdit, onDelete, onCancelAndNotify, isCancelling,
           }
         </p>
         {event.assigneeName && (
-          <p className="flex items-center gap-1"><User size={12} /> {event.assigneeName}</p>
+          <p className="min-w-0 flex items-center gap-1"><User size={12} /> {event.assigneeName}</p>
         )}
         {event.dueDate && (
-          <p className="flex items-center gap-1 text-amber-700 font-medium">
+          <p className="min-w-0 flex items-center gap-1 text-amber-700 font-medium">
             <Clock size={12} /> Due: {format(new Date(event.dueDate), "d MMM yyyy")}
           </p>
         )}
         {event.eventUrl && (
-          <p className="flex items-center gap-1">
-            <span className="text-[#02E6D2] font-medium">Join:</span>
+          <p className="min-w-0 flex items-center gap-1">
+            <span className="text-primary font-medium">Join:</span>
             <a href={event.eventUrl} target="_blank" rel="noopener noreferrer" className="underline truncate max-w-[200px]">{event.eventUrl}</a>
           </p>
         )}
@@ -478,7 +478,7 @@ function EventDetail({ event, onEdit, onDelete, onCancelAndNotify, isCancelling,
         {attendees && attendees.length > 0 && (
           <div>
             <p className="font-medium text-foreground/80 mb-1">RSVPs ({attendees.length}):</p>
-            <div className="flex flex-wrap gap-1">
+            <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-1 items-stretch">
               {attendees.slice(0, 8).map(a => (
                 <Badge key={a.userId} variant="outline" className="text-xs">{a.name ?? a.email ?? `User ${a.userId}`}</Badge>
               ))}
@@ -491,7 +491,7 @@ function EventDetail({ event, onEdit, onDelete, onCancelAndNotify, isCancelling,
         )}
       </div>
       {event.id < 0 ? <ApprovedHolidayLink requestId={-event.id} /> : event.type === "holiday" ? (
-        <div className="space-y-2">
+        <div className="min-w-0 space-y-2">
           <p className="text-xs text-muted-foreground">
             Legacy calendar entry, not an approved leave request. Request leave
             for approval; approved leave appears automatically.
@@ -501,20 +501,20 @@ function EventDetail({ event, onEdit, onDelete, onCancelAndNotify, isCancelling,
               size="sm"
               variant="outline"
               onClick={onDelete}
-              className="gap-1 text-destructive hover:text-destructive"
+              className="gap-1 text-destructive hover:text-destructive max-w-full h-auto min-h-9 whitespace-normal"
             >
               <Trash2 size={12} />Remove legacy entry
             </Button>
           )}
         </div>
       ) : (
-      <div className="flex flex-col gap-2 pt-1">
-        <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={onEdit} className="flex-1 gap-1"><Pencil size={12} />Edit</Button>
-          <Button size="sm" variant="outline" onClick={onDelete} className="flex-1 gap-1 text-destructive hover:text-destructive"><Trash2 size={12} />Delete</Button>
+      <div className="min-w-0 flex flex-col gap-2 pt-1">
+        <div className="portal-action-row flex-col sm:flex-row min-w-0 flex gap-2 items-stretch">
+          <Button size="sm" variant="outline" onClick={onEdit} className="min-w-0 flex-1 gap-1 max-w-full h-auto min-h-9 whitespace-normal"><Pencil size={12} />Edit</Button>
+          <Button size="sm" variant="outline" onClick={onDelete} className="min-w-0 flex-1 gap-1 text-destructive hover:text-destructive max-w-full h-auto min-h-9 whitespace-normal"><Trash2 size={12} />Delete</Button>
         </div>
         {onCancelAndNotify && (
-          <Button size="sm" variant="outline" onClick={onCancelAndNotify} disabled={isCancelling} className="w-full gap-1 text-orange-600 hover:text-orange-700 border-orange-300">
+          <Button size="sm" variant="outline" onClick={onCancelAndNotify} disabled={isCancelling} className="w-full gap-1 text-orange-600 hover:text-orange-700 border-orange-300 max-w-full h-auto min-h-9 whitespace-normal">
             <BellOff size={12} />{isCancelling ? "Cancelling..." : "Cancel Event & Notify Agents"}
           </Button>
         )}
@@ -652,9 +652,9 @@ export default function AdminCalendar() {
       : `From ${format(currentDate, "d MMM yyyy")}`;
 
   return (
-    <div className="p-4 md:p-6 space-y-4">
+    <div className="portal-page portal-v2-page min-w-0 p-4 md:p-6 space-y-4">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="portal-page-header min-w-0 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-[#414141]">Team Calendar</h1>
           <p className="text-sm text-muted-foreground">Holidays, events and tasks for the admin team</p>
@@ -662,70 +662,46 @@ export default function AdminCalendar() {
         <div
           role="toolbar"
           aria-label="Calendar actions"
-          className="flex flex-wrap items-center gap-2"
+          className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap gap-2 items-stretch"
         >
           <Button
             asChild
             size="sm"
-            style={{ background: "#02E6D2", color: "#414141" }}
-            className="gap-2"
+            style={{ background: "#25736F", color: "#FFFFFF" }}
+            className="gap-2 max-w-full h-auto min-h-9 whitespace-normal"
           >
             <Link href="/admin/staff-holidays?request=1#request-leave">
               <CalendarDays size={16} />Request leave
             </Link>
           </Button>
-          <Button variant="outline" size="sm" onClick={() => openCreate()} className="gap-2">
+          <Button variant="outline" size="sm" onClick={() => openCreate()} className="gap-2 max-w-full h-auto min-h-9 whitespace-normal">
             <Plus size={16} />New event
           </Button>
           {approvedHolidays.canApprove && (
-            <Button asChild variant="ghost" size="sm">
+            <Button asChild variant="ghost" size="sm" className="max-w-full h-auto min-h-9 whitespace-normal">
               <Link href="/admin/staff-holidays">Manage leave</Link>
             </Button>
           )}
         </div>
       </div>
       <HolidayProjectionState query={approvedHolidays} />
-
-      {/* Who's away today */}
-      {todayAway.length > 0 && (
-        <div className="rounded-lg border border-[#FFC3BC] bg-[#FFF6ED] px-4 py-2 flex flex-wrap gap-2 items-center">
-          <span className="text-sm font-medium text-[#414141]">Away today:</span>
-          {todayAway.map((ev, i) => (
-            <Badge key={`${ev.id}-${i}`} className="bg-[#FFC3BC] text-[#414141] text-xs">
-              {ev.assigneeName ?? ev.title}{ev.id > 0 ? " · Legacy" : ""}
-            </Badge>
-          ))}
-        </div>
-      )}
-
-      {/* Tasks due soon */}
-      {tasksDueSoon.length > 0 && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 flex flex-wrap gap-2 items-center">
-          <span className="text-sm font-medium text-amber-800 flex items-center gap-1"><Clock size={14} /> Due soon:</span>
-          {tasksDueSoon.map((ev, i) => (
-            <Badge key={`${ev.id}-${i}`} className="bg-amber-200 text-amber-900 text-xs">
-              {calendarEventTitle(ev)}
-              {ev.dueDate && ` — ${format(new Date(ev.dueDate), "d MMM")}`}
-            </Badge>
-          ))}
-        </div>
-      )}
-
+      <div className="portal-v2-workspace grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
+      <section className="portal-v2-main min-w-0 space-y-4" aria-label="Calendar planner">
       {/* Navigation bar */}
-      <div className="flex items-center gap-2 flex-wrap">
-        <Button variant="outline" size="sm" onClick={handleToday}>Today</Button>
+      <div className="min-w-0 flex items-center gap-2 flex-wrap">
+        <Button variant="outline" size="sm" onClick={handleToday} className="max-w-full h-auto min-h-9 whitespace-normal">Today</Button>
         <Button variant="ghost" size="icon" onClick={handlePrev}><ChevronLeft size={16} /></Button>
         <Button variant="ghost" size="icon" onClick={handleNext}><ChevronRight size={16} /></Button>
         <span className="font-semibold text-[#414141] text-sm min-w-[180px]">{headerLabel}</span>
-        <div className="ml-auto flex gap-1">
+        <div className="portal-action-row min-w-0 w-full flex flex-wrap gap-1 sm:ml-auto sm:w-auto">
           {(["month", "week", "agenda"] as ViewMode[]).map(v => (
             <Button
               key={v}
               variant={viewMode === v ? "default" : "ghost"}
               size="sm"
               onClick={() => setViewMode(v)}
-              style={viewMode === v ? { background: "#414141", color: "#70FFE8" } : {}}
-              className="capitalize gap-1"
+              style={viewMode === v ? { background: "#25736F", color: "#FFFFFF" } : {}}
+              className="capitalize gap-1 max-w-full h-auto min-h-9 whitespace-normal"
             >
               {v === "month" && <LayoutGrid size={14} />}
               {v === "week" && <CalendarDays size={14} />}
@@ -734,15 +710,6 @@ export default function AdminCalendar() {
             </Button>
           ))}
         </div>
-      </div>
-
-      {/* Legend */}
-      <div className="flex gap-3 flex-wrap text-xs items-center">
-        {(Object.entries(TYPE_COLORS) as [EventType, typeof TYPE_COLORS[EventType]][]).map(([t, c]) => (
-          <span key={t} className={`px-2 py-0.5 rounded-full font-medium ${c.badge}`}>{TYPE_LABELS[t]}</span>
-        ))}
-        <span className="flex items-center gap-1 text-muted-foreground"><RefreshCw size={11} /> = recurring</span>
-        <span className="flex items-center gap-1 text-muted-foreground"><Clock size={11} /> = due date</span>
       </div>
 
       {/* Month View */}
@@ -787,10 +754,56 @@ export default function AdminCalendar() {
         />
       )}
 
+      </section>
+      <aside className="portal-v2-rail min-w-0 space-y-4" aria-label="Team calendar context">
+        <section className="portal-v2-section min-w-0 space-y-3 rounded-xl border bg-white p-4" aria-label="Leave and upcoming work">
+          <h2 className="font-semibold">Team availability & deadlines</h2>
+
+      {/* Who's away today */}
+      {todayAway.length > 0 && (
+        <div className="min-w-0 rounded-lg border border-[#FFC3BC] bg-[#FFF6ED] px-4 py-2 flex flex-wrap gap-2 items-center">
+          <span className="text-sm font-medium text-[#414141]">Away today:</span>
+          {todayAway.map((ev, i) => (
+            <Badge key={`${ev.id}-${i}`} className="bg-[#FFC3BC] text-[#414141] text-xs">
+              {ev.assigneeName ?? ev.title}{ev.id > 0 ? " · Legacy" : ""}
+            </Badge>
+          ))}
+        </div>
+      )}
+
+      {/* Tasks due soon */}
+      {tasksDueSoon.length > 0 && (
+        <div className="min-w-0 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 flex flex-wrap gap-2 items-center">
+          <span className="min-w-0 text-sm font-medium text-amber-800 flex items-center gap-1"><Clock size={14} /> Due soon:</span>
+          {tasksDueSoon.map((ev, i) => (
+            <Badge key={`${ev.id}-${i}`} className="bg-amber-200 text-amber-900 text-xs">
+              {calendarEventTitle(ev)}
+              {ev.dueDate && ` — ${format(new Date(ev.dueDate), "d MMM")}`}
+            </Badge>
+          ))}
+        </div>
+      )}
+
+        </section>
+        <section className="portal-v2-section min-w-0 space-y-3 rounded-xl border bg-white p-4" aria-label="Calendar key">
+          <h2 className="font-semibold">Calendar key</h2>
+      {/* Legend */}
+      <div className="min-w-0 flex gap-3 flex-wrap text-xs items-center">
+        {(Object.entries(TYPE_COLORS) as [EventType, typeof TYPE_COLORS[EventType]][]).map(([t, c]) => (
+          <span key={t} className={`px-2 py-0.5 rounded-full font-medium ${c.badge}`}>{TYPE_LABELS[t]}</span>
+        ))}
+        <span className="min-w-0 flex items-center gap-1 text-muted-foreground"><RefreshCw size={11} /> = recurring</span>
+        <span className="min-w-0 flex items-center gap-1 text-muted-foreground"><Clock size={11} /> = due date</span>
+      </div>
+
+        </section>
+      </aside>
+      </div>
+
       {/* Event Detail Dialog */}
       {selectedEvent && (selectedEvent.id > 0 || events.some(event => event.id === selectedEvent.id)) && (
         <Dialog open onOpenChange={(v) => !v && setSelectedEvent(null)}>
-          <DialogContent className="max-w-sm">
+          <DialogContent className="max-w-sm w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
             <EventDetail
               event={selectedEvent}
               onEdit={() => openEdit(selectedEvent)}
@@ -845,7 +858,7 @@ function OverflowEventsPopover({ events, onEventClick }: { events: CalEventOccur
           +{events.length} more
         </div>
       </PopoverTrigger>
-      <PopoverContent className="w-56 p-2 space-y-1" onClick={e => e.stopPropagation()}>
+      <PopoverContent className="min-w-0 w-56 max-w-[calc(100vw-2rem)] max-h-[60dvh] overflow-y-auto p-2 space-y-1" onClick={e => e.stopPropagation()}>
         <p className="text-xs font-semibold text-muted-foreground mb-1">All events</p>
         {events.map((ev, i) => {
           const colors = TYPE_COLORS[ev.type] ?? TYPE_COLORS["event"];
@@ -875,13 +888,13 @@ function MonthView({ currentDate, eventsOnDay, onDayClick, onEventClick, selecte
   const weekDays   = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
   return (
-    <div className="border rounded-xl overflow-hidden">
-      <div className="grid grid-cols-7 bg-[#414141]">
+    <div className="portal-panel portal-table-scroll min-w-0 border rounded-xl overflow-x-auto overscroll-x-contain" role="region" aria-label="Scrollable team calendar" tabIndex={0}>
+      <div className="grid min-w-[720px] grid-cols-7 bg-[#D9EFEC]">
         {weekDays.map(d => (
-          <div key={d} className="text-center text-xs font-semibold text-[#70FFE8] py-2">{d}</div>
+          <div key={d} className="text-center text-xs font-semibold text-primary py-2">{d}</div>
         ))}
       </div>
-      <div className="grid grid-cols-7">
+      <div className="min-w-[720px] grid grid-cols-7">
         {days.map(day => {
           const dayEvents = eventsOnDay(day);
           const inMonth = isSameMonth(day, currentDate);
@@ -892,10 +905,10 @@ function MonthView({ currentDate, eventsOnDay, onDayClick, onEventClick, selecte
               className={`min-h-[90px] border-b border-r p-1 cursor-pointer hover:bg-muted/30 transition-colors ${!inMonth ? "bg-muted/10 opacity-50" : ""}`}
               onClick={() => onDayClick(day)}
             >
-              <div className={`text-xs font-medium w-6 h-6 flex items-center justify-center rounded-full mb-1 ${isToday_ ? "bg-[#02E6D2] text-[#414141]" : "text-muted-foreground"}`}>
+              <div className={`text-xs font-medium w-6 h-6 flex items-center justify-center rounded-full mb-1 ${isToday_ ? "bg-[#B6DDD8] text-[#414141]" : "text-muted-foreground"}`}>
                 {format(day, "d")}
               </div>
-              <div className="space-y-0.5">
+              <div className="min-w-0 space-y-0.5">
                 {dayEvents.slice(0, 3).map((ev, i) => {
                   const colors = TYPE_COLORS[ev.type];
                   return (
@@ -943,22 +956,22 @@ function WeekView({ currentDate, eventsOnDay, onDayClick, onEventClick, selected
   const days = eachDayOfInterval({ start: weekStart, end: addDays(weekStart, 6) });
 
   return (
-    <div className="border rounded-xl overflow-hidden">
-      <div className="grid grid-cols-7 bg-[#414141]">
+    <div className="portal-panel portal-table-scroll min-w-0 border rounded-xl overflow-x-auto overscroll-x-contain" role="region" aria-label="Scrollable team calendar" tabIndex={0}>
+      <div className="grid min-w-[720px] grid-cols-7 bg-[#D9EFEC]">
         {days.map(d => (
-          <div key={d.toISOString()} className={`text-center py-3 ${isToday(d) ? "bg-[#02E6D2]" : ""}`}>
-            <p className={`text-xs font-semibold ${isToday(d) ? "text-[#414141]" : "text-[#70FFE8]"}`}>{format(d, "EEE")}</p>
-            <p className={`text-sm font-bold ${isToday(d) ? "text-[#414141]" : "text-white"}`}>{format(d, "d")}</p>
+          <div key={d.toISOString()} className={`text-center py-3 ${isToday(d) ? "bg-[#B6DDD8]" : ""}`}>
+            <p className={`text-xs font-semibold ${isToday(d) ? "text-[#414141]" : "text-primary"}`}>{format(d, "EEE")}</p>
+            <p className="text-sm font-bold text-[#24343D]">{format(d, "d")}</p>
           </div>
         ))}
       </div>
-      <div className="grid grid-cols-7 min-h-[300px]">
+      <div className="grid min-w-[720px] grid-cols-7 min-h-[300px]">
         {days.map(day => {
           const dayEvents = eventsOnDay(day);
           return (
             <div
               key={day.toISOString()}
-              className="border-r p-2 cursor-pointer hover:bg-muted/20 space-y-1"
+              className="min-w-0 border-r p-2 cursor-pointer hover:bg-muted/20 space-y-1"
               onClick={() => onDayClick(day)}
             >
               {dayEvents.map((ev, i) => {
@@ -1010,7 +1023,7 @@ function AgendaView({ from, to, events, onEventClick, selectedEvent, onEditEvent
 
   if (daysWithEvents.length === 0) {
     return (
-      <div className="border rounded-xl p-12 text-center text-muted-foreground">
+      <div className="min-w-0 border rounded-xl p-12 text-center text-muted-foreground">
         <CalendarDays size={40} className="mx-auto mb-3 opacity-30" />
         <p className="font-medium">No events in this period</p>
         <p className="text-sm mt-1">Use “New event” for events or “Request leave” for time off</p>
@@ -1019,19 +1032,19 @@ function AgendaView({ from, to, events, onEventClick, selectedEvent, onEditEvent
   }
 
   return (
-    <div className="border rounded-xl overflow-hidden divide-y">
+    <div className="portal-panel min-w-0 border rounded-xl overflow-hidden divide-y">
       {daysWithEvents.map(day => {
         const ds = startOfDay(day);
         const de = endOfDay(day);
         const dayEvents = events.filter(ev => ev.occurrenceStart <= de && ev.occurrenceEnd >= ds);
         return (
-          <div key={day.toISOString()} className="flex gap-0">
-            <div className={`w-24 shrink-0 p-3 text-center border-r ${isToday(day) ? "bg-[#02E6D2]/20" : "bg-muted/10"}`}>
+          <div key={day.toISOString()} className="min-w-0 flex flex-col gap-0 sm:flex-row">
+            <div className={`w-24 shrink-0 p-3 text-center border-r ${isToday(day) ? "bg-[#B6DDD8]/20" : "bg-muted/10"}`}>
               <p className="text-xs text-muted-foreground">{format(day, "EEE")}</p>
-              <p className={`text-lg font-bold ${isToday(day) ? "text-[#02E6D2]" : "text-[#414141]"}`}>{format(day, "d")}</p>
+              <p className={`text-lg font-bold ${isToday(day) ? "text-primary" : "text-[#414141]"}`}>{format(day, "d")}</p>
               <p className="text-xs text-muted-foreground">{format(day, "MMM")}</p>
             </div>
-            <div className="flex-1 p-3 space-y-2">
+            <div className="min-w-0 flex-1 p-3 space-y-2">
               {dayEvents.map((ev, i) => {
                 const colors = TYPE_COLORS[ev.type];
                 return (

@@ -83,7 +83,7 @@ export function HqNeedsAttention({
         </p>
         <Link
           href={DESTINATIONS[item.key]}
-          className="mt-1 block rounded text-emerald-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-emerald-400"
+          className="mt-1 block rounded text-emerald-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25736F] dark:text-emerald-400"
         >
           <span className="font-semibold tabular-nums">
             {item.count === null
@@ -103,7 +103,7 @@ export function HqNeedsAttention({
           </span>
         </Link>
         <details className="mt-2 text-xs text-muted-foreground">
-          <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+          <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25736F]">
             Check scope
           </summary>
           <p className="mt-1">{item.basis}</p>
@@ -114,9 +114,9 @@ export function HqNeedsAttention({
   return (
     <section
       aria-label="Needs attention"
-      className="min-w-0 rounded-xl border border-border bg-card p-5"
+      className="portal-panel min-w-0 rounded-xl border border-border bg-card p-5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 max-sm:flex-col max-sm:items-start">
         <h2 className="text-lg font-semibold">Needs attention</h2>
         {onRetry && (
           <Button
@@ -149,7 +149,7 @@ export function HqNeedsAttention({
               : " A queue count or age could not be verified."}
           </p>
           <details className="mt-1 text-xs">
-            <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+            <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25736F]">
               Missing check details
             </summary>
             {model.notices.map((notice, index) => (
@@ -169,19 +169,19 @@ export function HqNeedsAttention({
       {items.length > 0 ? (
         <>
           <ol
-            className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+            className="min-w-0 mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
             aria-label="Current risk shortlist"
           >
             {items.slice(0, 3).map(card)}
           </ol>
           {items.length > 3 && (
             <details className="mt-3 text-sm" data-attention-more>
-              <summary className="cursor-pointer rounded font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+              <summary className="cursor-pointer rounded font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25736F]">
                 More checks ({items.length - 3} categories)
               </summary>
               <ol
                 start={4}
-                className="mt-3 grid gap-3 sm:grid-cols-2"
+                className="min-w-0 mt-3 grid gap-3 sm:grid-cols-2"
                 aria-label="Further attention checks"
               >
                 {items.slice(3).map(card)}

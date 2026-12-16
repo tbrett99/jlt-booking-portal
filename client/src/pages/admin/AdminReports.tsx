@@ -119,17 +119,19 @@ export default function AdminReports() {
   const totalCommission = allBookings.reduce((s, b) => s + Number(b.expectedCommission ?? 0), 0);
 
   return (
-    <div className="space-y-6">
-      <div>
+    <div className="portal-page portal-v2-page space-y-5">
+      <div className="portal-page-header flex-col items-start gap-1">
         <h1 className="text-2xl font-bold">Reports</h1>
         <p className="text-sm text-muted-foreground">Filter and export booking data</p>
       </div>
 
+      <div className="portal-v2-workspace grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <aside className="portal-v2-rail min-w-0 min-[1100px]:order-2" aria-label="Report filters">
       {/* Filters */}
-      <Card>
+      <Card className="portal-panel min-w-0">
         <CardHeader><CardTitle className="text-base">Filters</CardTitle></CardHeader>
         <CardContent>
-          <div className="grid sm:grid-cols-3 gap-4">
+          <div className="portal-form-grid grid-cols-1 min-w-0 grid sm:grid-cols-3 lg:grid-cols-1 gap-4">
             <div className="space-y-2">
               <Label>Agent</Label>
               <Select value={agentId} onValueChange={setAgentId}>
@@ -156,11 +158,70 @@ export default function AdminReports() {
         </CardContent>
       </Card>
 
+        </aside>
+        <div className="portal-v2-main min-w-0 space-y-5 min-[1100px]:order-1" aria-label="Booking report and analysis">
+      {/* Results */}
+      <Card className="portal-panel min-w-0">
+        <CardHeader className="flex flex-row items-center justify-between pb-3 max-sm:flex-col max-sm:items-start">
+          <CardTitle className="text-base">
+            Results <span className="text-muted-foreground font-normal text-sm">({bookings.length} bookings)</span>
+          </CardTitle>
+          <div className="portal-action-row flex gap-2 flex-col items-stretch sm:flex-row sm:items-center">
+            <Button variant="outline" size="sm" onClick={downloadCSV} className="gap-2">
+              <FileText size={14} />CSV
+            </Button>
+            <Button variant="outline" size="sm" onClick={downloadExcel} className="gap-2">
+              <FileSpreadsheet size={14} />Excel
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {isLoading ? (
+            <div className="flex justify-center py-12">
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: '#70FFE8' }} />
+            </div>
+          ) : (
+            <div className="portal-table-scroll overflow-x-auto">
+              <div className="portal-table-scroll min-w-0"><table className="w-full min-w-[740px] text-sm">
+                <thead>
+                  <tr className="border-b text-left">
+                    <th className="pb-3 font-semibold text-muted-foreground">Client</th>
+                    <th className="pb-3 font-semibold text-muted-foreground">Agent</th>
+                    <th className="pb-3 font-semibold text-muted-foreground">Departure</th>
+                    <th className="pb-3 font-semibold text-muted-foreground">Stage</th>
+                    <th className="pb-3 font-semibold text-muted-foreground">Commission</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {bookings.map((b) => (
+                    <tr key={b.id} className="hover:bg-muted/30 transition-colors">
+                      <td className="py-3 font-medium">{b.clientName}</td>
+                      <td className="py-3 text-muted-foreground">{(b as any).agentName}</td>
+                      <td className="py-3 text-muted-foreground">
+                        {format(new Date(b.departureDate), "dd MMM yyyy")}
+                      </td>
+                      <td className="py-3">
+                        <span className="text-xs px-2 py-0.5 rounded-full bg-muted">{b.currentStage}</span>
+                      </td>
+                      <td className="py-3">
+                        {b.expectedCommission ? `£${Number(b.expectedCommission).toFixed(2)}` : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+              {bookings.length === 0 && (
+                <p className="text-center py-8 text-muted-foreground">No bookings match the selected filters</p>
+              )}
+            </div>
+          )}
+        </CardContent>
+      </Card>
       {/* Analytics Charts */}
       {allBookings.length > 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="min-w-0 grid grid-cols-1 xl:grid-cols-2 gap-6">
           {/* Bookings by month */}
-          <Card>
+          <Card className="portal-panel min-w-0">
             <CardHeader className="pb-3">
               <CardTitle className="text-base flex items-center gap-2">
                 <TrendingUp size={16} className="text-[#70FFE8]" />
@@ -187,7 +248,7 @@ export default function AdminReports() {
           </Card>
 
           {/* Commission by agent */}
-          <Card>
+          <Card className="portal-panel min-w-0">
             <CardHeader className="pb-3">
               <CardTitle className="text-base flex items-center gap-2">
                 <BarChart3 size={16} className="text-[#FFC3BC]" />
@@ -219,63 +280,8 @@ export default function AdminReports() {
         </div>
       )}
 
-      {/* Results */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between pb-3">
-          <CardTitle className="text-base">
-            Results <span className="text-muted-foreground font-normal text-sm">({bookings.length} bookings)</span>
-          </CardTitle>
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={downloadCSV} className="gap-2">
-              <FileText size={14} />CSV
-            </Button>
-            <Button variant="outline" size="sm" onClick={downloadExcel} className="gap-2">
-              <FileSpreadsheet size={14} />Excel
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {isLoading ? (
-            <div className="flex justify-center py-12">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: '#70FFE8' }} />
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b text-left">
-                    <th className="pb-3 font-semibold text-muted-foreground">Client</th>
-                    <th className="pb-3 font-semibold text-muted-foreground hidden sm:table-cell">Agent</th>
-                    <th className="pb-3 font-semibold text-muted-foreground hidden md:table-cell">Departure</th>
-                    <th className="pb-3 font-semibold text-muted-foreground">Stage</th>
-                    <th className="pb-3 font-semibold text-muted-foreground hidden lg:table-cell">Commission</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {bookings.map((b) => (
-                    <tr key={b.id} className="hover:bg-muted/30 transition-colors">
-                      <td className="py-3 font-medium">{b.clientName}</td>
-                      <td className="py-3 text-muted-foreground hidden sm:table-cell">{(b as any).agentName}</td>
-                      <td className="py-3 text-muted-foreground hidden md:table-cell">
-                        {format(new Date(b.departureDate), "dd MMM yyyy")}
-                      </td>
-                      <td className="py-3">
-                        <span className="text-xs px-2 py-0.5 rounded-full bg-muted">{b.currentStage}</span>
-                      </td>
-                      <td className="py-3 hidden lg:table-cell">
-                        {b.expectedCommission ? `£${Number(b.expectedCommission).toFixed(2)}` : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {bookings.length === 0 && (
-                <p className="text-center py-8 text-muted-foreground">No bookings match the selected filters</p>
-              )}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+        </div>
+      </div>
       {/* Payment Gap Report */}
       <PaymentGapReport />
     </div>
@@ -308,8 +314,8 @@ function PaymentGapReport() {
   };
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between pb-3">
+    <Card className="portal-panel min-w-0">
+      <CardHeader className="flex flex-row items-center justify-between pb-3 max-sm:flex-col max-sm:items-start">
         <div>
           <CardTitle className="text-base flex items-center gap-2">
             <AlertTriangle size={16} className="text-amber-500" />
@@ -319,7 +325,7 @@ function PaymentGapReport() {
             Active and in-notice agents with no GoCardless mandate or subscription. Payment-exempt agents (Duo/Trio secondary members) are excluded.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="portal-action-row flex gap-2 flex-col items-stretch sm:flex-row sm:items-center">
           <Button variant="outline" size="sm" onClick={() => refetch()}>Refresh</Button>
           <Button variant="outline" size="sm" onClick={downloadCSV} className="gap-2">
             <Download size={14} />CSV
@@ -334,36 +340,36 @@ function PaymentGapReport() {
         ) : gaps.length === 0 ? (
           <p className="text-center py-8 text-muted-foreground text-sm">No payment gaps found — all active agents have a payment method set up.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="portal-table-scroll overflow-x-auto">
             <p className="text-sm font-medium mb-3 text-amber-600">{gaps.length} agent{gaps.length !== 1 ? 's' : ''} with no payment set up</p>
-            <table className="w-full text-sm">
+            <div className="portal-table-scroll min-w-0"><table className="w-full min-w-[740px] text-sm">
               <thead>
                 <tr className="border-b text-left">
                   <th className="pb-3 font-semibold text-muted-foreground">Name</th>
-                  <th className="pb-3 font-semibold text-muted-foreground hidden sm:table-cell">Email</th>
+                  <th className="pb-3 font-semibold text-muted-foreground">Email</th>
                   <th className="pb-3 font-semibold text-muted-foreground">Status</th>
-                  <th className="pb-3 font-semibold text-muted-foreground hidden md:table-cell">Tier</th>
-                  <th className="pb-3 font-semibold text-muted-foreground hidden lg:table-cell">Monthly Sub</th>
-                  <th className="pb-3 font-semibold text-muted-foreground hidden lg:table-cell">Date Joined</th>
+                  <th className="pb-3 font-semibold text-muted-foreground">Tier</th>
+                  <th className="pb-3 font-semibold text-muted-foreground">Monthly Sub</th>
+                  <th className="pb-3 font-semibold text-muted-foreground">Date Joined</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
                 {gaps.map(g => (
                   <tr key={g.id} className="hover:bg-muted/30 transition-colors">
                     <td className="py-3 font-medium">{g.name ?? '—'}</td>
-                    <td className="py-3 text-muted-foreground hidden sm:table-cell">{g.email ?? '—'}</td>
+                    <td className="py-3 text-muted-foreground">{g.email ?? '—'}</td>
                     <td className="py-3">
                       <span className={`text-xs px-2 py-0.5 rounded-full ${
                         g.portalStatus === 'active' ? 'bg-teal-100 text-teal-800' : 'bg-amber-100 text-amber-800'
                       }`}>{g.portalStatus}</span>
                     </td>
-                    <td className="py-3 text-muted-foreground hidden md:table-cell">{g.membershipTier ?? '—'}</td>
-                    <td className="py-3 text-muted-foreground hidden lg:table-cell">{g.monthlySub ?? '—'}</td>
-                    <td className="py-3 text-muted-foreground hidden lg:table-cell">{g.dateJoined ?? '—'}</td>
+                    <td className="py-3 text-muted-foreground">{g.membershipTier ?? '—'}</td>
+                    <td className="py-3 text-muted-foreground">{g.monthlySub ?? '—'}</td>
+                    <td className="py-3 text-muted-foreground">{g.dateJoined ?? '—'}</td>
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </div>
         )}
       </CardContent>

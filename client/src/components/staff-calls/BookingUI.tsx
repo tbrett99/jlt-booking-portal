@@ -24,9 +24,9 @@ import {
 } from "./CallUI";
 
 export const bookingSurface =
-  "@container overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-sm";
+  "portal-panel @container min-w-0 overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-sm";
 export const bookingGrid =
-  "grid gap-0 @[64rem]:grid-cols-[minmax(0,1fr)_18rem]";
+  "min-w-0 grid grid-cols-1 gap-0 @[64rem]:grid-cols-[minmax(0,1fr)_18rem]";
 
 const descriptions = {
   support: "A quick question, a little guidance or help getting unstuck.",
@@ -68,9 +68,9 @@ export function AppointmentTypeCards({
             onChange={() => onChange(type.key)}
             className="peer sr-only"
           />
-          <span className="flex items-start gap-3 rounded-xl border bg-background p-4 transition-colors peer-checked:border-emerald-600 peer-checked:bg-emerald-50/70 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2 peer-disabled:cursor-not-allowed peer-disabled:opacity-60 dark:peer-checked:bg-emerald-950/40">
+          <span className="min-w-0 flex items-start gap-3 rounded-xl border bg-white p-4 transition-colors peer-checked:border-primary peer-checked:bg-[#E6F4F1] peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2 peer-disabled:cursor-not-allowed peer-disabled:opacity-60">
             <span
-              className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border ${value === type.key ? "border-emerald-700 bg-emerald-700 text-white" : "border-muted-foreground/40"}`}
+              className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border ${value === type.key ? "border-primary bg-primary text-white" : "border-muted-foreground/40"}`}
               aria-hidden="true"
             >
               {value === type.key && <Check size={13} />}
@@ -105,10 +105,10 @@ export function BookingStep({
   children: ReactNode;
 }) {
   return (
-    <section className="space-y-4" aria-label={`${number}. ${title}`}>
-      <div className="flex items-start gap-3">
+    <section className="min-w-0 space-y-4" aria-label={`${number}. ${title}`}>
+      <div className="min-w-0 flex items-start gap-3">
         <span
-          className="flex size-7 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-900"
+          className="min-w-0 flex size-7 shrink-0 items-center justify-center rounded-full bg-[#E6F4F1] text-xs font-bold text-primary"
           aria-hidden="true"
         >
           {number}
@@ -122,7 +122,7 @@ export function BookingStep({
           )}
         </div>
       </div>
-      <div className="space-y-4 sm:pl-10">{children}</div>
+      <div className="min-w-0 space-y-4 sm:pl-10">{children}</div>
     </section>
   );
 }
@@ -146,7 +146,7 @@ export function BookingSummary({
 }) {
   return (
     <aside
-      className="space-y-5 lg:sticky lg:top-5"
+      className="min-w-0 space-y-5 break-words lg:sticky lg:top-5"
       aria-label="Booking summary"
     >
       <div>
@@ -162,8 +162,8 @@ export function BookingSummary({
             : appointmentLabel(appointmentType, options)}
         </p>
       </div>
-      <dl className="space-y-4 border-y py-5 text-sm">
-        <div className="flex gap-3">
+      <dl className="min-w-0 space-y-4 border-y py-5 text-sm">
+        <div className="portal-action-row flex-col sm:flex-row min-w-0 flex gap-3 items-stretch">
           <CalendarDays
             size={17}
             className="mt-0.5 shrink-0 text-emerald-700"
@@ -184,7 +184,7 @@ export function BookingSummary({
             </dd>
           </div>
         </div>
-        <div className="flex gap-3">
+        <div className="portal-action-row flex-col sm:flex-row min-w-0 flex gap-3 items-stretch">
           <Clock3
             size={17}
             className="mt-0.5 shrink-0 text-emerald-700"
@@ -198,7 +198,7 @@ export function BookingSummary({
           </div>
         </div>
         {attendee && (
-          <div className="flex gap-3">
+          <div className="portal-action-row flex-col sm:flex-row min-w-0 flex gap-3 items-stretch">
             <UserRound
               size={17}
               className="mt-0.5 shrink-0 text-emerald-700"
@@ -245,8 +245,8 @@ export function BookingDatePicker({
     ? shiftLocalDay(day, -((date.getDay() + 6) % 7))
     : localDay();
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="min-w-0 space-y-3">
+      <div className="portal-action-row flex-col sm:flex-row sm:items-center min-w-0 flex flex-wrap justify-between gap-3 items-stretch">
         <div className="min-w-0 flex-1">
           <Field label={label}>
             <input
@@ -261,7 +261,7 @@ export function BookingDatePicker({
             />
           </Field>
         </div>
-        <div className="flex shrink-0 gap-1 pb-0.5">
+        <div className="min-w-0 flex shrink-0 gap-1 pb-0.5">
           <Button
             type="button"
             size="icon"
@@ -285,7 +285,7 @@ export function BookingDatePicker({
         </div>
       </div>
       <div
-        className="grid grid-cols-7 gap-1"
+        className="min-w-0 grid grid-cols-7 gap-1"
         role="group"
         aria-label="Choose a day"
       >
@@ -297,7 +297,7 @@ export function BookingDatePicker({
               key={value}
               type="button"
               variant={value === day ? "default" : "outline"}
-              className="h-auto min-w-0 flex-col gap-1 px-0 py-2.5"
+              className="h-auto min-w-0 flex-col gap-1 px-0 py-2.5 max-w-full h-auto min-h-9 whitespace-normal"
               disabled={disabled}
               aria-pressed={value === day}
               aria-label={item.toLocaleDateString(undefined, {
