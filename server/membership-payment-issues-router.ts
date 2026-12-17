@@ -5,6 +5,7 @@ import { adminProcedure, router } from "./_core/trpc";
 import { getDb } from "./db";
 import { getArchivedAgentMergeIds } from "./agent-merge-identity";
 import { membershipPaymentControlProcedures } from "./membership-payment-control-procedures";
+import { membershipPaymentEnforcementProcedures } from "./membership-payment-enforcement-procedures";
 import { paymentFollowupProcedures } from "./payment-followups-procedures";
 import { paymentFollowupDigestProcedures } from "./payment-followup-digest-procedures";
 import {
@@ -150,12 +151,20 @@ export async function readOnly<T>(work: (db: Db) => Promise<T>): Promise<T> {
 // Historical failed events never determine today's arrears or resolved state.
 export async function issueBase(): Promise<SQL> {
   const archivedIds = await getArchivedAgentMergeIds();
-  const visibleIdentity = archivedIds.length ? sql`${users.id} NOT IN (${sql.join(archivedIds.map(id => sql`${id}`), sql`, `)})` : sql`1 = 1`;
+  const visibleIdentity = archivedIds.length
+    ? sql`${users.id} NOT IN (${sql.join(
+        archivedIds.map(id => sql`${id}`),
+        sql`, `
+      )})`
+    : sql`1 = 1`;
   // CRM membership is authoritative; disabled Portal access does not remove a
   // suspended/paused member from DD concerns. Cancellation never forgives debt.
   const membershipStatus = sql`LOWER(TRIM(COALESCE(NULLIF(TRIM(${agentCrmProfiles.agentStatus}), ''), ${users.portalStatus})))`;
   const ddConcernMember = sql`COALESCE(${agentCrmProfiles.paymentExempt}, 0) = 0
-    AND ${membershipStatus} IN (${sql.join(DIRECT_DEBIT_CONCERN_MEMBERSHIP_STATUSES.map(status => sql`${status}`), sql`, `)})`;
+    AND ${membershipStatus} IN (${sql.join(
+      DIRECT_DEBIT_CONCERN_MEMBERSHIP_STATUSES.map(status => sql`${status}`),
+      sql`, `
+    )})`;
   const currentMember = sql`COALESCE(${agentCrmProfiles.paymentExempt}, 0) = 0
     AND ${users.portalStatus} <> 'onboarding'
     AND ${users.portalStatus} NOT IN ('cancelled', 'paused')
@@ -247,7 +256,10 @@ function searchFilter(search: string): SQL {
 
 export function normalizePaymentIssue(row: IssueRow) {
   const arrears = Number(row.outstandingCount) > 0;
-  const agentStatus = resolveMembershipConcernStatus(row.agentStatus, row.portalStatus);
+  const agentStatus = resolveMembershipConcernStatus(
+    row.agentStatus,
+    row.portalStatus
+  );
   const departed = ["cancelled", "departed", "left"].includes(agentStatus);
   return {
     ...row,
@@ -261,8 +273,14 @@ export function normalizePaymentIssue(row: IssueRow) {
     outstandingPence:
       row.outstandingPence == null ? null : Number(row.outstandingPence),
     amountUnknown: arrears && row.outstandingPence == null,
-    ddIssue: Boolean(Number(row.ddIssue)) && !Number(row.paymentExempt) && isDirectDebitConcernMembership(agentStatus, row.portalStatus),
-    onboardingDd: Boolean(Number(row.onboardingDd)) && !Number(row.paymentExempt) && !departed,
+    ddIssue:
+      Boolean(Number(row.ddIssue)) &&
+      !Number(row.paymentExempt) &&
+      isDirectDebitConcernMembership(agentStatus, row.portalStatus),
+    onboardingDd:
+      Boolean(Number(row.onboardingDd)) &&
+      !Number(row.paymentExempt) &&
+      !departed,
     reviewIssue: Boolean(Number(row.reviewIssue)),
     pendingFeeCount: Number(row.pendingFeeCount),
     pendingFeePence: Number(row.pendingFeePence),
@@ -277,6 +295,7 @@ export function normalizePaymentIssue(row: IssueRow) {
 
 export const membershipPaymentsRouter = router({
   ...membershipPaymentControlProcedures,
+  ...membershipPaymentEnforcementProcedures,
   ...paymentFollowupProcedures,
   ...paymentFollowupDigestProcedures,
   listIssues: adminProcedure.input(listInput).query(({ input }) =>
@@ -346,14 +365,18 @@ export const membershipPaymentsRouter = router({
       COALESCE(SUM(pendingFeePence), 0) AS pendingFeePence,
       COALESCE(SUM(mailAcceptedCount), 0) AS mailAcceptedCount FROM (${await issueBase()}) issue_rows`
       );
-      const [queue] = await readRows<{ pendingEvents: number; failedEvents: number }>(
+      const [queue] = await readRows<{
+        pendingEvents: number;
+        failedEvents: number;
+      }>(
         db,
         sql`SELECT
           COALESCE(SUM(CASE WHEN ${inbox.status} = 'pending' THEN 1 ELSE 0 END), 0) AS pendingEvents,
           COALESCE(SUM(CASE WHEN ${inbox.status} = 'failed' THEN 1 ELSE 0 END), 0) AS failedEvents
           FROM ${inbox} WHERE ${inbox.status} IN ('pending', 'failed')`
       );
-      const pendingEvents = Number(queue?.pendingEvents ?? 0), failedEvents = Number(queue?.failedEvents ?? 0);
+      const pendingEvents = Number(queue?.pendingEvents ?? 0),
+        failedEvents = Number(queue?.failedEvents ?? 0);
       const lastSuccessAt = state?.lastSuccessAt ?? null;
       return {
         counts: Object.fromEntries(
@@ -368,8 +391,17 @@ export const membershipPaymentsRouter = router({
           enabled: Boolean(Number(state?.enabled ?? 0)),
           failureNotifications: {
             ...resolveMembershipFailureNotifications(
-              state ? { enabled: Boolean(Number(state.enabled)), activatedAt: state.activatedAt ? new Date(state.activatedAt) : null } : null,
-              parseMembershipFailureNotificationControl(state?.failureNotificationSetting)
+              state
+                ? {
+                    enabled: Boolean(Number(state.enabled)),
+                    activatedAt: state.activatedAt
+                      ? new Date(state.activatedAt)
+                      : null,
+                  }
+                : null,
+              parseMembershipFailureNotificationControl(
+                state?.failureNotificationSetting
+              )
             ),
             pausedGlobally: state?.notificationsPaused === "true",
           },
@@ -380,13 +412,20 @@ export const membershipPaymentsRouter = router({
           updatedAt: state?.updatedAt ?? null,
           pendingEvents,
           failedEvents,
-          recoveryState: failedEvents || state?.lastError ? "review_required" as const
-            : pendingEvents ? "in_progress" as const
-            : lastSuccessAt ? "complete" as const : "waiting" as const,
+          recoveryState:
+            failedEvents || state?.lastError
+              ? ("review_required" as const)
+              : pendingEvents
+                ? ("in_progress" as const)
+                : lastSuccessAt
+                  ? ("complete" as const)
+                  : ("waiting" as const),
           stale:
-            pendingEvents > 0 || failedEvents > 0 || Boolean(state?.lastError) || !lastSuccessAt ||
-            Date.now() - new Date(lastSuccessAt).getTime() >
-              15 * 60 * 1000,
+            pendingEvents > 0 ||
+            failedEvents > 0 ||
+            Boolean(state?.lastError) ||
+            !lastSuccessAt ||
+            Date.now() - new Date(lastSuccessAt).getTime() > 15 * 60 * 1000,
           feePolicyApproved: Boolean(Number(state?.feePolicyApproved ?? 0)),
           feeAmountPence: Number(state?.feeAmountPence ?? 0),
           feeCollectionMode: state?.feeCollectionMode ?? "staff_approval",

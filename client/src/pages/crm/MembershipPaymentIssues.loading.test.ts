@@ -48,6 +48,8 @@ const READS = [
   "membershipPayments.listIssues",
   "membershipPayments.followupSummaries",
   "membershipPayments.followupDigestStatus",
+  "membershipPayments.enforcementStatus",
+  "membershipPayments.catchupReview",
 ] as const;
 const ALLOWED_READS = [...READS, "membershipPayments.followupDetail"] as const;
 type ReadPath = (typeof ALLOWED_READS)[number];
@@ -202,12 +204,48 @@ function digest() {
     deliveryCounts: { review: 0, sending: 0, failed: 0 },
   };
 }
+function enforcementStatus() {
+  return {
+    actorId: 47,
+    readAt: "2026-12-04T09:00:00Z",
+    controlPresent: true,
+    enabled: false,
+    activatedAt: null,
+    lastSuccessAt: null,
+    providerVerified: false,
+    pendingEvents: 0,
+    failedEvents: 0,
+    worker: { state: "not_started", record: null, stale: true },
+    decisions: {
+      total: 0,
+      shown: 0,
+      limit: 100,
+      truncated: false,
+      counts: {},
+    },
+    catchupApprovalRequired: true,
+  };
+}
+function catchupReview() {
+  return {
+    actorId: 47,
+    readAt: "2026-12-04T09:00:00Z",
+    total: 0,
+    limit: 100,
+    truncated: false,
+    items: [],
+    approvalRequired: true,
+    providerVerified: false,
+  };
+}
 const fixtures: Record<ReadPath, () => unknown> = {
   "membershipPayments.overview": overview,
   "membershipPayments.listIssues": issues,
   "membershipPayments.followupSummaries": summaries,
   "membershipPayments.followupDetail": detail,
   "membershipPayments.followupDigestStatus": digest,
+  "membershipPayments.enforcementStatus": enforcementStatus,
+  "membershipPayments.catchupReview": catchupReview,
 };
 function response(value: unknown) {
   return new Response(
@@ -288,10 +326,14 @@ async function click(label: string) {
   });
   await settle();
 }
-function expectInitialReads(withSummary = true) {
-  const expected = withSummary
-    ? [...READS]
-    : READS.filter(path => path !== "membershipPayments.followupSummaries");
+function expectInitialReads(withSummary = true, withEnforcement = true) {
+  const expected = READS.filter(
+    path =>
+      (withSummary || path !== "membershipPayments.followupSummaries") &&
+      (withEnforcement ||
+        (path !== "membershipPayments.enforcementStatus" &&
+          path !== "membershipPayments.catchupReview"))
+  );
   expect(calls.map(call => call.paths[0]).sort()).toEqual(expected.sort());
   expect(calls.every(call => call.paths.length === 1)).toBe(true);
   expect(calls.every(call => !call.url.searchParams.has("batch"))).toBe(true);
@@ -613,7 +655,7 @@ describe("MembershipPaymentIssues actual DOM + isolated tRPC transport", () => {
       handlers[`membershipPayments.${read}`] = () =>
         new Promise<Response>(() => {});
       await render();
-      expectInitialReads(false);
+      expectInitialReads(false, false);
       expect(text()).not.toContain("Cached row must not be trusted");
       expect(text()).toContain("Checking current mandate and payment records");
       expect(pathCalls("membershipPayments.followupSummaries")).toHaveLength(0);
@@ -639,7 +681,7 @@ describe("MembershipPaymentIssues actual DOM + isolated tRPC transport", () => {
       if (read === "overview")
         expect(button("Enable failed-payment emails").disabled).toBe(true);
       await advance(300_000);
-      expectInitialReads(false);
+      expectInitialReads(false, false);
     }
   );
 

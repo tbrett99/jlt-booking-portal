@@ -9,13 +9,34 @@ import cron from "node-cron";
 import nodemailer from "nodemailer";
 import archiver from "archiver";
 import { PassThrough } from "stream";
-import { getDb, getTasksDueForReminder, markCalendarReminderSent, getImapConfig } from "./db";
 import {
-  bookings, users, commissionClaims, amendments, amendmentLineItems,
-  cancellations, refunds, refundSuppliers, notes, reimbursementItems,
-  reimbursementItemDocs, reimbursementDocs, paymentLinks, flightRequests,
-  remittanceBatches, remittanceLines, commissionRemittances, commissionRemittanceItems,
-  pipelineHistory, inAppNotifications, exportRuns,
+  getDb,
+  getTasksDueForReminder,
+  markCalendarReminderSent,
+  getImapConfig,
+} from "./db";
+import {
+  bookings,
+  users,
+  commissionClaims,
+  amendments,
+  amendmentLineItems,
+  cancellations,
+  refunds,
+  refundSuppliers,
+  notes,
+  reimbursementItems,
+  reimbursementItemDocs,
+  reimbursementDocs,
+  paymentLinks,
+  flightRequests,
+  remittanceBatches,
+  remittanceLines,
+  commissionRemittances,
+  commissionRemittanceItems,
+  pipelineHistory,
+  inAppNotifications,
+  exportRuns,
 } from "../drizzle/schema";
 import { eq, desc } from "drizzle-orm";
 import { format } from "date-fns";
@@ -28,7 +49,11 @@ import { queueDueBookingsForCommissionReview } from "./commission-review-queue";
 
 let inboxImportRunning = false;
 let inboxLastRunAt: Date | null = null;
-let inboxLastResult: { imported: number; skipped: number; errors: number } | null = null;
+let inboxLastResult: {
+  imported: number;
+  skipped: number;
+  errors: number;
+} | null = null;
 let inboxNextRunAt: Date | null = null;
 
 export function getInboxSchedulerStatus() {
@@ -63,13 +88,21 @@ async function runInboxImport(fullImport = false) {
   try {
     const password = decryptPassword(config.passwordEncrypted);
     const result = await importInbox(
-      { host: config.host, port: config.port, email: config.email, password, useSsl: config.useSsl ?? true },
+      {
+        host: config.host,
+        port: config.port,
+        email: config.email,
+        password,
+        useSsl: config.useSsl ?? true,
+      },
       undefined,
       sinceDate
     );
     inboxLastRunAt = new Date();
     inboxLastResult = result;
-    console.log(`[InboxScheduler] Done — ${result.imported} new, ${result.skipped} skipped, ${result.errors} errors`);
+    console.log(
+      `[InboxScheduler] Done — ${result.imported} new, ${result.skipped} skipped, ${result.errors} errors`
+    );
   } catch (err) {
     console.error("[InboxScheduler] Auto-import failed:", err);
     inboxLastRunAt = new Date();
@@ -113,11 +146,13 @@ function rowsToCsv(rows: Record<string, unknown>[]): string {
   const lines: string[] = [headers.join(",")];
   for (const row of rows) {
     lines.push(
-      headers.map((h) => {
-        const v = row[h];
-        if (v instanceof Date) return escapeCsv(formatDate(v));
-        return escapeCsv(v);
-      }).join(",")
+      headers
+        .map(h => {
+          const v = row[h];
+          if (v instanceof Date) return escapeCsv(formatDate(v));
+          return escapeCsv(v);
+        })
+        .join(",")
     );
   }
   return lines.join("\n");
@@ -125,7 +160,9 @@ function rowsToCsv(rows: Record<string, unknown>[]): string {
 
 // ─── Build a ZIP buffer containing one CSV per table ─────────────────────────
 
-async function buildExportZip(db: Awaited<ReturnType<typeof getDb>>): Promise<{ buffer: Buffer; summary: Record<string, number> }> {
+async function buildExportZip(
+  db: Awaited<ReturnType<typeof getDb>>
+): Promise<{ buffer: Buffer; summary: Record<string, number> }> {
   if (!db) throw new Error("Database unavailable");
 
   // ── Fetch all tables ──────────────────────────────────────────────────────
@@ -152,40 +189,47 @@ async function buildExportZip(db: Awaited<ReturnType<typeof getDb>>): Promise<{ 
     pipelineHistoryRows,
   ] = await Promise.all([
     // Bookings — join agent name
-    db.select({
-      id: bookings.id,
-      clientName: bookings.clientName,
-      clientEmail: bookings.clientEmail,
-      agentId: bookings.agentId,
-      agentName: users.name,
-      agentEmail: users.email,
-      currentStage: bookings.currentStage,
-      departureDate: bookings.departureDate,
-      bookedDate: bookings.bookedDate,
-      topdogRef: bookings.topdogRef,
-      ptsRef: bookings.ptsRef,
-      destination: bookings.destination,
-      passengers: bookings.passengers,
-      numberOfNights: bookings.numberOfNights,
-      grossCost: bookings.grossCost,
-      expectedCommission: bookings.expectedCommission,
-      finalSupplierPaymentDate: bookings.finalSupplierPaymentDate,
-      reimbursementsRequired: bookings.reimbursementsRequired,
-      suppliersAndDocsAddedToPts: bookings.suppliersAndDocsAddedToPts,
-      isPersonalBooking: bookings.isPersonalBooking,
-      commissionPreAuthorised: bookings.commissionPreAuthorised,
-      createdAt: bookings.createdAt,
-      updatedAt: bookings.updatedAt,
-    }).from(bookings).leftJoin(users, eq(bookings.agentId, users.id)).orderBy(bookings.id),
+    db
+      .select({
+        id: bookings.id,
+        clientName: bookings.clientName,
+        clientEmail: bookings.clientEmail,
+        agentId: bookings.agentId,
+        agentName: users.name,
+        agentEmail: users.email,
+        currentStage: bookings.currentStage,
+        departureDate: bookings.departureDate,
+        bookedDate: bookings.bookedDate,
+        topdogRef: bookings.topdogRef,
+        ptsRef: bookings.ptsRef,
+        destination: bookings.destination,
+        passengers: bookings.passengers,
+        numberOfNights: bookings.numberOfNights,
+        grossCost: bookings.grossCost,
+        expectedCommission: bookings.expectedCommission,
+        finalSupplierPaymentDate: bookings.finalSupplierPaymentDate,
+        reimbursementsRequired: bookings.reimbursementsRequired,
+        suppliersAndDocsAddedToPts: bookings.suppliersAndDocsAddedToPts,
+        isPersonalBooking: bookings.isPersonalBooking,
+        commissionPreAuthorised: bookings.commissionPreAuthorised,
+        createdAt: bookings.createdAt,
+        updatedAt: bookings.updatedAt,
+      })
+      .from(bookings)
+      .leftJoin(users, eq(bookings.agentId, users.id))
+      .orderBy(bookings.id),
 
     // Users (agents & admins) — exclude password hashes
-    db.select({
-      id: users.id,
-      name: users.name,
-      email: users.email,
-      role: users.role,
-      createdAt: users.createdAt,
-    }).from(users).orderBy(users.id),
+    db
+      .select({
+        id: users.id,
+        name: users.name,
+        email: users.email,
+        role: users.role,
+        createdAt: users.createdAt,
+      })
+      .from(users)
+      .orderBy(users.id),
 
     // Commission claims
     db.select().from(commissionClaims).orderBy(commissionClaims.id),
@@ -233,32 +277,83 @@ async function buildExportZip(db: Awaited<ReturnType<typeof getDb>>): Promise<{ 
     db.select().from(commissionRemittances).orderBy(commissionRemittances.id),
 
     // Commission remittance items
-    db.select().from(commissionRemittanceItems).orderBy(commissionRemittanceItems.id),
+    db
+      .select()
+      .from(commissionRemittanceItems)
+      .orderBy(commissionRemittanceItems.id),
 
     // Pipeline history
     db.select().from(pipelineHistory).orderBy(pipelineHistory.id),
   ]);
 
   const tables: Array<{ filename: string; rows: Record<string, unknown>[] }> = [
-    { filename: "bookings.csv",                    rows: bookingRows as Record<string, unknown>[] },
-    { filename: "users.csv",                       rows: userRows as Record<string, unknown>[] },
-    { filename: "commission_claims.csv",           rows: claimRows as Record<string, unknown>[] },
-    { filename: "amendments.csv",                  rows: amendmentRows as Record<string, unknown>[] },
-    { filename: "amendment_line_items.csv",        rows: amendmentLineRows as Record<string, unknown>[] },
-    { filename: "cancellations.csv",               rows: cancellationRows as Record<string, unknown>[] },
-    { filename: "refunds.csv",                     rows: refundRows as Record<string, unknown>[] },
-    { filename: "refund_suppliers.csv",            rows: refundSupplierRows as Record<string, unknown>[] },
-    { filename: "notes.csv",                       rows: noteRows as Record<string, unknown>[] },
-    { filename: "reimbursement_items.csv",         rows: reimbItemRows as Record<string, unknown>[] },
-    { filename: "reimbursement_item_docs.csv",     rows: reimbItemDocRows as Record<string, unknown>[] },
-    { filename: "reimbursement_docs.csv",          rows: reimbDocRows as Record<string, unknown>[] },
-    { filename: "payment_links.csv",               rows: paymentLinkRows as Record<string, unknown>[] },
-    { filename: "flight_requests.csv",             rows: flightRequestRows as Record<string, unknown>[] },
-    { filename: "remittance_batches.csv",          rows: remittanceBatchRows as Record<string, unknown>[] },
-    { filename: "remittance_lines.csv",            rows: remittanceLineRows as Record<string, unknown>[] },
-    { filename: "commission_remittances.csv",      rows: commRemittanceRows as Record<string, unknown>[] },
-    { filename: "commission_remittance_items.csv", rows: commRemittanceItemRows as Record<string, unknown>[] },
-    { filename: "pipeline_history.csv",            rows: pipelineHistoryRows as Record<string, unknown>[] },
+    {
+      filename: "bookings.csv",
+      rows: bookingRows as Record<string, unknown>[],
+    },
+    { filename: "users.csv", rows: userRows as Record<string, unknown>[] },
+    {
+      filename: "commission_claims.csv",
+      rows: claimRows as Record<string, unknown>[],
+    },
+    {
+      filename: "amendments.csv",
+      rows: amendmentRows as Record<string, unknown>[],
+    },
+    {
+      filename: "amendment_line_items.csv",
+      rows: amendmentLineRows as Record<string, unknown>[],
+    },
+    {
+      filename: "cancellations.csv",
+      rows: cancellationRows as Record<string, unknown>[],
+    },
+    { filename: "refunds.csv", rows: refundRows as Record<string, unknown>[] },
+    {
+      filename: "refund_suppliers.csv",
+      rows: refundSupplierRows as Record<string, unknown>[],
+    },
+    { filename: "notes.csv", rows: noteRows as Record<string, unknown>[] },
+    {
+      filename: "reimbursement_items.csv",
+      rows: reimbItemRows as Record<string, unknown>[],
+    },
+    {
+      filename: "reimbursement_item_docs.csv",
+      rows: reimbItemDocRows as Record<string, unknown>[],
+    },
+    {
+      filename: "reimbursement_docs.csv",
+      rows: reimbDocRows as Record<string, unknown>[],
+    },
+    {
+      filename: "payment_links.csv",
+      rows: paymentLinkRows as Record<string, unknown>[],
+    },
+    {
+      filename: "flight_requests.csv",
+      rows: flightRequestRows as Record<string, unknown>[],
+    },
+    {
+      filename: "remittance_batches.csv",
+      rows: remittanceBatchRows as Record<string, unknown>[],
+    },
+    {
+      filename: "remittance_lines.csv",
+      rows: remittanceLineRows as Record<string, unknown>[],
+    },
+    {
+      filename: "commission_remittances.csv",
+      rows: commRemittanceRows as Record<string, unknown>[],
+    },
+    {
+      filename: "commission_remittance_items.csv",
+      rows: commRemittanceItemRows as Record<string, unknown>[],
+    },
+    {
+      filename: "pipeline_history.csv",
+      rows: pipelineHistoryRows as Record<string, unknown>[],
+    },
   ];
 
   // ── Build ZIP in memory ───────────────────────────────────────────────────
@@ -290,7 +385,9 @@ async function buildExportZip(db: Awaited<ReturnType<typeof getDb>>): Promise<{ 
 
 // ─── Export logic ─────────────────────────────────────────────────────────────
 
-export async function runNightlyExport(triggeredBy: string = "cron"): Promise<{ success: boolean; rowCount?: number; error?: string }> {
+export async function runNightlyExport(
+  triggeredBy: string = "cron"
+): Promise<{ success: boolean; rowCount?: number; error?: string }> {
   try {
     const db = await getDb();
     if (!db) return { success: false, error: "Database unavailable" };
@@ -303,7 +400,10 @@ export async function runNightlyExport(triggeredBy: string = "cron"): Promise<{ 
 
     const totalRows = Object.values(summary).reduce((a, b) => a + b, 0);
     const summaryLines = Object.entries(summary)
-      .map(([file, count]) => `<tr><td style="padding:4px 12px 4px 0;color:#414141;">${file.replace(".csv", "")}</td><td style="padding:4px 0;color:#414141;font-weight:600;">${count.toLocaleString()}</td></tr>`)
+      .map(
+        ([file, count]) =>
+          `<tr><td style="padding:4px 12px 4px 0;color:#414141;">${file.replace(".csv", "")}</td><td style="padding:4px 0;color:#414141;font-weight:600;">${count.toLocaleString()}</td></tr>`
+      )
       .join("");
 
     // Send email with ZIP attachment
@@ -354,11 +454,15 @@ export async function runNightlyExport(triggeredBy: string = "cron"): Promise<{ 
       ],
     });
 
-    console.log(`[Scheduler] Nightly export sent: ${totalRows} total rows across ${Object.keys(summary).length} tables → ${EXPORT_RECIPIENT}`);
+    console.log(
+      `[Scheduler] Nightly export sent: ${totalRows} total rows across ${Object.keys(summary).length} tables → ${EXPORT_RECIPIENT}`
+    );
 
     // Log success to DB
     try {
-      await db.insert(exportRuns).values({ success: true, rowCount: totalRows, triggeredBy });
+      await db
+        .insert(exportRuns)
+        .values({ success: true, rowCount: totalRows, triggeredBy });
     } catch (logErr) {
       console.error("[Scheduler] Failed to log export run:", logErr);
     }
@@ -367,14 +471,25 @@ export async function runNightlyExport(triggeredBy: string = "cron"): Promise<{ 
     console.error("[Scheduler] Nightly export failed:", err?.message);
     try {
       const db2 = await getDb();
-      if (db2) await db2.insert(exportRuns).values({ success: false, errorMessage: err?.message ?? "Unknown error", triggeredBy });
-    } catch { /* ignore */ }
+      if (db2)
+        await db2
+          .insert(exportRuns)
+          .values({
+            success: false,
+            errorMessage: err?.message ?? "Unknown error",
+            triggeredBy,
+          });
+    } catch {
+      /* ignore */
+    }
     try {
       await notifyOwner({
         title: "⚠️ Nightly Export Failed",
         content: `The nightly full data export failed at ${new Date().toISOString()}. Error: ${err?.message ?? "Unknown error"}. Please check the server logs.`,
       });
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
     return { success: false, error: err?.message };
   }
 }
@@ -385,7 +500,11 @@ export async function getLastExportRun() {
   try {
     const db = await getDb();
     if (!db) return null;
-    const rows = await db.select().from(exportRuns).orderBy(desc(exportRuns.ranAt)).limit(1);
+    const rows = await db
+      .select()
+      .from(exportRuns)
+      .orderBy(desc(exportRuns.ranAt))
+      .limit(1);
     return rows[0] ?? null;
   } catch {
     return null;
@@ -394,7 +513,10 @@ export async function getLastExportRun() {
 
 // ─── Task reminder logic ──────────────────────────────────────────────────────
 
-export async function runTaskReminders(): Promise<{ sent: number; errors: number }> {
+export async function runTaskReminders(): Promise<{
+  sent: number;
+  errors: number;
+}> {
   const db = await getDb();
   if (!db) return { sent: 0, errors: 0 };
 
@@ -435,7 +557,10 @@ export async function runTaskReminders(): Promise<{ sent: number; errors: number
       await markCalendarReminderSent(task.id);
       sent++;
     } catch (err) {
-      console.error(`[Scheduler] Failed to send reminder for task ${task.id}:`, err);
+      console.error(
+        `[Scheduler] Failed to send reminder for task ${task.id}:`,
+        err
+      );
       errors++;
     }
   }
@@ -450,13 +575,18 @@ export function startScheduler() {
   // historic final-payment dates must enter staff review as soon as the Portal
   // is running again. The recurring job below keeps this catch-up durable.
   void queueDueBookingsForCommissionReview()
-    .then((result) => {
+    .then(result => {
       if (result.moved > 0) {
-        console.log(`[CommissionReviewQueue] Startup sweep reviewed ${result.reviewed} booking(s), moved ${result.moved} to review`);
+        console.log(
+          `[CommissionReviewQueue] Startup sweep reviewed ${result.reviewed} booking(s), moved ${result.moved} to review`
+        );
       }
     })
     .catch((err: any) => {
-      console.error("[CommissionReviewQueue] Startup sweep error:", err?.message);
+      console.error(
+        "[CommissionReviewQueue] Startup sweep error:",
+        err?.message
+      );
     });
 
   // Nightly full data export — DISABLED (commented out 2026-07-07)
@@ -471,12 +601,18 @@ export function startScheduler() {
   // }, { timezone: "UTC" });
 
   // Run task reminders every hour
-  cron.schedule("0 * * * *", async () => {
-    const result = await runTaskReminders();
-    if (result.sent > 0 || result.errors > 0) {
-      console.log(`[Scheduler] Task reminders: ${result.sent} sent, ${result.errors} errors`);
-    }
-  }, { timezone: "UTC" });
+  cron.schedule(
+    "0 * * * *",
+    async () => {
+      const result = await runTaskReminders();
+      if (result.sent > 0 || result.errors > 0) {
+        console.log(
+          `[Scheduler] Task reminders: ${result.sent} sent, ${result.errors} errors`
+        );
+      }
+    },
+    { timezone: "UTC" }
+  );
 
   // Inbox auto-import disabled — IMAP connection instability was crashing the server
   // To re-enable, uncomment the block below and redeploy.
@@ -486,229 +622,375 @@ export function startScheduler() {
 
   // Recruitment follow-up: every day at 09:00 UTC
   // Sends nurture emails to prospects who enquired but haven't completed their application.
-  cron.schedule("0 9 * * *", async () => {
-    try {
-      await runRecruitmentFollowUp();
-    } catch (err: any) {
-      console.error("[Scheduler] Recruitment follow-up error:", err?.message);
-    }
-  }, { timezone: "UTC" });
+  cron.schedule(
+    "0 9 * * *",
+    async () => {
+      try {
+        await runRecruitmentFollowUp();
+      } catch (err: any) {
+        console.error("[Scheduler] Recruitment follow-up error:", err?.message);
+      }
+    },
+    { timezone: "UTC" }
+  );
 
   // Recruitment workflow emails: every 15 minutes
   // Processes pending enrollment steps (delayed follow-up emails) and sends via Resend.
-  cron.schedule("*/15 * * * *", async () => {
-    try {
-      const { processWorkflowEmailsInternal } = await import("./recruitment-workflow-router");
-      const result = await processWorkflowEmailsInternal();
-      if (result.sent > 0 || result.errors > 0) {
-        console.log(`[WorkflowScheduler] Processed ${result.processed} enrollments, sent ${result.sent} emails, ${result.errors} errors`);
+  cron.schedule(
+    "*/15 * * * *",
+    async () => {
+      try {
+        const { processWorkflowEmailsInternal } = await import(
+          "./recruitment-workflow-router"
+        );
+        const result = await processWorkflowEmailsInternal();
+        if (result.sent > 0 || result.errors > 0) {
+          console.log(
+            `[WorkflowScheduler] Processed ${result.processed} enrollments, sent ${result.sent} emails, ${result.errors} errors`
+          );
+        }
+      } catch (err: any) {
+        console.error("[WorkflowScheduler] Error:", err?.message);
       }
-    } catch (err: any) {
-      console.error("[WorkflowScheduler] Error:", err?.message);
-    }
-  }, { timezone: "UTC" });
+    },
+    { timezone: "UTC" }
+  );
 
   // CRM Drip email processor: every 15 minutes
   // Processes active CRM drip enrollments (email_drip_enrollments) that are due.
-  cron.schedule("*/15 * * * *", async () => {
-    try {
-      const { processDripEmailsInternal } = await import("./crm-db");
-      const result = await processDripEmailsInternal();
-      if (result.sent > 0 || result.errors > 0) {
-        console.log(`[DripScheduler] Processed ${result.processed} enrollments, sent ${result.sent} emails, ${result.errors} errors`);
+  cron.schedule(
+    "*/15 * * * *",
+    async () => {
+      try {
+        const { processDripEmailsInternal } = await import("./crm-db");
+        const result = await processDripEmailsInternal();
+        if (result.sent > 0 || result.errors > 0) {
+          console.log(
+            `[DripScheduler] Processed ${result.processed} enrollments, sent ${result.sent} emails, ${result.errors} errors`
+          );
+        }
+      } catch (err: any) {
+        console.error("[DripScheduler] Error:", err?.message);
       }
-    } catch (err: any) {
-      console.error("[DripScheduler] Error:", err?.message);
-    }
-  }, { timezone: "UTC" });
+    },
+    { timezone: "UTC" }
+  );
 
   // Campaign queue processor: every 5 minutes
   // Picks up 'queued' email_sends rows for campaigns and sends them in batches of 200.
   // Restart-safe: progress is persisted in the database (no fire-and-forget).
-  cron.schedule("*/5 * * * *", async () => {
-    try {
-      const { processCampaignQueue } = await import("./resend-email");
-      const result = await processCampaignQueue(200);
-      if (result.sent > 0 || result.failed > 0) {
-        console.log(`[CampaignQueue] Sent: ${result.sent}, Failed: ${result.failed}, Skipped: ${result.skipped}`);
-      }
-    } catch (err: any) {
-      console.error("[CampaignQueue] Error:", err?.message);
-    } finally {
-      // Alerts do not depend on a healthy or nonempty marketing queue.
+  cron.schedule(
+    "*/5 * * * *",
+    async () => {
       try {
-        const { runCampaignFailureAlerts } = await import("./campaign-failure-alerts");
-        await runCampaignFailureAlerts();
+        const { processCampaignQueue } = await import("./resend-email");
+        const result = await processCampaignQueue(200);
+        if (result.sent > 0 || result.failed > 0) {
+          console.log(
+            `[CampaignQueue] Sent: ${result.sent}, Failed: ${result.failed}, Skipped: ${result.skipped}`
+          );
+        }
       } catch (err: any) {
-        console.error("[CampaignFailureAlerts] Error:", err?.message);
+        console.error("[CampaignQueue] Error:", err?.message);
+      } finally {
+        // Alerts do not depend on a healthy or nonempty marketing queue.
+        try {
+          const { runCampaignFailureAlerts } = await import(
+            "./campaign-failure-alerts"
+          );
+          await runCampaignFailureAlerts();
+        } catch (err: any) {
+          console.error("[CampaignFailureAlerts] Error:", err?.message);
+        }
       }
-    }
-  }, { timezone: "UTC" });
+    },
+    { timezone: "UTC" }
+  );
 
   // Membership event recovery is externally scheduled through the authenticated
   // /api/scheduled/membership-payments endpoint. No in-process payment timer.
 
+  // Health only: this process watches the independently deployed Railway worker.
+  // A worker which has never started is not represented as healthy or enabled.
+  // This cannot detect an outage while both the Portal and worker are stopped.
+  cron.schedule(
+    "*/5 * * * *",
+    async () => {
+      try {
+        const { runMembershipPaymentWorkerWatchdog } = await import(
+          "./membership-payment-worker-watchdog"
+        );
+        await runMembershipPaymentWorkerWatchdog();
+      } catch {
+        console.error(
+          "[MembershipPaymentWorkerWatchdog] Check failed; no healthy result recorded."
+        );
+      }
+    },
+    { timezone: "UTC" }
+  );
+
   // Commission Due review queue: pick up dates imported or changed outside the
   // booking editor as well as ordinary date updates. A £0 personal-booking
   // claim follows the same auditable review path as every other booking.
-  cron.schedule("*/15 * * * *", async () => {
-    try {
-      const result = await queueDueBookingsForCommissionReview();
-      if (result.moved > 0) {
-        console.log(`[CommissionReviewQueue] Reviewed ${result.reviewed} booking(s), moved ${result.moved} to review`);
+  cron.schedule(
+    "*/15 * * * *",
+    async () => {
+      try {
+        const result = await queueDueBookingsForCommissionReview();
+        if (result.moved > 0) {
+          console.log(
+            `[CommissionReviewQueue] Reviewed ${result.reviewed} booking(s), moved ${result.moved} to review`
+          );
+        }
+      } catch (err: any) {
+        console.error("[CommissionReviewQueue] Error:", err?.message);
       }
-    } catch (err: any) {
-      console.error("[CommissionReviewQueue] Error:", err?.message);
-    }
-  }, { timezone: "UTC" });
+    },
+    { timezone: "UTC" }
+  );
 
   // File-in-minus / Top-Up Required reminders: Monday morning in the business
   // timezone. Each agent receives one consolidated email covering every current
   // file that needs a top-up.
-  cron.schedule("0 9 * * 1", async () => {
-    try {
-      const result = await sendOutstandingTopUpReminders("weekly");
-      console.log(`[TopUpReminders] Sent ${result.emailsSent} grouped email(s) for ${result.claimsIncluded} file(s); ${result.failures.length} failure(s)`);
-    } catch (err: any) {
-      console.error("[TopUpReminders] Error:", err?.message);
-    }
-  }, { timezone: "Europe/London" });
+  cron.schedule(
+    "0 9 * * 1",
+    async () => {
+      try {
+        const result = await sendOutstandingTopUpReminders("weekly");
+        console.log(
+          `[TopUpReminders] Sent ${result.emailsSent} grouped email(s) for ${result.claimsIncluded} file(s); ${result.failures.length} failure(s)`
+        );
+      } catch (err: any) {
+        console.error("[TopUpReminders] Error:", err?.message);
+      }
+    },
+    { timezone: "Europe/London" }
+  );
 
   // Academy action plans publish from their durable schedule. The processor is
   // idempotent: a plan receives its assignments once, even if a deploy retries.
-  cron.schedule("5 8 * * 1", async () => {
-    try {
-      const { publishScheduledAcademyActionPlans } = await import("./agent-development-router");
-      const result = await publishScheduledAcademyActionPlans();
-      if (result.published || result.assignments) {
-        console.log(`[AcademyActions] Published ${result.published} plan(s), assigned ${result.assignments} action(s)`);
+  cron.schedule(
+    "5 8 * * 1",
+    async () => {
+      try {
+        const { publishScheduledAcademyActionPlans } = await import(
+          "./agent-development-router"
+        );
+        const result = await publishScheduledAcademyActionPlans();
+        if (result.published || result.assignments) {
+          console.log(
+            `[AcademyActions] Published ${result.published} plan(s), assigned ${result.assignments} action(s)`
+          );
+        }
+      } catch (err: any) {
+        console.error(
+          "[AcademyActions] Scheduled publishing error:",
+          err?.message
+        );
       }
-    } catch (err: any) {
-      console.error("[AcademyActions] Scheduled publishing error:", err?.message);
-    }
-  }, { timezone: "Europe/London" });
+    },
+    { timezone: "Europe/London" }
+  );
 
   // Accelerator journeys release work at 09:00 UK time every Friday for each
   // learner's own schedule. Both assignments and configured alert emails are
   // durable and idempotent, so retries cannot duplicate them.
-  cron.schedule("0 9 * * 5", async () => {
-    try {
-      const { releaseAvailableJourneyActions } = await import("./agent-development-router");
-      const result = await releaseAvailableJourneyActions();
-      if (result.assignments || result.alerts) console.log(`[AcceleratorJourney] Friday release: ${result.assignments} Action(s), ${result.alerts} alert email(s)`);
-    } catch (err: any) {
-      console.error("[AcceleratorJourney] Friday release error:", err?.message);
-    }
-  }, { timezone: "Europe/London" });
+  cron.schedule(
+    "0 9 * * 5",
+    async () => {
+      try {
+        const { releaseAvailableJourneyActions } = await import(
+          "./agent-development-router"
+        );
+        const result = await releaseAvailableJourneyActions();
+        if (result.assignments || result.alerts)
+          console.log(
+            `[AcceleratorJourney] Friday release: ${result.assignments} Action(s), ${result.alerts} alert email(s)`
+          );
+      } catch (err: any) {
+        console.error(
+          "[AcceleratorJourney] Friday release error:",
+          err?.message
+        );
+      }
+    },
+    { timezone: "Europe/London" }
+  );
 
   // A weekday catch-up for overdue course-week Actions. Each alert has a unique
   // delivery record, so staff receive one escalation per configured rule.
-  cron.schedule("10 8 * * 1-5", async () => {
-    try {
-      const { sendOverdueJourneyActionAlerts } = await import("./agent-development-router");
-      const result = await sendOverdueJourneyActionAlerts();
-      if (result.alerts) console.log(`[AcceleratorJourney] Sent ${result.alerts} overdue Action alert(s)`);
-    } catch (err: any) {
-      console.error("[AcceleratorJourney] Overdue Action alert error:", err?.message);
-    }
-  }, { timezone: "Europe/London" });
+  cron.schedule(
+    "10 8 * * 1-5",
+    async () => {
+      try {
+        const { sendOverdueJourneyActionAlerts } = await import(
+          "./agent-development-router"
+        );
+        const result = await sendOverdueJourneyActionAlerts();
+        if (result.alerts)
+          console.log(
+            `[AcceleratorJourney] Sent ${result.alerts} overdue Action alert(s)`
+          );
+      } catch (err: any) {
+        console.error(
+          "[AcceleratorJourney] Overdue Action alert error:",
+          err?.message
+        );
+      }
+    },
+    { timezone: "Europe/London" }
+  );
 
   // Database backup to S3: DISABLED — Railway native backups are used instead.
   // cron.schedule("0 */4 * * *", async () => { ... }, { timezone: "UTC" });
 
   // Business update confirmation reminders: daily at 08:00 UTC
   // Sends email to agents who have unconfirmed Business Updates older than 14 days.
-  cron.schedule("0 8 * * *", async () => {
-    try {
-      const { getAgentsNeedingConfirmationReminder, recordConfirmationReminder } = await import("./community-db");
-      const { sendDirectEmail } = await import("./email");
-      const pairs = await getAgentsNeedingConfirmationReminder();
-      // Group by agent so each agent gets one email listing all unconfirmed posts
-      const byAgent = new Map<number, { name: string; email: string; postIds: number[]; postCount: number }>();
-      for (const { post, agent } of pairs) {
-        const existing = byAgent.get(agent.id);
-        if (existing) {
-          existing.postIds.push(post.id);
-          existing.postCount++;
-        } else {
-          byAgent.set(agent.id, { name: agent.name ?? "", email: agent.email ?? "", postIds: [post.id], postCount: 1 });
-        }
-      }
-      let sent = 0;
-      for (const [agentId, agentData] of Array.from(byAgent.entries())) {
-        try {
-          await sendDirectEmail({
-            toEmail: agentData.email,
-            toName: agentData.name,
-            subject: "Action Required \u2014 Business Update Awaiting Your Confirmation",
-            html: `<!DOCTYPE html><html><head><meta charset="UTF-8"/></head><body style="margin:0;padding:0;background:#f5f5f5;font-family:'Poppins',Arial,sans-serif;"><div style="max-width:600px;margin:20px auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,0.08);"><div style="background:#70FFE8;padding:24px 40px;text-align:center;"><span style="font-size:22px;font-weight:700;color:#414141;">JLT Group</span></div><div style="padding:32px 40px;color:#414141;font-size:15px;line-height:1.7;"><p>Hi ${agentData.name},</p><p>You have <strong>${agentData.postCount} Business Update${agentData.postCount !== 1 ? 's' : ''}</strong> in the JLT Portal that require your confirmation.</p><p>Please log in and confirm you have read and understood them.</p><p style="text-align:center;margin:28px 0;"><a href="${process.env.PORTAL_BASE_URL ?? 'https://portal.thejltgroup.co.uk'}/community" style="background:#70FFE8;color:#414141;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;">View Business Updates</a></p></div><div style="padding:20px 40px;text-align:center;background:#fafafa;font-size:12px;color:#888;">&copy; ${new Date().getFullYear()} JLT Group. All rights reserved.</div></div></body></html>`,
-          });
-          for (const postId of agentData.postIds) {
-            await recordConfirmationReminder(postId, agentId);
+  cron.schedule(
+    "0 8 * * *",
+    async () => {
+      try {
+        const {
+          getAgentsNeedingConfirmationReminder,
+          recordConfirmationReminder,
+        } = await import("./community-db");
+        const { sendDirectEmail } = await import("./email");
+        const pairs = await getAgentsNeedingConfirmationReminder();
+        // Group by agent so each agent gets one email listing all unconfirmed posts
+        const byAgent = new Map<
+          number,
+          { name: string; email: string; postIds: number[]; postCount: number }
+        >();
+        for (const { post, agent } of pairs) {
+          const existing = byAgent.get(agent.id);
+          if (existing) {
+            existing.postIds.push(post.id);
+            existing.postCount++;
+          } else {
+            byAgent.set(agent.id, {
+              name: agent.name ?? "",
+              email: agent.email ?? "",
+              postIds: [post.id],
+              postCount: 1,
+            });
           }
-          sent++;
-        } catch (e: any) {
-          console.error(`[ConfirmReminder] Failed to send to ${agentData.email}:`, e?.message);
         }
+        let sent = 0;
+        for (const [agentId, agentData] of Array.from(byAgent.entries())) {
+          try {
+            await sendDirectEmail({
+              toEmail: agentData.email,
+              toName: agentData.name,
+              subject:
+                "Action Required \u2014 Business Update Awaiting Your Confirmation",
+              html: `<!DOCTYPE html><html><head><meta charset="UTF-8"/></head><body style="margin:0;padding:0;background:#f5f5f5;font-family:'Poppins',Arial,sans-serif;"><div style="max-width:600px;margin:20px auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,0.08);"><div style="background:#70FFE8;padding:24px 40px;text-align:center;"><span style="font-size:22px;font-weight:700;color:#414141;">JLT Group</span></div><div style="padding:32px 40px;color:#414141;font-size:15px;line-height:1.7;"><p>Hi ${agentData.name},</p><p>You have <strong>${agentData.postCount} Business Update${agentData.postCount !== 1 ? "s" : ""}</strong> in the JLT Portal that require your confirmation.</p><p>Please log in and confirm you have read and understood them.</p><p style="text-align:center;margin:28px 0;"><a href="${process.env.PORTAL_BASE_URL ?? "https://portal.thejltgroup.co.uk"}/community" style="background:#70FFE8;color:#414141;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;">View Business Updates</a></p></div><div style="padding:20px 40px;text-align:center;background:#fafafa;font-size:12px;color:#888;">&copy; ${new Date().getFullYear()} JLT Group. All rights reserved.</div></div></body></html>`,
+            });
+            for (const postId of agentData.postIds) {
+              await recordConfirmationReminder(postId, agentId);
+            }
+            sent++;
+          } catch (e: any) {
+            console.error(
+              `[ConfirmReminder] Failed to send to ${agentData.email}:`,
+              e?.message
+            );
+          }
+        }
+        if (sent > 0)
+          console.log(
+            `[ConfirmReminder] Sent ${sent} confirmation reminder email(s)`
+          );
+      } catch (err: any) {
+        console.error("[ConfirmReminder] Fatal error:", err?.message);
       }
-      if (sent > 0) console.log(`[ConfirmReminder] Sent ${sent} confirmation reminder email(s)`);
-    } catch (err: any) {
-      console.error("[ConfirmReminder] Fatal error:", err?.message);
-    }
-  }, { timezone: "UTC" });
+    },
+    { timezone: "UTC" }
+  );
 
   // Agent event day-of reminders: runs at 07:00 UTC daily
   // Sends an email to ALL active agents for any agent-facing events happening today.
-  cron.schedule("0 7 * * *", async () => {
-    try {
-      const { getAgentEventsTodayForReminder, markAgentEventReminderSent } = await import("./db");
-      const { sendDirectEmail } = await import("./email");
-      const db = await import("./db").then((m) => m.getDb());
-      if (!db) return;
-      const { users: usersTable } = await import("../drizzle/schema");
-      const { eq, and } = await import("drizzle-orm");
-      const events = await getAgentEventsTodayForReminder();
-      if (events.length === 0) return;
-      const agents = await db
-        .select({ id: usersTable.id, name: usersTable.name, email: usersTable.email })
-        .from(usersTable)
-        .where(and(eq(usersTable.role, "agent"), eq(usersTable.isActive, true)));
-      let sent = 0;
-      for (const ev of events) {
-        const timeStr = ev.allDay
-          ? "All day"
-          : new Date(ev.startDate).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
-        const durationStr = ev.duration ? ` (${ev.duration} min)` : "";
-        const urlLine = ev.eventUrl
-          ? `<p style="margin:8px 0;"><strong>Join link:</strong> <a href="${ev.eventUrl}" style="color:#02E6D2;">${ev.eventUrl}</a></p>`
-          : "";
-        const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"/></head><body style="margin:0;padding:0;background:#f5f5f5;font-family:'Poppins',Arial,sans-serif;"><div style="max-width:600px;margin:20px auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,0.08);"><div style="background:#70FFE8;padding:24px 40px;text-align:center;"><span style="font-size:22px;font-weight:700;color:#414141;">JLT Group</span></div><div style="padding:32px 40px;color:#414141;font-size:15px;line-height:1.7;"><p>Hi there,</p><p>This is a reminder that <strong>${ev.title}</strong> is happening today.</p><p><strong>Time:</strong> ${timeStr}${durationStr}</p>${ev.description ? `<p>${ev.description}</p>` : ""}${urlLine}<p style="text-align:center;margin:28px 0;"><a href="${process.env.PORTAL_BASE_URL ?? 'https://portal.thejltgroup.co.uk'}/events" style="background:#70FFE8;color:#414141;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;">View Events Calendar</a></p></div><div style="padding:20px 40px;text-align:center;background:#fafafa;font-size:12px;color:#888;">&copy; ${new Date().getFullYear()} JLT Group. All rights reserved.</div></div></body></html>`;
-        for (const agent of agents) {
-          if (!agent.email) continue;
-          try {
-            await sendDirectEmail({ toEmail: agent.email, toName: agent.name ?? "Agent", subject: `Today: ${ev.title}`, html });
-            sent++;
-          } catch { /* continue */ }
+  cron.schedule(
+    "0 7 * * *",
+    async () => {
+      try {
+        const { getAgentEventsTodayForReminder, markAgentEventReminderSent } =
+          await import("./db");
+        const { sendDirectEmail } = await import("./email");
+        const db = await import("./db").then(m => m.getDb());
+        if (!db) return;
+        const { users: usersTable } = await import("../drizzle/schema");
+        const { eq, and } = await import("drizzle-orm");
+        const events = await getAgentEventsTodayForReminder();
+        if (events.length === 0) return;
+        const agents = await db
+          .select({
+            id: usersTable.id,
+            name: usersTable.name,
+            email: usersTable.email,
+          })
+          .from(usersTable)
+          .where(
+            and(eq(usersTable.role, "agent"), eq(usersTable.isActive, true))
+          );
+        let sent = 0;
+        for (const ev of events) {
+          const timeStr = ev.allDay
+            ? "All day"
+            : new Date(ev.startDate).toLocaleTimeString("en-GB", {
+                hour: "2-digit",
+                minute: "2-digit",
+                timeZone: "Europe/London",
+              });
+          const durationStr = ev.duration ? ` (${ev.duration} min)` : "";
+          const urlLine = ev.eventUrl
+            ? `<p style="margin:8px 0;"><strong>Join link:</strong> <a href="${ev.eventUrl}" style="color:#02E6D2;">${ev.eventUrl}</a></p>`
+            : "";
+          const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"/></head><body style="margin:0;padding:0;background:#f5f5f5;font-family:'Poppins',Arial,sans-serif;"><div style="max-width:600px;margin:20px auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,0.08);"><div style="background:#70FFE8;padding:24px 40px;text-align:center;"><span style="font-size:22px;font-weight:700;color:#414141;">JLT Group</span></div><div style="padding:32px 40px;color:#414141;font-size:15px;line-height:1.7;"><p>Hi there,</p><p>This is a reminder that <strong>${ev.title}</strong> is happening today.</p><p><strong>Time:</strong> ${timeStr}${durationStr}</p>${ev.description ? `<p>${ev.description}</p>` : ""}${urlLine}<p style="text-align:center;margin:28px 0;"><a href="${process.env.PORTAL_BASE_URL ?? "https://portal.thejltgroup.co.uk"}/events" style="background:#70FFE8;color:#414141;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;">View Events Calendar</a></p></div><div style="padding:20px 40px;text-align:center;background:#fafafa;font-size:12px;color:#888;">&copy; ${new Date().getFullYear()} JLT Group. All rights reserved.</div></div></body></html>`;
+          for (const agent of agents) {
+            if (!agent.email) continue;
+            try {
+              await sendDirectEmail({
+                toEmail: agent.email,
+                toName: agent.name ?? "Agent",
+                subject: `Today: ${ev.title}`,
+                html,
+              });
+              sent++;
+            } catch {
+              /* continue */
+            }
+          }
+          await markAgentEventReminderSent(ev.id);
         }
-        await markAgentEventReminderSent(ev.id);
+        if (sent > 0)
+          console.log(
+            `[AgentEventReminder] Sent ${sent} reminder email(s) for ${events.length} event(s)`
+          );
+      } catch (err: any) {
+        console.error("[AgentEventReminder] Error:", err?.message);
       }
-      if (sent > 0) console.log(`[AgentEventReminder] Sent ${sent} reminder email(s) for ${events.length} event(s)`);
-    } catch (err: any) {
-      console.error("[AgentEventReminder] Error:", err?.message);
-    }
-  }, { timezone: "UTC" });
+    },
+    { timezone: "UTC" }
+  );
 
   // Weekly calendar summary: every Friday at 08:00 UTC
   // Sends a summary of next week's training, webinars, and supplier events to support@thejltgroup.co.uk
-  cron.schedule("0 8 * * 5", async () => {
-    try {
-      await runWeeklyCalendarSummary();
-    } catch (err: any) {
-      console.error("[WeeklyCalendar] Error:", err?.message);
-    }
-  }, { timezone: "UTC" });
+  cron.schedule(
+    "0 8 * * 5",
+    async () => {
+      try {
+        await runWeeklyCalendarSummary();
+      } catch (err: any) {
+        console.error("[WeeklyCalendar] Error:", err?.message);
+      }
+    },
+    { timezone: "UTC" }
+  );
 
-  console.log("[Scheduler] Cron jobs registered: task reminders (hourly), membership payment recovery (external HTTP cron), Commission Due review queue (every 15 min), Academy action publishing (Monday 08:05 Europe/London), Top-Up Required reminders (Monday 09:00 Europe/London), recruitment follow-up (09:00 UTC), workflow emails (every 15 min), drip emails (every 15 min), campaign queue (every 15 min), confirmation reminders (08:00 UTC), agent event reminders (07:00 UTC), weekly calendar summary (Friday 08:00 UTC) — nightly export DISABLED, inbox auto-import DISABLED");
+  console.log(
+    "[Scheduler] Cron jobs registered: task reminders (hourly), membership payment recovery (external HTTP cron), Commission Due review queue (every 15 min), Academy action publishing (Monday 08:05 Europe/London), Top-Up Required reminders (Monday 09:00 Europe/London), recruitment follow-up (09:00 UTC), workflow emails (every 15 min), drip emails (every 15 min), campaign queue (every 15 min), confirmation reminders (08:00 UTC), agent event reminders (07:00 UTC), weekly calendar summary (Friday 08:00 UTC) — nightly export DISABLED, inbox auto-import DISABLED"
+  );
 }
 
 // ─── Recruitment follow-up nurture emails ─────────────────────────────────────
@@ -727,7 +1009,14 @@ export function startScheduler() {
  */
 async function runRecruitmentFollowUp(): Promise<void> {
   try {
-    const { getAllRecruitmentProspects, hasRecruitmentEmailBeenSent, logRecruitmentEmail, updateRecruitmentProspect, extractApplicationToken, encodeApplicationToken } = await import("./recruitment-db");
+    const {
+      getAllRecruitmentProspects,
+      hasRecruitmentEmailBeenSent,
+      logRecruitmentEmail,
+      updateRecruitmentProspect,
+      extractApplicationToken,
+      encodeApplicationToken,
+    } = await import("./recruitment-db");
     const { nanoid } = await import("nanoid");
     const { Resend } = await import("resend");
     const { ENV } = await import("./_core/env");
@@ -739,7 +1028,10 @@ async function runRecruitmentFollowUp(): Promise<void> {
     }
 
     const resend = new Resend(ENV.resendApiKey);
-    const prospects = await getAllRecruitmentProspects({ stage: "new_enquiry", limit: 2000 });
+    const prospects = await getAllRecruitmentProspects({
+      stage: "new_enquiry",
+      limit: 2000,
+    });
     const now = Date.now();
     let sent = 0;
 
@@ -811,7 +1103,10 @@ async function runRecruitmentFollowUp(): Promise<void> {
       if (!emailKey) continue;
 
       // Idempotency check
-      const alreadySent = await hasRecruitmentEmailBeenSent(prospect.id, emailKey);
+      const alreadySent = await hasRecruitmentEmailBeenSent(
+        prospect.id,
+        emailKey
+      );
       if (alreadySent) continue;
 
       // Send the email
@@ -832,9 +1127,14 @@ async function runRecruitmentFollowUp(): Promise<void> {
         });
 
         sent++;
-        console.log(`[RecruitmentFollowUp] Sent ${emailKey} to prospect ${prospect.id} (${prospect.email})`);
+        console.log(
+          `[RecruitmentFollowUp] Sent ${emailKey} to prospect ${prospect.id} (${prospect.email})`
+        );
       } catch (sendErr: any) {
-        console.error(`[RecruitmentFollowUp] Failed to send ${emailKey} to ${prospect.email}:`, sendErr?.message);
+        console.error(
+          `[RecruitmentFollowUp] Failed to send ${emailKey} to ${prospect.email}:`,
+          sendErr?.message
+        );
       }
     }
 
@@ -862,8 +1162,19 @@ export async function runWeeklyCalendarSummary(): Promise<void> {
   const now = new Date();
   const dayOfWeek = now.getUTCDay(); // 0=Sun, 5=Fri
   const daysUntilMonday = dayOfWeek === 0 ? 1 : 8 - dayOfWeek;
-  const nextMonday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + daysUntilMonday, 0, 0, 0));
-  const nextSunday = new Date(nextMonday.getTime() + 7 * 24 * 60 * 60 * 1000 - 1);
+  const nextMonday = new Date(
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() + daysUntilMonday,
+      0,
+      0,
+      0
+    )
+  );
+  const nextSunday = new Date(
+    nextMonday.getTime() + 7 * 24 * 60 * 60 * 1000 - 1
+  );
 
   const { calendarEvents } = await import("../drizzle/schema");
   const { and, gte, lte, inArray } = await import("drizzle-orm");
@@ -874,7 +1185,11 @@ export async function runWeeklyCalendarSummary(): Promise<void> {
     .where(
       and(
         inArray(calendarEvents.type, ["event"]),
-        inArray(calendarEvents.eventCategory, ["training", "webinar", "supplier_event"]),
+        inArray(calendarEvents.eventCategory, [
+          "training",
+          "webinar",
+          "supplier_event",
+        ]),
         gte(calendarEvents.startDate, nextMonday),
         lte(calendarEvents.startDate, nextSunday)
       )
@@ -897,16 +1212,23 @@ export async function runWeeklyCalendarSummary(): Promise<void> {
     return "#6B7280";
   };
 
-  const formatEventTime = (ev: typeof events[0]) => {
+  const formatEventTime = (ev: (typeof events)[0]) => {
     if (ev.allDay) return "All day";
-    return new Date(ev.startDate).toLocaleTimeString("en-GB", {
-      hour: "2-digit", minute: "2-digit", timeZone: "Europe/London"
-    }) + " (UK time)";
+    return (
+      new Date(ev.startDate).toLocaleTimeString("en-GB", {
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Europe/London",
+      }) + " (UK time)"
+    );
   };
 
-  const formatEventDate = (ev: typeof events[0]) =>
+  const formatEventDate = (ev: (typeof events)[0]) =>
     new Date(ev.startDate).toLocaleDateString("en-GB", {
-      weekday: "long", day: "numeric", month: "long", timeZone: "UTC"
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      timeZone: "UTC",
     });
 
   let eventRows = "";
@@ -994,5 +1316,7 @@ export async function runWeeklyCalendarSummary(): Promise<void> {
     html,
   });
 
-  console.log(`[WeeklyCalendar] Summary sent for ${weekLabel} — ${events.length} event(s)`);
+  console.log(
+    `[WeeklyCalendar] Summary sent for ${weekLabel} — ${events.length} event(s)`
+  );
 }

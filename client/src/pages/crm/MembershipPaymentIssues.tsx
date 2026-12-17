@@ -12,6 +12,7 @@ import {
   type PaymentFollowupSummary,
 } from "@shared/payment-followups";
 import { PaymentFollowupDigestControls } from "@/components/payment-followups/PaymentFollowupDigestControls";
+import { PaymentEnforcementStatus } from "@/components/payment-followups/PaymentEnforcementStatus";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -1143,122 +1144,125 @@ function AccountReview({
               </div>
               <section aria-label="Payment references" className="space-y-2">
                 <h3 className="font-semibold text-sm">Payment references</h3>
-                <div className="portal-table-scroll"><Table className="min-w-[640px]">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Payment ID</TableHead>
-                      <TableHead>Amount</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Last event</TableHead>
-                      <TableHead className="text-right">
-                        Payment actions
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {data.payments.map(payment => (
-                      <TableRow key={payment.id}>
-                        <TableCell className="font-mono text-xs">
-                          {payment.paymentId}
-                        </TableCell>
-                        <TableCell>
-                          {money(payment.amountPence, payment.currency)}
-                        </TableCell>
-                        <TableCell>
-                          {label(payment.status)}
-                          {(payment.status === "settled" ||
-                            payment.status === "ignored") && (
-                            <details className="mt-1 max-w-xs text-xs">
-                              <summary className="cursor-pointer text-muted-foreground">
-                                Resolution evidence
-                              </summary>
-                              <div className="mt-1 space-y-1 break-words">
-                                <p>
-                                  {payment.resolutionKind === "ignored" ||
-                                  payment.status === "ignored"
-                                    ? "Ignored payment — no money received."
-                                    : "Verified bank transfer receipt."}
-                                </p>
-                                <p>
-                                  Decision recorded: {stamp(payment.decisionAt)}
-                                </p>
-                                {payment.resolutionKind !== "ignored" &&
-                                  payment.status !== "ignored" && (
-                                    <p>
-                                      Actual bank receipt:{" "}
-                                      {stamp(payment.receiptDate)}
-                                    </p>
-                                  )}
-                                <p>
-                                  Recorded by staff ID:{" "}
-                                  {payment.recordedById ?? "Not recorded"}
-                                </p>
-                                <p>
-                                  Reference:{" "}
-                                  {payment.resolutionReference ??
-                                    "Not recorded"}
-                                </p>
-                                <p className="whitespace-pre-wrap">
-                                  Notes / reason:{" "}
-                                  {payment.resolutionNotes ?? "Not recorded"}
-                                </p>
-                              </div>
-                            </details>
-                          )}
-                        </TableCell>
-                        <TableCell className="text-xs">
-                          {stamp(payment.lastEventAt)}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex flex-wrap justify-end gap-2 portal-action-row max-sm:flex-col max-sm:items-stretch">
-                            {canRecordPaymentSettlement(
-                              user?.role,
-                              payment
-                            ) && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={query.isFetching}
-                                onClick={() => {
-                                  setReceiptOutcome("");
-                                  setReceipt({
-                                    kind: "payment",
-                                    userId,
-                                    paymentId: payment.paymentId,
-                                    amountPence: payment.amountPence!,
-                                  });
-                                }}
-                              >
-                                Record payment received
-                              </Button>
-                            )}
-                            {canIgnoreOutstandingPayment(
-                              user?.role,
-                              payment
-                            ) && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={query.isFetching}
-                                onClick={() => {
-                                  setReceiptOutcome("");
-                                  setIgnoreTarget({
-                                    userId,
-                                    paymentId: payment.paymentId,
-                                    amountPence: payment.amountPence!,
-                                    currency: payment.currency!,
-                                  });
-                                }}
-                              >
-                                Ignore outstanding payment
-                              </Button>
-                            )}
-                          </div>
-                        </TableCell>
+                <div className="portal-table-scroll">
+                  <Table className="min-w-[640px]">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Payment ID</TableHead>
+                        <TableHead>Amount</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Last event</TableHead>
+                        <TableHead className="text-right">
+                          Payment actions
+                        </TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table></div>
+                    </TableHeader>
+                    <TableBody>
+                      {data.payments.map(payment => (
+                        <TableRow key={payment.id}>
+                          <TableCell className="font-mono text-xs">
+                            {payment.paymentId}
+                          </TableCell>
+                          <TableCell>
+                            {money(payment.amountPence, payment.currency)}
+                          </TableCell>
+                          <TableCell>
+                            {label(payment.status)}
+                            {(payment.status === "settled" ||
+                              payment.status === "ignored") && (
+                              <details className="mt-1 max-w-xs text-xs">
+                                <summary className="cursor-pointer text-muted-foreground">
+                                  Resolution evidence
+                                </summary>
+                                <div className="mt-1 space-y-1 break-words">
+                                  <p>
+                                    {payment.resolutionKind === "ignored" ||
+                                    payment.status === "ignored"
+                                      ? "Ignored payment — no money received."
+                                      : "Verified bank transfer receipt."}
+                                  </p>
+                                  <p>
+                                    Decision recorded:{" "}
+                                    {stamp(payment.decisionAt)}
+                                  </p>
+                                  {payment.resolutionKind !== "ignored" &&
+                                    payment.status !== "ignored" && (
+                                      <p>
+                                        Actual bank receipt:{" "}
+                                        {stamp(payment.receiptDate)}
+                                      </p>
+                                    )}
+                                  <p>
+                                    Recorded by staff ID:{" "}
+                                    {payment.recordedById ?? "Not recorded"}
+                                  </p>
+                                  <p>
+                                    Reference:{" "}
+                                    {payment.resolutionReference ??
+                                      "Not recorded"}
+                                  </p>
+                                  <p className="whitespace-pre-wrap">
+                                    Notes / reason:{" "}
+                                    {payment.resolutionNotes ?? "Not recorded"}
+                                  </p>
+                                </div>
+                              </details>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            {stamp(payment.lastEventAt)}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <div className="flex flex-wrap justify-end gap-2 portal-action-row max-sm:flex-col max-sm:items-stretch">
+                              {canRecordPaymentSettlement(
+                                user?.role,
+                                payment
+                              ) && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={query.isFetching}
+                                  onClick={() => {
+                                    setReceiptOutcome("");
+                                    setReceipt({
+                                      kind: "payment",
+                                      userId,
+                                      paymentId: payment.paymentId,
+                                      amountPence: payment.amountPence!,
+                                    });
+                                  }}
+                                >
+                                  Record payment received
+                                </Button>
+                              )}
+                              {canIgnoreOutstandingPayment(
+                                user?.role,
+                                payment
+                              ) && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={query.isFetching}
+                                  onClick={() => {
+                                    setReceiptOutcome("");
+                                    setIgnoreTarget({
+                                      userId,
+                                      paymentId: payment.paymentId,
+                                      amountPence: payment.amountPence!,
+                                      currency: payment.currency!,
+                                    });
+                                  }}
+                                >
+                                  Ignore outstanding payment
+                                </Button>
+                              )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
                 {data.payments.length === 0 && (
                   <p className="text-xs text-muted-foreground">
                     No recorded payment references; this is not proof of
@@ -1273,56 +1277,58 @@ function AccountReview({
               </section>
               <section aria-label="Fee references" className="space-y-2">
                 <h3 className="font-semibold text-sm">Fee references</h3>
-                <div className="portal-table-scroll"><Table className="min-w-[640px]">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Run / trigger event</TableHead>
-                      <TableHead>Amount</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Collection reference</TableHead>
-                      <TableHead className="text-right">Receipt</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {data.fees.map(fee => (
-                      <TableRow key={fee.id}>
-                        <TableCell className="font-mono text-xs break-all">
-                          {fee.runKey}
-                          <div className="text-muted-foreground">
-                            {fee.triggerEventId}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          {money(fee.amountPence, fee.currency)}
-                        </TableCell>
-                        <TableCell>{label(fee.status)}</TableCell>
-                        <TableCell className="font-mono text-xs">
-                          {fee.paymentId ?? "No collection reference"}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          {canRecordFeeSettlement(user?.role, fee.status) && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={query.isFetching}
-                              onClick={() => {
-                                setReceiptOutcome("");
-                                setReceipt({
-                                  kind: "fee",
-                                  feeId: fee.id,
-                                  amountPence: fee.amountPence,
-                                  currency: fee.currency,
-                                });
-                              }}
-                            >
-                              Record fee received
-                            </Button>
-                          )}
-                        </TableCell>
+                <div className="portal-table-scroll">
+                  <Table className="min-w-[640px]">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Run / trigger event</TableHead>
+                        <TableHead>Amount</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Collection reference</TableHead>
+                        <TableHead className="text-right">Receipt</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table></div>
+                    </TableHeader>
+                    <TableBody>
+                      {data.fees.map(fee => (
+                        <TableRow key={fee.id}>
+                          <TableCell className="font-mono text-xs break-all">
+                            {fee.runKey}
+                            <div className="text-muted-foreground">
+                              {fee.triggerEventId}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            {money(fee.amountPence, fee.currency)}
+                          </TableCell>
+                          <TableCell>{label(fee.status)}</TableCell>
+                          <TableCell className="font-mono text-xs">
+                            {fee.paymentId ?? "No collection reference"}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {canRecordFeeSettlement(user?.role, fee.status) && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={query.isFetching}
+                                onClick={() => {
+                                  setReceiptOutcome("");
+                                  setReceipt({
+                                    kind: "fee",
+                                    feeId: fee.id,
+                                    amountPence: fee.amountPence,
+                                    currency: fee.currency,
+                                  });
+                                }}
+                              >
+                                Record fee received
+                              </Button>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
                 {data.fees.length === 0 && (
                   <p className="text-xs text-muted-foreground">
                     No fee records.
@@ -1336,42 +1342,44 @@ function AccountReview({
               </section>
               <section aria-label="Mail references" className="space-y-2">
                 <h3 className="font-semibold text-sm">Mail references</h3>
-                <div className="portal-table-scroll"><Table className="min-w-[640px]">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Kind / event</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Provider reference</TableHead>
-                      <TableHead>Attempts / error</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {data.mail.map(mail => (
-                      <TableRow key={mail.id}>
-                        <TableCell className="text-xs">
-                          {label(mail.kind)}
-                          <div className="font-mono text-muted-foreground break-all">
-                            {mail.eventId ?? "No event reference"}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-xs">
-                          {mail.status === "accepted"
-                            ? "Accepted — not delivery confirmed"
-                            : label(mail.status)}
-                        </TableCell>
-                        <TableCell className="font-mono text-xs break-all">
-                          {mail.providerMessageId ?? "Not recorded"}
-                        </TableCell>
-                        <TableCell className="text-xs">
-                          {mail.attempts}
-                          <div className="text-destructive break-words">
-                            {mail.lastError}
-                          </div>
-                        </TableCell>
+                <div className="portal-table-scroll">
+                  <Table className="min-w-[640px]">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Kind / event</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Provider reference</TableHead>
+                        <TableHead>Attempts / error</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table></div>
+                    </TableHeader>
+                    <TableBody>
+                      {data.mail.map(mail => (
+                        <TableRow key={mail.id}>
+                          <TableCell className="text-xs">
+                            {label(mail.kind)}
+                            <div className="font-mono text-muted-foreground break-all">
+                              {mail.eventId ?? "No event reference"}
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            {mail.status === "accepted"
+                              ? "Accepted — not delivery confirmed"
+                              : label(mail.status)}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs break-all">
+                            {mail.providerMessageId ?? "Not recorded"}
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            {mail.attempts}
+                            <div className="text-destructive break-words">
+                              {mail.lastError}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
                 {data.mail.length === 0 && (
                   <p className="text-xs text-muted-foreground">
                     No mail records.
@@ -1648,441 +1656,491 @@ export default function MembershipPaymentIssues() {
       )}
 
       <div className="portal-v2-workspace portal-v2-workspace-single grid gap-5">
-      <section aria-label="Current payment issue queue" className="portal-v2-main min-w-0">
-      <Card className="portal-panel">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Current account working queue</CardTitle>
-          <div className="flex w-full min-w-0 flex-col gap-3 md:flex-row md:items-center">
-            <form
-              className="flex w-full min-w-0 flex-1 gap-2"
-              onSubmit={event => {
-                event.preventDefault();
-                setSearch(draftSearch.trim());
-                setPage(1);
-              }}
-            >
-              <div className="relative min-w-0 flex-1">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input
-                  aria-label="Search payment issues by agent, email or ID"
-                  placeholder="Search agent, email or ID"
-                  value={draftSearch}
-                  maxLength={200}
-                  onChange={event => setDraftSearch(event.target.value)}
-                  className="pl-9"
-                />
+        <section
+          aria-label="Current payment issue queue"
+          className="portal-v2-main min-w-0"
+        >
+          <Card className="portal-panel">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">
+                Current account working queue
+              </CardTitle>
+              <div className="flex w-full min-w-0 flex-col gap-3 md:flex-row md:items-center">
+                <form
+                  className="flex w-full min-w-0 flex-1 gap-2"
+                  onSubmit={event => {
+                    event.preventDefault();
+                    setSearch(draftSearch.trim());
+                    setPage(1);
+                  }}
+                >
+                  <div className="relative min-w-0 flex-1">
+                    <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      aria-label="Search payment issues by agent, email or ID"
+                      placeholder="Search agent, email or ID"
+                      value={draftSearch}
+                      maxLength={200}
+                      onChange={event => setDraftSearch(event.target.value)}
+                      className="pl-9"
+                    />
+                  </div>
+                  <Button type="submit" variant="outline">
+                    Search
+                  </Button>
+                </form>
+                <Select
+                  value={filter}
+                  onValueChange={value => {
+                    setFilter(value as IssueFilter);
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger
+                    aria-label="Filter payment issues"
+                    className="w-full min-w-0 md:w-64 md:shrink-0"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {FILTERS.map(option => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-              <Button type="submit" variant="outline">
-                Search
-              </Button>
-            </form>
-            <Select
-              value={filter}
-              onValueChange={value => {
-                setFilter(value as IssueFilter);
-                setPage(1);
-              }}
-            >
-              <SelectTrigger
-                aria-label="Filter payment issues"
-                className="w-full min-w-0 md:w-64 md:shrink-0"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {FILTERS.map(option => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Cancelled CRM memberships are excluded from Direct Debit concerns.
-            Active, suspended and paused CRM memberships with cancelled mandates
-            remain Direct Debit concerns unless payment exempt. Cancelled
-            memberships can still appear for outstanding payments, fees, mail
-            issues or historical review. Onboarding setup is not arrears.
-            Historical failed events alone do not create an outstanding balance.
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Mandate warnings refresh when you return to this page. Refreshing
-            re-reads stored CRM records only; it does not collect payments or
-            run provider reconciliation.
-          </p>
-        </CardHeader>
-        <CardContent className="p-0">
-          {metadataUnavailable && (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center justify-between gap-2 border-b p-3 text-xs portal-action-row max-sm:flex-col max-sm:items-stretch"
-            >
-              <p>
-                Some follow-up details are unavailable. Payment records below
-                are unchanged; unavailable details do not mean no chase history.
+              <p className="text-xs text-muted-foreground">
+                Cancelled CRM memberships are excluded from Direct Debit
+                concerns. Active, suspended and paused CRM memberships with
+                cancelled mandates remain Direct Debit concerns unless payment
+                exempt. Cancelled memberships can still appear for outstanding
+                payments, fees, mail issues or historical review. Onboarding
+                setup is not arrears. Historical failed events alone do not
+                create an outstanding balance.
               </p>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={summaries.isFetching}
-                onClick={() => void summaries.refetch()}
-              >
-                Retry follow-up details
-              </Button>
-            </div>
-          )}
-          {(issues.isLoading || overview.isLoading || refreshing) && !error ? (
-            <div
-              role="status"
-              className="flex items-center justify-center gap-2 p-12 text-muted-foreground text-sm"
-            >
-              <Loader2 className="h-4 w-4 animate-spin" /> Checking current
-              mandate and payment records…
-            </div>
-          ) : error ? (
-            <p className="p-6 text-sm text-muted-foreground">
-              Issue list unavailable. Resolve the error above, then refresh the
-              view.
-            </p>
-          ) : !issues.data ? (
-            <p className="p-6 text-sm text-muted-foreground">
-              No successful account read yet.
-            </p>
-          ) : issues.data.items.length === 0 ? (
-            <div className="p-10 text-center text-sm text-muted-foreground">
-              <p className="font-medium">No records match this filter.</p>
-              <p className="mt-1 text-xs">
-                This is a stored snapshot, not confirmation that all live
-                payments are settled.
+              <p className="text-xs text-muted-foreground">
+                Mandate warnings refresh when you return to this page.
+                Refreshing re-reads stored CRM records only; it does not collect
+                payments or run provider reconciliation.
               </p>
-            </div>
-          ) : (
-            <>
-              <div className="portal-table-scroll"><Table className="min-w-[1080px] table-fixed [&_td]:whitespace-normal [&_td]:break-words">
-                <colgroup>
-                  <col className="w-[17%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-[14%]" />
-                  <col className="w-[13%]" />
-                  <col className="w-[15%]" />
-                  <col className="w-[18%]" />
-                  <col className="w-[11%]" />
-                </colgroup>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Agent / membership</TableHead>
-                    <TableHead>Current outstanding</TableHead>
-                    <TableHead>Direct Debit</TableHead>
-                    <TableHead>Fees / mail</TableHead>
-                    <TableHead>Review &amp; freshness</TableHead>
-                    <TableHead>Follow-up</TableHead>
-                    <TableHead className="text-right">Record</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {issues.data.items.map(account => (
-                    <TableRow key={account.userId}>
-                      <TableCell className="align-top">
-                        <p className="font-medium text-sm">
-                          {account.name ?? `Agent ${account.userId}`}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {account.email ?? "No email recorded"}
-                        </p>
-                        <div className="flex flex-wrap gap-1 mt-1.5">
-                          {account.uniqueAgentId && (
-                            <Badge
-                              variant="outline"
-                              className="font-mono text-[10px]"
+            </CardHeader>
+            <CardContent className="p-0">
+              {metadataUnavailable && (
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center justify-between gap-2 border-b p-3 text-xs portal-action-row max-sm:flex-col max-sm:items-stretch"
+                >
+                  <p>
+                    Some follow-up details are unavailable. Payment records
+                    below are unchanged; unavailable details do not mean no
+                    chase history.
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={summaries.isFetching}
+                    onClick={() => void summaries.refetch()}
+                  >
+                    Retry follow-up details
+                  </Button>
+                </div>
+              )}
+              {(issues.isLoading || overview.isLoading || refreshing) &&
+              !error ? (
+                <div
+                  role="status"
+                  className="flex items-center justify-center gap-2 p-12 text-muted-foreground text-sm"
+                >
+                  <Loader2 className="h-4 w-4 animate-spin" /> Checking current
+                  mandate and payment records…
+                </div>
+              ) : error ? (
+                <p className="p-6 text-sm text-muted-foreground">
+                  Issue list unavailable. Resolve the error above, then refresh
+                  the view.
+                </p>
+              ) : !issues.data ? (
+                <p className="p-6 text-sm text-muted-foreground">
+                  No successful account read yet.
+                </p>
+              ) : issues.data.items.length === 0 ? (
+                <div className="p-10 text-center text-sm text-muted-foreground">
+                  <p className="font-medium">No records match this filter.</p>
+                  <p className="mt-1 text-xs">
+                    This is a stored snapshot, not confirmation that all live
+                    payments are settled.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="portal-table-scroll">
+                    <Table className="min-w-[1080px] table-fixed [&_td]:whitespace-normal [&_td]:break-words">
+                      <colgroup>
+                        <col className="w-[17%]" />
+                        <col className="w-[12%]" />
+                        <col className="w-[14%]" />
+                        <col className="w-[13%]" />
+                        <col className="w-[15%]" />
+                        <col className="w-[18%]" />
+                        <col className="w-[11%]" />
+                      </colgroup>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Agent / membership</TableHead>
+                          <TableHead>Current outstanding</TableHead>
+                          <TableHead>Direct Debit</TableHead>
+                          <TableHead>Fees / mail</TableHead>
+                          <TableHead>Review &amp; freshness</TableHead>
+                          <TableHead>Follow-up</TableHead>
+                          <TableHead className="text-right">Record</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {issues.data.items.map(account => (
+                          <TableRow key={account.userId}>
+                            <TableCell className="align-top">
+                              <p className="font-medium text-sm">
+                                {account.name ?? `Agent ${account.userId}`}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {account.email ?? "No email recorded"}
+                              </p>
+                              <div className="flex flex-wrap gap-1 mt-1.5">
+                                {account.uniqueAgentId && (
+                                  <Badge
+                                    variant="outline"
+                                    className="font-mono text-[10px]"
+                                  >
+                                    {account.uniqueAgentId}
+                                  </Badge>
+                                )}
+                                <Badge
+                                  variant="secondary"
+                                  className="text-[10px] capitalize"
+                                >
+                                  {label(account.agentStatus)}
+                                </Badge>
+                                {!account.isActive && (
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px]"
+                                  >
+                                    Portal access disabled
+                                  </Badge>
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell className="align-top">
+                              <p className="font-semibold text-sm">
+                                {account.outstandingCount} payment(s)
+                              </p>
+                              <p
+                                className={`text-xs mt-1 ${account.amountUnknown ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}
+                              >
+                                {!account.accountPresent
+                                  ? "Account not yet reconciled"
+                                  : account.outstandingCount > 0
+                                    ? money(account.outstandingPence)
+                                    : "No current arrears"}
+                              </p>
+                              <p className="text-xs text-muted-foreground mt-1">
+                                Current failed attempts:{" "}
+                                {account.failedAttempts}
+                              </p>
+                            </TableCell>
+                            <MembershipPaymentDirectDebitCell
+                              account={account}
+                            />
+                            <TableCell className="align-top text-xs space-y-1">
+                              <p>
+                                {account.pendingFeeCount} fee(s) pending /
+                                review
+                              </p>
+                              <p
+                                className={
+                                  account.deliveryIssueCount > 0
+                                    ? "text-destructive"
+                                    : "text-muted-foreground"
+                                }
+                              >
+                                {account.deliveryIssueCount} mail issue(s) ·{" "}
+                                {account.mailPendingCount} queued
+                              </p>
+                              <p className="text-muted-foreground">
+                                {account.mailAcceptedCount} accepted — not
+                                delivery confirmed
+                              </p>
+                            </TableCell>
+                            <TableCell className="align-top text-xs space-y-1">
+                              {account.historyReviewRequired && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px]"
+                                >
+                                  Historical review required
+                                </Badge>
+                              )}
+                              {account.reviewIssue &&
+                                !account.historyReviewRequired && (
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px]"
+                                  >
+                                    Reconciliation review needed
+                                  </Badge>
+                                )}
+                              <p className="text-muted-foreground">
+                                Synced: {stamp(account.lastSyncedAt)}
+                              </p>
+                              {account.lastError && (
+                                <p className="text-destructive max-w-52 break-words">
+                                  {account.lastError}
+                                </p>
+                              )}
+                              {account.agentStatus === "suspended" && (
+                                <p className="text-muted-foreground">
+                                  Suspended:{" "}
+                                  {account.suspensionReason ??
+                                    "reason not recorded"}
+                                  . Access unchanged.
+                                </p>
+                              )}
+                            </TableCell>
+                            <TableCell
+                              className="align-top text-xs"
+                              data-followup-user-id={account.userId}
                             >
-                              {account.uniqueAgentId}
-                            </Badge>
-                          )}
-                          <Badge
-                            variant="secondary"
-                            className="text-[10px] capitalize"
-                          >
-                            {label(account.agentStatus)}
-                          </Badge>
-                          {!account.isActive && (
-                            <Badge variant="outline" className="text-[10px]">
-                              Portal access disabled
-                            </Badge>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell className="align-top">
-                        <p className="font-semibold text-sm">
-                          {account.outstandingCount} payment(s)
-                        </p>
-                        <p
-                          className={`text-xs mt-1 ${account.amountUnknown ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}
-                        >
-                          {!account.accountPresent
-                            ? "Account not yet reconciled"
-                            : account.outstandingCount > 0
-                              ? money(account.outstandingPence)
-                              : "No current arrears"}
-                        </p>
-                        <p className="text-xs text-muted-foreground mt-1">
-                          Current failed attempts: {account.failedAttempts}
-                        </p>
-                      </TableCell>
-                      <MembershipPaymentDirectDebitCell account={account} />
-                      <TableCell className="align-top text-xs space-y-1">
-                        <p>{account.pendingFeeCount} fee(s) pending / review</p>
-                        <p
-                          className={
-                            account.deliveryIssueCount > 0
-                              ? "text-destructive"
-                              : "text-muted-foreground"
-                          }
-                        >
-                          {account.deliveryIssueCount} mail issue(s) ·{" "}
-                          {account.mailPendingCount} queued
-                        </p>
-                        <p className="text-muted-foreground">
-                          {account.mailAcceptedCount} accepted — not delivery
-                          confirmed
-                        </p>
-                      </TableCell>
-                      <TableCell className="align-top text-xs space-y-1">
-                        {account.historyReviewRequired && (
-                          <Badge variant="outline" className="text-[10px]">
-                            Historical review required
-                          </Badge>
-                        )}
-                        {account.reviewIssue &&
-                          !account.historyReviewRequired && (
-                            <Badge variant="outline" className="text-[10px]">
-                              Reconciliation review needed
-                            </Badge>
-                          )}
-                        <p className="text-muted-foreground">
-                          Synced: {stamp(account.lastSyncedAt)}
-                        </p>
-                        {account.lastError && (
-                          <p className="text-destructive max-w-52 break-words">
-                            {account.lastError}
-                          </p>
-                        )}
-                        {account.agentStatus === "suspended" && (
-                          <p className="text-muted-foreground">
-                            Suspended:{" "}
-                            {account.suspensionReason ?? "reason not recorded"}.
-                            Access unchanged.
-                          </p>
-                        )}
-                      </TableCell>
-                      <TableCell
-                        className="align-top text-xs"
-                        data-followup-user-id={account.userId}
-                      >
-                        <PaymentFollowupSummaryCell
-                          summary={summariesByUserId.get(account.userId)}
-                          loading={summaries.isLoading}
-                        />
-                      </TableCell>
-                      <TableCell className="align-top text-right">
-                        <div className="flex flex-col gap-1 items-end">
-                          <PaymentFollowupRowAction
-                            userId={account.userId}
-                            name={account.name}
-                          />
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => setReviewUserId(account.userId)}
-                          >
-                            Review refs
-                          </Button>
-                          <Button size="sm" variant="ghost" asChild>
-                            <Link href={account.crmHref}>
-                              Direct Debit{" "}
-                              <ArrowRight className="ml-1 h-3 w-3" />
-                            </Link>
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table></div>
-            </>
-          )}
-          {!error && issues.data && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-xs text-muted-foreground portal-action-row max-sm:flex-col max-sm:items-stretch">
-              <p>
-                {issues.data.total} matching agent(s) · Page {issues.data.page}{" "}
-                of {issues.data.totalPages} · 25 per page
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  aria-label="Previous page"
-                  disabled={issues.data.page <= 1 || issues.isFetching}
-                  onClick={() => setPage(issues.data!.page - 1)}
-                >
-                  <ChevronLeft className="h-4 w-4" /> Previous
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  aria-label="Next page"
-                  disabled={
-                    issues.data.page >= issues.data.totalPages ||
-                    issues.isFetching
-                  }
-                  onClick={() => setPage(issues.data!.page + 1)}
-                >
-                  Next <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-      </section>
-      <aside aria-label="Payment health and staff reminders" className="min-w-0 space-y-4">
-      <Card className="border-amber-200 dark:border-amber-900 portal-panel gap-3 py-4">
-        <CardHeader className="pb-0 px-4">
-          <div className="flex items-center justify-between gap-3 flex-wrap portal-action-row max-sm:flex-col max-sm:items-stretch">
-            <CardTitle className="text-sm flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4" /> Payment automation health
-            </CardTitle>
-            <Badge
-              variant={
-                schemaRequired || !health?.enabled ? "outline" : "secondary"
-              }
-            >
-              {schemaRequired
-                ? "Schema update required"
-                : error
-                  ? "Health unavailable"
-                  : overview.isLoading
-                    ? "Checking health…"
-                    : !health
-                      ? "Health unavailable"
-                      : health.lastError
-                        ? "Provider recovery needs review"
-                        : !health.enabled
-                          ? "Automation paused"
-                          : "Automation enabled — not health confirmation"}
-            </Badge>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3 px-4">
-          <FailureNotificationControls
-            health={health}
-            unavailable={
-              Boolean(overview.error) ||
-              overview.isLoading ||
-              overview.isFetching
-            }
-          />
-          {recoveryHealth && !error && !overview.isLoading && (
-            <section
-              aria-label="Provider event recovery"
-              className="rounded-lg border bg-muted/30 p-3 text-xs space-y-3"
-            >
+                              <PaymentFollowupSummaryCell
+                                summary={summariesByUserId.get(account.userId)}
+                                loading={summaries.isLoading}
+                              />
+                            </TableCell>
+                            <TableCell className="align-top text-right">
+                              <div className="flex flex-col gap-1 items-end">
+                                <PaymentFollowupRowAction
+                                  userId={account.userId}
+                                  name={account.name}
+                                />
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setReviewUserId(account.userId)
+                                  }
+                                >
+                                  Review refs
+                                </Button>
+                                <Button size="sm" variant="ghost" asChild>
+                                  <Link href={account.crmHref}>
+                                    Direct Debit{" "}
+                                    <ArrowRight className="ml-1 h-3 w-3" />
+                                  </Link>
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </>
+              )}
+              {!error && issues.data && (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-xs text-muted-foreground portal-action-row max-sm:flex-col max-sm:items-stretch">
+                  <p>
+                    {issues.data.total} matching agent(s) · Page{" "}
+                    {issues.data.page} of {issues.data.totalPages} · 25 per page
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      aria-label="Previous page"
+                      disabled={issues.data.page <= 1 || issues.isFetching}
+                      onClick={() => setPage(issues.data!.page - 1)}
+                    >
+                      <ChevronLeft className="h-4 w-4" /> Previous
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      aria-label="Next page"
+                      disabled={
+                        issues.data.page >= issues.data.totalPages ||
+                        issues.isFetching
+                      }
+                      onClick={() => setPage(issues.data!.page + 1)}
+                    >
+                      Next <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </section>
+        <aside
+          aria-label="Payment health and staff reminders"
+          className="min-w-0 space-y-4"
+        >
+          <Card className="border-amber-200 dark:border-amber-900 portal-panel gap-3 py-4">
+            <CardHeader className="pb-0 px-4">
               <div className="flex items-center justify-between gap-3 flex-wrap portal-action-row max-sm:flex-col max-sm:items-stretch">
-                <h3 className="font-semibold">Provider event recovery</h3>
-                <Badge variant="outline">{recoveryLabel(recoveryHealth)}</Badge>
+                <CardTitle className="text-sm flex items-center gap-2">
+                  <ShieldCheck className="h-4 w-4" /> Payment automation health
+                </CardTitle>
+                <Badge
+                  variant={
+                    schemaRequired || !health?.enabled ? "outline" : "secondary"
+                  }
+                >
+                  {schemaRequired
+                    ? "Schema update required"
+                    : error
+                      ? "Health unavailable"
+                      : overview.isLoading
+                        ? "Checking health…"
+                        : !health
+                          ? "Health unavailable"
+                          : health.lastError
+                            ? "Provider recovery needs review"
+                            : !health.enabled
+                              ? "Automation paused"
+                              : "Automation enabled — not health confirmation"}
+                </Badge>
               </div>
-              <dl className="grid gap-3 sm:grid-cols-2 min-w-0 portal-form-grid">
+            </CardHeader>
+            <CardContent className="space-y-3 px-4">
+              <FailureNotificationControls
+                health={health}
+                unavailable={
+                  Boolean(overview.error) ||
+                  overview.isLoading ||
+                  overview.isFetching
+                }
+              />
+              {recoveryHealth && !error && !overview.isLoading && (
+                <section
+                  aria-label="Provider event recovery"
+                  className="rounded-lg border bg-muted/30 p-3 text-xs space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-3 flex-wrap portal-action-row max-sm:flex-col max-sm:items-stretch">
+                    <h3 className="font-semibold">Provider event recovery</h3>
+                    <Badge variant="outline">
+                      {recoveryLabel(recoveryHealth)}
+                    </Badge>
+                  </div>
+                  <dl className="grid gap-3 sm:grid-cols-2 min-w-0 portal-form-grid">
+                    <div>
+                      <dt className="text-muted-foreground">Pending events</dt>
+                      <dd className="font-medium mt-1">
+                        {recoveryHealth.pendingEvents ?? "Not recorded"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">
+                        Events requiring review
+                      </dt>
+                      <dd className="font-medium mt-1">
+                        {recoveryHealth.failedEvents ?? "Not recorded"}
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="text-muted-foreground">
+                    Pending events are awaiting recovery, not a failed
+                    reconciliation. Partial progress is not a healthy, complete
+                    ledger scan and does not enable payment rules.
+                  </p>
+                </section>
+              )}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs min-w-0">
                 <div>
-                  <dt className="text-muted-foreground">Pending events</dt>
-                  <dd className="font-medium mt-1">
-                    {recoveryHealth.pendingEvents ?? "Not recorded"}
-                  </dd>
+                  <p className="text-muted-foreground">
+                    Last completed ledger reconciliation
+                  </p>
+                  <p className="font-medium mt-1">
+                    {stamp(health?.lastSuccessAt)}
+                  </p>
                 </div>
                 <div>
-                  <dt className="text-muted-foreground">
-                    Events requiring review
-                  </dt>
-                  <dd className="font-medium mt-1">
-                    {recoveryHealth.failedEvents ?? "Not recorded"}
-                  </dd>
+                  <p className="text-muted-foreground">
+                    Last provider event sync
+                  </p>
+                  <p className="font-medium mt-1">
+                    {stamp(health?.lastEventSyncAt)}
+                  </p>
                 </div>
-              </dl>
-              <p className="text-muted-foreground">
-                Pending events are awaiting recovery, not a failed
-                reconciliation. Partial progress is not a healthy, complete
-                ledger scan and does not enable payment rules.
+                <div>
+                  <p className="text-muted-foreground">
+                    Reviewed historical issues
+                  </p>
+                  <p className="font-medium mt-1">
+                    {!counts
+                      ? "Review state unavailable"
+                      : counts.historicalReviewRequiredAgents > 0
+                        ? `${counts.historicalReviewRequiredAgents} agent(s) need historical review`
+                        : "No historical review flags; not audit confirmation"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">View last read</p>
+                  <p className="font-medium mt-1">
+                    {stamp(overview.data?.readAt)}
+                  </p>
+                </div>
+              </div>
+              {health?.stale && (
+                <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+                  <Clock className="h-3.5 w-3.5" /> The last completed ledger
+                  reconciliation is over 15 minutes old or has not completed
+                  yet. Provider event sync may still be progressing. This is not
+                  a live balance.
+                </p>
+              )}
+              {health && !health.controlPresent && (
+                <p className="text-xs text-amber-700 dark:text-amber-400">
+                  Automation paused: singleton control record is not
+                  initialised. Run provider reconciliation before first
+                  activation.
+                </p>
+              )}
+              {health?.lastError && (
+                <p className="text-xs text-destructive break-words">
+                  Provider sync error: {health.lastError}
+                </p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Last provider event sync records provider reads, not completion
+                of ledger recovery. Last completed ledger reconciliation records
+                a complete successful scan, not proof of collection or email
+                delivery. View last read is only a stored-record read timestamp,
+                not provider last success. Refresh view does not sync the
+                provider or collect payments. Manual suspensions remain
+                unchanged.
               </p>
-            </section>
-          )}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs min-w-0">
-            <div>
-              <p className="text-muted-foreground">
-                Last completed ledger reconciliation
-              </p>
-              <p className="font-medium mt-1">{stamp(health?.lastSuccessAt)}</p>
-            </div>
-            <div>
-              <p className="text-muted-foreground">Last provider event sync</p>
-              <p className="font-medium mt-1">
-                {stamp(health?.lastEventSyncAt)}
-              </p>
-            </div>
-            <div>
-              <p className="text-muted-foreground">
-                Reviewed historical issues
-              </p>
-              <p className="font-medium mt-1">
-                {!counts
-                  ? "Review state unavailable"
-                  : counts.historicalReviewRequiredAgents > 0
-                    ? `${counts.historicalReviewRequiredAgents} agent(s) need historical review`
-                    : "No historical review flags; not audit confirmation"}
-              </p>
-            </div>
-            <div>
-              <p className="text-muted-foreground">View last read</p>
-              <p className="font-medium mt-1">{stamp(overview.data?.readAt)}</p>
-            </div>
-          </div>
-          {health?.stale && (
-            <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400">
-              <Clock className="h-3.5 w-3.5" /> The last completed ledger
-              reconciliation is over 15 minutes old or has not completed yet.
-              Provider event sync may still be progressing. This is not a live
-              balance.
-            </p>
-          )}
-          {health && !health.controlPresent && (
-            <p className="text-xs text-amber-700 dark:text-amber-400">
-              Automation paused: singleton control record is not initialised.
-              Run provider reconciliation before first activation.
-            </p>
-          )}
-          {health?.lastError && (
-            <p className="text-xs text-destructive break-words">
-              Provider sync error: {health.lastError}
-            </p>
-          )}
-          <p className="text-xs text-muted-foreground">
-            Last provider event sync records provider reads, not completion of
-            ledger recovery. Last completed ledger reconciliation records a
-            complete successful scan, not proof of collection or email delivery.
-            View last read is only a stored-record read timestamp, not provider
-            last success. Refresh view does not sync the provider or collect
-            payments. Manual suspensions remain unchanged.
-          </p>
-          <PaymentControls
-            health={health}
+              <PaymentControls
+                health={health}
+                unavailable={
+                  Boolean(error) || overview.isLoading || overview.isFetching
+                }
+              />
+            </CardContent>
+          </Card>
+
+          <PaymentEnforcementStatus
+            refreshKey={`${overview.dataUpdatedAt}:${issues.dataUpdatedAt}`}
             unavailable={
-              Boolean(error) || overview.isLoading || overview.isFetching
+              Boolean(error) ||
+              refreshing ||
+              overview.isLoading ||
+              issues.isLoading
             }
           />
-        </CardContent>
-      </Card>
-
-      <PaymentFollowupDigestControls />
-      </aside>
+          <PaymentFollowupDigestControls />
+        </aside>
       </div>
       {reviewUserId !== null && (
         <AccountReview

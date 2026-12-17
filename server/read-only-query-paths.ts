@@ -234,6 +234,8 @@ export const readonlyQueryPaths = new Set<string>([
   "managementHq.targets",
   "managementHq.weeklyScorecard",
   "membershipPayments.accountDetail",
+  "membershipPayments.catchupReview",
+  "membershipPayments.enforcementStatus",
   "membershipPayments.followupDetail",
   "membershipPayments.followupDigestStatus",
   "membershipPayments.followupOwners",

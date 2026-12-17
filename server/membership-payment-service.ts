@@ -30,6 +30,11 @@ import {
   resolveMembershipFailureNotifications,
   type MembershipFailureNotificationControl,
 } from "./membership-payment-notification-control";
+import {
+  createMembershipEnforcementDecisionPersistence,
+  parseMembershipEnforcementDecision,
+  type MembershipEnforcementDecision,
+} from "./membership-payment-enforcement-decision";
 
 export type RecordMembershipPaymentEventInput = {
   eventId: string;
@@ -112,6 +117,9 @@ export type MembershipAccountSnapshot = {
 };
 export type MembershipPaymentTransaction = {
   load(): Promise<MembershipAccountSnapshot>;
+  /** Optional only for legacy in-memory adapters; production always persists both. */
+  loadEnforcementDecision?(): Promise<MembershipEnforcementDecision | null>;
+  saveEnforcementDecision?(value: MembershipEnforcementDecision): Promise<void>;
   saveAccount(value: Partial<Account>): Promise<void>;
   saveObligation(value: Obligation): Promise<void>;
   getObligation(
@@ -275,10 +283,20 @@ function liveEffect(event: Inbox, control: Control | null): boolean {
 function failureNotice(kind: string): boolean {
   return kind === "failure" || kind === "failure_support";
 }
-function notificationControl(snapshot: MembershipAccountSnapshot, kind: string) {
+function notificationControl(
+  snapshot: MembershipAccountSnapshot,
+  kind: string
+) {
   return failureNotice(kind)
-    ? resolveMembershipFailureNotifications(snapshot.control, snapshot.failureNotifications)
-    : { enabled: snapshot.control?.enabled ?? false, activatedAt: snapshot.control?.activatedAt ?? null, source: "payment_rules" as const };
+    ? resolveMembershipFailureNotifications(
+        snapshot.control,
+        snapshot.failureNotifications
+      )
+    : {
+        enabled: snapshot.control?.enabled ?? false,
+        activatedAt: snapshot.control?.activatedAt ?? null,
+        source: "payment_rules" as const,
+      };
 }
 function notificationSource(
   event: Inbox,
@@ -287,10 +305,14 @@ function notificationSource(
 ): boolean {
   const control = notificationControl(snapshot, kind);
   const cutoff = control.activatedAt?.getTime();
-  return cutoff !== undefined && Number.isFinite(cutoff) &&
-    event.status !== "ignored" && !bulkHistory(event) &&
+  return (
+    cutoff !== undefined &&
+    Number.isFinite(cutoff) &&
+    event.status !== "ignored" &&
+    !bulkHistory(event) &&
     event.occurredAt.getTime() >= cutoff &&
-    (control.source !== "independent" || event.createdAt.getTime() >= cutoff);
+    (control.source !== "independent" || event.createdAt.getTime() >= cutoff)
+  );
 }
 function verifiedNotificationSource(
   row: Outbox,
@@ -298,9 +320,12 @@ function verifiedNotificationSource(
   snapshot: MembershipAccountSnapshot
 ): boolean {
   const event = snapshot.events.find(event => event.eventId === row.eventId);
-  return !!event && notificationSource(event, snapshot, row.kind) &&
+  return (
+    !!event &&
+    notificationSource(event, snapshot, row.kind) &&
     Number.isFinite(new Date(payload.occurredAt).getTime()) &&
-    new Date(payload.occurredAt).getTime() === event.occurredAt.getTime();
+    new Date(payload.occurredAt).getTime() === event.occurredAt.getTime()
+  );
 }
 function canSuspend(snapshot: MembershipAccountSnapshot): boolean {
   const { user, profile } = snapshot;
@@ -312,9 +337,43 @@ function canSuspend(snapshot: MembershipAccountSnapshot): boolean {
     user.isActive &&
     user.portalStatus === "active" &&
     profile.agentStatus === "active" &&
-    !user.suspensionReason &&
-    !profile.suspensionReason
+    user.suspensionReason === null &&
+    profile.suspensionReason === null
   );
+}
+function suspensionBlocker(snapshot: MembershipAccountSnapshot): {
+  status: "deferred" | "blocked";
+  reasonCode: string;
+} | null {
+  const { user, profile } = snapshot;
+  if (user && user.role !== "agent")
+    return { status: "blocked", reasonCode: "role_excluded" };
+  if (profile?.paymentExempt)
+    return { status: "blocked", reasonCode: "payment_exempt" };
+  // SQL NULL is the only absence of a reason, including legacy empty strings.
+  if (
+    (user && user.suspensionReason !== null) ||
+    (profile && profile.suspensionReason !== null)
+  )
+    return { status: "blocked", reasonCode: "existing_suspension_reason" };
+  const statuses = [user?.portalStatus, profile?.agentStatus];
+  if (statuses.some(s => ["cancelled", "departed", "left"].includes(s ?? "")))
+    return { status: "blocked", reasonCode: "cancelled" };
+  if (statuses.includes("in_notice"))
+    return { status: "blocked", reasonCode: "in_notice" };
+  if (statuses.includes("onboarding"))
+    return { status: "blocked", reasonCode: "onboarding" };
+  if (statuses.includes("paused"))
+    return { status: "blocked", reasonCode: "paused" };
+  if (statuses.includes("suspended"))
+    return { status: "blocked", reasonCode: "already_suspended" };
+  if (user && !user.isActive)
+    return { status: "blocked", reasonCode: "inactive" };
+  if (!user || !profile)
+    return { status: "deferred", reasonCode: "missing_records" };
+  if (!canSuspend(snapshot))
+    return { status: "deferred", reasonCode: "inconsistent_records" };
+  return null;
 }
 function canCorrespond(snapshot: MembershipAccountSnapshot): boolean {
   const { user, profile } = snapshot;
@@ -433,9 +492,11 @@ function render(
       body += `<p>Your current portal status is ${escape(user?.portalStatus ?? "unknown")}. Please contact memberships about the outstanding payment.</p>`;
     // Do not infer retry timing from a payment's current resource status.
     if (state.outstandingPaymentIds.includes(value.paymentId)) {
-      body += "<p>Please ensure sufficient funds are available for the next payment attempt and contact memberships to confirm the collection arrangements. This notice does not confirm a retry date or that a collection has been scheduled.</p>";
+      body +=
+        "<p>Please ensure sufficient funds are available for the next payment attempt and contact memberships to confirm the collection arrangements. This notice does not confirm a retry date or that a collection has been scheduled.</p>";
       if (value.willAttemptRetry === true)
-        body += "<p>The provider indicated that it intended to retry this payment at the time of this event; current arrangements must be confirmed with memberships.</p>";
+        body +=
+          "<p>The provider indicated that it intended to retry this payment at the time of this event; current arrangements must be confirmed with memberships.</p>";
     }
     const fee = snapshot.fees.find(
       f =>
@@ -446,7 +507,8 @@ function render(
     if (fee && value.failureCount! >= 2)
       body += `<p>An administration fee of ${escape(money(fee.amountPence, fee.currency))} has been assessed for this arrears run.${fee.status === "paid" ? " It has been paid." : " Collection arrangements are subject to staff approval; no collection is confirmed by this notice."}</p>`;
     else if (state.outstandingPaymentCount)
-      body += "<p>Repeated failed payment attempts may lead to an administration fee under the membership terms. This warning does not assess or collect a fee.</p>";
+      body +=
+        "<p>Repeated failed payment attempts may lead to an administration fee under the membership terms. This warning does not assess or collect a fee.</p>";
   }
   body +=
     '<p>Contact <a href="mailto:memberships@thejltgroup.co.uk">memberships@thejltgroup.co.uk</a> with any questions.</p>';
@@ -536,6 +598,25 @@ export function createMembershipPaymentService(
     snapshot: MembershipAccountSnapshot,
     processEffects = true
   ): Promise<MembershipAccountProcessingResult> {
+    const memberId = snapshot.account.userId;
+    userId(memberId);
+    if (
+      (snapshot.user && snapshot.user.id !== memberId) ||
+      (snapshot.profile && snapshot.profile.userId !== memberId) ||
+      [...snapshot.events, ...snapshot.settlements, ...snapshot.fees].some(
+        row => row.userId !== memberId
+      )
+    )
+      throw new Error("Membership account metadata belongs to another user");
+    if (!!tx.loadEnforcementDecision !== !!tx.saveEnforcementDecision)
+      throw new Error("Incomplete enforcement decision storage");
+    const savedDecision = (await tx.loadEnforcementDecision?.()) ?? null;
+    const priorDecision = parseMembershipEnforcementDecision(
+      savedDecision,
+      memberId
+    );
+    if (savedDecision !== null && !priorDecision)
+      throw new Error("Invalid enforcement decision metadata");
     const result = policy(snapshot);
     const at = now();
     const pending = snapshot.events.filter(
@@ -590,11 +671,24 @@ export function createMembershipPaymentService(
           }
         : failure;
     };
-    const resolvedIds = new Set(snapshot.settlements.filter(s => s.decisionAt || s.resolutionKind === "ignored").map(s => s.paymentId));
-    const livePending = processEffects ? pending.filter(e => liveEffect(e, snapshot.control) && !resolvedIds.has(e.paymentId!)) : [];
-    const notificationPending = processEffects && notificationControl(snapshot, "failure").enabled
-      ? pending.filter(e => notificationSource(e, snapshot, "failure") && !resolvedIds.has(e.paymentId!))
+    const resolvedIds = new Set(
+      snapshot.settlements
+        .filter(s => s.decisionAt || s.resolutionKind === "ignored")
+        .map(s => s.paymentId)
+    );
+    const livePending = processEffects
+      ? pending.filter(
+          e => liveEffect(e, snapshot.control) && !resolvedIds.has(e.paymentId!)
+        )
       : [];
+    const notificationPending =
+      processEffects && notificationControl(snapshot, "failure").enabled
+        ? pending.filter(
+            e =>
+              notificationSource(e, snapshot, "failure") &&
+              !resolvedIds.has(e.paymentId!)
+          )
+        : [];
     // Only presently outstanding historical debt needs historical review.
     const historyReviewRequired = result.outstandingPayments.some(p =>
       snapshot.events.some(
@@ -629,9 +723,15 @@ export function createMembershipPaymentService(
         .at(-1);
       const latestSettlement = snapshot.settlements
         .filter(s => s.paymentId === paymentId)
-        .sort((a, b) => (a.decisionAt ?? a.settledAt).getTime() - (b.decisionAt ?? b.settledAt).getTime())
+        .sort(
+          (a, b) =>
+            (a.decisionAt ?? a.settledAt).getTime() -
+            (b.decisionAt ?? b.settledAt).getTime()
+        )
         .at(-1);
-      const decisionTime = latestSettlement ? latestSettlement.decisionAt ?? latestSettlement.settledAt : null;
+      const decisionTime = latestSettlement
+        ? (latestSettlement.decisionAt ?? latestSettlement.settledAt)
+        : null;
       const lastFailed = group
         .filter(e => ["failed", "charged_back"].includes(e.action))
         .at(-1);
@@ -650,11 +750,11 @@ export function createMembershipPaymentService(
           ? "outstanding"
           : latestSettlement?.resolutionKind === "ignored"
             ? "ignored"
-          : recovery?.action === "manual_settlement"
-            ? "settled"
-            : recovery
-              ? "paid"
-              : "pending",
+            : recovery?.action === "manual_settlement"
+              ? "settled"
+              : recovery
+                ? "paid"
+                : "pending",
         lastEventAt:
           decisionTime && decisionTime > last.occurredAt
             ? decisionTime
@@ -664,7 +764,9 @@ export function createMembershipPaymentService(
     }
 
     // Fee ledger is unique per run and immutable on replay. Historical hints remain review only.
-    for (const failure of processEffects ? result.failures.filter(f => f.shouldApplyAdminFee) : []) {
+    for (const failure of processEffects
+      ? result.failures.filter(f => f.shouldApplyAdminFee)
+      : []) {
       const event = snapshot.events.find(e => e.eventId === failure.eventId)!;
       if (resolvedIds.has(event.paymentId!)) continue;
       const run =
@@ -680,8 +782,7 @@ export function createMembershipPaymentService(
         // Require new live failure work in this run, never unrelated/history-only work.
         livePending.some(
           e => failureById.get(e.eventId)?.runKey === failure.runKey
-        ) &&
-        canCorrespond(snapshot);
+        ) && canCorrespond(snapshot);
       if (!historical && !actionable) continue;
       const feeAmount = snapshot.control?.feeAmountPence ?? 2500;
       amount(feeAmount);
@@ -704,27 +805,118 @@ export function createMembershipPaymentService(
       });
     }
 
-    // Suspension depends on current complete arrears AND a newly received future trigger.
+    // Checkpointing email/inbox work is not enforcement success. Only a new live
+    // failure or a previously persisted, explicitly deferred live trigger can act.
     let suspended = false;
-    const suspensionEvent = livePending.find(e => failureById.has(e.eventId));
-    if (result.shouldSuspend && suspensionEvent && canSuspend(snapshot)) {
-      suspended = await tx.suspend(at);
-      if (suspended) {
-        await tx.insertOutbox({
-          userId: snapshot.account.userId,
-          eventId: suspensionEvent.eventId,
-          dedupeKey: `membership:${snapshot.account.userId}:suspension:${suspensionEvent.eventId}`,
-          kind: "suspension_support",
-          payload: JSON.stringify(
-            intent(
-              suspensionEvent,
-              "suspension_support",
-              durableFailure(failureById.get(suspensionEvent.eventId)!)
-            )
-          ),
+    const validTrigger = (event: Inbox) => {
+      const failure = failureById.get(event.eventId);
+      return (
+        event.status !== "ignored" &&
+        future(event, snapshot.control) &&
+        !bulkHistory(event) &&
+        event.occurredAt.getTime() <= at.getTime() &&
+        !resolvedIds.has(event.paymentId!) &&
+        !!failure &&
+        failure.runKey === result.currentRunKey &&
+        result.outstandingPaymentIds.includes(event.paymentId!)
+      );
+    };
+    const deferredEvent =
+      priorDecision?.status === "deferred" &&
+      Date.parse(priorDecision.evaluatedAt) <= at.getTime()
+        ? snapshot.events.find(
+            e => e.eventId === priorDecision.triggerEventId && validTrigger(e)
+          )
+        : undefined;
+    const suspensionEvent = livePending.find(validTrigger) ?? deferredEvent;
+    const decision: MembershipEnforcementDecision = {
+      schemaVersion: 1,
+      userId: memberId,
+      status: "clear",
+      reasonCode: "below_threshold",
+      triggerEventId: null,
+      evaluatedAt: at.toISOString(),
+      failedAttempts: result.failureCount,
+      outstandingCount: result.outstandingPaymentCount,
+    };
+    // A rules pause prevents new actions; it must not erase an already applied
+    // suspension whose actual statuses, bound trigger and unresolved debt agree.
+    const retainedApplied =
+      result.shouldSuspend &&
+      priorDecision?.status === "applied" &&
+      Date.parse(priorDecision.evaluatedAt) <= at.getTime() &&
+      snapshot.user?.portalStatus === "suspended" &&
+      snapshot.profile?.agentStatus === "suspended" &&
+      snapshot.user.suspensionReason === "non_payment" &&
+      snapshot.profile.suspensionReason === "non_payment" &&
+      snapshot.events.some(
+        e => e.eventId === priorDecision.triggerEventId && validTrigger(e)
+      );
+    if (retainedApplied) {
+      decision.status = "applied";
+      decision.reasonCode = "suspended_non_payment";
+      decision.triggerEventId = priorDecision!.triggerEventId;
+    } else if (!snapshot.control?.enabled || !snapshot.control.activatedAt) {
+      const blocker =
+        deferredEvent && result.shouldSuspend
+          ? suspensionBlocker(snapshot)
+          : null;
+      if (blocker?.status === "blocked") {
+        Object.assign(decision, blocker, {
+          triggerEventId: deferredEvent!.eventId,
         });
+      } else {
+        decision.status =
+          deferredEvent && result.shouldSuspend ? "deferred" : "disabled";
+        decision.reasonCode = snapshot.control?.activatedAt
+          ? "rules_disabled"
+          : "never_activated";
+        decision.triggerEventId =
+          decision.status === "deferred" ? deferredEvent!.eventId : null;
       }
+    } else if (result.shouldSuspend) {
+      const blocker = suspensionBlocker(snapshot);
+      if (blocker?.status === "blocked") {
+        Object.assign(decision, blocker, {
+          triggerEventId: suspensionEvent?.eventId ?? null,
+        });
+      } else if (!suspensionEvent || !processEffects) {
+        decision.status = "historical_review";
+        decision.reasonCode = "no_authorized_live_trigger";
+      } else if (blocker) {
+        Object.assign(decision, blocker, {
+          triggerEventId: suspensionEvent.eventId,
+        });
+      } else {
+        suspended = await tx.suspend(at);
+        decision.status = suspended ? "applied" : "deferred";
+        decision.reasonCode = suspended
+          ? "suspended_non_payment"
+          : "suspension_not_applied";
+        decision.triggerEventId = suspensionEvent.eventId;
+        if (suspended) {
+          await tx.insertOutbox({
+            userId: snapshot.account.userId,
+            eventId: suspensionEvent.eventId,
+            dedupeKey: `membership:${snapshot.account.userId}:suspension:${suspensionEvent.eventId}`,
+            kind: "suspension_support",
+            payload: JSON.stringify(
+              intent(
+                suspensionEvent,
+                "suspension_support",
+                durableFailure(failureById.get(suspensionEvent.eventId)!)
+              )
+            ),
+          });
+        }
+      }
+    } else if (!result.outstandingPaymentCount) {
+      decision.reasonCode = "arrears_clear";
     }
+    // Manual resolutions recompute balances but must not consume unrelated
+    // deferred authorization. On the next ordinary pass the trigger is rechecked.
+    if (processEffects || !priorDecision || !result.shouldSuspend)
+      await tx.saveEnforcementDecision?.(decision);
     for (const event of notificationPending) {
       const failure = failureById.get(event.eventId);
       if (failure && canCorrespond(snapshot)) {
@@ -777,12 +969,14 @@ export function createMembershipPaymentService(
     await tx.mirrorLegacy(result, suspended ? at : null);
     // Paused post-activation work stays pending, so resuming can finish its intents.
     // Pre-activation/bulk history is always audit-only and can safely be checkpointed.
-    const completed = processEffects ? pending.filter(
-      e =>
-        !future(e, snapshot.control) ||
-        bulkHistory(e) ||
-        snapshot.control?.enabled
-    ) : [];
+    const completed = processEffects
+      ? pending.filter(
+          e =>
+            !future(e, snapshot.control) ||
+            bulkHistory(e) ||
+            snapshot.control?.enabled
+        )
+      : [];
     await tx.markProcessed(
       completed.map(e => e.id),
       at
@@ -840,7 +1034,13 @@ export function createMembershipPaymentService(
         p => p.paymentId === input.paymentId
       );
       const persisted = await tx.getObligation(input.paymentId);
-      if (!snapshot.user || snapshot.user.role !== "agent" || !persisted || persisted.userId !== input.userId || persisted.status !== "outstanding")
+      if (
+        !snapshot.user ||
+        snapshot.user.role !== "agent" ||
+        !persisted ||
+        persisted.userId !== input.userId ||
+        persisted.status !== "outstanding"
+      )
         throw new Error(
           "A persisted outstanding obligation is required for manual settlement"
         );
@@ -853,16 +1053,19 @@ export function createMembershipPaymentService(
           "A known, currently outstanding GBP obligation is required for full manual settlement"
         );
       if (
-        persisted.amountPence !== obligation.amount || persisted.currency !== obligation.currency ||
-        input.amountPence !== undefined &&
-        input.amountPence !== obligation.amount
+        persisted.amountPence !== obligation.amount ||
+        persisted.currency !== obligation.currency ||
+        (input.amountPence !== undefined &&
+          input.amountPence !== obligation.amount)
       )
         throw new Error(
           "Manual settlement must equal the full outstanding payment amount"
         );
       const decisionAt = now();
       if (decisionAt < date(obligation.lastFailedAt))
-        throw new Error("The provider failure is dated in the future; review it before recording this receipt.");
+        throw new Error(
+          "The provider failure is dated in the future; review it before recording this receipt."
+        );
       const settlement = await tx.insertSettlement({
         userId: input.userId,
         paymentId: input.paymentId,
@@ -874,52 +1077,108 @@ export function createMembershipPaymentService(
         // Schema has no amount column: freeze the exact whole-payment amount/currency in immutable audit notes.
         notes: `Full settlement: ${obligation.amount} ${obligation.currency} minor units.\n${notes}`,
       });
-      if (!settlement || settlement.userId !== input.userId || settlement.paymentId !== input.paymentId || settlement.resolutionKind !== "received" || settlement.decisionAt?.getTime() !== decisionAt.getTime() || settlement.settledAt?.getTime() !== settledAt.getTime())
-        throw new Error("Receipt could not be verified in storage; no settlement was committed.");
+      if (
+        !settlement ||
+        settlement.userId !== input.userId ||
+        settlement.paymentId !== input.paymentId ||
+        settlement.resolutionKind !== "received" ||
+        settlement.decisionAt?.getTime() !== decisionAt.getTime() ||
+        settlement.settledAt?.getTime() !== settledAt.getTime()
+      )
+        throw new Error(
+          "Receipt could not be verified in storage; no settlement was committed."
+        );
       snapshot.settlements.push(settlement);
       const account = await recompute(tx, snapshot, false);
       const updated = await tx.getObligation(input.paymentId);
       if (!updated || updated.status !== "settled")
-        throw new Error("Receipt did not clear this outstanding payment; transaction rolled back.");
+        throw new Error(
+          "Receipt did not clear this outstanding payment; transaction rolled back."
+        );
       return { settlement, account };
     });
   }
 
   async function ignoreMembershipPayment(input: IgnoreMembershipPaymentInput) {
-    userId(input.userId); userId(input.actorId); id(input.paymentId, "payment ID");
+    userId(input.userId);
+    userId(input.actorId);
+    id(input.paymentId, "payment ID");
     amount(input.amountPence);
     const reason = input.reason?.trim();
-    if (!reason || reason.length < 3 || reason.length > 3000 || input.amountPence <= 0)
-      throw new Error("A reason and the exact full outstanding amount are required.");
+    if (
+      !reason ||
+      reason.length < 3 ||
+      reason.length > 3000 ||
+      input.amountPence <= 0
+    )
+      throw new Error(
+        "A reason and the exact full outstanding amount are required."
+      );
     return deps.store.transaction(input.userId, async tx => {
       const snapshot = await tx.load();
       const state = policy(snapshot);
-      const obligation = state.outstandingPayments.find(p => p.paymentId === input.paymentId);
+      const obligation = state.outstandingPayments.find(
+        p => p.paymentId === input.paymentId
+      );
       const persisted = await tx.getObligation(input.paymentId);
-      if (!snapshot.user || snapshot.user.role !== "agent" || !persisted || persisted.userId !== input.userId || persisted.status !== "outstanding" || !obligation || obligation.amount === null || !obligation.currency)
-        throw new Error("Only this agent's known current outstanding payment can be ignored. Refresh the account.");
-      if (obligation.amount !== input.amountPence || persisted.amountPence !== input.amountPence || persisted.currency !== obligation.currency)
-        throw new Error("The payment amount changed. Refresh and confirm the current outstanding amount.");
+      if (
+        !snapshot.user ||
+        snapshot.user.role !== "agent" ||
+        !persisted ||
+        persisted.userId !== input.userId ||
+        persisted.status !== "outstanding" ||
+        !obligation ||
+        obligation.amount === null ||
+        !obligation.currency
+      )
+        throw new Error(
+          "Only this agent's known current outstanding payment can be ignored. Refresh the account."
+        );
+      if (
+        obligation.amount !== input.amountPence ||
+        persisted.amountPence !== input.amountPence ||
+        persisted.currency !== obligation.currency
+      )
+        throw new Error(
+          "The payment amount changed. Refresh and confirm the current outstanding amount."
+        );
       const at = now();
-      if (at < date(obligation.lastFailedAt)) throw new Error("The provider failure is in the future; review this payment before ignoring it.");
+      if (at < date(obligation.lastFailedAt))
+        throw new Error(
+          "The provider failure is in the future; review this payment before ignoring it."
+        );
       const resolution = await tx.insertSettlement({
-        userId: input.userId, paymentId: input.paymentId, settledAt: at, decisionAt: at,
-        recordedById: input.actorId, resolutionKind: "ignored", reference: `IGNORED:${input.paymentId}`,
+        userId: input.userId,
+        paymentId: input.paymentId,
+        settledAt: at,
+        decisionAt: at,
+        recordedById: input.actorId,
+        resolutionKind: "ignored",
+        reference: `IGNORED:${input.paymentId}`,
         notes: `Payment written off — no money received. Full amount: ${obligation.amount} ${obligation.currency} minor units.\nReason: ${reason}\nNo provider collection was cancelled; fees and membership access unchanged.`,
       });
-      if (!resolution || resolution.userId !== input.userId || resolution.paymentId !== input.paymentId || resolution.resolutionKind !== "ignored" || resolution.decisionAt?.getTime() !== at.getTime())
-        throw new Error("Ignore decision could not be verified in storage; no change was committed.");
+      if (
+        !resolution ||
+        resolution.userId !== input.userId ||
+        resolution.paymentId !== input.paymentId ||
+        resolution.resolutionKind !== "ignored" ||
+        resolution.decisionAt?.getTime() !== at.getTime()
+      )
+        throw new Error(
+          "Ignore decision could not be verified in storage; no change was committed."
+        );
       snapshot.settlements.push(resolution);
       const account = await recompute(tx, snapshot, false);
       const updated = await tx.getObligation(input.paymentId);
-      if (!updated || updated.status !== "ignored") throw new Error("Payment was not removed from arrears; transaction rolled back.");
+      if (!updated || updated.status !== "ignored")
+        throw new Error(
+          "Payment was not removed from arrears; transaction rolled back."
+        );
       return { ignored: true as const, resolution, account };
     });
   }
 
-  async function processPendingMembershipAccounts(
-    limit = 50
-  ): Promise<{
+  async function processPendingMembershipAccounts(limit = 50): Promise<{
     processed: number;
     errors: number;
     results: MembershipAccountProcessingResult[];
@@ -944,9 +1203,7 @@ export function createMembershipPaymentService(
     return { processed: results.length, errors: errors.length, results };
   }
 
-  async function processMembershipPaymentOutbox(
-    limit = 50
-  ): Promise<{
+  async function processMembershipPaymentOutbox(limit = 50): Promise<{
     accepted: number;
     failed: number;
     ambiguous: number;
@@ -976,18 +1233,43 @@ export function createMembershipPaymentService(
           )
             return null;
           const payload = JSON.parse(row.payload) as Intent;
-          if (row.kind !== "receipt" && snapshot.settlements.some(s => s.paymentId === payload.paymentId && (s.resolutionKind === "ignored" || s.decisionAt))) {
-            await tx.updateOutbox(row.id, { status: row.firstAttemptAt ? "review" : "cancelled", lockedUntil: null, lockToken: null, lastError: row.firstAttemptAt ? "Payment resolved by staff; no resend authorised. A prior delivery attempt may have been accepted; review preserved evidence." : "Payment resolved by staff; unsent arrears notice suppressed. History retained." }, row.lockToken);
+          if (
+            row.kind !== "receipt" &&
+            snapshot.settlements.some(
+              s =>
+                s.paymentId === payload.paymentId &&
+                (s.resolutionKind === "ignored" || s.decisionAt)
+            )
+          ) {
+            await tx.updateOutbox(
+              row.id,
+              {
+                status: row.firstAttemptAt ? "review" : "cancelled",
+                lockedUntil: null,
+                lockToken: null,
+                lastError: row.firstAttemptAt
+                  ? "Payment resolved by staff; no resend authorised. A prior delivery attempt may have been accepted; review preserved evidence."
+                  : "Payment resolved by staff; unsent arrears notice suppressed. History retained.",
+              },
+              row.lockToken
+            );
             result.skipped++;
             return null;
           }
           // Defence in depth: even an accidentally seeded historical outbox row
           // must never become a retrospective email after rules are enabled.
           if (!verifiedNotificationSource(row, payload, snapshot)) {
-            await tx.updateOutbox(row.id, {
-              status: "review", lockedUntil: null, lockToken: null,
-              lastError: "Historical, excluded or unverified payment email held for review; no retrospective delivery authorised.",
-            }, row.lockToken);
+            await tx.updateOutbox(
+              row.id,
+              {
+                status: "review",
+                lockedUntil: null,
+                lockToken: null,
+                lastError:
+                  "Historical, excluded or unverified payment email held for review; no retrospective delivery authorised.",
+              },
+              row.lockToken
+            );
             result.skipped++;
             return null;
           }
@@ -1100,22 +1382,57 @@ export function createMembershipPaymentService(
             );
             return false;
           }
-          if (row.kind !== "receipt" && snapshot.settlements.some(s => s.paymentId === claimed.payload.paymentId && (s.resolutionKind === "ignored" || s.decisionAt))) {
-            await tx.updateOutbox(row.id, { status: row.firstAttemptAt ? "review" : "cancelled", lockedUntil: null, lockToken: null, lastError: "Payment resolved before send; no new arrears notice authorised. Any prior delivery attempt remains subject to review." }, lockToken);
+          if (
+            row.kind !== "receipt" &&
+            snapshot.settlements.some(
+              s =>
+                s.paymentId === claimed.payload.paymentId &&
+                (s.resolutionKind === "ignored" || s.decisionAt)
+            )
+          ) {
+            await tx.updateOutbox(
+              row.id,
+              {
+                status: row.firstAttemptAt ? "review" : "cancelled",
+                lockedUntil: null,
+                lockToken: null,
+                lastError:
+                  "Payment resolved before send; no new arrears notice authorised. Any prior delivery attempt remains subject to review.",
+              },
+              lockToken
+            );
             return false;
           }
           if (!verifiedNotificationSource(row, claimed.payload, snapshot)) {
-            await tx.updateOutbox(row.id, {
-              status: "review", lockedUntil: null, lockToken: null,
-              lastError: "Historical, excluded or unverified payment email held before send; no retrospective delivery authorised.",
-            }, lockToken);
+            await tx.updateOutbox(
+              row.id,
+              {
+                status: "review",
+                lockedUntil: null,
+                lockToken: null,
+                lastError:
+                  "Historical, excluded or unverified payment email held before send; no retrospective delivery authorised.",
+              },
+              lockToken
+            );
             return false;
           }
-          if (row.kind === "failure" && !row.firstAttemptAt && !canCorrespond(snapshot)) {
-            await tx.updateOutbox(row.id, {
-              status: "review", lockedUntil: null, lockToken: null,
-              lastError: "Agent is departed or exempt; correspondence held before send for staff review.",
-            }, lockToken);
+          if (
+            row.kind === "failure" &&
+            !row.firstAttemptAt &&
+            !canCorrespond(snapshot)
+          ) {
+            await tx.updateOutbox(
+              row.id,
+              {
+                status: "review",
+                lockedUntil: null,
+                lockToken: null,
+                lastError:
+                  "Agent is departed or exempt; correspondence held before send for staff review.",
+              },
+              lockToken
+            );
             return false;
           }
           return tx.updateOutbox(
@@ -1311,7 +1628,13 @@ const productionStore: MembershipPaymentStore = {
         .from(agentCrmProfiles)
         .where(eq(agentCrmProfiles.userId, memberId))
         .for("update");
+      const enforcement = createMembershipEnforcementDecisionPersistence(
+        tx,
+        memberId
+      );
       const transaction: MembershipPaymentTransaction = {
+        loadEnforcementDecision: enforcement.load,
+        saveEnforcementDecision: enforcement.save,
         async load() {
           const [control] = await tx
             .select()
@@ -1320,7 +1643,9 @@ const productionStore: MembershipPaymentStore = {
           const [failureNotificationSetting] = await tx
             .select({ value: systemSettings.value })
             .from(systemSettings)
-            .where(eq(systemSettings.key, MEMBERSHIP_FAILURE_NOTIFICATIONS_KEY));
+            .where(
+              eq(systemSettings.key, MEMBERSHIP_FAILURE_NOTIFICATIONS_KEY)
+            );
           const events = await tx
             .select()
             .from(inboxTable)
@@ -1339,7 +1664,9 @@ const productionStore: MembershipPaymentStore = {
             user: user ?? null,
             profile: profile ?? null,
             control: control ?? null,
-            failureNotifications: parseMembershipFailureNotificationControl(failureNotificationSetting?.value),
+            failureNotifications: parseMembershipFailureNotificationControl(
+              failureNotificationSetting?.value
+            ),
             events,
             settlements,
             fees,
@@ -1439,7 +1766,10 @@ const productionStore: MembershipPaymentStore = {
                 isNull(agentCrmProfiles.suspensionReason)
               )
             );
-          if (!affected(crmChanged)) throw new Error("Membership status changed during automatic suspension; transaction rolled back");
+          if (!affected(crmChanged))
+            throw new Error(
+              "Membership status changed during automatic suspension; transaction rolled back"
+            );
           // System actor 0 is explicitly labelled in notes; never attribute this
           // automatic event to a staff member or omit its membership audit.
           await tx.execute(sql`INSERT INTO agent_status_events (userId, fromStatus, toStatus, adminId, notes, createdAt)
@@ -1472,12 +1802,23 @@ const productionStore: MembershipPaymentStore = {
             .$returningId();
           const insertedId = inserted[0]?.id;
           if (!Number.isSafeInteger(insertedId) || insertedId <= 0)
-            throw new Error("Payment resolution was not assigned an ID; transaction rolled back.");
+            throw new Error(
+              "Payment resolution was not assigned an ID; transaction rolled back."
+            );
           const [settlement] = await tx
             .select()
             .from(settlementTable)
-            .where(and(eq(settlementTable.id, insertedId), eq(settlementTable.userId, memberId), eq(settlementTable.paymentId, value.paymentId)));
-          if (!settlement) throw new Error("Saved payment resolution could not be read back; transaction rolled back.");
+            .where(
+              and(
+                eq(settlementTable.id, insertedId),
+                eq(settlementTable.userId, memberId),
+                eq(settlementTable.paymentId, value.paymentId)
+              )
+            );
+          if (!settlement)
+            throw new Error(
+              "Saved payment resolution could not be read back; transaction rolled back."
+            );
           return settlement;
         },
         async getOutbox(outboxId) {
@@ -1517,18 +1858,17 @@ const productionStore: MembershipPaymentStore = {
   async pendingUserIds(limit) {
     const db = await dbRequired();
     if (!limit) return [];
-    const rows = await db
-      .selectDistinct({ userId: inboxTable.userId })
-      .from(inboxTable)
-      .where(
-        and(
-          isNotNull(inboxTable.userId),
-          inArray(inboxTable.status, ["pending", "failed"])
-        )
-      )
-      .orderBy(inboxTable.userId)
-      .limit(limit);
-    return rows.map(r => r.userId!);
+    // Processed inbox rows alone cannot discover a deferred enforcement decision.
+    // Never select historical/blocked/applied rows as implicit catch-up work.
+    const selected = await db.execute(sql`SELECT userId FROM (
+      SELECT DISTINCT userId FROM membership_payment_inbox WHERE userId IS NOT NULL AND status IN ('pending', 'failed')
+      UNION
+      SELECT a.userId FROM membership_payment_accounts a
+      INNER JOIN management_hq_datasets d ON d.datasetId = CONCAT('membership-enforcement-decision-v1:', a.userId)
+      WHERE d.mode = 'live' AND d.ownerUserId = 0 AND JSON_UNQUOTE(JSON_EXTRACT(d.state, '$.status')) = 'deferred'
+    ) work ORDER BY userId LIMIT ${limit}`);
+    const rows = selected[0] as unknown as { userId: number }[];
+    return rows.map(r => r.userId);
   },
   async outboxCandidates(now, limit) {
     if (!limit) return [];

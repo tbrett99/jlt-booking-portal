@@ -27,6 +27,8 @@ const READ_PATHS = [
   "membershipPayments.followupSummaries",
   "membershipPayments.followupOwners",
   "membershipPayments.followupDigestStatus",
+  "membershipPayments.enforcementStatus",
+  "membershipPayments.catchupReview",
 ];
 const value = (data: unknown) => ({
   result: { data: superjson.serialize(data) },
@@ -100,6 +102,10 @@ describe("exact stored-payment read allowlist", () => {
     "membershipPayments.followupQueue,auth.me",
     "membershipPayments.followupSummariesExtra",
     "membershipPayments.followupSummaries.refresh",
+    "membershipPayments.enforcementStatusExtra",
+    "membershipPayments.enforcementStatus.refresh",
+    "membershipPayments.catchupReviewExtra",
+    "membershipPayments.catchupReview,auth.me",
     "membershipPayments.refreshFromProvider",
     "membershipPayments.saveFollowup",
     "membershipPayments.setFollowupDigest",
@@ -233,6 +239,8 @@ describe("real tRPC 11 payment transport", () => {
       client.membershipPayments.followupSummaries.query({ userIds: [7] }),
       client.membershipPayments.followupOwners.query(),
       client.membershipPayments.followupDigestStatus.query(),
+      client.membershipPayments.enforcementStatus.query(),
+      client.membershipPayments.catchupReview.query(),
       client.auth.me.query(),
       client.system.health.query({ timestamp: 1 }),
     ]);
@@ -250,8 +258,50 @@ describe("real tRPC 11 payment transport", () => {
       expect(calls).toHaveLength(1);
       expect(String(calls[0][0])).not.toContain("batch=1");
     }
-    expect(fetcher).toHaveBeenCalledTimes(10);
+    expect(fetcher).toHaveBeenCalledTimes(READ_PATHS.length + 2);
   });
+
+  it.each([
+    "membershipPayments.enforcementStatus",
+    "membershipPayments.catchupReview",
+  ])(
+    "keeps no-input query %s independent of a stalled unrelated batch",
+    async path => {
+      vi.useFakeTimers();
+      const held = deferred<Response>();
+      const fetcher = vi.fn(
+        async (input: RequestInfo | URL, _init?: RequestInit) =>
+          pathOf(input) === "membershipPayments.futureRead"
+            ? held.promise
+            : json(value({ path }))
+      );
+      const { untyped } = clientWith(fetcher);
+      const unrelated = untyped.query("membershipPayments.futureRead");
+      await vi.advanceTimersByTimeAsync(0);
+      await expect(untyped.query(path)).resolves.toEqual({ path });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      const isolated = fetcher.mock.calls.filter(
+        ([input]) => pathOf(input) === path
+      );
+      expect(isolated).toHaveLength(1);
+      const [input, init] = isolated[0];
+      const url = new URL(String(input));
+      expect(url.searchParams.has("batch")).toBe(false);
+      expect(
+        superjson.deserialize(JSON.parse(url.searchParams.get("input")!))
+      ).toBeUndefined();
+      expect(init?.method).toBe("GET");
+      expect(init?.body).toBeUndefined();
+      expect(init?.credentials).toBe("include");
+      expect(String(fetcher.mock.calls[0][0])).toContain("batch=1");
+      held.resolve(json([value({ path: "membershipPayments.futureRead" })]));
+      await expect(unrelated).resolves.toEqual({
+        path: "membershipPayments.futureRead",
+      });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  );
 
   it("preserves GET input, configured headers, credentials, superjson and response metadata", async () => {
     const input = {

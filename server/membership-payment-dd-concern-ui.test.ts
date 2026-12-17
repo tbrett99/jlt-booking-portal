@@ -3,6 +3,7 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
+import { useOwnedCallQuery } from "../client/src/components/staff-calls/useOwnedCallQuery";
 
 const source = readFileSync(
   new URL(
@@ -28,6 +29,36 @@ const compiledUi = ts.transpileModule(source.slice(lastImport.end), {
     module: ts.ModuleKind.CommonJS,
   },
 }).outputText;
+
+// Compile the actual new child too. The existing authority fixture lacks an
+// active actor ID, so its private reads stay disabled rather than being mocked away.
+const enforcementSource = readFileSync(
+  new URL(
+    "../client/src/components/payment-followups/PaymentEnforcementStatus.tsx",
+    import.meta.url
+  ),
+  "utf8"
+);
+const enforcementParsed = ts.createSourceFile(
+  "PaymentEnforcementStatus.tsx",
+  enforcementSource,
+  ts.ScriptTarget.Latest,
+  true,
+  ts.ScriptKind.TSX
+);
+const enforcementImport = enforcementParsed.statements
+  .filter(ts.isImportDeclaration)
+  .at(-1)!;
+const compiledEnforcementUi = ts.transpileModule(
+  enforcementSource.slice(enforcementImport.end),
+  {
+    compilerOptions: {
+      jsx: ts.JsxEmit.React,
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS,
+    },
+  }
+).outputText;
 
 const baseAccount = {
   userId: 42,
@@ -99,12 +130,23 @@ function loadUi(accounts = [baseAccount], fetching = false) {
     useAuth: () => ({ user: { role: "admin" } }),
     PaymentFollowupRowAction: () => null,
     PaymentFollowupSummaryCell: () => null,
-    PAYMENT_FOLLOWUP_STATUSES: ["needs_contact", "awaiting_response", "payment_promised", "escalated", "closed"],
+    PAYMENT_FOLLOWUP_STATUSES: [
+      "needs_contact",
+      "awaiting_response",
+      "payment_promised",
+      "escalated",
+      "closed",
+    ],
     PaymentFollowupDigestControls: () => null,
     trpc: {
       useUtils: () => ({}),
       membershipPayments: {
-        overview: { useQuery: (_input: unknown, options: unknown) => { queryOptions.push(options); return query({}); } },
+        overview: {
+          useQuery: (_input: unknown, options: unknown) => {
+            queryOptions.push(options);
+            return query({});
+          },
+        },
         listIssues: {
           useQuery: (_input: unknown, options: unknown) => {
             queryOptions.push(options);
@@ -168,10 +210,28 @@ function loadUi(accounts = [baseAccount], fetching = false) {
       ].map(name => [name, noIcon])
     ),
   };
+  const childSymbols = {
+    exports: {},
+    React,
+    useState: React.useState,
+    useAuth: symbols.useAuth,
+    trpc: symbols.trpc,
+    usePortalSessionLock: () => ({ locked: false }),
+    useOwnedCallQuery,
+    Button: symbols.Button,
+  };
+  const child = new Function(
+    ...Object.keys(childSymbols),
+    `${compiledEnforcementUi}\nreturn exports;`
+  )(...Object.values(childSymbols));
+  const pageSymbols = {
+    ...symbols,
+    PaymentEnforcementStatus: child.PaymentEnforcementStatus,
+  };
   const ui = new Function(
-    ...Object.keys(symbols),
+    ...Object.keys(pageSymbols),
     `${compiledUi}\nreturn exports;`
-  )(...Object.values(symbols));
+  )(...Object.values(pageSymbols));
   return { ui, mutate, refetch, queryOptions };
 }
 
@@ -204,15 +264,33 @@ describe("membership payment Direct Debit concern presentation", () => {
     const { ui, queryOptions, mutate } = loadUi();
     renderToStaticMarkup(React.createElement(ui.default));
     expect(queryOptions).toHaveLength(2);
-    for (const options of queryOptions) expect(options).toMatchObject({
-      staleTime: 0, refetchOnMount: "always", refetchOnWindowFocus: "always", retry: false, enabled: true,
-    });
+    for (const options of queryOptions)
+      expect(options).toMatchObject({
+        staleTime: 0,
+        refetchOnMount: "always",
+        refetchOnWindowFocus: "always",
+        retry: false,
+        enabled: true,
+      });
     expect(mutate).not.toHaveBeenCalled();
   });
 
   it("does not render cached missing-mandate accusations while current records are being re-read", () => {
-    const { ui, mutate } = loadUi([{ ...baseAccount, name: "Thom fixture", agentStatus: "active", mandateId: null as any,
-      mandateStatus: null as any, ddIssue: true, subscriptionId: null as any, subscriptionStatus: null as any }], true);
+    const { ui, mutate } = loadUi(
+      [
+        {
+          ...baseAccount,
+          name: "Thom fixture",
+          agentStatus: "active",
+          mandateId: null as any,
+          mandateStatus: null as any,
+          ddIssue: true,
+          subscriptionId: null as any,
+          subscriptionStatus: null as any,
+        },
+      ],
+      true
+    );
     const html = renderToStaticMarkup(React.createElement(ui.default));
     expect(html).toContain("Checking current mandate and payment records");
     expect(html).not.toContain("Current DD issue: missing");
@@ -221,13 +299,32 @@ describe("membership payment Direct Debit concern presentation", () => {
   });
 
   it("renders an active mandate neutrally even when an independent reconciliation review remains", () => {
-    const { ui } = loadUi([{ ...baseAccount, name: "Thom fixture", agentStatus: "active", mandateStatus: "active", mandateId: "MD_ACTIVE",
-      ddIssue: false, subscriptionStatus: "active", subscriptionId: "SB_ACTIVE", accountPresent: false,
-      outstandingCount: 0, outstandingPence: 0, failedAttempts: 0, pendingFeeCount: 0,
-      deliveryIssueCount: 0, mailPendingCount: 0, historyReviewRequired: false, reviewIssue: true }]);
+    const { ui } = loadUi([
+      {
+        ...baseAccount,
+        name: "Thom fixture",
+        agentStatus: "active",
+        mandateStatus: "active",
+        mandateId: "MD_ACTIVE",
+        ddIssue: false,
+        subscriptionStatus: "active",
+        subscriptionId: "SB_ACTIVE",
+        accountPresent: false,
+        outstandingCount: 0,
+        outstandingPence: 0,
+        failedAttempts: 0,
+        pendingFeeCount: 0,
+        deliveryIssueCount: 0,
+        mailPendingCount: 0,
+        historyReviewRequired: false,
+        reviewIssue: true,
+      },
+    ]);
     const html = renderToStaticMarkup(React.createElement(ui.default));
-    expect(html).toContain("Mandate: active"); expect(html).toContain("MD_ACTIVE");
-    expect(html).toContain("Reconciliation review needed"); expect(html).not.toContain("Current DD issue");
+    expect(html).toContain("Mandate: active");
+    expect(html).toContain("MD_ACTIVE");
+    expect(html).toContain("Reconciliation review needed");
+    expect(html).not.toContain("Current DD issue");
   });
 
   it("renders a cancelled membership with arrears neutrally without hiding its other obligations", () => {

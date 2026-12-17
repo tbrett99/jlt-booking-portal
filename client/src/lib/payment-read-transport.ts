@@ -19,6 +19,8 @@ const PAYMENT_READ_PATHS = new Set([
   "membershipPayments.overview",
   "membershipPayments.listIssues",
   "membershipPayments.accountDetail",
+  "membershipPayments.enforcementStatus",
+  "membershipPayments.catchupReview",
   "membershipPayments.followupQueue",
   "membershipPayments.followupDetail",
   "membershipPayments.followupSummaries",
