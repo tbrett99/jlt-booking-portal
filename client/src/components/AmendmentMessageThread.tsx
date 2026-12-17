@@ -29,7 +29,7 @@ export default function AmendmentMessageThread({ amendmentId, bookingId, compact
   const handleSend = () => {
     const trimmed = content.trim();
     if (!trimmed) return;
-    sendMessage.mutate({ bookingId, amendmentId, content: trimmed, isInternal: false });
+    sendMessage.mutate({ bookingId, amendmentId, content: `[Amendment] ${trimmed}`, isInternal: false });
   };
 
   return (
