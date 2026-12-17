@@ -8,6 +8,7 @@ import {
   membershipPaymentInbox,
   membershipPaymentControl,
   membershipPaymentFees,
+  users,
 } from "../drizzle/schema";
 import {
   recordMembershipPaymentEvent,
@@ -18,6 +19,10 @@ import { createPaymentEvent } from "./gocardless-db";
 import { parseGoCardlessMandateStatus } from "../shared/gocardless-mandate-status";
 import { withGoCardlessEmailLinkLock } from "./gocardless-email-link-lock";
 import { assertAgentNotMerged } from "./agent-merge-identity";
+import {
+  resolveMembershipPaymentOwner,
+  validateMembershipPaymentIdentity,
+} from "./membership-payment-owner";
 import {
   MEMBERSHIP_ENFORCEMENT_DECISION_PREFIX,
   parseMembershipEnforcementDecisionRow,
@@ -211,30 +216,65 @@ async function enrichMembershipProviderEventLocked(
       .where(eq(membershipPaymentInbox.eventId, event.id));
     return null;
   }
-  if (
-    event.resource_type !== "payments" ||
-    !event.links?.payment ||
-    !paymentActions.has(event.action)
-  ) {
+  if (event.resource_type !== "payments" || !paymentActions.has(event.action)) {
     await db
       .update(membershipPaymentInbox)
       .set({ status: "ignored", processedAt: new Date(), lastError: null })
       .where(eq(membershipPaymentInbox.eventId, event.id));
     return null;
   }
+  validateMembershipPaymentIdentity({
+    payment: { id: event.links?.payment as string },
+    eventLinks: event.links,
+  });
+  const receipts = await db
+    .select()
+    .from(membershipPaymentInbox)
+    .where(eq(membershipPaymentInbox.eventId, event.id))
+    .limit(1);
+  const receipt = receipts.find(row => row.eventId === event.id);
+  if (receipt?.status === "ignored") return null;
+  if (receipt?.status === "processed" && receipt.userId === null)
+    throw new Error(
+      "Unowned processed membership receipt; held for mapping review"
+    );
+  requireProcessingPermitted();
   const { payments: payment } = await membershipProviderGet<{
     payments: ProviderPayment;
-  }>(`/payments/${encodeURIComponent(event.links.payment)}`);
+  }>(`/payments/${encodeURIComponent(event.links.payment!)}`);
   requireProcessingPermitted();
   if (payment.id !== event.links.payment)
     throw new Error("Provider payment identity did not match the event");
-  // Fee collections are separate obligations: never count them as a membership strike.
+  validateMembershipPaymentIdentity({ payment, eventLinks: event.links });
+  const subscriptionId =
+    payment.links?.subscription ?? event.links?.subscription;
+  const assertReceiptIdentity = (mandateId?: string) => {
+    if (
+      receipt &&
+      ((receipt.paymentId !== null && receipt.paymentId !== payment.id) ||
+        (receipt.subscriptionId !== null &&
+          receipt.subscriptionId !== subscriptionId) ||
+        (mandateId &&
+          receipt.mandateId !== null &&
+          receipt.mandateId !== mandateId))
+    )
+      throw new Error(
+        "Retained membership payment resource identity conflicts; held for mapping review"
+      );
+  };
+  assertReceiptIdentity(payment.links?.mandate ?? event.links?.mandate);
+  requireProcessingPermitted();
+  // Genuine fee receipts remain excluded, but never reopen/reclassify a frozen membership receipt.
   const [fee] = await db
     .select()
     .from(membershipPaymentFees)
     .where(eq(membershipPaymentFees.paymentId, payment.id))
     .limit(1);
   if (fee || payment.metadata?.jlt_payment_kind === "membership_admin_fee") {
+    if (receipt && receipt.userId !== null)
+      throw new Error(
+        "Mapped membership receipt cannot be reclassified as a fee; held for mapping review"
+      );
     if (fee) {
       const state = ["confirmed", "paid_out"].includes(payment.status)
         ? "paid"
@@ -249,31 +289,129 @@ async function enrichMembershipProviderEventLocked(
     await db
       .update(membershipPaymentInbox)
       .set({ status: "ignored", processedAt: new Date(), lastError: null })
-      .where(eq(membershipPaymentInbox.eventId, event.id));
+      .where(
+        and(
+          eq(membershipPaymentInbox.eventId, event.id),
+          isNull(membershipPaymentInbox.userId),
+          or(
+            eq(membershipPaymentInbox.status, "pending"),
+            eq(membershipPaymentInbox.status, "failed")
+          )
+        )
+      );
     return null;
   }
-  const subscriptionId =
-    payment.links?.subscription ?? event.links?.subscription;
   // A mandate alone does not prove a payment is a monthly membership payment.
-  // Joining fees and unrelated one-offs cannot reset or increment this policy.
-  if (!subscriptionId) {
+  const subscriptions = subscriptionId
+    ? await db
+        .select()
+        .from(gcSubscriptions)
+        .where(eq(gcSubscriptions.subscriptionId, subscriptionId))
+    : [];
+  requireProcessingPermitted();
+  // Retain resource identity only: unresolved mapping never fabricates an owner,
+  // amount, processed status, successful reconciliation or cleared error.
+  const retainedMandateId = payment.links?.mandate ?? event.links?.mandate;
+  if (
+    subscriptionId &&
+    (!event.links?.subscription ||
+      event.links.subscription === subscriptionId) &&
+    (!event.links?.mandate ||
+      !payment.links?.mandate ||
+      event.links.mandate === payment.links.mandate)
+  ) {
     await db
       .update(membershipPaymentInbox)
-      .set({ status: "ignored", processedAt: new Date(), lastError: null })
-      .where(eq(membershipPaymentInbox.eventId, event.id));
+      .set({
+        subscriptionId,
+        ...(retainedMandateId ? { mandateId: retainedMandateId } : {}),
+      })
+      .where(
+        and(
+          eq(membershipPaymentInbox.eventId, event.id),
+          eq(membershipPaymentInbox.paymentId, payment.id),
+          isNull(membershipPaymentInbox.userId),
+          or(
+            eq(membershipPaymentInbox.status, "pending"),
+            eq(membershipPaymentInbox.status, "failed")
+          ),
+          or(
+            isNull(membershipPaymentInbox.subscriptionId),
+            eq(membershipPaymentInbox.subscriptionId, subscriptionId)
+          ),
+          ...(retainedMandateId
+            ? [
+                or(
+                  isNull(membershipPaymentInbox.mandateId),
+                  eq(membershipPaymentInbox.mandateId, retainedMandateId)
+                ),
+              ]
+            : [])
+        )
+      );
+  }
+  const owner = await resolveMembershipPaymentOwner(
+    { payment, eventLinks: event.links, subscriptions },
+    {
+      getSubscription: async id => {
+        requireProcessingPermitted();
+        const response = await membershipProviderGet<{
+          subscriptions: {
+            id: string;
+            name?: string;
+            interval_unit?: string;
+            interval?: number;
+            links?: { mandate?: string };
+          };
+        }>(`/subscriptions/${encodeURIComponent(id)}`);
+        requireProcessingPermitted();
+        return response.subscriptions;
+      },
+      getMandates: async id =>
+        db.select().from(gcMandates).where(eq(gcMandates.mandateId, id)),
+      getUser: async id => {
+        const rows = await db
+          .select()
+          .from(users)
+          .where(eq(users.id, id))
+          .limit(1);
+        return rows[0];
+      },
+      assertNotMerged: id => assertAgentNotMerged(id, true),
+    }
+  );
+  requireProcessingPermitted();
+  if (owner.kind === "non_membership") {
+    await db
+      .update(membershipPaymentInbox)
+      .set({
+        status: "ignored",
+        processedAt: new Date(),
+        nextProcessingAt: null,
+        lastError: null,
+      })
+      .where(
+        and(
+          eq(membershipPaymentInbox.eventId, event.id),
+          isNull(membershipPaymentInbox.userId),
+          or(
+            eq(membershipPaymentInbox.status, "pending"),
+            eq(membershipPaymentInbox.status, "failed")
+          )
+        )
+      );
     return null;
   }
-  const subscriptions = await db
-    .select()
-    .from(gcSubscriptions)
-    .where(eq(gcSubscriptions.subscriptionId, subscriptionId));
-  const owners = new Set(subscriptions.map(s => s.userId));
-  if (owners.size !== 1 || !subscriptions[0]?.userId)
-    throw new Error(
-      "Membership subscription owner is missing or ambiguous; held for mapping review"
-    );
-  const userId = subscriptions[0].userId;
-  await assertAgentNotMerged(userId);
+  const { userId, mandateId, subscriptionId: verifiedSubscriptionId } = owner;
+  assertReceiptIdentity(mandateId);
+  if (
+    receipt &&
+    receipt.userId !== null &&
+    (receipt.userId !== userId ||
+      receipt.action !== event.action ||
+      receipt.occurredAt.getTime() !== Date.parse(event.created_at))
+  )
+    throw new Error("Conflicting mapped membership event ID");
   if (
     ["failed", "charged_back"].includes(event.action) &&
     ["confirmed", "paid_out"].includes(payment.status)
@@ -300,8 +438,8 @@ async function enrichMembershipProviderEventLocked(
         eventId: recovered.id,
         userId,
         paymentId: payment.id,
-        subscriptionId,
-        mandateId: payment.links?.mandate ?? null,
+        subscriptionId: verifiedSubscriptionId,
+        mandateId,
         action: recovered.action,
         occurredAt: new Date(recovered.created_at),
         amountPence: payment.amount,
@@ -315,8 +453,8 @@ async function enrichMembershipProviderEventLocked(
     eventId: event.id,
     userId,
     paymentId: payment.id,
-    subscriptionId,
-    mandateId: payment.links?.mandate ?? event.links?.mandate ?? null,
+    subscriptionId: verifiedSubscriptionId,
+    mandateId,
     action: event.action as any,
     occurredAt: new Date(event.created_at),
     amountPence: payment.amount,
@@ -331,7 +469,7 @@ async function enrichMembershipProviderEventLocked(
     gocardlessEventId: event.id,
     userId,
     paymentId: payment.id,
-    mandateId: payment.links?.mandate,
+    mandateId,
     eventType: `payments_${event.action}`,
     status: event.action,
     amount: payment.amount,

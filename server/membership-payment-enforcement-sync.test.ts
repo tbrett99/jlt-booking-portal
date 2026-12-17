@@ -20,6 +20,8 @@ vi.mock("./gocardless-email-link-lock", () => ({
 }));
 import {
   gcSubscriptions,
+  gcMandates,
+  users,
   membershipPaymentControl as controlTable,
   membershipPaymentInbox as inboxTable,
 } from "../drizzle/schema";
@@ -50,6 +52,10 @@ function fixture(count = 3, payments = false) {
     return {
       id: n + 1,
       eventId: event.id,
+      userId: null,
+      paymentId: event.links.payment,
+      subscriptionId: null,
+      mandateId: null,
       status: "pending",
       occurredAt: new Date(event.created_at),
       processingAttempts: 0,
@@ -69,7 +75,9 @@ function fixture(count = 3, payments = false) {
       table === controlTable
         ? [control]
         : table === gcSubscriptions
-          ? [{ userId: 42 }]
+          ? [{ userId: 42, subscriptionId: "SB_MEMBER", mandateId: "MD_MEMBER" }]
+          : table === gcMandates ? [{ userId: 42, mandateId: "MD_MEMBER" }]
+          : table === users ? [{ id: 42, role: "agent" }]
           : table === inboxTable
             ? shape
               ? [
@@ -148,6 +156,9 @@ function fixture(count = 3, payments = false) {
         ok: true,
         json: async () => ({ events: [], meta: { cursors: { after: null } } }),
       };
+    if (url.includes("/subscriptions/")) return {
+      ok: true, json: async () => ({ subscriptions: { id: "SB_MEMBER", name: "JLT Member Membership", interval_unit: "monthly", interval: 1, links: { mandate: "MD_MEMBER" } } }),
+    };
     const id = url.split("/").pop();
     return {
       ok: true,
@@ -157,7 +168,7 @@ function fixture(count = 3, payments = false) {
           amount: 9900,
           currency: "GBP",
           status: "failed",
-          links: { subscription: "SB_MEMBER" },
+          links: { subscription: "SB_MEMBER", mandate: "MD_MEMBER" },
         },
       }),
     };

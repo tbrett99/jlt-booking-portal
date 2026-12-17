@@ -1,5 +1,6 @@
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -34,6 +35,10 @@ vi.mock("./email", () => ({
 }));
 import { processMembershipPaymentAccount } from "./membership-payment-service";
 import { runMembershipPaymentWorkerWatchdog } from "./membership-payment-worker-watchdog";
+import {
+  enrichMembershipProviderEvent,
+  receiveMembershipProviderEvent,
+} from "./membership-payment-sync";
 
 const enabled = process.env.MEMBERSHIP_REPAIR_ISOLATED_SQL_TEST === "1";
 const tableNames = [
@@ -53,6 +58,8 @@ const tableNames = [
   "inAppNotifications",
   "gcSubscriptions",
   "gcMandates",
+  "gcPaymentEvents",
+  "agentRecordMerges",
 ] as const;
 const quote = (value: string) => "`" + value.replaceAll("`", "``") + "`";
 function createTable(table: AnyMySqlTable): string {
@@ -66,9 +73,21 @@ function createTable(table: AnyMySqlTable): string {
     if (column.isUnique) text += " UNIQUE";
     if (column.default !== undefined && !(column as any).autoIncrement) {
       const value = column.default;
-      if (value instanceof SQL)
-        text += " DEFAULT " + dialect.sqlToQuery(value).sql;
-      else if (typeof value === "boolean") text += " DEFAULT " + Number(value);
+      if (value instanceof SQL) {
+        const precision = column
+          .getSQLType()
+          .match(/^timestamp\((\d+)\)$/i)?.[1];
+        const expression = dialect.sqlToQuery(value).sql;
+        text +=
+          " DEFAULT " +
+          (precision
+            ? expression.replace(
+                /^(?:current_timestamp(?:\(\))?|\(now\(\)\))$/i,
+                `CURRENT_TIMESTAMP(${precision})`
+              )
+            : expression);
+      } else if (typeof value === "boolean")
+        text += " DEFAULT " + Number(value);
       else if (typeof value === "number") text += " DEFAULT " + value;
       else if (typeof value === "string")
         text += " DEFAULT '" + value.replaceAll("'", "''") + "'";
@@ -190,6 +209,10 @@ describe.runIf(enabled)("actual empty-loopback membership repair SQL", () => {
   }, 30_000);
   afterAll(async () => {
     if (pool) await pool.end();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
   beforeEach(async () => {
     for (const name of tableNames)
@@ -406,5 +429,329 @@ describe.runIf(enabled)("actual empty-loopback membership repair SQL", () => {
       catchupApprovalRequired: true,
     });
     expect(await rows("SELECT * FROM users ORDER BY id")).toEqual(before);
+  });
+  async function mappingFixture(mirror?: "null" | "conflict") {
+    await member(16);
+    await pool.execute(
+      "UPDATE membership_payment_control SET enabled=0,activatedAt=NULL WHERE id=1"
+    );
+    await pool.execute(
+      "INSERT INTO gc_mandates (userId,mandateId,status) VALUES (16,'MD_MAPPING','active')"
+    );
+    if (mirror)
+      await pool.execute(
+        "INSERT INTO gc_subscriptions (userId,mandateId,subscriptionId,status,amount,startDate) VALUES (?,'MD_MAPPING','SB_MAPPING','active',8700,'2026-01-01')",
+        [mirror === "null" ? null : 999]
+      );
+    const event = {
+      id: "EV_MAPPING",
+      action: "failed",
+      resource_type: "payments",
+      created_at: current.toISOString(),
+      links: { payment: "PM_MAPPING" },
+    };
+    await receiveMembershipProviderEvent(event, "reconciliation");
+    vi.stubEnv("GOCARDLESS_ACCESS_TOKEN", "fictional-not-a-provider-key");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => ({
+        ok: true,
+        json: async () =>
+          url.includes("/subscriptions/")
+            ? {
+                subscriptions: {
+                  id: "SB_MAPPING",
+                  name: "JLT Member Membership",
+                  interval_unit: "monthly",
+                  interval: 1,
+                  links: { mandate: "MD_MAPPING" },
+                },
+              }
+            : {
+                payments: {
+                  id: "PM_MAPPING",
+                  amount: 8700,
+                  currency: "GBP",
+                  status: "failed",
+                  links: { subscription: "SB_MAPPING", mandate: "MD_MAPPING" },
+                },
+              },
+      }))
+    );
+    return event;
+  }
+  it("maps and idempotently processes an exact linked mandate with no local subscription mirror, with controls still off", async () => {
+    const event = await mappingFixture();
+    const before = await rows("SELECT * FROM users ORDER BY id");
+    expect(await enrichMembershipProviderEvent(event, "reconciliation")).toBe(
+      16
+    );
+    expect(await enrichMembershipProviderEvent(event, "reconciliation")).toBe(
+      16
+    );
+    expect(
+      await rows(
+        "SELECT userId,paymentId,subscriptionId,mandateId,status FROM membership_payment_inbox WHERE eventId='EV_MAPPING'"
+      )
+    ).toEqual([
+      {
+        userId: 16,
+        paymentId: "PM_MAPPING",
+        subscriptionId: "SB_MAPPING",
+        mandateId: "MD_MAPPING",
+        status: "processed",
+      },
+    ]);
+    expect(
+      await rows(
+        "SELECT failedAttempts FROM membership_payment_accounts WHERE userId=16"
+      )
+    ).toEqual([{ failedAttempts: 1 }]);
+    expect(await rows("SELECT * FROM gc_subscriptions")).toEqual([]);
+    expect(
+      await rows("SELECT enabled,activatedAt FROM membership_payment_control")
+    ).toEqual([{ enabled: 0, activatedAt: null }]);
+    expect(await rows("SELECT * FROM users ORDER BY id")).toEqual(before);
+    expect(await rows("SELECT * FROM agent_status_events")).toEqual([]);
+    expect(external.send).not.toHaveBeenCalled();
+  });
+  it("uses the exact linked mandate without rewriting a null-owned subscription mirror", async () => {
+    const event = await mappingFixture("null");
+    const before = await rows("SELECT * FROM gc_subscriptions");
+    expect(await enrichMembershipProviderEvent(event, "reconciliation")).toBe(
+      16
+    );
+    expect(await rows("SELECT * FROM gc_subscriptions")).toEqual(before);
+    expect(
+      await rows(
+        "SELECT userId,status FROM membership_payment_inbox WHERE eventId='EV_MAPPING'"
+      )
+    ).toEqual([{ userId: 16, status: "processed" }]);
+    expect(external.send).not.toHaveBeenCalled();
+  });
+  it("keeps conflicting ownership unresolved while retaining resource IDs, with no reassignment or false success", async () => {
+    const event = await mappingFixture("conflict");
+    await pool.execute(
+      "UPDATE membership_payment_inbox SET status='failed',lastError='previous mapping review' WHERE eventId='EV_MAPPING'"
+    );
+    const before = await rows("SELECT * FROM gc_subscriptions");
+    await expect(
+      enrichMembershipProviderEvent(event, "reconciliation")
+    ).rejects.toThrow("held for mapping review");
+    expect(
+      await rows(
+        "SELECT userId,subscriptionId,mandateId,status,lastError FROM membership_payment_inbox WHERE eventId='EV_MAPPING'"
+      )
+    ).toEqual([
+      {
+        userId: null,
+        subscriptionId: "SB_MAPPING",
+        mandateId: "MD_MAPPING",
+        status: "failed",
+        lastError: "previous mapping review",
+      },
+    ]);
+    expect(await rows("SELECT * FROM gc_subscriptions")).toEqual(before);
+    expect(await rows("SELECT * FROM membership_payment_accounts")).toEqual([]);
+    expect(
+      await rows("SELECT lastSuccessAt FROM membership_payment_control")
+    ).toEqual([{ lastSuccessAt: null }]);
+    expect(external.send).not.toHaveBeenCalled();
+  });
+  it("does not reassign an already mapped receipt when a verified current mandate points elsewhere", async () => {
+    const event = await mappingFixture();
+    await pool.execute(
+      "UPDATE membership_payment_inbox SET userId=17,subscriptionId='SB_MAPPING',mandateId='MD_MAPPING',status='processed',amountPence=8700,currency='GBP' WHERE eventId='EV_MAPPING'"
+    );
+    const before = await rows("SELECT * FROM membership_payment_inbox");
+    await expect(
+      enrichMembershipProviderEvent(event, "reconciliation")
+    ).rejects.toThrow("Conflicting mapped membership event ID");
+    expect(await rows("SELECT * FROM membership_payment_inbox")).toEqual(
+      before
+    );
+    expect(await rows("SELECT * FROM membership_payment_accounts")).toEqual([]);
+    expect(await rows("SELECT * FROM gc_payment_events")).toEqual([]);
+  });
+  it("does not overwrite conflicting retained resource IDs on an unowned failed receipt", async () => {
+    const event = await mappingFixture();
+    await pool.execute(
+      "UPDATE membership_payment_inbox SET subscriptionId='SB_RETAINED',status='failed',lastError='previous mapping review' WHERE eventId='EV_MAPPING'"
+    );
+    const before = await rows("SELECT * FROM membership_payment_inbox");
+    await expect(
+      enrichMembershipProviderEvent(event, "reconciliation")
+    ).rejects.toThrow("resource identity conflicts");
+    expect(await rows("SELECT * FROM membership_payment_inbox")).toEqual(
+      before
+    );
+    expect(await rows("SELECT * FROM membership_payment_accounts")).toEqual([]);
+    expect(await rows("SELECT * FROM gc_payment_events")).toEqual([]);
+  });
+  it("does not reopen an already ignored unowned receipt on replay", async () => {
+    const event = await mappingFixture();
+    await pool.execute(
+      "UPDATE membership_payment_inbox SET status='ignored',lastError='retained exclusion' WHERE eventId='EV_MAPPING'"
+    );
+    const before = await rows("SELECT * FROM membership_payment_inbox");
+    expect(
+      await enrichMembershipProviderEvent(event, "reconciliation")
+    ).toBeNull();
+    expect(await rows("SELECT * FROM membership_payment_inbox")).toEqual(
+      before
+    );
+    expect(await rows("SELECT * FROM membership_payment_accounts")).toEqual([]);
+    expect(await rows("SELECT * FROM gc_payment_events")).toEqual([]);
+  });
+  it("holds an unowned processed receipt without reopening it", async () => {
+    const event = await mappingFixture();
+    await pool.execute(
+      "UPDATE membership_payment_inbox SET status='processed',lastError='retained anomaly' WHERE eventId='EV_MAPPING'"
+    );
+    const before = await rows("SELECT * FROM membership_payment_inbox");
+    await expect(
+      enrichMembershipProviderEvent(event, "reconciliation")
+    ).rejects.toThrow("Unowned processed");
+    expect(await rows("SELECT * FROM membership_payment_inbox")).toEqual(
+      before
+    );
+    expect(await rows("SELECT * FROM membership_payment_accounts")).toEqual([]);
+  });
+  it("fails closed when the archive-history table is missing instead of assuming a linked owner is current", async () => {
+    const event = await mappingFixture();
+    await pool.query("DROP TABLE agent_record_merges");
+    try {
+      await expect(
+        enrichMembershipProviderEvent(event, "reconciliation")
+      ).rejects.toThrow();
+      expect(
+        await rows(
+          "SELECT userId,status FROM membership_payment_inbox WHERE eventId='EV_MAPPING'"
+        )
+      ).toEqual([{ userId: null, status: "pending" }]);
+      expect(await rows("SELECT * FROM membership_payment_accounts")).toEqual(
+        []
+      );
+      expect(await rows("SELECT * FROM gc_payment_events")).toEqual([]);
+    } finally {
+      await pool.query(createTable(schema.agentRecordMerges));
+    }
+  });
+  it("rejects an archived mandate owner without selecting its merge target", async () => {
+    const event = await mappingFixture();
+    await pool.execute(
+      "INSERT INTO agent_record_merges (sourceUserId,primaryUserId,actorId,reason,previewDigest,manifestJson) VALUES (16,17,47,'Fictional archived record','fictional','{}')"
+    );
+    await expect(
+      enrichMembershipProviderEvent(event, "reconciliation")
+    ).rejects.toThrow("merged archive");
+    expect(
+      await rows(
+        "SELECT userId,status FROM membership_payment_inbox WHERE eventId='EV_MAPPING'"
+      )
+    ).toEqual([{ userId: null, status: "pending" }]);
+    expect(await rows("SELECT * FROM membership_payment_accounts")).toEqual([]);
+    expect(await rows("SELECT * FROM gc_payment_events")).toEqual([]);
+  });
+  it("rejects frozen ownership before importing a matching late-success event for another owner", async () => {
+    const event = await mappingFixture();
+    await pool.execute(
+      "UPDATE membership_payment_inbox SET userId=17,subscriptionId='SB_MAPPING',mandateId='MD_MAPPING',status='processed',amountPence=8700,currency='GBP' WHERE eventId='EV_MAPPING'"
+    );
+    const before = await rows("SELECT * FROM membership_payment_inbox");
+    const fetcher = vi.mocked(fetch);
+    const original = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (...args) => {
+      if (String(args[0]).includes("/events?"))
+        return new Response(
+          JSON.stringify({
+            events: [{ ...event, id: "EV_LATE_RECOVERY", action: "confirmed" }],
+          })
+        );
+      const response = await original(...args);
+      const body = await response.json();
+      if (body.payments) body.payments.status = "confirmed";
+      return new Response(JSON.stringify(body));
+    });
+    await expect(
+      enrichMembershipProviderEvent(event, "reconciliation")
+    ).rejects.toThrow("Conflicting mapped membership event ID");
+    expect(
+      fetcher.mock.calls.some(([url]) => String(url).includes("/events?"))
+    ).toBe(false);
+    expect(await rows("SELECT * FROM membership_payment_inbox")).toEqual(
+      before
+    );
+    expect(await rows("SELECT * FROM membership_payment_accounts")).toEqual([]);
+    expect(await rows("SELECT * FROM gc_payment_events")).toEqual([]);
+  });
+  it.each(["ignored", "processed"])(
+    "never rewrites a frozen %s receipt when the provider labels the payment an admin fee",
+    async status => {
+      const event = await mappingFixture();
+      await pool.execute(
+        "UPDATE membership_payment_inbox SET status=?,lastError='retained fee review' WHERE eventId='EV_MAPPING'",
+        [status]
+      );
+      const before = await rows("SELECT * FROM membership_payment_inbox");
+      const fetcher = vi.mocked(fetch);
+      fetcher.mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            payments: {
+              id: "PM_MAPPING",
+              amount: 8700,
+              currency: "GBP",
+              status: "failed",
+              metadata: { jlt_payment_kind: "membership_admin_fee" },
+              links: { mandate: "MD_MAPPING" },
+            },
+          })
+        )
+      );
+      if (status === "ignored")
+        expect(
+          await enrichMembershipProviderEvent(event, "reconciliation")
+        ).toBeNull();
+      else
+        await expect(
+          enrichMembershipProviderEvent(event, "reconciliation")
+        ).rejects.toThrow("Unowned processed");
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(await rows("SELECT * FROM membership_payment_inbox")).toEqual(
+        before
+      );
+      expect(await rows("SELECT * FROM membership_payment_accounts")).toEqual(
+        []
+      );
+    }
+  );
+  it("does not reclassify a previously mapped membership receipt as an admin fee", async () => {
+    const event = await mappingFixture();
+    await pool.execute(
+      "UPDATE membership_payment_inbox SET userId=16,subscriptionId='SB_MAPPING',mandateId='MD_MAPPING',status='processed',amountPence=8700,currency='GBP' WHERE eventId='EV_MAPPING'"
+    );
+    const before = await rows("SELECT * FROM membership_payment_inbox");
+    vi.mocked(fetch).mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          payments: {
+            id: "PM_MAPPING",
+            amount: 8700,
+            currency: "GBP",
+            status: "failed",
+            metadata: { jlt_payment_kind: "membership_admin_fee" },
+            links: { subscription: "SB_MAPPING", mandate: "MD_MAPPING" },
+          },
+        })
+      )
+    );
+    await expect(
+      enrichMembershipProviderEvent(event, "reconciliation")
+    ).rejects.toThrow("cannot be reclassified");
+    expect(await rows("SELECT * FROM membership_payment_inbox")).toEqual(
+      before
+    );
+    expect(await rows("SELECT * FROM membership_payment_accounts")).toEqual([]);
   });
 });

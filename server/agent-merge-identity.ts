@@ -53,8 +53,8 @@ export async function getAgentMergeTarget(id: number, strict = false): Promise<n
 }
 
 /** Reject the original ID rather than transferring credentials/session authority to its primary. */
-export async function assertAgentNotMerged(id: number): Promise<void> {
-  if (await getAgentMergeTarget(id) !== null) {
+export async function assertAgentNotMerged(id: number, strict = false): Promise<void> {
+  if (await getAgentMergeTarget(id, strict) !== null) {
     throw new TRPCError({ code: "FORBIDDEN", message: "This agent record is a merged archive and cannot be used or modified." });
   }
 }

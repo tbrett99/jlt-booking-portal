@@ -5,6 +5,7 @@ import { MERGE_OWNERS, identifiersValid, makeMergeToken, mergeDigest, stable, un
 import { reduceMembershipPaymentEvents } from "./membership-payment-policy";
 import type { MergeAccount, MergeHistoryEntry, MergePreview } from "./agent-merge-contract";
 import { compareMergePayoutBanks, mergePayoutBankStatus } from "./agent-merge-bank-policy";
+import { goCardlessIdentityAdmission, type GoCardlessIdentityAdmission } from "./gocardless-identity-admission";
 
 type Queryable = { query: (query: string, values?: any[]) => Promise<any> };
 type Loaded = { tables: Map<string, Set<string>>; rows: Map<string, Row[]>; uniqueKeys: Map<string, string[][]>; aliases: Row[]; source: Row; primary: Row; control: Row | null };
@@ -179,14 +180,29 @@ async function rebuildPaymentCache(db: Queryable, plan: Plan, primary: number) {
 }
 
 export type MergeExecution = { sourceUserId: number; primaryUserId: number; previewToken: string; reason: string; confirmation: string; samePersonConfirmed: boolean; primaryChoicesConfirmed: boolean; archivedLearningConfirmed: boolean; keepBanksAsIs?: boolean };
-export async function executeAgentMerge(input: MergeExecution, actor: { id: number; name: string | null }, dependencies?: { connection: any }) {
+type MergeExecutionDependencies = { connection?: any; pool?: any; admission?: GoCardlessIdentityAdmission };
+export async function executeAgentMerge(input: MergeExecution, actor: { id: number; name: string | null }, dependencies?: MergeExecutionDependencies) {
   identifiersValid(input.sourceUserId, input.primaryUserId);
   if (!input.samePersonConfirmed || !input.primaryChoicesConfirmed || !input.archivedLearningConfirmed || input.confirmation !== `MERGE ${input.sourceUserId} INTO ${input.primaryUserId}` || input.reason.trim().length < 10) error("Review both identities, primary settings and retained learning history, add a reason, and type the exact merge confirmation.", "BAD_REQUEST");
-  const connection: PoolConnection = dependencies?.connection ?? await (await getRawDbPool()).getConnection();
+  return await (dependencies?.admission ?? goCardlessIdentityAdmission).run(() => executeAdmittedAgentMerge(input, actor, dependencies));
+}
+
+async function executeAdmittedAgentMerge(input: MergeExecution, actor: { id: number; name: string | null }, dependencies?: MergeExecutionDependencies) {
+  const connection: PoolConnection = dependencies?.connection ?? await (dependencies?.pool ?? await getRawDbPool()).getConnection();
   let acquired = false, destroyed = false;
   try {
-    const [lockRows] = await connection.query<any[]>("SELECT GET_LOCK(?,10) AS acquired", ["jlt-gc-email-links"]);
-    if (Number(lockRows[0]?.acquired) !== 1) error("Another identity/payment operation is running. No records have been changed; try again shortly.");
+    let lockRows: any[];
+    try {
+      [lockRows] = await connection.query<any[]>("SELECT GET_LOCK(?,10) AS acquired", ["jlt-gc-email-links"]);
+      if (!Array.isArray(lockRows) || lockRows.length !== 1 || !lockRows[0] || typeof lockRows[0] !== "object" || Array.isArray(lockRows[0]) ||
+          ![1, 0, null].includes(lockRows[0].acquired)) {
+        throw new Error("Identity lock acquisition result was not acknowledged");
+      }
+    } catch (e) {
+      // The server may hold the session lock even if the reply was lost.
+      connection.destroy(); destroyed = true; throw e;
+    }
+    if (lockRows[0].acquired !== 1) error("Another identity/payment operation is running. No records have been changed; try again shortly.");
     acquired = true;
     await connection.query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");
     await connection.beginTransaction();
@@ -217,7 +233,7 @@ export async function executeAgentMerge(input: MergeExecution, actor: { id: numb
     await rebuildPaymentCache(connection,plan,input.primaryUserId);
     await connection.commit();
     return { success: true, alreadyMerged: false, primaryUserId: input.primaryUserId };
-  } catch (e) { await connection.rollback(); throw e; }
+  } catch (e) { if (!destroyed) await connection.rollback(); throw e; }
   finally {
     if (acquired) { try { const [released] = await connection.query<any[]>("SELECT RELEASE_LOCK(?) AS released",["jlt-gc-email-links"]); if (Number(released[0]?.released)!==1) throw new Error("Identity lock release not acknowledged"); } catch { connection.destroy(); destroyed=true; } }
     if (!destroyed && !dependencies?.connection) connection.release();
