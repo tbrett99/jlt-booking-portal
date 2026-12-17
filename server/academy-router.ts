@@ -53,6 +53,8 @@ import { ACCELERATOR_JOURNEY_WEEKS, acceleratorWeekReleaseLabel, isAcceleratorWe
 import { assertExclusiveAcademyCourseDesignation, firstClassModuleRelease, isFirstClassRecap } from "../shared/academy-first-class";
 import { hasCurrentFirstClassMembership, requireFirstClassCourseMembership } from "./academy-first-class-access";
 import { convertFirstClassCourseResources, lockAcademyCourse, type AcademyTransaction } from "./academy-first-class-conversion";
+import { isPublishedSocialMediaAcademy, SOCIAL_MEDIA_ACADEMY_COURSE_ID } from "../shared/academy-social-media";
+import { ensureSocialMediaAcademyEnrollment, hasSocialMediaAcademyAccess } from "./academy-social-media";
 import {
   getAcademyMigrationStageReviewCategory,
   getBulkAcademyMigrationDisposition,
@@ -1342,14 +1344,15 @@ async function resolveEnrollmentForAgent(enrollmentId: number, agentId: number) 
   if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
   const [access] = await db.select({ status: academyAccess.status }).from(academyAccess)
     .where(eq(academyAccess.agentId, agentId)).limit(1);
-  if (access?.status !== "active") {
-    throw new TRPCError({ code: "FORBIDDEN", message: "Academy access is not active" });
-  }
   const [enrollment] = await db.select().from(academyEnrollments)
     .where(and(eq(academyEnrollments.id, enrollmentId), eq(academyEnrollments.agentId, agentId))).limit(1);
   if (!enrollment) throw new TRPCError({ code: "NOT_FOUND", message: "Academy enrolment not found" });
   const [course] = await db.select().from(academyCourses).where(eq(academyCourses.id, enrollment.courseId)).limit(1);
   if (!course || course.status !== "published") throw new TRPCError({ code: "NOT_FOUND", message: "Course not available" });
+  const socialMediaAccess = await hasSocialMediaAcademyAccess(agentId, course);
+  if ((isPublishedSocialMediaAcademy(course) && !socialMediaAccess) || (access?.status !== "active" && !socialMediaAccess)) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "Academy access is not active" });
+  }
   await requireFirstClassCourseMembership(course, agentId);
   if (!["assigned", "in_progress", "completed", "waived"].includes(enrollment.status)) throw new TRPCError({ code: "NOT_FOUND", message: "Academy enrolment not found" });
   return enrollment;
@@ -1492,20 +1495,29 @@ async function recalculateCompletion(enrollmentId: number, actorId: number) {
 
 export const academyRouter = router({
   agent: router({
+    prepareSocialMediaAccess: protectedProcedure.mutation(async ({ ctx }) => {
+      if (ctx.user.role !== "agent") throw new TRPCError({ code: "FORBIDDEN", message: "Current agent access required" });
+      return ensureSocialMediaAcademyEnrollment(ctx.user.id);
+    }),
+
     home: protectedProcedure.query(async ({ ctx }) => {
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
       const [access] = await db.select().from(academyAccess).where(eq(academyAccess.agentId, ctx.user.id)).limit(1);
       const hasAccess = access?.status === "active";
-      if (!hasAccess) return { hasAccess: false, access, enrolments: [], upcomingSessions: [], firstClassCourses: [] };
+      const [socialMediaCourse] = await db.select().from(academyCourses).where(eq(academyCourses.id, SOCIAL_MEDIA_ACADEMY_COURSE_ID)).limit(1);
+      const socialMediaAccess = socialMediaCourse ? await hasSocialMediaAcademyAccess(ctx.user.id, socialMediaCourse) : false;
+      if (!hasAccess && !socialMediaAccess) return { learnerId: ctx.user.id, hasAccess: false, hasSocialMediaAccess: false, needsSocialMediaEnrollment: false, access, enrolments: [], upcomingSessions: [], firstClassCourses: [] };
 
       const allEnrollments = await db.select({ enrollment: academyEnrollments, course: academyCourses })
         .from(academyEnrollments).innerJoin(academyCourses, eq(academyCourses.id, academyEnrollments.courseId))
         .where(and(eq(academyEnrollments.agentId, ctx.user.id), eq(academyCourses.status, "published"))).orderBy(asc(academyEnrollments.dueDate), desc(academyEnrollments.enrolledAt));
-      const publishedFirstClassCourses = await db.select({ id: academyCourses.id, title: academyCourses.title, summary: academyCourses.summary, coverImageUrl: academyCourses.coverImageUrl }).from(academyCourses)
-        .where(and(eq(academyCourses.status, "published"), eq(academyCourses.isFirstClassTraining, true))).orderBy(asc(academyCourses.title), asc(academyCourses.id));
-      const firstClassMember = publishedFirstClassCourses.length || allEnrollments.some(row => row.course.isFirstClassTraining) ? await hasCurrentFirstClassMembership(ctx.user.id) : false;
-      const enrollments = allEnrollments.filter(row => !row.course.isFirstClassTraining || firstClassMember);
+      const publishedFirstClassCourses = hasAccess ? await db.select({ id: academyCourses.id, title: academyCourses.title, summary: academyCourses.summary, coverImageUrl: academyCourses.coverImageUrl }).from(academyCourses)
+        .where(and(eq(academyCourses.status, "published"), eq(academyCourses.isFirstClassTraining, true))).orderBy(asc(academyCourses.title), asc(academyCourses.id)) : [];
+      const firstClassMember = hasAccess && (publishedFirstClassCourses.length || allEnrollments.some(row => row.course.isFirstClassTraining)) ? await hasCurrentFirstClassMembership(ctx.user.id) : false;
+      const enrollments = allEnrollments.filter(row => (hasAccess || (socialMediaAccess && isPublishedSocialMediaAcademy(row.course))) && (!isPublishedSocialMediaAcademy(row.course) || socialMediaAccess) && (!row.course.isFirstClassTraining || firstClassMember));
+      const hasSocialMediaAccess = socialMediaAccess && enrollments.some(row => isPublishedSocialMediaAcademy(row.course));
+      const needsSocialMediaEnrollment = socialMediaAccess && !allEnrollments.some(row => isPublishedSocialMediaAcademy(row.course));
       const firstClassCourses = publishedFirstClassCourses.filter(course => !firstClassMember || !allEnrollments.some(row => row.course.id === course.id)).map(course => ({
         ...course, accessState: firstClassMember ? "not_enrolled" as const : "upgrade_required" as const,
       }));
@@ -1515,11 +1527,14 @@ export const academyRouter = router({
       const moduleIds = modules.map((module) => module.id);
       const lessons = await getAcademyLessonsForModules(moduleIds);
       const progress = enrollmentIds.length ? await db.select().from(academyLessonProgress).where(inArray(academyLessonProgress.enrollmentId, enrollmentIds)) : [];
-      const upcomingSessions = (await getUpcomingAgentEvents(30)).filter((event) => event.eventCategory === "training" || event.eventCategory === "webinar" || event.eventCategory === "supplier_event");
+      const upcomingSessions = hasAccess ? (await getUpcomingAgentEvents(30)).filter((event) => event.eventCategory === "training" || event.eventCategory === "webinar" || event.eventCategory === "supplier_event") : [];
       const now = new Date();
 
       return {
-        hasAccess: true,
+        learnerId: ctx.user.id,
+        hasAccess,
+        hasSocialMediaAccess,
+        needsSocialMediaEnrollment,
         access,
         upcomingSessions,
         firstClassCourses,
@@ -3640,10 +3655,23 @@ export const academyRouter = router({
     }),
 
     enroll: adminProcedure.input(z.object({ agentId: z.number().int().positive(), courseId: z.number().int().positive(), dueDate: z.date().nullable().optional() })).mutation(async ({ ctx, input }) => {
-      // Enrolment is a deliberate staff action, so it also establishes Academy
-      // access where the agent has not yet been approved through onboarding.
-      await grantAcademyAccess({ agentId: input.agentId, actorId: ctx.user.id });
+      const db = await getDb();
+      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+      const [course] = await db.select().from(academyCourses).where(eq(academyCourses.id, input.courseId)).limit(1);
+      if (!course) throw new TRPCError({ code: "NOT_FOUND", message: "Course not found" });
+      if (course.status !== "published") throw new TRPCError({ code: "BAD_REQUEST", message: "Publish the course before enrolling agents" });
+      // Social Media is available independently; assigning it must not approve
+      // onboarding or assign Core courses. Other staff assignments stay unchanged.
+      if (!isPublishedSocialMediaAcademy(course)) await grantAcademyAccess({ agentId: input.agentId, actorId: ctx.user.id });
       return enrolAgentInCourse({ agentId: input.agentId, courseId: input.courseId, enrolledById: ctx.user.id, dueDate: input.dueDate ?? null });
+    }),
+
+    enrolmentAgents: adminProcedure.query(async () => {
+      const db = await getDb();
+      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+      return db.select({ id: users.id, name: users.name, email: users.email, role: users.role }).from(users)
+        .where(and(eq(users.role, "agent"), eq(users.isActive, true), inArray(users.portalStatus, ["onboarding", "active"])))
+        .orderBy(asc(users.name), asc(users.id));
     }),
 
     bulkMigrationPreview: adminProcedure.input(z.object({ courseId: z.number().int().positive() })).query(async ({ input }) => {

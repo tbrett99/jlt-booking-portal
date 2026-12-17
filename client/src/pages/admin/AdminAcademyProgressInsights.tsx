@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Activity,
@@ -172,11 +172,17 @@ export default function AdminAcademyProgressInsights() {
   const routeSearch = useSearch();
   useEffect(() => {
     const preset = hqAttentionParam(routeSearch, HQ_ACADEMY_ATTENTION);
-    setTab(preset === "marking" ? "assessments" : preset ? "learners" : "overview");
+    const rawCourseId = new URLSearchParams(routeSearch).get("enrolCourseId");
+    const parsedCourseId = rawCourseId && /^[1-9]\d*$/.test(rawCourseId) ? Number(rawCourseId) : null;
+    const enrolCourseId = parsedCourseId !== null && Number.isSafeInteger(parsedCourseId) ? parsedCourseId : null;
+    setTab(enrolCourseId ? "learners" : preset === "marking" ? "assessments" : preset ? "learners" : "overview");
+    setEnrolmentCourseId(enrolCourseId);
     setRiskFilter(preset === "inactive" || preset === "overdue" ? preset : "all");
     setCourseId(null); setLearnerSearch(""); setLearnerPage(1);
   }, [routeSearch]);
   const [selectedAgentId, setSelectedAgentId] = useState("");
+  const [enrolmentCourseId, setEnrolmentCourseId] = useState<number | null>(null);
+  const enrolmentInFlight = useRef(false);
   const [dueDate, setDueDate] = useState("");
   const [gradingDrafts, setGradingDrafts] = useState<
     Record<
@@ -207,7 +213,10 @@ export default function AdminAcademyProgressInsights() {
     number[]
   >([]);
 
-  const { data: courses = [] } = trpc.academy.admin.courses.useQuery();
+  const coursesQuery = trpc.academy.admin.courses.useQuery();
+  const courses = coursesQuery.data ?? [];
+  const coursesError = coursesQuery.isError || !!coursesQuery.error;
+  const coursesReady = !coursesQuery.isLoading && !coursesError && coursesQuery.data !== undefined;
   const insights = trpc.academy.admin.insights.useQuery(
     courseId ? { courseId } : undefined
   );
@@ -217,7 +226,10 @@ export default function AdminAcademyProgressInsights() {
     trpc.academy.admin.documentMarkingQueue.useQuery();
   const { data: supportQueue = [] } =
     trpc.academy.admin.supportQueue.useQuery();
-  const { data: agents = [] } = trpc.users.listAgents.useQuery();
+  const agentsQuery = trpc.academy.admin.enrolmentAgents.useQuery();
+  const agents = agentsQuery.data ?? [];
+  const agentsError = agentsQuery.isError || !!agentsQuery.error;
+  const agentsReady = !agentsQuery.isLoading && !agentsError && agentsQuery.data !== undefined;
   const selectedCourse = courses.find(course => course.id === courseId) ?? null;
   const bulkMigrationPreview = trpc.academy.admin.bulkMigrationPreview.useQuery(
     { courseId: selectedCourse?.id ?? 0 },
@@ -254,6 +266,7 @@ export default function AdminAcademyProgressInsights() {
       invalidate();
     },
     onError: error => toast.error(error.message),
+    onSettled: () => { enrolmentInFlight.current = false; },
   });
   const bulkMigrateOriginalTraining =
     trpc.academy.admin.bulkMigrateOriginalTraining.useMutation({
@@ -473,6 +486,25 @@ export default function AdminAcademyProgressInsights() {
     () => courses.filter(course => course.status === "published"),
     [courses]
   );
+  const selectedEnrolmentCourse = publishedCourses.find(course =>
+    course.id === enrolmentCourseId && Number.isSafeInteger(course.id) && course.id > 0
+  ) ?? null;
+  const selectedEnrolmentAgent = agentOptions.find(agent =>
+    selectedAgentId !== "" && agent.id === Number(selectedAgentId) &&
+    Number.isSafeInteger(agent.id) && agent.id > 0
+  ) ?? null;
+  const canEnrol = coursesReady && agentsReady && !!selectedEnrolmentCourse &&
+    !!selectedEnrolmentAgent && !enroll.isPending;
+
+  function enrolSelectedAgent() {
+    if (!canEnrol || !selectedEnrolmentCourse || !selectedEnrolmentAgent || enrolmentInFlight.current) return;
+    enrolmentInFlight.current = true;
+    enroll.mutate({
+      agentId: selectedEnrolmentAgent.id,
+      courseId: selectedEnrolmentCourse.id,
+      dueDate: dueDate ? new Date(`${dueDate}T12:00:00`) : null,
+    });
+  }
 
   function override(
     enrollmentId: number,
@@ -737,6 +769,7 @@ export default function AdminAcademyProgressInsights() {
               id="academy-insights-course"
               className="h-10 max-w-[270px] rounded-md border bg-background px-3 text-sm"
               value={courseId ?? ""}
+              disabled={!coursesReady}
               onChange={event => {
                 setCourseId(
                   event.target.value ? Number(event.target.value) : null
@@ -761,6 +794,16 @@ export default function AdminAcademyProgressInsights() {
             </Button>
           </div>
         </div>
+        {coursesError ? (
+          <div role="alert" className="mt-3 text-sm text-destructive">
+            <p>Academy courses could not be loaded. No enrolment can be submitted until courses are available.</p>
+            <Button className="mt-2" variant="outline" onClick={() => coursesQuery.refetch()}>
+              Retry courses
+            </Button>
+          </div>
+        ) : !coursesReady ? (
+          <p role="status" className="mt-3 text-sm text-muted-foreground">Loading Academy courses…</p>
+        ) : null}
       </section>
 
       {tab === "overview" && (
@@ -1156,23 +1199,34 @@ export default function AdminAcademyProgressInsights() {
                 </p>
               </div>
               <div className="rounded-xl border border-border bg-background/80 px-3 py-2 text-sm font-semibold">
-                {publishedCourses.length} published course
-                {publishedCourses.length === 1 ? "" : "s"} available
+                {coursesError ? "Courses unavailable" : !coursesReady ? "Loading courses…" : (
+                  <>{publishedCourses.length} published course{publishedCourses.length === 1 ? "" : "s"} available</>
+                )}
               </div>
             </div>
-            {publishedCourses.length ? (
+            {coursesError ? (
+              <div role="alert" className="mt-5 rounded-xl border border-destructive/30 bg-background/80 p-4">
+                <p className="font-semibold">Academy courses could not be loaded.</p>
+                <p className="mt-1 text-sm text-muted-foreground">No enrolment has been submitted. Retry to choose a published course.</p>
+                <Button className="mt-3" variant="outline" onClick={() => coursesQuery.refetch()}>
+                  Retry courses
+                </Button>
+              </div>
+            ) : !coursesReady ? (
+              <p role="status" className="mt-5 text-sm text-muted-foreground">Loading published Academy courses…</p>
+            ) : publishedCourses.length ? (
               <div className="min-w-0 mt-5 grid gap-3 lg:grid-cols-[minmax(240px,1fr)_minmax(260px,1fr)_180px_auto] lg:items-end">
                 <div>
                   <Label htmlFor="academy-enrol-course">1. Course</Label>
                   <select
                     id="academy-enrol-course"
                     className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm"
-                    value={courseId ?? ""}
+                    value={selectedEnrolmentCourse?.id ?? ""}
+                    disabled={enroll.isPending}
                     onChange={event => {
-                      setCourseId(
+                      setEnrolmentCourseId(
                         event.target.value ? Number(event.target.value) : null
                       );
-                      setReviewEnrollmentId(null);
                     }}
                   >
                     <option value="">Select a published course…</option>
@@ -1188,11 +1242,12 @@ export default function AdminAcademyProgressInsights() {
                   <select
                     id="academy-enrol-agent"
                     className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm"
-                    value={selectedAgentId}
+                    value={selectedEnrolmentAgent ? selectedAgentId : ""}
+                    disabled={!agentsReady || enroll.isPending}
                     onChange={event => setSelectedAgentId(event.target.value)}
                   >
-                    <option value="">Select an active agent…</option>
-                    {agentOptions.map(agent => (
+                    <option value="">{agentsError ? "Agents unavailable" : !agentsReady ? "Loading agents…" : "Select an active agent…"}</option>
+                    {agentsReady && agentOptions.map(agent => (
                       <option key={agent.id} value={agent.id}>
                         {agent.name || agent.email} · {agent.email}
                       </option>
@@ -1212,22 +1267,13 @@ export default function AdminAcademyProgressInsights() {
                     type="date"
                     value={dueDate}
                     onChange={event => setDueDate(event.target.value)}
+                    disabled={enroll.isPending}
                   />
                 </div>
                 <Button
                   className="break-words max-w-full whitespace-normal h-auto min-h-9 "
-                  disabled={
-                    !selectedCourse || !selectedAgentId || enroll.isPending
-                  }
-                  onClick={() =>
-                    selectedCourse &&
-                    selectedAgentId &&
-                    enroll.mutate({
-                      agentId: Number(selectedAgentId),
-                      courseId: selectedCourse.id,
-                      dueDate: dueDate ? new Date(`${dueDate}T12:00:00`) : null,
-                    })
-                  }
+                  disabled={!canEnrol}
+                  onClick={enrolSelectedAgent}
                 >
                   <UserPlus className="mr-1.5" size={16} />
                   {enroll.isPending ? "Enrolling…" : "Enrol agent"}
@@ -1245,11 +1291,24 @@ export default function AdminAcademyProgressInsights() {
                 </p>
               </div>
             )}
-            {selectedCourse && (
+            {agentsError ? (
+              <div role="alert" className="mt-4 rounded-xl border border-destructive/30 bg-background/80 p-4">
+                <p className="font-semibold">Agents could not be loaded.</p>
+                <p className="mt-1 text-sm text-muted-foreground">No enrolment has been submitted. Retry to choose an agent.</p>
+                <Button className="mt-3" variant="outline" onClick={() => agentsQuery.refetch()}>
+                  Retry agents
+                </Button>
+              </div>
+            ) : !agentsReady ? (
+              <p role="status" className="mt-4 text-sm text-muted-foreground">Loading agents for enrolment…</p>
+            ) : !agentOptions.length ? (
+              <p className="mt-4 text-sm text-muted-foreground">No agents are available for enrolment.</p>
+            ) : null}
+            {coursesReady && selectedEnrolmentCourse && (
               <p className="mt-3 text-xs text-muted-foreground">
                 Selected: {" "}
                 <span className="font-semibold text-foreground">
-                  {selectedCourse.title}
+                  {selectedEnrolmentCourse.title}
                 </span>
                 . The due date is a completion target only; it does not prevent
                 agents from continuing to learn after that date.

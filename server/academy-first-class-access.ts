@@ -6,6 +6,8 @@ import { FIRST_CLASS_UPGRADE_MESSAGE, firstClassModuleRelease, isFirstClassMembe
 import { buildAcademyLearningPath } from "../shared/academy-learning-path";
 import { isAcceleratorWeekAvailable } from "./academy-journey";
 import { getDb } from "./db";
+import { isPublishedSocialMediaAcademy } from "../shared/academy-social-media";
+import { hasSocialMediaAcademyAccess } from "./academy-social-media";
 
 export async function hasCurrentFirstClassMembership(agentId: number): Promise<boolean> {
   const db = await getDb();
@@ -43,10 +45,17 @@ export async function requireAcademyLearnerResourceAccess(agentId: number, enrol
   const [enrollment] = await db.select().from(academyEnrollments)
     .where(and(eq(academyEnrollments.id, enrollmentId), eq(academyEnrollments.agentId, agentId))).limit(1);
   const [access] = await db.select({ status: academyAccess.status }).from(academyAccess).where(eq(academyAccess.agentId, agentId)).limit(1);
-  if (!enrollment || access?.status !== "active" || !["assigned", "in_progress", "completed", "waived"].includes(enrollment.status)) {
+  if (!enrollment || !["assigned", "in_progress", "completed", "waived"].includes(enrollment.status)) {
     throw new TRPCError({ code: "NOT_FOUND", message: "Academy resource not available" });
   }
   const [course] = await db.select().from(academyCourses).where(eq(academyCourses.id, enrollment.courseId)).limit(1);
+  // Only the exact published Social Media course uses fresh individual account
+  // eligibility instead of the general grant. Recheck even with an active grant;
+  // callers run this gate again after storage. Other courses need no user read.
+  const hasAccess = isPublishedSocialMediaAcademy(course)
+    ? await hasSocialMediaAcademyAccess(agentId, course)
+    : access?.status === "active";
+  if (!hasAccess) throw new TRPCError({ code: "NOT_FOUND", message: "Academy resource not available" });
   if (!course || course.status !== "published") throw new TRPCError({ code: "NOT_FOUND", message: "Course not available" });
   await requireFirstClassCourseMembership(course, agentId);
   const draftState = await readAcademyAssessmentDraftState(enrollment.id);

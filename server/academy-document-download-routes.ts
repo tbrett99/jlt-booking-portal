@@ -11,7 +11,6 @@ import { isAcademyPdfResource } from "../shared/academy-pdf";
 import { isAcceleratorWeekAvailable } from "./academy-journey";
 import { requireAcademyLearnerResourceAccess } from "./academy-first-class-access";
 import {
-  academyAccess,
   academyAssessmentAttempts,
   academyCourses,
   academyEnrollments,
@@ -150,9 +149,7 @@ export function registerAcademyDocumentDownloadRoutes(app: Express) {
           res.status(404).end();
           return;
         }
-        const [access] = await db.select({ status: academyAccess.status }).from(academyAccess)
-          .where(eq(academyAccess.agentId, user.id)).limit(1);
-        if (enrollmentRow.enrollment.agentId !== user.id || access?.status !== "active") {
+        if (enrollmentRow.enrollment.agentId !== user.id) {
           res.status(404).end();
           return;
         }
@@ -272,7 +269,6 @@ export function registerAcademyDocumentDownloadRoutes(app: Express) {
           }
           if (row.course.status !== "published") return null;
           const [enrollment] = await db.select({ id: academyEnrollments.id, journeyStartedAt: academyEnrollments.journeyStartedAt }).from(academyEnrollments)
-            .innerJoin(academyAccess, and(eq(academyAccess.agentId, academyEnrollments.agentId), eq(academyAccess.status, "active")))
             .where(and(eq(academyEnrollments.agentId, user.id), eq(academyEnrollments.courseId, upload.courseId), inArray(academyEnrollments.status, ["assigned", "in_progress", "completed", "waived"]))).limit(1);
           if (!enrollment || (row.course.isAcceleratorJourney && !isAcceleratorWeekAvailable(enrollment.journeyStartedAt, row.module.releaseWeek))) return null;
           await requireAcademyLearnerResourceAccess(user.id, enrollment.id, lessonId);
@@ -317,7 +313,6 @@ export function registerAcademyDocumentDownloadRoutes(app: Express) {
       const lesson = lessons.find((item) => item.archivedAt == null) ?? lessons[0];
       // Keep an instructor's personal learner route independent of their grant.
       const [learner] = lesson && lesson.archivedAt == null ? await db.select({ id: academyEnrollments.id }).from(academyEnrollments)
-        .innerJoin(academyAccess, and(eq(academyAccess.agentId, academyEnrollments.agentId), eq(academyAccess.status, "active")))
         .where(and(eq(academyEnrollments.agentId, user.id), eq(academyEnrollments.courseId, upload.courseId))).limit(1) : [];
       if (businessAuthority.managed && !learner) { res.status(404).end(); return; }
       if (learner && !isFullAdmin(user)) {

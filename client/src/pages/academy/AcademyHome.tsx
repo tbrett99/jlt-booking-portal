@@ -2,6 +2,7 @@ import { Link } from "wouter";
 import { BookOpenCheck, CalendarDays, CheckCircle2, Clock3, GraduationCap, LockKeyhole, PlayCircle, Sparkles, ArrowRight, AlertTriangle, ClipboardCheck } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { useViewMode } from "@/contexts/ViewModeContext";
+import { AcademySocialMediaAccessPreparation } from "@/components/AcademySocialMediaAccessPreparation";
 
 type FirstClassCatalogueCourse = {
   id: number;
@@ -52,6 +53,10 @@ export default function AcademyHome() {
   // Failed access refreshes must not leave cached enrolments in the learner view.
   const data = error ? undefined : isAgentView ? previewHome.data : agentHome.data;
   const firstClassCourses = (data as { firstClassCourses?: FirstClassCatalogueCourse[] } | undefined)?.firstClassCourses ?? [];
+  const hasSocialMediaAccess = !isAgentView && !error && !!agentHome.data?.hasSocialMediaAccess;
+  const needsSocialMediaEnrollment = !isAgentView && !error && !!agentHome.data?.needsSocialMediaEnrollment;
+  const socialMediaPreparation = needsSocialMediaEnrollment && agentHome.data
+    ? <AcademySocialMediaAccessPreparation key={agentHome.data.learnerId} agentId={agentHome.data.learnerId} /> : null;
   const myActions = trpc.agentDevelopment.actions.mine.useQuery(undefined, { enabled: !isAgentView && !!data?.hasAccess });
   const courseHref = (courseId: number, enrollmentId: number) => isAgentView ? `/academy/preview/course/${courseId}` : `/academy/course/${enrollmentId}`;
 
@@ -62,9 +67,10 @@ export default function AcademyHome() {
     return <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-6"><h1 className="font-semibold">Academy could not be loaded</h1><p className="mt-1 text-sm text-muted-foreground">Please refresh the page or contact support if the issue continues.</p></div>;
   }
 
-  if (!data?.hasAccess) {
+  if (!data || (!data.hasAccess && !hasSocialMediaAccess)) {
     return (
       <div className="portal-page mx-auto max-w-3xl space-y-6 py-4">
+        {socialMediaPreparation}
         <div className="min-w-0 portal-panel rounded-3xl border border-border bg-card p-5 shadow-sm text-center sm:p-8">
           <div className="min-w-0 mx-auto flex size-14 items-center justify-center rounded-2xl bg-secondary text-foreground"><LockKeyhole size={26} /></div>
           <p className="mt-5 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">JLT Academy</p>
@@ -106,6 +112,8 @@ export default function AcademyHome() {
       </section>
 
       {isAgentView && <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"><span className="font-semibold">Academy preview:</span> this is the agent-style view of every draft and published course. Draft content remains private to staff; nothing viewed, acknowledged or submitted here is recorded against Max Kelly or any agent.</div>}
+      {socialMediaPreparation}
+      {!isAgentView && !data.hasAccess && hasSocialMediaAccess && <p className="rounded-2xl border bg-secondary px-4 py-3 text-sm text-muted-foreground">Social Media Academy is available to you now. Your other Academy pathways remain subject to the JLT team’s usual onboarding approval.</p>}
 
       <div className={`portal-learning-workspace grid min-w-0 gap-6 ${active.length > 0 || firstClassCourses.length > 0 ? "lg:grid-cols-[minmax(0,1fr)_320px]" : ""}`}>
       <div className="portal-v2-main min-w-0 space-y-6" aria-label="Your learning pathway">

@@ -1036,6 +1036,17 @@ export default function AdminAcademy() {
           <div className="min-w-0 portal-action-row flex flex-wrap gap-2 flex-col items-stretch sm:flex-row sm:items-center">
             <Button
               variant="outline"
+              disabled={!courses.some(course => course.id === courseId && course.status === "published")}
+              onClick={() => {
+                if (!courses.some(course => course.id === courseId && course.status === "published")) return;
+                if (!confirmDiscardOpenDraft()) return;
+                navigate(`/admin/academy/insights?enrolCourseId=${courseId}`);
+              }}
+            >
+              <UsersRound className="mr-2" size={17} /> Enrol agent
+            </Button>
+            <Button
+              variant="outline"
               className="break-words max-w-full whitespace-normal h-auto min-h-9 border-border bg-secondary text-foreground hover:bg-secondary hover:text-foreground"
               onClick={() => {
                 if (!confirmDiscardOpenDraft()) return;
@@ -1054,6 +1065,7 @@ export default function AdminAcademy() {
           </div>
         </div>
         <p className="mt-4 text-xs text-muted-foreground">
+          Select a published course and use Enrol agent, or open Learners &amp; Support.
           Learner enrolment, progress, assessment review and support locks now
           live in Academy Progress &amp; Insights.
         </p>
