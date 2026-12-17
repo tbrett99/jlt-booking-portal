@@ -412,12 +412,14 @@ describe("persisted once-only operational alert", () => {
     );
     expect(mocks.send).not.toHaveBeenCalled();
   });
-  it("is registered independently of campaign queue work and never runs payments", () => {
+  it("is not registered while the checker is paused and never runs payments", () => {
     const source = readFileSync(
       new URL("./scheduler.ts", import.meta.url),
       "utf8"
     );
-    expect(source).toContain("await runMembershipPaymentWorkerWatchdog()");
+    expect(source).not.toContain("await runMembershipPaymentWorkerWatchdog()");
+    expect(source).not.toContain('"./membership-payment-worker-watchdog"');
+    expect(source).toContain("no monitoring checks scheduled.");
     const watchdog = readFileSync(
       new URL("./membership-payment-worker-watchdog.ts", import.meta.url),
       "utf8"

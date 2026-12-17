@@ -472,13 +472,11 @@ export async function runNightlyExport(
     try {
       const db2 = await getDb();
       if (db2)
-        await db2
-          .insert(exportRuns)
-          .values({
-            success: false,
-            errorMessage: err?.message ?? "Unknown error",
-            triggeredBy,
-          });
+        await db2.insert(exportRuns).values({
+          success: false,
+          errorMessage: err?.message ?? "Unknown error",
+          triggeredBy,
+        });
     } catch {
       /* ignore */
     }
@@ -710,24 +708,11 @@ export function startScheduler() {
   // Membership event recovery is externally scheduled through the authenticated
   // /api/scheduled/membership-payments endpoint. No in-process payment timer.
 
-  // Health only: this process watches the independently deployed Railway worker.
-  // A worker which has never started is not represented as healthy or enabled.
-  // This cannot detect an outage while both the Portal and worker are stopped.
-  cron.schedule(
-    "*/5 * * * *",
-    async () => {
-      try {
-        const { runMembershipPaymentWorkerWatchdog } = await import(
-          "./membership-payment-worker-watchdog"
-        );
-        await runMembershipPaymentWorkerWatchdog();
-      } catch {
-        console.error(
-          "[MembershipPaymentWorkerWatchdog] Check failed; no healthy result recorded."
-        );
-      }
-    },
-    { timezone: "UTC" }
+  // Temporarily paused with the deleted Railway checker while investigating the
+  // recurring database stall. Register no monitoring timer or database work.
+  // Resuming the checker must explicitly restore its monitoring registration.
+  console.log(
+    "[MembershipPaymentWorkerWatchdog] PAUSED while the checker is disabled; no monitoring checks scheduled."
   );
 
   // Commission Due review queue: pick up dates imported or changed outside the
