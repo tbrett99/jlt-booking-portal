@@ -49,10 +49,15 @@ export function useAuth(options?: UseAuthOptions) {
 
   const state = useMemo(() => {
     if (!sessionLock.locked) {
-      localStorage.setItem(
-        "manus-runtime-user-info",
-        JSON.stringify(meQuery.data)
-      );
+      try {
+        localStorage.setItem(
+          "manus-runtime-user-info",
+          JSON.stringify(meQuery.data)
+        );
+      } catch {
+        // This optional snapshot is not authentication. Storage failure must not
+        // unmount an editor; the fresh server query below remains authoritative.
+      }
     }
     const user = sessionLock.locked
       ? sessionLock.retainedUser

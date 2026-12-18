@@ -3,7 +3,12 @@ import { toast } from "sonner";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../../server/routers";
 import { useAuth } from "@/_core/hooks/useAuth";
+import { usePortalSessionLock } from "@/contexts/PortalSessionContext";
 import { trpc } from "@/lib/trpc";
+import {
+  markingDraftBindings,
+  useAcademyMarkingDrafts,
+} from "@/hooks/useAcademyMarkingDrafts";
 import { Button } from "@/components/ui/button";
 import {
   StaffField,
@@ -27,8 +32,20 @@ export default function StaffMarking({
   courseId: number | null;
 }) {
   const access = useStaffAuthority();
-  const { user } = useAuth();
-  const allowed = access.instructor && access.schemaAvailable;
+  const { user, loading, error: authError } = useAuth();
+  const { locked } = usePortalSessionLock();
+  const actorId = locked || loading || authError ? null : (user?.id ?? null);
+  const allowed = !!(
+    !locked &&
+    !loading &&
+    !authError &&
+    user?.role === "agent" &&
+    user.isActive &&
+    user.portalStatus === "active" &&
+    !user.mustChangePassword &&
+    access.instructor &&
+    access.schemaAvailable
+  );
   const written = trpc.academy.admin.markingQueue.useQuery(undefined, {
     enabled: allowed && kind === "written",
     retry: false,
@@ -46,8 +63,10 @@ export default function StaffMarking({
     `${row.agent.name ?? ""} ${row.lesson.title}`
       .toLowerCase()
       .includes(search.toLowerCase());
-  const writtenRows = (written.data ?? []).filter(inScope);
-  const documentRows = (documents.data ?? []).filter(inScope);
+  const writtenRows =
+    allowed && !written.error ? (written.data ?? []).filter(inScope) : [];
+  const documentRows =
+    allowed && !documents.error ? (documents.data ?? []).filter(inScope) : [];
   return (
     <section className="portal-page space-y-4">
       <header className="portal-page-header">
@@ -93,17 +112,19 @@ export default function StaffMarking({
           {kind === "written"
             ? writtenRows.map(row => (
                 <WrittenReview
-                  key={row.attempt.id}
+                  key={`${actorId}:${row.attempt.id}`}
                   row={row}
-                  allowed={allowed}
+                  actorId={actorId}
+                  allowed={allowed && !written.error}
                   refresh={() => void written.refetch()}
                 />
               ))
             : documentRows.map(row => (
                 <DocumentReview
-                  key={row.attempt.id}
+                  key={`${actorId}:${row.attempt.id}`}
                   row={row}
-                  allowed={allowed}
+                  actorId={actorId}
+                  allowed={allowed && !documents.error}
                   refresh={() => void documents.refetch()}
                 />
               ))}
@@ -127,22 +148,63 @@ function ReviewHeading({ row }: { row: Written | Document }) {
     </header>
   );
 }
+function DraftStatus({ status }: { status: string }) {
+  return (
+    <p role="status" className="text-xs leading-5 text-muted-foreground">
+      {status} When available, draft recovery works only in this browser for the
+      same signed-in account. Draft marks and feedback are not released to the
+      learner; use the record button to submit them.
+    </p>
+  );
+}
+type WrittenDraft = {
+  feedback: string;
+  grades: Record<number, { score: string; feedback: string }>;
+};
+type DocumentDraft = { score: string; feedback: string };
 function WrittenReview({
   row,
+  actorId,
   allowed,
   refresh,
 }: {
   row: Written;
+  actorId: number | null;
   allowed: boolean;
   refresh: () => void;
 }) {
-  const [feedback, setFeedback] = useState("");
-  const [grades, setGrades] = useState<
-    Record<number, { score: string; feedback: string }>
-  >({});
+  const { drafts, setDrafts, status, captureDraft } =
+    useAcademyMarkingDrafts<WrittenDraft>({
+      actorId,
+      enabled: allowed,
+      kind: "staff-written",
+      format: "staff-written",
+      bindings: markingDraftBindings([row]),
+    });
+  const { feedback, grades } = drafts[row.attempt.id] ?? {
+    feedback: "",
+    grades: {},
+  };
   const [saved, setSaved] = useState(false);
   const mark = trpc.academy.admin.markWrittenAssessment.useMutation({
-    onSuccess: () => {
+    onMutate: variables => ({
+      draftActorId: actorId,
+      releaseDraft: captureDraft(
+        variables.attemptId,
+        draft =>
+          draft.feedback === variables.feedback &&
+          Object.keys(draft.grades).length === variables.responses.length &&
+          variables.responses.every(
+            response =>
+              Number(draft.grades[response.questionId]?.score) ===
+                response.score &&
+              draft.grades[response.questionId]?.feedback === response.feedback
+          )
+      ),
+    }),
+    onSuccess: (_result, _variables, context) => {
+      if (context?.draftActorId !== actorId) return;
+      context.releaseDraft();
       setSaved(true);
       toast.success("Written assessment feedback recorded");
       refresh();
@@ -187,6 +249,7 @@ function WrittenReview({
       }}
     >
       <ReviewHeading row={row} />
+      <DraftStatus status={status} />
       <fieldset disabled={!allowed || mark.isPending} className="space-y-4">
         {row.responses.map((response, index) => {
           const grade = grades[response.questionId] ?? {
@@ -194,10 +257,28 @@ function WrittenReview({
             feedback: "",
           };
           const update = (patch: Partial<typeof grade>) =>
-            setGrades(current => ({
-              ...current,
-              [response.questionId]: { ...grade, ...patch },
-            }));
+            setDrafts(current => {
+              const entry = current[row.attempt.id] ?? {
+                feedback: "",
+                grades: {},
+              };
+              return {
+                ...current,
+                [row.attempt.id]: {
+                  ...entry,
+                  grades: {
+                    ...entry.grades,
+                    [response.questionId]: {
+                      ...(entry.grades[response.questionId] ?? {
+                        score: "",
+                        feedback: "",
+                      }),
+                      ...patch,
+                    },
+                  },
+                },
+              };
+            });
           return (
             <section
               key={response.questionId}
@@ -268,7 +349,16 @@ function WrittenReview({
               maxLength={10000}
               required
               value={feedback}
-              onChange={event => setFeedback(event.target.value)}
+              onChange={event => {
+                const feedback = event.target.value;
+                setDrafts(current => ({
+                  ...current,
+                  [row.attempt.id]: {
+                    ...(current[row.attempt.id] ?? { grades: {} }),
+                    feedback,
+                  },
+                }));
+              }}
             />
           </StaffField>
           <StaffMutationError error={mark.error} />
@@ -284,18 +374,49 @@ function WrittenReview({
 }
 function DocumentReview({
   row,
+  actorId,
   allowed,
   refresh,
 }: {
   row: Document;
+  actorId: number | null;
   allowed: boolean;
   refresh: () => void;
 }) {
-  const [score, setScore] = useState("");
-  const [feedback, setFeedback] = useState("");
+  const { drafts, setDrafts, status, captureDraft } =
+    useAcademyMarkingDrafts<DocumentDraft>({
+      actorId,
+      enabled: allowed,
+      kind: "staff-documents",
+      format: "staff-documents",
+      bindings: markingDraftBindings([row]),
+    });
+  const { score, feedback } = drafts[row.attempt.id] ?? {
+    score: "",
+    feedback: "",
+  };
+  const update = (patch: Partial<DocumentDraft>) =>
+    setDrafts(current => ({
+      ...current,
+      [row.attempt.id]: {
+        ...(current[row.attempt.id] ?? { score: "", feedback: "" }),
+        ...patch,
+      },
+    }));
   const [saved, setSaved] = useState(false);
   const mark = trpc.academy.admin.markDocumentAssessment.useMutation({
-    onSuccess: () => {
+    onMutate: variables => ({
+      draftActorId: actorId,
+      releaseDraft: captureDraft(
+        variables.attemptId,
+        draft =>
+          Number(draft.score) === variables.score &&
+          draft.feedback === variables.feedback
+      ),
+    }),
+    onSuccess: (_result, _variables, context) => {
+      if (context?.draftActorId !== actorId) return;
+      context.releaseDraft();
       setSaved(true);
       toast.success("Document assessment feedback recorded");
       refresh();
@@ -330,6 +451,7 @@ function DocumentReview({
       }}
     >
       <ReviewHeading row={row} />
+      <DraftStatus status={status} />
       <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(280px,1fr)]">
         <section
           aria-label="Assessment documents"
@@ -379,7 +501,7 @@ function DocumentReview({
               max={100}
               required
               value={score}
-              onChange={event => setScore(event.target.value)}
+              onChange={event => update({ score: event.target.value })}
             />
           </StaffField>
           <StaffField label="Document feedback to learner">
@@ -390,7 +512,7 @@ function DocumentReview({
               minLength={3}
               maxLength={10000}
               value={feedback}
-              onChange={event => setFeedback(event.target.value)}
+              onChange={event => update({ feedback: event.target.value })}
             />
           </StaffField>
           <StaffMutationError error={mark.error} />

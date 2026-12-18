@@ -18,6 +18,11 @@ import {
   UsersRound,
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
+import { usePortalSessionLock } from "@/contexts/PortalSessionContext";
+import {
+  markingDraftBindings,
+  useAcademyMarkingDrafts,
+} from "@/hooks/useAcademyMarkingDrafts";
 import { AcademyWorkspaceNav } from "@/components/AcademyWorkspaceNav";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -184,18 +189,6 @@ export default function AdminAcademyProgressInsights() {
   const [enrolmentCourseId, setEnrolmentCourseId] = useState<number | null>(null);
   const enrolmentInFlight = useRef(false);
   const [dueDate, setDueDate] = useState("");
-  const [gradingDrafts, setGradingDrafts] = useState<
-    Record<
-      number,
-      {
-        feedback: string;
-        responses: Record<number, { score: number; feedback: string }>;
-      }
-    >
-  >({});
-  const [documentGradingDrafts, setDocumentGradingDrafts] = useState<
-    Record<number, { score: number; feedback: string }>
-  >({});
   const [reviewEnrollmentId, setReviewEnrollmentId] = useState<number | null>(
     null
   );
@@ -220,10 +213,40 @@ export default function AdminAcademyProgressInsights() {
   const insights = trpc.academy.admin.insights.useQuery(
     courseId ? { courseId } : undefined
   );
-  const { data: markingQueue = [] } =
-    trpc.academy.admin.markingQueue.useQuery();
-  const { data: documentMarkingQueue = [] } =
-    trpc.academy.admin.documentMarkingQueue.useQuery();
+  const sessionLock = usePortalSessionLock();
+  const markingIdentity = trpc.auth.me.useQuery(undefined, {
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const markingActorId = markingIdentity.data?.id ?? null;
+  const canSaveMarkingDrafts =
+    !sessionLock.locked && !markingIdentity.isLoading &&
+    !markingIdentity.isError && !!markingIdentity.data?.isActive &&
+    !markingIdentity.data.mustChangePassword &&
+    ["admin", "super_admin"].includes(markingIdentity.data.role);
+  const writtenQueueQuery = trpc.academy.admin.markingQueue.useQuery();
+  const documentQueueQuery = trpc.academy.admin.documentMarkingQueue.useQuery();
+  const markingQueue = writtenQueueQuery.data ?? [];
+  const documentMarkingQueue = documentQueueQuery.data ?? [];
+  const {
+    drafts: gradingDrafts, setDrafts: setGradingDrafts,
+    status: writtenDraftStatus, captureDraft: captureWrittenDraft,
+  } = useAcademyMarkingDrafts<{
+    feedback: string;
+    responses: Record<number, { score: number; feedback: string }>;
+  }>({
+    actorId: markingActorId, kind: "admin-written", format: "admin-written",
+    enabled: canSaveMarkingDrafts && !writtenQueueQuery.isLoading && !writtenQueueQuery.isError && writtenQueueQuery.data !== undefined,
+    bindings: markingDraftBindings(markingQueue),
+  });
+  const {
+    drafts: documentGradingDrafts, setDrafts: setDocumentGradingDrafts,
+    status: documentDraftStatus, captureDraft: captureDocumentDraft,
+  } = useAcademyMarkingDrafts<{ score: number; feedback: string }>({
+    actorId: markingActorId, kind: "admin-documents", format: "admin-documents",
+    enabled: canSaveMarkingDrafts && !documentQueueQuery.isLoading && !documentQueueQuery.isError && documentQueueQuery.data !== undefined,
+    bindings: markingDraftBindings(documentMarkingQueue),
+  });
   const { data: supportQueue = [] } =
     trpc.academy.admin.supportQueue.useQuery();
   const agentsQuery = trpc.academy.admin.enrolmentAgents.useQuery();
@@ -355,7 +378,20 @@ export default function AdminAcademyProgressInsights() {
     });
   const markWrittenAssessment =
     trpc.academy.admin.markWrittenAssessment.useMutation({
-      onSuccess: () => {
+      onMutate: variables => ({
+        draftActorId: markingActorId,
+        releaseDraft: captureWrittenDraft(variables.attemptId, draft =>
+          draft.feedback === variables.feedback &&
+          Object.keys(draft.responses).length === variables.responses.length &&
+          variables.responses.every(response =>
+            draft.responses[response.questionId]?.score === response.score &&
+            draft.responses[response.questionId]?.feedback === response.feedback
+          )
+        ),
+      }),
+      onSuccess: (_result, _variables, context) => {
+        if (context?.draftActorId !== markingActorId) return;
+        context.releaseDraft();
         toast.success("Assessment marked and feedback sent to the agent");
         invalidate();
       },
@@ -363,7 +399,15 @@ export default function AdminAcademyProgressInsights() {
     });
   const markDocumentAssessment =
     trpc.academy.admin.markDocumentAssessment.useMutation({
-      onSuccess: () => {
+      onMutate: variables => ({
+        draftActorId: markingActorId,
+        releaseDraft: captureDocumentDraft(variables.attemptId, draft =>
+          draft.score === variables.score && draft.feedback === variables.feedback
+        ),
+      }),
+      onSuccess: (_result, _variables, context) => {
+        if (context?.draftActorId !== markingActorId) return;
+        context.releaseDraft();
         toast.success("Document assessment marked and feedback sent to the agent");
         invalidate();
       },
@@ -1621,6 +1665,10 @@ export default function AdminAcademyProgressInsights() {
           </section>
           <div className="portal-learning-workspace grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
           <div className="portal-v2-main min-w-0 space-y-5" aria-label="Assessment marking queues">
+          <div className="rounded-xl border border-border bg-secondary p-3 text-sm" aria-label="Written marking autosave">
+            <p role="status">{writtenDraftStatus}</p>
+            <p className="mt-1 text-xs text-muted-foreground">Resume after signing back in with the same staff account in this browser. Feedback is only released when you click Save grade and send feedback.</p>
+          </div>
           <WrittenAssessmentQueue
             submissions={courseMarking}
             drafts={gradingDrafts}
@@ -1642,6 +1690,10 @@ export default function AdminAcademyProgressInsights() {
             }
             aiReviewingAttemptId={aiReviewingAttemptId}
           />
+          <div className="rounded-xl border border-border bg-secondary p-3 text-sm" aria-label="Document marking autosave">
+            <p role="status">{documentDraftStatus}</p>
+            <p className="mt-1 text-xs text-muted-foreground">Draft marks and feedback stay in this browser until you submit them. They are not saved across devices or browsers.</p>
+          </div>
           <DocumentAssessmentQueue
             submissions={courseDocumentMarking}
             drafts={documentGradingDrafts}
