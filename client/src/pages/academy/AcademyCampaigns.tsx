@@ -11,9 +11,7 @@ import {
   buttonClass,
   CampaignActions,
   campaignClosed,
-  CampaignFacts,
   CampaignLeaderboard,
-  CampaignList,
   ErrorNotice,
   Loading,
   panelClass,
@@ -99,6 +97,7 @@ function AgentParticipation({
     (sum, action) => sum + action.momentumPoints,
     0
   );
+  const introduction = campaign.description.trim().split(/\n\s*\n/)[0];
   function joinCampaign() {
     if (
       !canJoin ||
@@ -123,76 +122,156 @@ function AgentParticipation({
   }
   return (
     <div className="min-w-0 space-y-6">
-      <CampaignFacts campaign={campaign} maximumPoints={maximumPoints} />
-      <p className="rounded-xl bg-secondary p-4 text-sm leading-6">
-        Joining puts your name and campaign points on this campaign leaderboard.
-        Joining earns no points. Points follow the existing Momentum rules,
-        including configured limits; potential rewards are not guaranteed.
-      </p>
-      <TaskNotice task={task} />
-      {joined ? (
-        <section
-          aria-label="Your campaign progress"
-          className="min-w-0 rounded-xl border bg-secondary/40 p-4"
-        >
-          <h3 className="text-lg font-bold">You have joined</h3>
-          <dl className="mt-3 grid min-w-0 grid-cols-2 gap-3 text-sm sm:grid-cols-3">
-            <div>
-              <dt className="text-muted-foreground">Your completed actions</dt>
-              <dd className="font-semibold">
-                {campaign.completedCount} / {campaign.actionCount}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Your campaign points</dt>
-              <dd className="font-semibold">{campaign.points}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Your rank</dt>
-              <dd className="font-semibold">
-                {campaign.myRank ?? "Not ranked yet"}
-              </dd>
-            </div>
-          </dl>
-          <p className="mt-3 text-xs text-muted-foreground">
-            Only awarded campaign points appear here. Actions awaiting staff
-            review do not earn staff-approval points until approved.
-          </p>
-          <Link
-            href="/academy/actions"
-            className="mt-3 inline-block max-w-full break-words text-sm font-semibold text-primary underline"
-          >
-            Open your Academy Actions
-          </Link>
-        </section>
-      ) : (
-        <section aria-label="Join campaign" className="min-w-0 space-y-3">
-          <p className="text-sm text-muted-foreground">
-            Choose to join this campaign to receive its actions. Nobody is
-            automatically enrolled.
-          </p>
-          <Button
-            type="button"
-            className={buttonClass}
-            disabled={!canJoin || closed || refreshing || task.busy}
-            onClick={joinCampaign}
-          >
-            {join.isPending
-              ? "Joining…"
-              : closed
+      <section
+        aria-label="Campaign overview"
+        className={`${panelClass} border-primary/20`}
+      >
+        <div className="flex min-w-0 flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-primary">
+              {closed
                 ? "Campaign closed"
-                : "Join campaign"}
-          </Button>
-          {closed && (
-            <p className="text-sm text-muted-foreground">
-              The inclusive UK end date has passed. This campaign is closed to
-              joining and submitting.
+                : joined
+                  ? "You're taking part"
+                  : "Open for opt-in"}
             </p>
-          )}
-        </section>
-      )}
-      <CampaignActions campaign={{ ...campaign, joined }} />
-      <CampaignLeaderboard campaign={campaign} />
+            <h2 className="mt-2 break-words text-3xl font-bold tracking-tight sm:text-4xl">
+              {campaign.title}
+            </h2>
+            {introduction && (
+              <p className="mt-3 line-clamp-3 max-w-3xl break-words text-base leading-7 text-muted-foreground">
+                {introduction}
+              </p>
+            )}
+          </div>
+          <div className="min-w-0 lg:w-80 lg:shrink-0">
+            {joined ? (
+              <section
+                aria-label="Your campaign progress"
+                className="rounded-xl border border-primary/20 bg-primary/5 p-5"
+              >
+                <h3 className="text-lg font-bold">You have joined</h3>
+                <dl className="mt-3 grid min-w-0 grid-cols-2 gap-3 text-sm">
+                  <div>
+                    <dt className="text-muted-foreground">
+                      Your completed actions
+                    </dt>
+                    <dd className="font-semibold">
+                      {campaign.completedCount} / {campaign.actionCount}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">
+                      Your campaign points
+                    </dt>
+                    <dd className="font-semibold">{campaign.points}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">Your rank</dt>
+                    <dd className="font-semibold">
+                      {campaign.myRank ?? "Not ranked yet"}
+                    </dd>
+                  </div>
+                </dl>
+                <Link
+                  href="/academy/actions"
+                  className="mt-4 inline-block max-w-full break-words text-sm font-semibold text-primary underline"
+                >
+                  Open your Academy Actions
+                </Link>
+                <p className="mt-3 text-xs leading-5 text-muted-foreground">
+                  Only awarded campaign points appear here. Actions awaiting
+                  staff review do not earn staff-approval points until approved.
+                </p>
+              </section>
+            ) : (
+              <section
+                aria-label="Join campaign"
+                data-testid="campaign-opt-in"
+                className="space-y-3 rounded-xl border border-primary/30 bg-primary/5 p-5"
+              >
+                <h3 className="text-xl font-bold">Ready to take part?</h3>
+                <p className="text-sm leading-6 text-muted-foreground">
+                  Opt in to receive this campaign's actions and start building
+                  momentum for your business.
+                </p>
+                <Button
+                  type="button"
+                  size="lg"
+                  className={`${buttonClass} min-h-12 w-full text-base font-semibold shadow-sm`}
+                  disabled={!canJoin || closed || refreshing || task.busy}
+                  onClick={joinCampaign}
+                >
+                  {join.isPending
+                    ? "Joining…"
+                    : closed
+                      ? "Campaign closed"
+                      : "Join campaign"}
+                </Button>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  Joining puts your name and campaign points on this campaign
+                  leaderboard. Joining earns no points. Nobody is automatically
+                  enrolled.
+                </p>
+                {closed && (
+                  <p className="text-sm text-muted-foreground">
+                    The inclusive UK end date has passed. This campaign is
+                    closed to joining and submitting.
+                  </p>
+                )}
+              </section>
+            )}
+          </div>
+        </div>
+        <dl className="mt-6 grid min-w-0 grid-cols-2 gap-4 border-t pt-5 text-sm sm:grid-cols-3 lg:grid-cols-5">
+          <div>
+            <dt className="text-muted-foreground">Start (UK)</dt>
+            <dd className="mt-1 font-semibold">{campaign.startDate}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">End (UK, inclusive)</dt>
+            <dd className="mt-1 font-semibold">{campaign.endDate}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Actions</dt>
+            <dd className="mt-1 font-semibold">{campaign.actionCount}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Participants</dt>
+            <dd className="mt-1 font-semibold">{campaign.participantCount}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Potential rewards</dt>
+            <dd className="mt-1 font-semibold">Up to {maximumPoints} points</dd>
+          </div>
+        </dl>
+        {campaign.description.trim() && (
+          <details className="mt-5 rounded-xl bg-secondary/40 p-4">
+            <summary className="cursor-pointer text-sm font-semibold">
+              Read full campaign details
+            </summary>
+            <p className="mt-3 whitespace-pre-line break-words text-sm leading-6 text-muted-foreground">
+              {campaign.description}
+            </p>
+          </details>
+        )}
+        <p className="mt-4 text-xs leading-5 text-muted-foreground">
+          Points follow the existing Momentum rules, including configured
+          limits; potential rewards are not guaranteed.
+        </p>
+      </section>
+      <TaskNotice task={task} />
+      <div
+        data-testid="campaign-content-grid"
+        className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]"
+      >
+        <div className={panelClass}>
+          <CampaignActions campaign={{ ...campaign, joined }} />
+        </div>
+        <div className={`${panelClass} lg:sticky lg:top-6`}>
+          <CampaignLeaderboard campaign={campaign} />
+        </div>
+      </div>
     </div>
   );
 }
@@ -206,8 +285,13 @@ function AgentCampaignWorkspace({ canJoin }: { canJoin: boolean }) {
   const [joining, setJoining] = useState(false);
   const fresh = list.isFetchedAfterMount && !list.error;
   const campaigns = fresh
-    ? (list.data ?? []).filter(campaign => campaign.status === "published")
+    ? (list.data ?? []).filter(
+        campaign => campaign.status === "published" && safeId(campaign.id)
+      )
     : [];
+  const currentId = campaigns.some(c => c.id === selectedId)
+    ? selectedId
+    : (campaigns.find(c => !campaignClosed(c))?.id ?? campaigns[0]?.id ?? null);
   useEffect(() => {
     if (
       fresh &&
@@ -223,38 +307,31 @@ function AgentCampaignWorkspace({ canJoin }: { canJoin: boolean }) {
     void list.refetch();
   }
   return (
-    <div className="portal-page portal-v2-page mx-auto min-w-0 max-w-7xl space-y-6">
-      <header className={`${panelClass} portal-page-header`}>
-        <Link
-          href="/academy/actions"
-          className="text-sm font-semibold text-primary underline"
-        >
-          Back to Academy Actions
-        </Link>
-        <div className="portal-action-row mt-4 flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-primary">
-              Academy campaigns
-            </p>
-            <h1 className="mt-2 text-3xl font-bold tracking-tight">
-              Choose your next challenge.
-            </h1>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-              Discover published campaigns and choose which to join. Complete
-              actions through your existing Academy Actions workspace. Campaign
-              points are separate from monthly and community leaderboards.
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            className={buttonClass}
-            onClick={refresh}
-            disabled={list.isFetching || joining}
+    <div className="portal-page portal-v2-page mx-auto min-w-0 max-w-7xl space-y-5">
+      <header className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <Link
+            href="/academy/actions"
+            className="text-sm font-semibold text-primary underline"
           >
-            {list.isFetching ? "Refreshing…" : "Refresh"}
-          </Button>
+            Back to Academy Actions
+          </Link>
+          <h1 className="mt-3 text-2xl font-bold tracking-tight">
+            Academy campaigns
+          </h1>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+            Choose a campaign, build your business and see your progress.
+          </p>
         </div>
+        <Button
+          type="button"
+          variant="outline"
+          className={`${buttonClass} self-start sm:self-auto`}
+          onClick={refresh}
+          disabled={list.isFetching || joining}
+        >
+          {list.isFetching ? "Refreshing…" : "Refresh"}
+        </Button>
       </header>
       {!canJoin && (
         <p
@@ -274,39 +351,46 @@ function AgentCampaignWorkspace({ canJoin }: { canJoin: boolean }) {
       {!list.error && (list.isLoading || !list.isFetchedAfterMount) && (
         <Loading />
       )}
-      <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
-        <section aria-label="Published campaigns" className={panelClass}>
-          <h2 className="mb-4 text-xl font-bold">Available campaigns</h2>
-          {fresh && (
-            <CampaignList
-              campaigns={campaigns}
-              selectedId={selectedId}
-              disabled={joining}
-              select={setSelectedId}
-            />
-          )}
-        </section>
-        <section aria-label="Selected campaign" className={panelClass}>
-          {fresh &&
-          safeId(selectedId) &&
-          campaigns.some(c => c.id === selectedId) ? (
-            <AgentCampaignDetail
-              key={`${selectedId}:${refreshVersion}`}
-              campaignId={selectedId}
-              canJoin={canJoin}
-              onBusyChange={setJoining}
-              onChanged={() => {
-                void list.refetch();
-              }}
-            />
+      {fresh && (
+        <section aria-label="Published campaigns" className="min-w-0">
+          {campaigns.length ? (
+            <div className="flex min-w-0 flex-wrap gap-2">
+              {campaigns.map(campaign => (
+                <Button
+                  key={campaign.id}
+                  type="button"
+                  variant={currentId === campaign.id ? "default" : "outline"}
+                  className={buttonClass}
+                  aria-pressed={currentId === campaign.id}
+                  disabled={joining}
+                  onClick={() => setSelectedId(campaign.id)}
+                >
+                  View {campaign.title}
+                </Button>
+              ))}
+            </div>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              Select a campaign to see the actions, potential rewards and
-              leaderboard before joining.
+            <p
+              className={`${panelClass} border-dashed text-sm text-muted-foreground`}
+            >
+              No published campaigns are available yet. Check back later.
             </p>
           )}
         </section>
-      </div>
+      )}
+      {fresh && safeId(currentId) && (
+        <section aria-label="Selected campaign" className="min-w-0">
+          <AgentCampaignDetail
+            key={`${currentId}:${refreshVersion}`}
+            campaignId={currentId}
+            canJoin={canJoin}
+            onBusyChange={setJoining}
+            onChanged={() => {
+              void list.refetch();
+            }}
+          />
+        </section>
+      )}
     </div>
   );
 }

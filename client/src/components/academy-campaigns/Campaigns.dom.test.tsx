@@ -280,6 +280,13 @@ async function chooseFile(
 async function select(id = 1) {
   await click(`View ${mock.details[id].title}`);
 }
+function expectBefore(first: Element, second: Element) {
+  expect(first).toBeTruthy();
+  expect(second).toBeTruthy();
+  expect(
+    first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+}
 async function createDraft() {
   await change("#new-campaign-title", "New challenge");
   await change("#new-campaign-description", "A clear description");
@@ -664,9 +671,312 @@ describe("agent campaign DOM", () => {
     mock.details[2] = detail(2, { status: "published" });
     mock.lists = [mock.details[1], mock.details[2]];
   });
+  it("automatically opens a fresh single campaign with a prominent enabled opt-in but never automatically joins", async () => {
+    mock.lists = [mock.details[1]];
+    await render(agentPage());
+    const selected = container.querySelector(
+      '[aria-label="Selected campaign"]'
+    )!;
+    const overview = selected.querySelector(
+      '[aria-label="Campaign overview"]'
+    )!;
+    const optIn = selected.querySelector('[data-testid="campaign-opt-in"]')!;
+    expect(overview.querySelector("h1, h2, h3")?.textContent).toBe(
+      "Winter challenge"
+    );
+    expect(optIn.getAttribute("aria-label")).toBe("Join campaign");
+    expect(optIn.contains(button("Join campaign"))).toBe(true);
+    expect(button("Join campaign").disabled).toBe(false);
+    expect(button("Join campaign").classList.contains("min-h-12")).toBe(true);
+    expect(button("Join campaign").classList.contains("w-full")).toBe(true);
+    expect(optIn.textContent).toContain(
+      "Joining puts your name and campaign points on this campaign leaderboard"
+    );
+    expect(button("View Winter challenge").getAttribute("aria-pressed")).toBe(
+      "true"
+    );
+    expect(
+      container.querySelector(
+        'div[class*="lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]"]'
+      )
+    ).toBeNull();
+    expect(selected.textContent).not.toContain("Select a campaign");
+    expect(
+      mock.queryCalls.some(
+        call => call.path === path("getForAgent") && call.input.campaignId === 1
+      )
+    ).toBe(true);
+    expect(
+      selected.querySelector('[aria-label="Campaign actions"]')
+    ).toBeTruthy();
+    expect(
+      selected.querySelector('[aria-label="Campaign leaderboard"]')
+    ).toBeTruthy();
+    expect(
+      selected.querySelector('[aria-label="Your campaign progress"]')
+    ).toBeNull();
+    expect(calls("join")).toHaveLength(0);
+  });
+  it("keeps the first-paragraph intro short and full campaign details collapsed after opt-in", async () => {
+    const intro = "A short introduction to this challenge.";
+    const fullDetails = "FULL CAMPAIGN GUIDANCE. ".repeat(100);
+    mock.details[1] = detail(1, {
+      status: "published",
+      description: `${intro}\n\n${fullDetails}\n\nFinal campaign guidance.`,
+    });
+    mock.lists = [mock.details[1]];
+    await render(agentPage());
+    const overview = container.querySelector(
+      '[aria-label="Campaign overview"]'
+    )!;
+    const optIn = container.querySelector('[data-testid="campaign-opt-in"]')!;
+    const summary = Array.from(container.querySelectorAll("summary")).find(
+      element => element.textContent?.trim() === "Read full campaign details"
+    )!;
+    expect(summary).toBeTruthy();
+    const disclosure = summary.closest("details")!;
+    expect(disclosure.open).toBe(false);
+    expect(disclosure.textContent).toContain(fullDetails);
+    expect(disclosure.textContent).toContain("Final campaign guidance.");
+    expectBefore(optIn, disclosure);
+    const introParagraph = Array.from(overview.querySelectorAll("p")).find(
+      element =>
+        element.textContent?.trim() === intro && !element.closest("details")
+    )!;
+    expectBefore(introParagraph, optIn);
+    expect(introParagraph.classList.contains("line-clamp-3")).toBe(true);
+    expectBefore(optIn, overview.querySelector("dl")!);
+    expect(
+      Array.from(container.querySelectorAll("p")).filter(
+        element =>
+          element.textContent?.includes("FULL CAMPAIGN GUIDANCE") &&
+          !disclosure.contains(element)
+      )
+    ).toHaveLength(0);
+    expect(
+      container.querySelector('[aria-label="Published campaigns"]')?.textContent
+    ).not.toContain(fullDetails);
+    await act(async () => summary.click());
+    expect(disclosure.open).toBe(true);
+    expect(calls("join")).toHaveLength(0);
+  });
+  it("selects the first open published campaign, preserves explicit switching, and falls back when selection disappears", async () => {
+    mock.details[1] = detail(1, {
+      status: "published",
+      endDate: "2020-01-01",
+    });
+    mock.details[3] = detail(3, {
+      status: "published",
+      title: "Summer challenge",
+    });
+    mock.details[4] = detail(4, {
+      status: "draft",
+      title: "Unpublished challenge",
+    });
+    mock.lists = [
+      mock.details[4],
+      mock.details[1],
+      mock.details[2],
+      mock.details[3],
+    ];
+    await render(agentPage());
+    const navigation = container.querySelector(
+      '[aria-label="Published campaigns"]'
+    )!;
+    expect(
+      Array.from(navigation.querySelectorAll("button")).map(element =>
+        element.textContent?.trim()
+      )
+    ).toEqual([
+      "View Winter challenge",
+      "View Spring challenge",
+      "View Summer challenge",
+    ]);
+    expect(button("View Spring challenge").getAttribute("aria-pressed")).toBe(
+      "true"
+    );
+    expect(
+      container.querySelector(
+        '[aria-label="Campaign overview"] h1, [aria-label="Campaign overview"] h2'
+      )?.textContent
+    ).toBe("Spring challenge");
+    await select(3);
+    expect(button("View Summer challenge").getAttribute("aria-pressed")).toBe(
+      "true"
+    );
+    expect(button("View Spring challenge").getAttribute("aria-pressed")).toBe(
+      "false"
+    );
+    expect(
+      container.querySelector(
+        '[aria-label="Campaign overview"] h1, [aria-label="Campaign overview"] h2'
+      )?.textContent
+    ).toBe("Summer challenge");
+    mock.lists = [mock.details[3], mock.details[2], mock.details[1]];
+    await render(agentPage());
+    expect(button("View Summer challenge").getAttribute("aria-pressed")).toBe(
+      "true"
+    );
+    mock.lists = [mock.details[1], mock.details[2]];
+    await render(agentPage());
+    expect(button("View Spring challenge").getAttribute("aria-pressed")).toBe(
+      "true"
+    );
+    expect(button("Join campaign").disabled).toBe(false);
+    mock.lists = [mock.details[1]];
+    await render(agentPage());
+    expect(button("View Winter challenge").getAttribute("aria-pressed")).toBe(
+      "true"
+    );
+    expect(button("Campaign closed").disabled).toBe(true);
+    expect(calls("join")).toHaveLength(0);
+  });
+  it("automatically opens the first closed campaign when no open published campaign exists", async () => {
+    mock.details[1] = detail(1, { status: "published", endDate: "2020-01-01" });
+    mock.details[2] = detail(2, { status: "published", endDate: "2020-02-01" });
+    mock.lists = [mock.details[1], mock.details[2]];
+    await render(agentPage());
+    expect(button("View Winter challenge").getAttribute("aria-pressed")).toBe(
+      "true"
+    );
+    expect(button("Campaign closed").disabled).toBe(true);
+    expect(
+      container.querySelector('[aria-label="Campaign leaderboard"]')
+    ).toBeTruthy();
+    expect(calls("join")).toHaveLength(0);
+  });
+  it.each([false, true])(
+    "keeps overview and opt-in or progress above a responsive actions-then-leaderboard grid, joined=%s",
+    async joined => {
+      mock.details[1] = detail(1, { status: "published", joined });
+      mock.lists = [mock.details[1]];
+      await render(agentPage());
+      const overview = container.querySelector(
+        '[aria-label="Campaign overview"]'
+      )!;
+      const participation = container.querySelector(
+        joined
+          ? '[aria-label="Your campaign progress"]'
+          : '[data-testid="campaign-opt-in"]'
+      )!;
+      const grid = container.querySelector(
+        '[data-testid="campaign-content-grid"]'
+      )!;
+      expect(grid).toBeTruthy();
+      expect(grid.classList.contains("grid")).toBe(true);
+      expect(grid.className).toMatch(
+        /(?:sm|md|lg|xl):grid-cols-(?:2|\[[^\]]+\])/
+      );
+      expectBefore(overview, grid);
+      expectBefore(participation, grid);
+      const actions = grid.querySelector('[aria-label="Campaign actions"]')!;
+      const leaderboard = grid.querySelector(
+        '[aria-label="Campaign leaderboard"]'
+      )!;
+      expectBefore(actions, leaderboard);
+      const columns = Array.from(grid.children);
+      expect(columns).toHaveLength(2);
+      expect(columns[0].contains(actions)).toBe(true);
+      expect(columns[1].contains(leaderboard)).toBe(true);
+      for (const element of [grid, ...columns, actions, leaderboard]) {
+        expect(element.className).not.toMatch(/(?:^|\s)(?:[\w-]+:)*order-/);
+      }
+      if (joined) {
+        expect(participation.textContent).toContain("Your completed actions");
+        expect(participation.textContent).toContain("Your campaign points");
+        expect(participation.textContent).toContain("Your rank");
+      }
+      expect(calls("join")).toHaveLength(0);
+    }
+  );
+  it("hides cached agent lists and details until fresh success, including after list errors", async () => {
+    mock.queryState[path("listForAgent")] = {
+      isFetchedAfterMount: false,
+      isFetching: true,
+    };
+    await render(agentPage());
+    expect(container.textContent).toContain("Loading campaigns");
+    expect(container.textContent).not.toContain("Winter challenge");
+    expect(
+      container.querySelector('[aria-label="Selected campaign"]')
+    ).toBeNull();
+    expect(
+      mock.queryCalls.some(call => call.path === path("getForAgent"))
+    ).toBe(false);
+    mock.queryState = {};
+    await render(agentPage());
+    expect(
+      container.querySelector('[data-testid="campaign-opt-in"]')
+    ).toBeTruthy();
+    expect(
+      container.querySelector('[aria-label="Campaign leaderboard"]')
+    ).toBeTruthy();
+    mock.queryState[path("listForAgent")] = {
+      error: new Error("List unavailable"),
+    };
+    await render(agentPage());
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "List unavailable"
+    );
+    expect(
+      container.querySelector('[aria-label="Selected campaign"]')
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-testid="campaign-opt-in"]')
+    ).toBeNull();
+    expect(
+      container.querySelector('[aria-label="Campaign leaderboard"]')
+    ).toBeNull();
+    await click("Refresh");
+    expect(mock.refetch).toHaveBeenCalled();
+    mock.queryState[path("listForAgent")] = { isFetchedAfterMount: false };
+    await render(agentPage());
+    expect(
+      container.querySelector('[aria-label="Selected campaign"]')
+    ).toBeNull();
+    mock.queryState = {};
+    await render(agentPage());
+    expect(button("Join campaign").disabled).toBe(false);
+    expect(calls("join")).toHaveLength(0);
+  });
+  it("never displays a wrong-id cached detail while automatically opening or switching campaigns", async () => {
+    mock.queryState[path("getForAgent")] = { data: mock.details[2] };
+    await render(agentPage());
+    expect(button("View Winter challenge").getAttribute("aria-pressed")).toBe(
+      "true"
+    );
+    expect(container.textContent).toContain("no longer available");
+    expect(
+      container.querySelector('[aria-label="Campaign overview"]')
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-testid="campaign-opt-in"]')
+    ).toBeNull();
+    expect(
+      container.querySelector('[aria-label="Campaign leaderboard"]')
+    ).toBeNull();
+    mock.queryState = {};
+    await render(agentPage());
+    expect(button("Join campaign").disabled).toBe(false);
+    mock.queryState[path("getForAgent")] = { data: mock.details[1] };
+    await select(2);
+    expect(button("View Spring challenge").getAttribute("aria-pressed")).toBe(
+      "true"
+    );
+    expect(container.textContent).toContain("no longer available");
+    expect(
+      container.querySelector('[data-testid="campaign-opt-in"]')
+    ).toBeNull();
+    expect(
+      container.querySelector('[aria-label="Campaign leaderboard"]')
+    ).toBeNull();
+    mock.queryState = {};
+    await render(agentPage());
+    expect(button("Join campaign").disabled).toBe(false);
+    expect(calls("join")).toHaveLength(0);
+  });
   it("shows join privacy copy, up-to configured points, release/due dates and returned tied leaderboard ranks only", async () => {
     await render(agentPage());
-    await select();
     expect(container.textContent).toContain(
       "Joining puts your name and campaign points on this campaign leaderboard"
     );
@@ -694,7 +1004,6 @@ describe("agent campaign DOM", () => {
     const gate = deferred();
     mock.handlers[path("join")] = () => gate.promise;
     await render(agentPage());
-    await select();
     await act(async () => {
       button("Join campaign").click();
       button("Join campaign").click();
@@ -721,7 +1030,6 @@ describe("agent campaign DOM", () => {
       myRank: 2,
     });
     await render(agentPage());
-    await select();
     expect(container.textContent).toContain("Your campaign points7");
     expect(container.textContent).toContain("Your rank2");
     expect(container.textContent).toContain("1 / 2");
@@ -756,28 +1064,51 @@ describe("agent campaign DOM", () => {
     const gate = deferred();
     mock.handlers[path("join")] = () => gate.promise;
     await render(agentPage());
-    await select();
     await click("Join campaign");
     mock.user = actor("agent", 10);
+    mock.queryState[path("listForAgent")] = { isFetchedAfterMount: false };
     await render(agentPage());
+    expect(
+      container.querySelector('[aria-label="Campaign overview"]')
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-testid="campaign-opt-in"]')
+    ).toBeNull();
     await settle(() => gate.resolve({ joined: true, createdAssignments: 2 }));
     expect(container.textContent).not.toContain("Joining confirmed");
     expect(
       container.querySelector('[aria-label="Your campaign progress"]')
     ).toBeNull();
-    await select();
+    mock.queryState = {};
+    await render(agentPage());
     expect(button("Join campaign").disabled).toBe(false);
+    expect(
+      container.querySelector('[aria-label="Campaign overview"]')
+    ).toBeTruthy();
+    expect(container.textContent).not.toContain("Joining confirmed");
+    expect(calls("join")).toHaveLength(1);
   });
   it("clears selection on logout, lock, read-only state or inactive actor, sends no joins", async () => {
     await render(agentPage());
-    await select();
+    expect(
+      container.querySelector('[aria-label="Campaign overview"]')
+    ).toBeTruthy();
     mock.user = null;
     await render(agentPage());
     expect(container.textContent).toContain("own active agent");
+    expect(
+      container.querySelector('[aria-label="Campaign overview"]')
+    ).toBeNull();
     mock.user = actor();
     await render(agentPage({ locked: true }));
     expect(
       container.querySelector('[aria-label="Published campaigns"]')
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-testid="campaign-opt-in"]')
+    ).toBeNull();
+    expect(
+      container.querySelector('[aria-label="Campaign leaderboard"]')
     ).toBeNull();
     mock.user = { ...actor(), readOnly: true };
     await render(agentPage());
@@ -811,10 +1142,19 @@ describe("agent campaign DOM", () => {
       expect(
         container.querySelector('[aria-label="Published campaigns"]')
       ).toBeTruthy();
-      await select();
+      expect(button("View Winter challenge").getAttribute("aria-pressed")).toBe(
+        "true"
+      );
+      expect(
+        container.querySelector('[aria-label="Campaign overview"]')
+      ).toBeTruthy();
       expect(container.textContent).toContain("Introduce yourself");
       expect(
         container.querySelector('[aria-label="Campaign leaderboard"]')
+      ).toBeTruthy();
+      expect(calls("join")).toHaveLength(0);
+      expect(
+        container.querySelector('[data-testid="campaign-opt-in"]')
       ).toBeTruthy();
       expect(button("Join campaign").disabled).toBe(true);
       await click("Join campaign");
@@ -838,7 +1178,9 @@ describe("agent campaign DOM", () => {
     expect(
       container.querySelector('[aria-label="Published campaigns"]')
     ).toBeTruthy();
-    await select();
+    expect(
+      container.querySelector('[aria-label="Campaign overview"]')
+    ).toBeTruthy();
     expect(button("Join campaign").disabled).toBe(true);
     await click("Join campaign");
     expect(calls("join")).toHaveLength(0);
@@ -859,8 +1201,8 @@ describe("agent campaign DOM", () => {
       },
     };
     await render(agentPage());
-    await select();
     expect(button("Join campaign").disabled).toBe(true);
+    expect(calls("join")).toHaveLength(0);
     mock.user = actor();
     mock.queryState[path("listForAgent")] = { isFetchedAfterMount: false };
     await render(agentPage());
@@ -868,9 +1210,14 @@ describe("agent campaign DOM", () => {
     expect(
       container.querySelector('[aria-label="Campaign leaderboard"]')
     ).toBeNull();
+    expect(
+      container.querySelector('[data-testid="campaign-opt-in"]')
+    ).toBeNull();
     mock.queryState = {};
     await render(agentPage());
-    await select();
+    expect(
+      container.querySelector('[aria-label="Campaign overview"]')
+    ).toBeTruthy();
     expect(button("Join campaign").disabled).toBe(false);
     await click("Join campaign");
     expect(calls("join")).toHaveLength(1);
@@ -879,7 +1226,6 @@ describe("agent campaign DOM", () => {
     const gate = deferred();
     mock.handlers[path("join")] = () => gate.promise;
     await render(agentPage());
-    await select();
     await click("Join campaign");
     mock.user = {
       ...actor(),
@@ -889,12 +1235,23 @@ describe("agent campaign DOM", () => {
         targetId: 9,
       },
     };
+    mock.queryState[path("listForAgent")] = { isFetchedAfterMount: false };
     await render(agentPage());
     await settle(() => gate.resolve({ joined: true, createdAssignments: 2 }));
     expect(container.textContent).not.toContain("Joining confirmed");
     expect(
       container.querySelector('[aria-label="Your campaign progress"]')
     ).toBeNull();
+    expect(
+      container.querySelector('[aria-label="Campaign overview"]')
+    ).toBeNull();
+    mock.queryState = {};
+    await render(agentPage());
+    expect(button("Join campaign").disabled).toBe(true);
+    expect(
+      container.querySelector('[aria-label="Campaign overview"]')
+    ).toBeTruthy();
+    expect(container.textContent).not.toContain("Joining confirmed");
     mock.details[1] = detail(1, {
       status: "published",
       joined: true,
@@ -902,7 +1259,7 @@ describe("agent campaign DOM", () => {
       completedCount: 1,
       myRank: 2,
     });
-    await select();
+    await render(agentPage());
     expect(container.textContent).toContain("Your campaign points7");
     expect(container.textContent).toContain("Your rank2");
     expect(container.textContent).toContain("Viewing only");
@@ -915,8 +1272,13 @@ describe("agent campaign DOM", () => {
     mock.lists = [mock.details[1]];
     mock.queryState[path("getForAgent")] = { isFetchedAfterMount: false };
     await render(agentPage());
-    await select();
     expect(container.textContent).toContain("Loading campaign details");
+    expect(
+      container.querySelector('[data-testid="campaign-opt-in"]')
+    ).toBeNull();
+    expect(
+      container.querySelector('[aria-label="Campaign leaderboard"]')
+    ).toBeNull();
     mock.queryState[path("getForAgent")] = { error: new Error("Unavailable") };
     await render(agentPage());
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
@@ -936,7 +1298,6 @@ describe("agent campaign DOM", () => {
     mock.handlers[path("join")] = () =>
       Promise.reject(new Error("Connection lost"));
     await render(agentPage());
-    await select();
     await click("Join campaign");
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       "Connection lost"
@@ -987,7 +1348,6 @@ describe("campaign safety and empty-state regressions", () => {
     });
     mock.lists = [mock.details[1]];
     await render(agentPage());
-    await select();
     expect(container.textContent).toContain("No participants yet");
     expect(container.textContent).toContain("Joining earns no points");
     expect(container.querySelector("table")).toBeNull();
@@ -1011,7 +1371,8 @@ describe("campaign safety and empty-state regressions", () => {
     mock.details[1] = detail(1, { status: "published" });
     mock.lists = [mock.details[1]];
     await render(<React.StrictMode>{agentPage()}</React.StrictMode>);
-    await select();
+    expect(button("Join campaign").disabled).toBe(false);
+    expect(calls("join")).toHaveLength(0);
     await click("Join campaign");
     expect(calls("join")).toHaveLength(1);
     expect(container.textContent).toContain("Joining confirmed");
