@@ -184,15 +184,63 @@ describe("actual opaque handoff MAC preserves the existing integration formats",
     ["obsolete version", { mfaVersion: 1 }],
     ["false proof", { mfaVerified: false }],
     ["wrong user", { openId: "agent_different" }],
-    ["impersonation", { impersonatedBy: 99 }],
   ])(
     "cannot create an enrolled handoff with %s in an actual signed Portal cookie",
     async (_label, options) => {
+      // Issuance itself now rejects stale/missing proof. Exercise handoff with an existing correctly signed stale cookie.
+      const own = await request();
+      const session = await sdk.verifySession(
+        own.headers.cookie.slice(COOKIE_NAME.length + 1)
+      );
+      const token = await new SignJWT({
+        ...session,
+        ...options,
+        purpose: "portal_session",
+        iss: "jlt-portal-session",
+        aud: "offline-handoff-app",
+      })
+        .setProtectedHeader({ alg: "HS256" })
+        .setExpirationTime("1h")
+        .sign(
+          new TextEncoder().encode(
+            "offline-handoff-test-secret-123456789012345"
+          )
+        );
       await expect(
-        createPortalHandoffToken("oauth-code", user.id, await request(options))
+        createPortalHandoffToken("oauth-code", user.id, {
+          headers: { cookie: `${COOKIE_NAME}=${token}` },
+        } as any)
       ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
     }
   );
+  it("rejects any already-signed impersonation before feature-off random handoff issuance", async () => {
+    // SDK issuance now correctly refuses protected targets; exercise the handoff boundary with an existing signed cookie.
+    const own = await request();
+    const session = await sdk.verifySession(
+      own.headers.cookie.slice(COOKIE_NAME.length + 1)
+    );
+    const token = await new SignJWT({
+      ...session,
+      purpose: "portal_session",
+      iss: "jlt-portal-session",
+      aud: "offline-handoff-app",
+      impersonatedBy: 99,
+      impersonatorMfaVersion: 0,
+    })
+      .setProtectedHeader({ alg: "HS256" })
+      .setExpirationTime("1h")
+      .sign(
+        new TextEncoder().encode("offline-handoff-test-secret-123456789012345")
+      );
+    for (const enabled of [true, false]) {
+      mocks.enabled.mockReturnValue(enabled);
+      await expect(
+        createPortalHandoffToken("oauth-code", user.id, {
+          headers: { cookie: `${COOKIE_NAME}=${token}` },
+        } as any)
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    }
+  });
   it("does not accept an Orbit access JWT as the Portal cookie used to create a handoff", async () => {
     const token = await new SignJWT({
       openId: user.openId,

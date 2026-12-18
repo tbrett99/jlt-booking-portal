@@ -20,6 +20,14 @@ import MfaLoginChallenge from "@/components/MfaLoginChallenge";
 import { requiresMfa } from "@/lib/safeReturnPath";
 import { LockKeyhole, ShieldCheck } from "lucide-react";
 import { passwordSignInErrorText } from "@/lib/passwordSignInError";
+import {
+  ImpersonationBanner,
+  hasImpersonationHint,
+  supportMetadata,
+  SUPPORT_EXIT_GUIDANCE,
+  SUPPORT_SIGN_IN_GUIDANCE,
+  type SupportImpersonationMetadata,
+} from "@/components/ImpersonationBanner";
 
 /** The public DTO contains no user or session identifiers. */
 export interface PortalSessionStatus {
@@ -29,6 +37,8 @@ export interface PortalSessionStatus {
   expiresAt: Date | null;
   idleExpiresAt: Date | null;
   idleMinutes: number | null;
+  /** Server-validated signed-cookie mode, including when the target has expired. */
+  supportImpersonation?: boolean;
 }
 export const SESSION_WARNING_MS = 2 * 60 * 1000;
 export const SESSION_ACTIVITY_THROTTLE_MS = 60 * 1000;
@@ -60,6 +70,8 @@ interface SessionState {
   statusSequence: number;
   lastActivity: number;
   activityPending: boolean;
+  support: boolean;
+  supportMetadata: SupportImpersonationMetadata | null;
 }
 
 /** Mount once inside the tRPC / QueryClient providers, directly around the Router. */
@@ -84,6 +96,8 @@ export default function PortalSessionGuard({
     statusSequence: 0,
     lastActivity: -Infinity,
     activityPending: false,
+    support: false,
+    supportMetadata: null,
   });
   const alive = useRef(false);
   const actions = useRef({ read: async () => {}, activity: async () => {} });
@@ -94,6 +108,12 @@ export default function PortalSessionGuard({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [statusUnavailable, setStatusUnavailable] = useState(false);
+  const [supportSignInRequired, setSupportSignInRequired] = useState(false);
+  // This hint requests server verification only. Ordinary public login gets no probe.
+  const discoveryHint = hasImpersonationHint();
+  const [discoveringSupport, setDiscoveringSupport] = useState(
+    () => !me.data && discoveryHint
+  );
   const operationPending = useRef(false);
   const content = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
@@ -102,11 +122,24 @@ export default function PortalSessionGuard({
   // Capture only a real auth.me identity, not login response data or browser storage.
   // Keeping this synchronous prevents Router from losing its owner in the auth-loss render.
   if (!session.owner && me.data && !session.discarded) session.owner = me.data;
+  const metadata = supportMetadata(me.data);
+  const supportActorChanged = Boolean(
+    metadata &&
+      session.supportMetadata &&
+      (metadata.actorId !== session.supportMetadata.actorId ||
+        metadata.targetId !== session.supportMetadata.targetId)
+  );
+  if (metadata && !session.discarded && !supportActorChanged) {
+    session.support = true;
+    session.supportMetadata = metadata;
+  }
+  const support = session.support;
   const bot =
     (session.owner as (PortalSessionUser & { readOnly?: boolean }) | null)
       ?.readOnly === true;
   const accountChanged = Boolean(
-    session.owner && me.data && me.data.id !== session.owner.id
+    (session.owner && me.data && me.data.id !== session.owner.id) ||
+      supportActorChanged
   );
   const authLost = Boolean(
     session.owner &&
@@ -125,8 +158,12 @@ export default function PortalSessionGuard({
   const locked =
     !bot &&
     !session.discarded &&
-    Boolean(session.owner) &&
-    (session.locked || authLost || expired || accountChanged);
+    Boolean(session.owner || support) &&
+    (session.locked ||
+      authLost ||
+      expired ||
+      accountChanged ||
+      (support && !me.isLoading && (!me.data || Boolean(me.error))));
   const warning =
     !locked &&
     !bot &&
@@ -143,14 +180,26 @@ export default function PortalSessionGuard({
   function lock(
     text = "Your session has ended. Sign in to the same account to continue."
   ) {
-    if (!state.current.owner || bot || state.current.discarded) return;
+    if (
+      (!state.current.owner && !state.current.support) ||
+      bot ||
+      state.current.discarded
+    )
+      return;
     if (!state.current.locked) {
       state.current.locked = true;
       state.current.epoch += 1;
       state.current.activityPending = false;
       setPassword("");
     }
-    setMessage(text);
+    if (state.current.support) setMfa(false);
+    setMessage(
+      supportSignInRequired
+        ? SUPPORT_SIGN_IN_GUIDANCE
+        : state.current.support
+          ? "This staff support session is locked or has ended. Retry the session check or return to your staff account. Do not enter the agent's credentials."
+          : text
+    );
     update();
   }
 
@@ -169,16 +218,19 @@ export default function PortalSessionGuard({
   }
 
   function applyStatus(status: PortalSessionStatus, receivedAt: number) {
+    // Retain validated mode through target expiry and uncertain later responses.
+    if (status.supportImpersonation === true) state.current.support = true;
     state.current.status = status;
     // Server wall time is the authority; the browser clock only schedules UI updates.
     state.current.offset = new Date(status.serverNow).getTime() - receivedAt;
     setNow(receivedAt);
     const nextDeadline = nearestSessionDeadline(status);
     if (
-      status.controlsEnabled &&
+      (status.controlsEnabled || state.current.support) &&
       (!status.authenticated ||
-        nextDeadline === null ||
-        receivedAt + state.current.offset >= nextDeadline)
+        (status.controlsEnabled &&
+          (nextDeadline === null ||
+            receivedAt + state.current.offset >= nextDeadline)))
     )
       lock();
     update();
@@ -186,7 +238,7 @@ export default function PortalSessionGuard({
 
   async function readStatus() {
     if (
-      !state.current.owner ||
+      (!state.current.owner && !state.current.support && !discoveryHint) ||
       bot ||
       state.current.discarded ||
       state.current.activityPending ||
@@ -203,12 +255,15 @@ export default function PortalSessionGuard({
       // Polling may confirm expiry, but must NEVER unlock or silently log back in.
     } catch {
       if (owns(epoch) && sequence === state.current.statusSequence) {
-        if (state.current.status?.controlsEnabled)
+        if (state.current.status?.controlsEnabled || state.current.support)
           lock(
             "We could not confirm your session. Your page is locked until its status can be checked."
           );
         else setStatusUnavailable(true);
       }
+    } finally {
+      if (alive.current && sequence === state.current.statusSequence)
+        setDiscoveringSupport(false);
     }
   }
 
@@ -268,10 +323,12 @@ export default function PortalSessionGuard({
       registerPortalSessionUnauthorizedBoundary(() => {
         const current = state.current;
         if (
-          !current.owner ||
+          (!current.owner && !current.support) ||
           bot ||
           current.discarded ||
-          (!current.status?.controlsEnabled && !current.locked)
+          (!current.status?.controlsEnabled &&
+            !current.locked &&
+            !current.support)
         )
           return false;
         lock(
@@ -279,7 +336,7 @@ export default function PortalSessionGuard({
         );
         return true;
       }),
-    [ownerId, bot]
+    [ownerId, bot, support]
   );
 
   useLayoutEffect(() => {
@@ -291,7 +348,7 @@ export default function PortalSessionGuard({
   }, [accountChanged, authLost, expired]);
 
   useEffect(() => {
-    if (!ownerId || bot || session.discarded) return;
+    if ((!ownerId && !support) || bot || session.discarded) return;
     void actions.current.read();
     const poll = window.setInterval(() => {
       void actions.current.read();
@@ -318,7 +375,12 @@ export default function PortalSessionGuard({
       for (const type of ["pointerdown", "keydown", "touchstart"])
         document.removeEventListener(type, onActivity, true);
     };
-  }, [ownerId, bot, session.discarded]);
+  }, [ownerId, bot, support, session.discarded]);
+
+  useEffect(() => {
+    if (!ownerId && !support && discoveryHint && !bot && !session.discarded)
+      void actions.current.read();
+  }, [ownerId, support, discoveryHint, bot, session.discarded]);
 
   useLayoutEffect(() => {
     if (!locked) return;
@@ -354,9 +416,29 @@ export default function PortalSessionGuard({
     }
     const status = await utils.client.portalSession.status.query();
     if (!owns(epoch)) return;
+    if (
+      state.current.support &&
+      (!fresh ||
+        (!supportMetadata(fresh) && status.supportImpersonation !== true))
+    ) {
+      setMessage(SUPPORT_EXIT_GUIDANCE);
+      return;
+    }
+    const freshSupport = supportMetadata(fresh);
+    if (
+      state.current.supportMetadata &&
+      freshSupport &&
+      (freshSupport.actorId !== state.current.supportMetadata.actorId ||
+        freshSupport.targetId !== state.current.supportMetadata.targetId)
+    ) {
+      discardAndReload();
+      return;
+    }
     if (!fresh || !status.authenticated) {
       setMessage(
-        "Sign in to the same account to continue. Your session is not yet confirmed."
+        state.current.support
+          ? SUPPORT_EXIT_GUIDANCE
+          : "Sign in to the same account to continue. Your session is not yet confirmed."
       );
       return;
     }
@@ -366,7 +448,11 @@ export default function PortalSessionGuard({
       status.controlsEnabled &&
       (limit === null || new Date(status.serverNow).getTime() >= limit)
     ) {
-      setMessage("This session has ended. Please sign in again.");
+      setMessage(
+        state.current.support
+          ? SUPPORT_EXIT_GUIDANCE
+          : "This session has ended. Please sign in again."
+      );
       return;
     }
     // Cancel old auth polling first; it must not overwrite the verified new identity.
@@ -376,6 +462,10 @@ export default function PortalSessionGuard({
     state.current.owner = fresh;
     state.current.status = status;
     state.current.offset = new Date(status.serverNow).getTime() - at;
+    if (freshSupport) {
+      state.current.support = true;
+      state.current.supportMetadata = freshSupport;
+    }
     state.current.statusSequence += 1;
     state.current.locked = false;
     state.current.epoch += 1;
@@ -395,6 +485,10 @@ export default function PortalSessionGuard({
 
   async function confirmSession() {
     if (operationPending.current || state.current.discarded) return;
+    if (supportSignInRequired) {
+      setMessage(SUPPORT_SIGN_IN_GUIDANCE);
+      return;
+    }
     operationPending.current = true;
     setBusy(true);
     setPassword("");
@@ -417,6 +511,7 @@ export default function PortalSessionGuard({
   async function reauthenticate(event: React.FormEvent) {
     event.preventDefault();
     if (
+      session.support ||
       operationPending.current ||
       !password ||
       !session.owner?.email ||
@@ -484,6 +579,84 @@ export default function PortalSessionGuard({
     }
   }
 
+  async function returnFromLegacy() {
+    // The editable hint is not evidence: the existing route must validate the session.
+    if (operationPending.current || session.discarded) return;
+    operationPending.current = true;
+    const epoch = ++session.epoch;
+    setBusy(true);
+    try {
+      const result = await utils.client.users.stopImpersonating.mutate();
+      if (!owns(epoch)) return;
+      if (result.success === true) {
+        session.discarded = true;
+        session.epoch += 1;
+        update();
+        await queryClient.cancelQueries();
+        queryClient.clear();
+        window.location.assign("/users");
+      } else
+        setMessage(
+          "Return could not be confirmed. Server access checks still apply; retry or use your usual sign-in page."
+        );
+    } catch {
+      if (owns(epoch))
+        setMessage(
+          "Return could not be confirmed. Server access checks still apply; retry or use your usual sign-in page."
+        );
+    } finally {
+      if (alive.current) {
+        operationPending.current = false;
+        setBusy(false);
+      }
+    }
+  }
+
+  async function returnToStaff() {
+    if (operationPending.current || session.discarded || !session.support)
+      return;
+    operationPending.current = true;
+    const epoch = ++session.epoch;
+    setPassword("");
+    setMfa(false);
+    setBusy(true);
+    try {
+      const result = await utils.client.users.stopImpersonating.mutate();
+      if (!owns(epoch)) return;
+      if (result.success === true) {
+        // Never expose the old target page during a restored staff identity render.
+        session.discarded = true;
+        session.locked = true;
+        session.epoch += 1;
+        update();
+        await queryClient.cancelQueries();
+        queryClient.clear();
+        if (!alive.current) return;
+        // Fixed relative destination; never trust an exit response return URL.
+        window.location.assign("/users");
+      } else {
+        lock();
+        if ((result as { signInRequired?: boolean }).signInRequired === true) {
+          await queryClient.cancelQueries();
+          queryClient.clear();
+          if (!alive.current) return;
+          setSupportSignInRequired(true);
+          setMessage(SUPPORT_SIGN_IN_GUIDANCE);
+        } else setMessage(SUPPORT_EXIT_GUIDANCE);
+      }
+    } catch {
+      if (owns(epoch)) {
+        lock();
+        setMessage(SUPPORT_EXIT_GUIDANCE);
+      }
+    } finally {
+      if (alive.current) {
+        operationPending.current = false;
+        setBusy(false);
+      }
+    }
+  }
+
   function trapTab(event: React.KeyboardEvent) {
     if (event.key === "Escape") {
       event.preventDefault();
@@ -521,8 +694,33 @@ export default function PortalSessionGuard({
 
   return (
     <PortalSessionContext.Provider
-      value={{ locked, retainedUser: locked ? session.owner : null }}
+      value={{
+        locked,
+        retainedUser: locked ? session.owner : null,
+        managesImpersonationBanner: true,
+      }}
     >
+      {!locked && !session.discarded && !accountChanged && (
+        <ImpersonationBanner
+          metadata={session.supportMetadata}
+          supportSession={support}
+          legacyTargetName={
+            !support && discoveryHint && session.owner
+              ? session.owner.name || session.owner.email || "account"
+              : null
+          }
+          onExit={() => {
+            if (support) void returnToStaff();
+            else void returnFromLegacy();
+          }}
+          busy={busy}
+        />
+      )}
+      {message && !locked && !session.discarded && !accountChanged && (
+        <p role="alert" className="border-b bg-background px-4 py-2 text-sm">
+          {message}
+        </p>
+      )}
       <div
         ref={content}
         data-portal-session-content=""
@@ -536,8 +734,16 @@ export default function PortalSessionGuard({
             : undefined
         }
       >
-        {!session.discarded && !accountChanged ? children : null}
+        {!session.discarded &&
+        !accountChanged &&
+        !discoveringSupport &&
+        !supportSignInRequired
+          ? children
+          : null}
       </div>
+      {discoveringSupport && !locked && !session.discarded && (
+        <p role="status">Checking session status…</p>
+      )}
       {statusUnavailable && !locked && !bot && !session.discarded && (
         <aside
           role="status"
@@ -596,12 +802,25 @@ export default function PortalSessionGuard({
                 </DialogPrimitive.Title>
               </div>
               <DialogPrimitive.Description className="mb-4 text-sm text-muted-foreground">
-                Your page stays open behind this lock. Sign in as{" "}
-                {session.owner?.email || "the same account"} to continue. Drafts
-                are not saved by this lock. Reloading, navigating or signing out
-                may discard them.
+                {support ? (
+                  <>
+                    Staff support session. Viewing as{" "}
+                    {session.supportMetadata?.targetName || "agent"}. Account
+                    security and Orbit/SSO are unavailable. Return to your staff
+                    account; do not enter the agent's password, MFA code or
+                    passkey. Drafts are not saved by this lock and returning,
+                    reloading or signing out may discard them.
+                  </>
+                ) : (
+                  <>
+                    Your page stays open behind this lock. Sign in as{" "}
+                    {session.owner?.email || "the same account"} to continue.
+                    Drafts are not saved by this lock. Reloading, navigating or
+                    signing out may discard them.
+                  </>
+                )}
               </DialogPrimitive.Description>
-              {mfa ? (
+              {support ? null : mfa ? (
                 <MfaLoginChallenge
                   onSuccess={confirmSession}
                   onCancel={() => {
@@ -646,6 +865,17 @@ export default function PortalSessionGuard({
                 >
                   Retry session check
                 </Button>
+                {support && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void returnToStaff()}
+                  >
+                    Return to staff account
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="ghost"

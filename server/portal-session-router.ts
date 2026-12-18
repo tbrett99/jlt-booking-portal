@@ -22,10 +22,11 @@ const signedSession = (cookie: string | undefined) =>
 
 export const portalSessionRouter = router({
   status: sessionProcedure.query(async ({ ctx }) => {
-    return portalSessionService.status(
-      ctx.user,
-      ctx.user ? await signedSession(ctx.req.headers.cookie) : null
+    const session = await sdk.verifySession(
+      parse(ctx.req.headers.cookie ?? "")[COOKIE_NAME],
+      { allowExpiredForLifecycle: true }
     );
+    return portalSessionService.status(ctx.user, session);
   }),
   activity: sessionProtectedProcedure.mutation(async ({ ctx }) => {
     assertMfaMutationOrigin(ctx.req);

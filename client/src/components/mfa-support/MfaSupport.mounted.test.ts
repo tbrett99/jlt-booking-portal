@@ -537,6 +537,12 @@ describe("selected account support panel", () => {
 
 describe("real User Management selection integration", () => {
   it("does no per-row security reads and mounts only the selected account", async () => {
+    // Non-agent account support stays here; agent support now opens CRM.
+    mock.account = { ...admin, role: "super_admin" };
+    mock.users = mock.users.slice(0, 2).map(user => ({ ...user, role: "admin" }));
+    mock.status.mockImplementation(async ({ targetId }) =>
+      status({ target: { ...target, id: targetId, role: "admin" } })
+    );
     await render(React.createElement(AdminUsers));
     expect(mock.status).not.toHaveBeenCalled();
     const actions = container.querySelectorAll<HTMLButtonElement>(
@@ -549,6 +555,19 @@ describe("real User Management selection integration", () => {
     await act(async () => actions[1].click());
     expect(mock.status).toHaveBeenCalledTimes(2);
     expect(mock.status).toHaveBeenLastCalledWith({ targetId: 73 });
+  });
+  it("opens the selected agent CRM Security tab without reading private security state in the directory", async () => {
+    await render(React.createElement(AdminUsers));
+    const action = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Security / Reset authenticator for Synthetic Agent"]'
+    );
+    expect(action).toBeTruthy();
+    await act(async () => action!.click());
+    expect(window.location.pathname).toBe("/crm/agents");
+    expect(new URLSearchParams(window.location.search).get("agent")).toBe("72");
+    expect(new URLSearchParams(window.location.search).get("tab")).toBe("security");
+    expect(mock.status).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("Account security / Reset authenticator");
   });
   it("hides support actions from read-only actors", async () => {
     mock.account = { ...admin, readOnly: true };

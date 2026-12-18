@@ -1,3 +1,11 @@
+# Agent CRM security support — 18 December 2026
+
+Reuse the current CRM profile navigation and pale-teal panel styling for a Security section, with password-reset links, the existing authenticator support panel, and Super Admin-only View as agent. User Management agent shortcuts lead to this selected CRM section; retain non-agent support without a second directory or recovery implementation. Private status and drafts belong to one selected actor/target/route and are removed on lock or ownership changes.
+
+Support impersonation of an MFA-enabled agent must carry a distinct, server-validated staff authorization rather than claiming the agent completed MFA. Bind access to the supporting Super Admin's own current session and security epoch, retain target epoch/account/recovery restrictions, and revalidate authority throughout the session. Keep the banner and safe exit, use existing durable audit storage, and prohibit security-credential mutations while impersonating. Password-reset support reuses existing token/email infrastructure, uses the saved agent login address and canonical Portal origin, and never returns the link or password to staff.
+
+No schema, dependency, provider, timeout, broad agent rollout or unrelated financial/booking/calendar changes are intended. All implementation and tests are in a new detached, credential-free, network-isolated candidate; normal application/worker bootstrap and production account mutations are not verification steps. Existing dated architecture and release notes below are retained as history.
+
 # Current Portal design
 
 The full isolated pale-teal redesign authorised on 13 December 2026 is the current visual direction. Its implementation and trial section below takes precedence over the older emerald styling references in these retained feature notes. Existing feature architecture, business rules and release history remain unchanged. The candidate is unpublished; Max must test it before a push or launch.

@@ -163,7 +163,7 @@ export default function AdminUsers() {
     setSecurityTarget(null);
   }, [me?.id, me?.role, me?.readOnly, session.locked, location, routeSearch, authLoading, authError]);
   const selectedSecurityUser = securityTarget
-    ? users.find(user => user.id === securityTarget.id && user.role === securityTarget.role && user.isActive && user.portalStatus === "active")
+    ? users.find(user => user.id === securityTarget.id && user.role === securityTarget.role && user.role !== "agent" && user.isActive && user.portalStatus === "active")
     : null;
 
   return (
@@ -388,7 +388,10 @@ export default function AdminUsers() {
                                 variant="outline"
                                 className="text-xs h-7 text-emerald-800 border-emerald-200 hover:bg-emerald-50"
                                 aria-label={`Security / Reset authenticator for ${u.name ?? u.email ?? "this account"}`}
-                                onClick={() => setSecurityTarget({ id: u.id, role: u.role })}
+                                title={u.role === "agent" ? "Open this agent's CRM Security tab" : "Account security"}
+                                onClick={() => u.role === "agent"
+                                  ? navigate(`/crm/agents?agent=${u.id}&tab=security`)
+                                  : setSecurityTarget({ id: u.id, role: u.role })}
                               >
                                 Security
                               </Button>
@@ -458,7 +461,7 @@ export default function AdminUsers() {
                                 <ExternalLink size={12} />
                               </Button>
                             )}
-                            {isSuperAdmin && me?.readOnly !== true && u.role !== "super_admin" && (
+                            {isSuperAdmin && me?.readOnly !== true && u.role === "admin" && (
                               <Button
                                 size="sm"
                                 variant="outline"

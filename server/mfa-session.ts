@@ -4,6 +4,18 @@ import { readMfaState, mfaFeatureEnabled } from "./mfa-service";
 
 export const PORTAL_SESSION_ISSUER = "jlt-portal-session";
 export const PORTAL_SESSION_PURPOSE = "portal_session";
+import { z } from "zod";
+export const supportImpersonationSchema = z
+  .object({
+    mode: z.literal("staff_support_v1"),
+    requestId: z.uuid(),
+    parentSessionId: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    parentMfaVerified: z.literal(true),
+    parentMfaVerifiedAt: z.number().int().positive().safe(),
+    parentExpiresAt: z.number().int().positive().safe(),
+  })
+  .strict();
+export type SupportImpersonation = z.infer<typeof supportImpersonationSchema>;
 export type PortalSession = {
   openId: string;
   appId: string;
@@ -15,6 +27,9 @@ export type PortalSession = {
   impersonatedBy?: number;
   impersonatorMfaVersion?: number;
   sessionId?: string;
+  supportImpersonation?: SupportImpersonation;
+  exp?: number;
+  iat?: number;
 };
 
 /** Only legacy Portal cookies are compatible: outbound OAuth credentials never are. */
@@ -28,18 +43,33 @@ export function parsePortalSessionPayload(
     payload.appId !== appId
   )
     return null;
+  if (
+    (payload.exp !== undefined &&
+      (!Number.isSafeInteger(payload.exp) || Number(payload.exp) <= 0)) ||
+    (payload.iat !== undefined &&
+      (!Number.isSafeInteger(payload.iat) || Number(payload.iat) <= 0))
+  )
+    return null;
+  const times = {
+    ...(payload.exp === undefined ? {} : { exp: payload.exp as number }),
+    ...(payload.iat === undefined ? {} : { iat: payload.iat as number }),
+  };
   if (payload.purpose === undefined) {
     if (
       payload.iss !== undefined ||
       payload.aud !== undefined ||
       payload.sub !== undefined ||
-      payload.token_type !== undefined
+      payload.token_type !== undefined ||
+      payload.supportImpersonation !== undefined ||
+      payload.impersonatedBy !== undefined ||
+      payload.impersonatorMfaVersion !== undefined
     )
       return null;
     return {
       openId: payload.openId,
       appId,
       name: typeof payload.name === "string" ? payload.name : "",
+      ...times,
     };
   }
   if (
@@ -73,9 +103,37 @@ export function parsePortalSessionPayload(
       Number(payload.impersonatorMfaVersion) < 0)
   )
     return null;
-  if (payload.sessionId !== undefined &&
-      (typeof payload.sessionId !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(payload.sessionId)))
+  if (
+    payload.sessionId !== undefined &&
+    (typeof payload.sessionId !== "string" ||
+      !/^[A-Za-z0-9_-]{43}$/.test(payload.sessionId))
+  )
     return null;
+  let supportImpersonation: SupportImpersonation | undefined;
+  if (payload.supportImpersonation !== undefined) {
+    const parsed = supportImpersonationSchema.safeParse(
+      payload.supportImpersonation
+    );
+    if (
+      !parsed.success ||
+      payload.impersonatedBy === undefined ||
+      payload.sessionId === undefined ||
+      payload.mfaVerified !== false ||
+      payload.mfaVerifiedAt !== undefined ||
+      !Number.isSafeInteger(payload.exp) ||
+      !Number.isSafeInteger(payload.iat)
+    )
+      return null;
+    supportImpersonation = parsed.data;
+    if (
+      supportImpersonation.parentSessionId === payload.sessionId ||
+      supportImpersonation.parentMfaVerifiedAt > Number(payload.iat) ||
+      supportImpersonation.parentExpiresAt < Number(payload.exp) ||
+      Number(payload.exp) <= Number(payload.iat) ||
+      Number(payload.exp) - Number(payload.iat) > 4 * 60 * 60
+    )
+      return null;
+  }
   return {
     openId: payload.openId,
     appId,
@@ -92,7 +150,11 @@ export function parsePortalSessionPayload(
           impersonatedBy: Number(payload.impersonatedBy),
           impersonatorMfaVersion: Number(payload.impersonatorMfaVersion),
         }),
-    ...(payload.sessionId === undefined ? {} : { sessionId: payload.sessionId as string }),
+    ...(payload.sessionId === undefined
+      ? {}
+      : { sessionId: payload.sessionId as string }),
+    ...(supportImpersonation ? { supportImpersonation } : {}),
+    ...times,
   };
 }
 
@@ -100,6 +162,13 @@ export async function assertPortalMfaSession(
   userId: number,
   session: PortalSession
 ): Promise<void> {
+  if (session.supportImpersonation !== undefined) {
+    const { supportImpersonationService } = await import(
+      "./support-impersonation-service"
+    );
+    await supportImpersonationService.validate(userId, session);
+    return;
+  }
   if (!mfaFeatureEnabled()) return;
   const state = await readMfaState(userId);
   if (

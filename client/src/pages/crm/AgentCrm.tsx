@@ -38,6 +38,7 @@ import { AgentMergeHistory } from "@/components/AgentMergeHistory";
 import { CrmSupplierAccess } from "@/components/CrmSupplierAccess";
 import StaffCallCrmHistory from "@/components/StaffCallCrmHistory";
 import { PaymentFollowupPanel } from "@/components/payment-followups/PaymentFollowups";
+import AgentSecurityTab from "@/components/mfa-support/AgentSecurityTab";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   CRM_MEMBERSHIP_OPTIONS, CRM_STATUS_OPTIONS, currentCrmMembership, currentCrmStatus,
@@ -111,7 +112,7 @@ type AgentRow = {
   name: string | null;
   email: string | null;
   phone: string | null;
-  isActive: boolean;
+  isActive?: boolean;
   portalStatus: "onboarding" | "active" | "paused" | "suspended" | "in_notice" | "cancelled";
   createdAt: Date;
   tags: string[];
@@ -126,6 +127,7 @@ export const CRM_AGENT_RECORD_SECTIONS = [
   { id: "academy", label: "Academy", description: "Training access and learning activity", icon: GraduationCap },
   { id: "operations", label: "Operations", description: "Onboarding and supplier access", icon: Wrench },
   { id: "record-history", label: "Record & history", description: "Profile, documents and history", icon: Archive },
+  { id: "security", label: "Security", description: "Password reset, authenticator and agent view", icon: Shield },
 ] as const;
 
 export type CrmAgentRecordSection = typeof CRM_AGENT_RECORD_SECTIONS[number]["id"];
@@ -524,6 +526,7 @@ export default function AgentCrm() {
 
       {selectedAgent && (
         <AgentCrmSheet
+          key={`${selectedAgent.id}:${sheetOpen}`}
           agent={selectedAgent}
           open={sheetOpen}
           initialSection={selectedAgent.id === requestedAgentId ? requestedSection : "overview"}
@@ -935,6 +938,11 @@ export function AgentCrmSheet({ agent, open, onClose, onRefresh, onMerged, initi
             <AgentRecordNavigation activeSection={activeSection} onSelect={setActiveSection} />
             <div className="min-w-0">
               {activeSection === "overview" && <AgentOverviewTab agent={agent} profile={profile} onNavigate={setActiveSection} />}
+              {open && activeSection === "security" && <AgentSecurityTab
+                actor={!recognitionLoading && !recognitionError ? user : null}
+                target={{ id: agent.id, name: agent.name, email: agent.email, role: "agent", isActive: agent.isActive, portalStatus: agent.portalStatus }}
+                onClose={() => setActiveSection("overview")}
+              />}
               {activeSection === "relationship" && (
                 <RecordDetailGroup title="Relationship" description="Communications, relationship context and team membership." defaultValue={["notes"]}>
                   <RecordDetailPanel value="notes" label="CRM notes" description="Read and add the agent’s relationship notes."><AgentNotesTab userId={agent.id} /></RecordDetailPanel>

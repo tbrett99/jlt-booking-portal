@@ -13,6 +13,8 @@ import { assertPortalMfaSession } from "./mfa-session";
 import { portalSessionService } from "./portal-session-service";
 import { isReadOnlyPortalAccount } from "./read-only-identity";
 import { mfaSupportService } from "./mfa-support-service";
+import { z } from "zod";
+import { agentSecurityPasswordResetService } from "./agent-security-password-reset";
 
 const denied = () =>
   new TRPCError({
@@ -63,5 +65,29 @@ export const mfaSupportRouter = router({
       assertMfaMutationOrigin(ctx.req);
       const { user, session } = await ownAdministrator(ctx);
       return mfaSupportService.reset(user.id, input, session);
+    }),
+  sendPasswordReset: procedure
+    .input(z.object({ targetId: z.number().int().positive() }).strict())
+    .mutation(async ({ ctx, input }) => {
+      assertMfaMutationOrigin(ctx.req);
+      let administrator: Awaited<ReturnType<typeof ownAdministrator>>;
+      try {
+        administrator = await ownAdministrator(ctx);
+      } catch (cause) {
+        const denied = cause instanceof TRPCError &&
+          ["FORBIDDEN", "UNAUTHORIZED"].includes(cause.code);
+        throw new TRPCError({
+          code: denied ? "FORBIDDEN" : "INTERNAL_SERVER_ERROR",
+          message: denied
+            ? "Sign in to your own active administrator account to send a password reset link."
+            : "Password reset link authentication is temporarily unavailable. No link was sent.",
+        });
+      }
+      const { user, session } = administrator;
+      return agentSecurityPasswordResetService.sendPasswordReset(
+        user,
+        input.targetId,
+        session
+      );
     }),
 });

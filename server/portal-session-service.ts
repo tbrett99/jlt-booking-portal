@@ -21,6 +21,7 @@ export type PortalSessionStatus = {
   expiresAt: Date | null;
   idleExpiresAt: Date | null;
   idleMinutes: number | null;
+  supportImpersonation?: boolean;
 };
 type SessionUser = Pick<
   User,
@@ -211,6 +212,13 @@ export function createPortalSessionService(
       user: SessionUser,
       session: PortalSession
     ): Promise<void> {
+      if (session.supportImpersonation) {
+        const { supportImpersonationService } = await import(
+          "./support-impersonation-service"
+        );
+        await supportImpersonationService.validate(user.id, session);
+        return;
+      }
       if (!applies(user)) return;
       await read(user, session, now());
     },
@@ -219,6 +227,26 @@ export function createPortalSessionService(
       session: PortalSession | null
     ): Promise<PortalSessionStatus> {
       const serverNow = now();
+      if (session?.supportImpersonation) {
+        if (!user)
+          return {
+            ...blank(enabled(), false, serverNow),
+            supportImpersonation: true,
+          };
+        const { supportImpersonationService } = await import(
+          "./support-impersonation-service"
+        );
+        try {
+          return await supportImpersonationService.status(user.id, session);
+        } catch (e) {
+          if (e instanceof TRPCError && e.code === "UNAUTHORIZED")
+            return {
+              ...blank(enabled(), false, now()),
+              supportImpersonation: true,
+            };
+          throw e;
+        }
+      }
       if (!enabled() || (user && !human(user)))
         return blank(false, !!user, serverNow);
       if (!user || !session) return blank(true, false, serverNow);
@@ -242,6 +270,12 @@ export function createPortalSessionService(
       session: PortalSession
     ): Promise<PortalSessionStatus> {
       let serverNow = now();
+      if (session.supportImpersonation) {
+        const { supportImpersonationService } = await import(
+          "./support-impersonation-service"
+        );
+        return supportImpersonationService.activity(user.id, session);
+      }
       if (!applies(user)) return blank(false, true, serverNow);
       const row = await read(user, session, serverNow);
       if (
@@ -279,10 +313,18 @@ export const portalSessionService = createPortalSessionService();
 
 /** Public logout may lack an authenticated context after idle expiry; verify its signed cookie. */
 export async function revokeCurrentPortalSession(req: Request): Promise<void> {
-  if (!portalSessionControlsEnabled()) return;
   const token = parse(req.headers.cookie ?? "")[COOKIE_NAME];
   if (!token) return;
   const { sdk } = await import("./_core/sdk");
-  const session = await sdk.verifySession(token);
+  const session = await sdk.verifySession(token, {
+    allowExpiredForLifecycle: true,
+  });
+  if (session?.supportImpersonation) {
+    const { finishSupportFromCookie } = await import(
+      "./support-impersonation-service"
+    );
+    await finishSupportFromCookie(req, "logged_out");
+    return;
+  }
   if (session) await portalSessionService.revoke(session);
 }

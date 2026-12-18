@@ -1,3 +1,6 @@
+import { parse as parseSupportCookies } from "cookie";
+import { assertMfaMutationOrigin } from "./mfa-login";
+import { clearImpersonationCookies, finishSupportFromCookie, newSupportClaim, supportImpersonationService, supportNoStore } from "./support-impersonation-service";
 import { sharedReimbursementAttachmentUrl } from "./booking-document-download-routes";
 import { commissionPrecheckProcedures } from "./commission-precheck-router";
 import { normaliseBookingReference, staffBookingReferenceError } from "./booking-reference-guard";
@@ -511,14 +514,26 @@ export const appRouter = router({
   // ── Auth ──────────────────────────────────────────────────────────────────
   auth: router({
     me: publicProcedure.query(async ({ ctx }) => {
+      const session = await sdk.verifySession(parseSupportCookies(ctx.req.headers.cookie ?? "")[COOKIE_NAME], { allowExpiredForLifecycle: true });
+      if (session?.supportImpersonation) supportNoStore(ctx.res);
       if (!ctx.user) return null;
       const authority = await getBusinessStaffAuthority(ctx.user);
-      return publicAuthIdentity(ctx.user, authority.managed);
+      const identity = publicAuthIdentity(ctx.user, authority.managed);
+      if (session?.supportImpersonation) {
+        supportNoStore(ctx.res);
+        try {
+          const fresh = await sdk.authenticateRequest(ctx.req);
+          if (fresh.id !== ctx.user.id) return null;
+          return { ...identity, supportImpersonation: await supportImpersonationService.validate(fresh.id, session) };
+        } catch { return null; }
+      }
+      return identity;
     }),
     logout: publicProcedure.mutation(async ({ ctx }) => {
-      const cookieOptions = getSessionCookieOptions(ctx.req);
-      await revokeCurrentPortalSession(ctx.req);
-      ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
+      supportNoStore(ctx.res);
+      assertMfaMutationOrigin(ctx.req);
+      try { await revokeCurrentPortalSession(ctx.req); }
+      finally { clearImpersonationCookies(ctx.req, ctx.res); }
       return { success: true } as const;
     }),
     // Self-registration for new agents (post-GoCardless onboarding flow)
@@ -867,29 +882,28 @@ export const appRouter = router({
     impersonate: superAdminProcedure
       .input(z.object({ userId: z.number() }))
       .mutation(async ({ input, ctx }) => {
+        supportNoStore(ctx.res);
+        assertMfaMutationOrigin(ctx.req);
+        const originalToken = parseSupportCookies(ctx.req.headers.cookie ?? "")[COOKIE_NAME];
+        const original = await sdk.verifySession(originalToken);
+        if (!original || original.impersonatedBy !== undefined || original.supportImpersonation !== undefined) throw new TRPCError({ code: "FORBIDDEN", message: "Sign in as yourself before starting support." });
+        const actor = await sdk.authenticateRequest(ctx.req);
+        if (actor.id !== ctx.user.id || actor.role !== "super_admin" || !actor.isActive || actor.mustChangePassword || isReadOnlyPortalAccount(actor)) throw new TRPCError({ code: "FORBIDDEN", message: "Administrator session unavailable." });
         const target = await getUserById(input.userId);
         if (!target) throw new TRPCError({ code: "NOT_FOUND", message: "User not found" });
-        if (target.role === "super_admin") throw new TRPCError({ code: "FORBIDDEN", message: "Cannot impersonate another super admin" });
-        // Sign a short-lived session for the target user
+        if (target.id === actor.id || target.role === "super_admin") throw new TRPCError({ code: "FORBIDDEN", message: "Cannot impersonate this administrator" });
         const targetMfa = await readMfaState(target.id);
-        if (targetMfa.enabled) throw new TRPCError({ code: "FORBIDDEN", message: "Authenticator-protected accounts cannot be impersonated." });
-        const adminMfa = await readMfaState(ctx.user.id);
-        const impersonationToken = await sdk.createSessionToken(
-          target.openId,
-          { name: target.name ?? "", expiresInMs: 1000 * 60 * 60 * 4, mfaVersion: targetMfa.version, impersonatedBy: ctx.user.id, impersonatorMfaVersion: adminMfa.version }
-        );
-        // Back up the admin's current session cookie so we can restore it later
-        const rawCookies = ctx.req.headers.cookie ?? "";
-        const originalToken = rawCookies
-          .split(";")
-          .map((c) => c.trim())
-          .find((c) => c.startsWith(COOKIE_NAME + "="))
-          ?.slice(COOKIE_NAME.length + 1) ?? "";
+        const adminMfa = await readMfaState(actor.id);
+        if (targetMfa.recoveryRequired || (target.role !== "agent" && targetMfa.enabled)) throw new TRPCError({ code: "FORBIDDEN", message: "Authenticator-protected accounts cannot be impersonated." });
+        const support = target.role === "agent" ? newSupportClaim(original) : undefined;
+        const impersonationToken = await sdk.createSessionToken(target.openId, { name: target.name ?? "", expiresInMs: 4 * 60 * 60_000, mfaVersion: targetMfa.version, mfaVerified: false, impersonatedBy: actor.id, impersonatorMfaVersion: adminMfa.version, ...(support ? { supportImpersonation: support, supportParentSession: original } : {}) });
+        const child = await sdk.verifySession(impersonationToken);
+        if (!child?.exp) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Support issuance unavailable." });
+        const maxAge = Math.max(0, child.exp * 1000 - Date.now());
         const cookieOpts = getSessionCookieOptions(ctx.req);
-        ctx.res.cookie(COOKIE_NAME, impersonationToken, { ...cookieOpts, maxAge: 1000 * 60 * 60 * 4 });
-        ctx.res.cookie("app_session_admin_backup", originalToken, { ...cookieOpts, maxAge: 1000 * 60 * 60 * 4 });
-        // Non-httpOnly flag cookie so the client JS can detect impersonation mode
-        ctx.res.cookie("is_impersonating", "1", { ...cookieOpts, httpOnly: false, maxAge: 1000 * 60 * 60 * 4 });
+        ctx.res.cookie(COOKIE_NAME, impersonationToken, { ...cookieOpts, maxAge });
+        ctx.res.cookie("app_session_admin_backup", originalToken, { ...cookieOpts, maxAge });
+        ctx.res.cookie("is_impersonating", "1", { ...cookieOpts, httpOnly: false, maxAge });
         return { success: true, targetName: target.name ?? target.email };
       }),
 
@@ -940,22 +954,35 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    stopImpersonating: protectedProcedure.mutation(async ({ ctx }) => {
-      const rawCookies = ctx.req.headers.cookie ?? "";
-      const cookieMap = Object.fromEntries(
-        rawCookies.split(";").map((c) => {
-          const [k, ...v] = c.trim().split("=");
-          return [k, v.join("=")];
-        })
-      );
-      const adminToken = cookieMap["app_session_admin_backup"];
-      if (!adminToken) throw new TRPCError({ code: "BAD_REQUEST", message: "No active impersonation session" });
-      const restored = await sdk.authenticateRequest({ ...ctx.req, headers: { ...ctx.req.headers, cookie: `${COOKIE_NAME}=${adminToken}` } } as any);
-      if (restored.role !== "super_admin" || isReadOnlyPortalAccount(restored)) throw new TRPCError({ code: "FORBIDDEN", message: "Administrator session is no longer available. Sign in again." });
-      const cookieOpts = getSessionCookieOptions(ctx.req);
-      ctx.res.cookie(COOKIE_NAME, adminToken, { ...cookieOpts, maxAge: 1000 * 60 * 60 * 24 * 365 });
-      ctx.res.clearCookie("app_session_admin_backup", cookieOpts);
-      ctx.res.clearCookie("is_impersonating", cookieOpts);
+    stopImpersonating: publicProcedure.mutation(async ({ ctx }) => {
+      supportNoStore(ctx.res);
+      assertMfaMutationOrigin(ctx.req);
+      let restoredToken: string | null = null;
+      let expiresAt: number | undefined;
+      try {
+        const result = await finishSupportFromCookie(ctx.req, "exited");
+        if (result.support) {
+          if (result.restore) { restoredToken = result.token; expiresAt = result.expiresAt; }
+        } else {
+          const cookies = parseSupportCookies(ctx.req.headers.cookie ?? "");
+          const current = await sdk.verifySession(cookies[COOKIE_NAME], { allowExpiredForLifecycle: true });
+          const backup = await sdk.verifySession(cookies.app_session_admin_backup);
+          if (current?.impersonatedBy && !current.supportImpersonation && backup && !backup.impersonatedBy && !backup.supportImpersonation && backup.exp && backup.mfaVersion === current.impersonatorMfaVersion) {
+            const restored = await sdk.authenticateRequest({ ...ctx.req, headers: { ...ctx.req.headers, cookie: `${COOKIE_NAME}=${cookies.app_session_admin_backup}` } } as any);
+            if (restored.id === current.impersonatedBy && restored.role === "super_admin" && !restored.mustChangePassword && !isReadOnlyPortalAccount(restored)) {
+              restoredToken = cookies.app_session_admin_backup; expiresAt = backup.exp;
+              const { portalSessionService } = await import("./portal-session-service");
+              await portalSessionService.revoke(current);
+            }
+          }
+        }
+      } catch {
+        // Clear all credentials first. Invalid/mismatched/dead parents require own sign-in.
+        restoredToken = null;
+      }
+      clearImpersonationCookies(ctx.req, ctx.res);
+      if (!restoredToken || !expiresAt || expiresAt * 1000 <= Date.now()) throw new TRPCError({ code: "UNAUTHORIZED", message: "Administrator session unavailable. Sign in again." });
+      ctx.res.cookie(COOKIE_NAME, restoredToken, { ...getSessionCookieOptions(ctx.req), maxAge: expiresAt * 1000 - Date.now() });
       return { success: true };
     }),
   }),

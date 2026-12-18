@@ -18,7 +18,7 @@ export const router = t.router;
 // Business employees never inherit the independent-agent or JLT-staff APIs.
 // The registry is rechecked per request; revoked links remain restrictive.
 const businessStaffBoundary = t.middleware(async opts => {
-  if (opts.path === "auth.logout")
+  if (opts.path === "auth.logout" || opts.path === "users.stopImpersonating")
     return opts.next({ ctx: { businessStaffAuthority: null } });
   if (opts.ctx.user?.role === "agent") {
     const { assertBusinessStaffRouteAllowed, getBusinessStaffAuthority } =
@@ -47,7 +47,45 @@ const readOnlyBoundary = t.middleware(async opts => {
   return result;
 });
 
+// Credential/session replacement is blocked by the signed cookie even after context expiry.
+const supportSecurityBoundary = t.middleware(async opts => {
+  const blocked =
+    [
+      "auth.changePassword",
+      "auth.updateProfile",
+      "auth.forgotPassword",
+      "auth.resetPassword",
+      "auth.loginWithPassword",
+      "auth.selfRegister",
+      "crm.agentCrm.saveOnboardingProfile",
+      "crm.agentCrm.submitChangeRequest",
+    ].includes(opts.path) ||
+    /^(mfa|passkeys|mfaSupport|sso|oauth2)\./.test(opts.path);
+  if (blocked) {
+    const { parse } = await import("cookie");
+    const { COOKIE_NAME } = await import("../../shared/const");
+    const { sdk } = await import("./sdk");
+    const session = await sdk.verifySession(
+      parse(opts.ctx.req.headers.cookie ?? "")[COOKIE_NAME],
+      { allowExpiredForLifecycle: true }
+    );
+    if (
+      session?.impersonatedBy !== undefined ||
+      session?.supportImpersonation !== undefined
+    ) {
+      opts.ctx.res.setHeader?.("Cache-Control", "no-store");
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message:
+          "Exit support impersonation before changing security or signing in.",
+      });
+    }
+  }
+  return opts.next();
+});
+
 export const publicProcedure = t.procedure
+  .use(supportSecurityBoundary)
   .use(businessStaffBoundary)
   .use(readOnlyBoundary);
 
@@ -67,11 +105,13 @@ const requireUser = t.middleware(async opts => {
 });
 
 export const protectedProcedure = t.procedure
+  .use(supportSecurityBoundary)
   .use(requireUser)
   .use(businessStaffBoundary)
   .use(readOnlyBoundary);
 
 export const adminProcedure = t.procedure
+  .use(supportSecurityBoundary)
   .use(
     t.middleware(async opts => {
       const { ctx, next } = opts;

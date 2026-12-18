@@ -9,9 +9,13 @@ function context() {
     user: null,
     req: {
       protocol: "https",
-      headers: { cookie: "app_session_id=signed-session-placeholder" },
+      headers: {
+        cookie: "app_session_id=signed-session-placeholder",
+        origin: "https://portal.thejltgroup.co.uk",
+      },
     },
     res: {
+      setHeader: vi.fn(),
       clearCookie(name: string, options: Record<string, unknown>) {
         calls.push({ name, options });
       },
@@ -33,19 +37,23 @@ describe("Explicit Portal logout integrates current-session revocation", () => {
       success: true,
     });
     expect(revoke).toHaveBeenCalledOnce();
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(3);
     expect(calls[0]).toMatchObject({
       name: COOKIE_NAME,
       options: { maxAge: -1, httpOnly: true, secure: true },
     });
   });
-  it("does not falsely report completed logout or clear only the browser cookie when server revocation fails", async () => {
+  it("does not report completed logout on server failure but clears all browser credentials", async () => {
     const { ctx, calls } = context();
     vi.spyOn(sessions, "revokeCurrentPortalSession").mockRejectedValue(
       new Error("Session service unavailable")
     );
     await expect(appRouter.createCaller(ctx).auth.logout()).rejects.toThrow();
-    expect(calls).toEqual([]);
+    expect(calls.map(c => c.name)).toEqual([
+      COOKIE_NAME,
+      "app_session_admin_backup",
+      "is_impersonating",
+    ]);
   });
   it("waits for server completion rather than leaving a detached revocation promise", async () => {
     const { ctx, calls } = context();
@@ -65,6 +73,6 @@ describe("Explicit Portal logout integrates current-session revocation", () => {
     expect(calls).toEqual([]);
     finish();
     await expect(result).resolves.toEqual({ success: true });
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(3);
   });
 });

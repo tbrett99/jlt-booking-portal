@@ -11,6 +11,8 @@ export interface PortalSessionLock {
   locked: boolean;
   /** In-memory identity of the page owner; never an authority for server actions. */
   retainedUser: PortalSessionUser | null;
+  /** Prevents the legacy DashboardLayout from mounting a duplicate banner/query. */
+  managesImpersonationBanner?: boolean;
 }
 
 export const PortalSessionContext = createContext<PortalSessionLock>({

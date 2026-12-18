@@ -634,22 +634,12 @@ describe("own security management gates on the actual router", () => {
     expect(mocks.disable).not.toHaveBeenCalled();
     expect(ctx.res.cookie).not.toHaveBeenCalled();
   });
-  it("status exposes no credentials and marks impersonated sessions ineligible", async () => {
-    const ctx = await ownContext(user, {
-      impersonatedBy: 99,
-      impersonatorMfaVersion: 0,
-    });
-    const result = await appRouter.createCaller(ctx).mfa.status();
-    expect(result).toEqual({
-      configured: true,
-      enabled: false,
-      canEnrol: false,
-      adminEnrolmentAvailable: false,
-      adminEnrolmentReminder: false,
-      mandatory: false,
-      recoveryCodesRemaining: 0,
-      enabledAt: null,
-    });
+  it("status exposes no credentials and denies signed impersonated sessions before factor reads", async () => {
+    const ctx = await ownContext(user, { impersonatedBy: 99, impersonatorMfaVersion: 0 });
+    // New public/protected security boundary rejects all impersonated MFA routes rather than returning an ineligible DTO.
+    mocks.state.mockClear();
+    await expect(appRouter.createCaller(ctx).mfa.status()).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(mocks.state).not.toHaveBeenCalled();
   });
 });
 

@@ -51,11 +51,23 @@ export async function createPortalHandoffToken(
   req: Request
 ): Promise<string> {
   const totalBytes = purpose === "oauth-code" ? 32 : 48;
+  let session = await sdk.verifySession(
+    parse(req.headers.cookie ?? "")[COOKIE_NAME],
+    { allowExpiredForLifecycle: true }
+  );
+  if (
+    session?.impersonatedBy !== undefined ||
+    session?.supportImpersonation !== undefined
+  )
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Exit support impersonation before opening Orbit.",
+    });
   if (!mfaFeatureEnabled()) return randomBytes(totalBytes).toString("hex");
-  const state = await readMfaState(userId);
-  const session = await sdk.verifySession(
+  session = await sdk.verifySession(
     parse(req.headers.cookie ?? "")[COOKIE_NAME]
   );
+  const state = await readMfaState(userId);
   const user = await freshMfaUser(userId);
   if (
     !session ||
