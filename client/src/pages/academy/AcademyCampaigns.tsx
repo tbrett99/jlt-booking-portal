@@ -19,6 +19,7 @@ import {
   panelClass,
   PermissionNotice,
   permittedActor,
+  permittedCampaignReader,
   queryOptions,
   safeId,
   TaskNotice,
@@ -29,10 +30,12 @@ function AgentCampaignDetail({
   campaignId,
   onChanged,
   onBusyChange,
+  canJoin,
 }: {
   campaignId: number;
   onChanged: () => void;
   onBusyChange: (busy: boolean) => void;
+  canJoin: boolean;
 }) {
   const query = trpc.academyCampaigns.getForAgent.useQuery(
     { campaignId },
@@ -60,6 +63,7 @@ function AgentCampaignDetail({
   return (
     <AgentParticipation
       onBusyChange={onBusyChange}
+      canJoin={canJoin}
       campaign={query.data}
       refreshing={query.isFetching}
       onChanged={() => {
@@ -74,11 +78,13 @@ function AgentParticipation({
   refreshing,
   onChanged,
   onBusyChange,
+  canJoin,
 }: {
   campaign: CampaignDetail;
   refreshing: boolean;
   onChanged: () => void;
   onBusyChange: (busy: boolean) => void;
+  canJoin: boolean;
 }) {
   const join = trpc.academyCampaigns.join.useMutation({ retry: false });
   const task = useCampaignTask();
@@ -95,6 +101,7 @@ function AgentParticipation({
   );
   function joinCampaign() {
     if (
+      !canJoin ||
       joined ||
       closed ||
       refreshing ||
@@ -167,7 +174,7 @@ function AgentParticipation({
           <Button
             type="button"
             className={buttonClass}
-            disabled={closed || refreshing || task.busy}
+            disabled={!canJoin || closed || refreshing || task.busy}
             onClick={joinCampaign}
           >
             {join.isPending
@@ -189,7 +196,7 @@ function AgentParticipation({
     </div>
   );
 }
-function AgentCampaignWorkspace() {
+function AgentCampaignWorkspace({ canJoin }: { canJoin: boolean }) {
   const list = trpc.academyCampaigns.listForAgent.useQuery(
     undefined,
     queryOptions
@@ -249,6 +256,16 @@ function AgentCampaignWorkspace() {
           </Button>
         </div>
       </header>
+      {!canJoin && (
+        <p
+          role="status"
+          className="rounded-xl bg-secondary p-4 text-sm leading-6"
+        >
+          Viewing only. You can inspect this agent's campaigns, actions,
+          progress and leaderboard. The agent must sign in to their own account
+          to join.
+        </p>
+      )}
       {list.error && (
         <ErrorNotice
           message={`Campaign list unavailable: ${list.error.message}. Use Refresh to try again.`}
@@ -276,6 +293,7 @@ function AgentCampaignWorkspace() {
             <AgentCampaignDetail
               key={`${selectedId}:${refreshVersion}`}
               campaignId={selectedId}
+              canJoin={canJoin}
               onBusyChange={setJoining}
               onChanged={() => {
                 void list.refetch();
@@ -306,8 +324,13 @@ export default function AcademyCampaigns() {
     !locked &&
     !auth.loading &&
     !auth.error &&
-    permittedActor(auth.user, false, preview);
+    permittedCampaignReader(auth.user);
   if (auth.loading) return <Loading>Checking your campaign access…</Loading>;
   if (!allowed) return <PermissionNotice />;
-  return <AgentCampaignWorkspace key={actorKey(auth.user, preview)} />;
+  return (
+    <AgentCampaignWorkspace
+      key={actorKey(auth.user, preview)}
+      canJoin={permittedActor(auth.user, false, preview)}
+    />
+  );
 }

@@ -6,6 +6,8 @@ A dedicated protected `academyCampaigns` router owns bounded campaign reads, ful
 
 Agent and administrator campaign pages reuse existing pale-teal Portal panels with no new decorative assets. The agent page explains leaderboard visibility before joining and links back to the existing Academy Actions completion form; staff use the existing review inbox. Shared visibility and submission guards prevent early/late/nonparticipant campaign actions from bypassing the new page through old APIs, while exact missing-new-table fallback leaves ordinary Academy intact before the three separate manual SQL statements are applied. No scheduler, automatic email, duplicated commercial database or unrelated workflow change.
 
+Campaign viewing and opt-in consent are separate. The agent page accepts an active eligible agent identity under existing server-validated support impersonation for the existing protected list/detail reads, rather than applying the genuine-session join guard to the whole page. Impersonation renders a viewing-only notice and disables/guards joining; existing signed-session server checks still reject impersonated opt-in. Identity, support mode and preview changes remount the workspace and require fresh reads. Full-admin management, ordinary agent joining, authentication and scoring remain unchanged.
+
 Implementation, mounted tests and native SQL checks run in a clean detached candidate without production credentials, ordinary backend/worker boot or shared database writes. The tested candidate remains separate from released main until storage readiness, independent review and the existing non-force GitHub release gates succeed.
 
 # All-agent security rollout — 18 December 2026

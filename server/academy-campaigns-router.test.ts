@@ -84,6 +84,45 @@ describe("campaign protected router actual calls", () => {
     expect(mock.getService).not.toHaveBeenCalled();
   });
   it.each([
+    { openId: "agent-2", impersonatedBy: 1 },
+    {
+      openId: "agent-2",
+      supportImpersonation: {
+        mode: "staff_support_v1",
+        actorId: 1,
+        targetId: 2,
+      },
+    },
+  ])(
+    "allows published reads for the authenticated impersonated target but not opt-in %j",
+    async session => {
+      mock.verifySession.mockResolvedValue(session);
+      const target = { ...agent, ...session };
+      mock.service.listForAgent.mockResolvedValue([
+        { id: 7, status: "published" },
+      ]);
+      mock.service.getForAgent.mockResolvedValue({
+        id: 7,
+        status: "published",
+        joined: false,
+      });
+      await expect(caller(target).listForAgent()).resolves.toEqual([
+        { id: 7, status: "published" },
+      ]);
+      await expect(
+        caller(target).getForAgent({ campaignId: 7 })
+      ).resolves.toMatchObject({ id: 7, status: "published" });
+      expect(mock.service.listForAgent).toHaveBeenCalledWith(2);
+      expect(mock.service.getForAgent).toHaveBeenCalledWith(2, 7);
+      await expect(
+        caller(target).join({ campaignId: 7 })
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(mock.service.join).not.toHaveBeenCalled();
+      expect(mock.service.save).not.toHaveBeenCalled();
+      expect(mock.service.importCsv).not.toHaveBeenCalled();
+    }
+  );
+  it.each([
     null,
     { ...admin, id: -1 },
     { ...admin, isActive: false },

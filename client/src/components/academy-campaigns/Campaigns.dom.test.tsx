@@ -768,7 +768,7 @@ describe("agent campaign DOM", () => {
     await select();
     expect(button("Join campaign").disabled).toBe(false);
   });
-  it("clears selection on logout, lock, support/read-only state, inactive actor or preview, sends no joins", async () => {
+  it("clears selection on logout, lock, read-only state or inactive actor, sends no joins", async () => {
     await render(agentPage());
     await select();
     mock.user = null;
@@ -776,22 +776,6 @@ describe("agent campaign DOM", () => {
     expect(container.textContent).toContain("own active agent");
     mock.user = actor();
     await render(agentPage({ locked: true }));
-    expect(
-      container.querySelector('[aria-label="Published campaigns"]')
-    ).toBeNull();
-    await render(agentPage({ preview: true }));
-    expect(
-      container.querySelector('[aria-label="Published campaigns"]')
-    ).toBeNull();
-    mock.user = {
-      ...actor(),
-      supportImpersonation: {
-        mode: "staff_support_v1",
-        actorId: 4,
-        targetId: 9,
-      },
-    };
-    await render(agentPage());
     expect(
       container.querySelector('[aria-label="Published campaigns"]')
     ).toBeNull();
@@ -807,18 +791,122 @@ describe("agent campaign DOM", () => {
     ).toBeNull();
     expect(calls("join")).toHaveLength(0);
   });
-  it("refuses legacy impersonation hint and preview-admin account", async () => {
+  it.each([false, true])(
+    "shows support impersonation campaigns without opt-in, Agent View=%s",
+    async preview => {
+      mock.user = {
+        ...actor(),
+        supportImpersonation: {
+          mode: "staff_support_v1",
+          actorId: 4,
+          targetId: 9,
+        },
+      };
+      await render(agentPage({ preview }));
+      expect(container.textContent).not.toContain(
+        "Academy campaigns unavailable"
+      );
+      expect(container.textContent).toContain("Viewing only");
+      expect(container.textContent).toContain("own account to join");
+      expect(
+        container.querySelector('[aria-label="Published campaigns"]')
+      ).toBeTruthy();
+      await select();
+      expect(container.textContent).toContain("Introduce yourself");
+      expect(
+        container.querySelector('[aria-label="Campaign leaderboard"]')
+      ).toBeTruthy();
+      expect(button("Join campaign").disabled).toBe(true);
+      await click("Join campaign");
+      // Even removing the DOM disabled attribute cannot bypass the handler guard.
+      button("Join campaign").disabled = false;
+      await click("Join campaign");
+      expect(calls("join")).toHaveLength(0);
+      await click("Refresh");
+      expect(mock.refetch).toHaveBeenCalled();
+      expect(
+        mock.queryCalls.some(call => call.path === path("listForAgent"))
+      ).toBe(true);
+      expect(
+        mock.queryCalls.some(call => call.path === path("getForAgent"))
+      ).toBe(true);
+    }
+  );
+  it("shows legacy impersonation campaigns read-only and refuses preview-admin account", async () => {
     document.cookie = "is_impersonating=1";
     await render(agentPage());
     expect(
       container.querySelector('[aria-label="Published campaigns"]')
-    ).toBeNull();
+    ).toBeTruthy();
+    await select();
+    expect(button("Join campaign").disabled).toBe(true);
+    await click("Join campaign");
+    expect(calls("join")).toHaveLength(0);
     document.cookie = "is_impersonating=; Max-Age=0";
     mock.user = actor("admin");
-    await render(agentPage());
+    await render(agentPage({ preview: true }));
     expect(
       container.querySelector('[aria-label="Published campaigns"]')
     ).toBeNull();
+  });
+  it("restores genuine-agent opt-in only after clearing support selection and refetching", async () => {
+    mock.user = {
+      ...actor(),
+      supportImpersonation: {
+        mode: "staff_support_v1",
+        actorId: 4,
+        targetId: 9,
+      },
+    };
+    await render(agentPage());
+    await select();
+    expect(button("Join campaign").disabled).toBe(true);
+    mock.user = actor();
+    mock.queryState[path("listForAgent")] = { isFetchedAfterMount: false };
+    await render(agentPage());
+    expect(container.textContent).not.toContain("Viewing only");
+    expect(
+      container.querySelector('[aria-label="Campaign leaderboard"]')
+    ).toBeNull();
+    mock.queryState = {};
+    await render(agentPage());
+    await select();
+    expect(button("Join campaign").disabled).toBe(false);
+    await click("Join campaign");
+    expect(calls("join")).toHaveLength(1);
+  });
+  it("discards late genuine join results on entering support view and shows existing agent progress", async () => {
+    const gate = deferred();
+    mock.handlers[path("join")] = () => gate.promise;
+    await render(agentPage());
+    await select();
+    await click("Join campaign");
+    mock.user = {
+      ...actor(),
+      supportImpersonation: {
+        mode: "staff_support_v1",
+        actorId: 4,
+        targetId: 9,
+      },
+    };
+    await render(agentPage());
+    await settle(() => gate.resolve({ joined: true, createdAssignments: 2 }));
+    expect(container.textContent).not.toContain("Joining confirmed");
+    expect(
+      container.querySelector('[aria-label="Your campaign progress"]')
+    ).toBeNull();
+    mock.details[1] = detail(1, {
+      status: "published",
+      joined: true,
+      points: 7,
+      completedCount: 1,
+      myRank: 2,
+    });
+    await select();
+    expect(container.textContent).toContain("Your campaign points7");
+    expect(container.textContent).toContain("Your rank2");
+    expect(container.textContent).toContain("Viewing only");
+    expect(calls("join")).toHaveLength(1);
   });
   it("shows empty/error/detail-loading states, hides stale details and refreshes manually", async () => {
     mock.lists = [];

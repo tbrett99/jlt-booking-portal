@@ -40,11 +40,7 @@ export type CampaignActor = {
 export function safeId(id: number | null | undefined): id is number {
   return typeof id === "number" && Number.isSafeInteger(id) && id > 0;
 }
-export function permittedActor(
-  user: CampaignActor | null | undefined,
-  admin: boolean,
-  preview = false
-) {
+function activeCampaignActor(user: CampaignActor | null | undefined) {
   return (
     !!user &&
     safeId(user.id) &&
@@ -52,9 +48,25 @@ export function permittedActor(
     user.portalStatus === "active" &&
     !user.readOnly &&
     !user.mustChangePassword &&
+    !user.businessStaffOnly
+  );
+}
+/** Read authority remains server-validated; impersonation is not opt-in consent. */
+export function permittedCampaignReader(
+  user: CampaignActor | null | undefined
+) {
+  return activeCampaignActor(user) && user?.role === "agent";
+}
+export function permittedActor(
+  user: CampaignActor | null | undefined,
+  admin: boolean,
+  preview = false
+) {
+  return (
+    !!user &&
+    activeCampaignActor(user) &&
     !user.supportImpersonation &&
     user.impersonatedBy == null &&
-    !user.businessStaffOnly &&
     !preview &&
     (admin
       ? ["admin", "super_admin"].includes(user.role)
@@ -112,7 +124,7 @@ export function PermissionNotice({ admin = false }: { admin?: boolean }) {
       <p role="status" className="mt-2 text-sm text-muted-foreground">
         {admin
           ? "Campaign management requires your own active full admin or super admin account."
-          : "Sign in with your own active agent account to discover or join campaigns. Preview, support impersonation and read-only accounts cannot join."}
+          : "Campaigns require an active agent account. Support impersonation can view campaigns, but only agents signed in to their own active agent account can join."}
       </p>
       <Link
         className="mt-4 inline-block text-sm font-semibold text-primary underline"
