@@ -113,6 +113,7 @@ export default function AcademyHome() {
 
       {isAgentView && <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"><span className="font-semibold">Academy preview:</span> this is the agent-style view of every draft and published course. Draft content remains private to staff; nothing viewed, acknowledged or submitted here is recorded against Max Kelly or any agent.</div>}
       {socialMediaPreparation}
+      {!isAgentView && <Link href="/academy/campaigns" className="portal-panel flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-4 text-sm font-semibold text-primary hover:bg-secondary/40"><span>Academy campaigns</span><span>Choose a business-growth challenge <ArrowRight className="inline" size={15} aria-hidden="true" /></span></Link>}
       {!isAgentView && !data.hasAccess && hasSocialMediaAccess && <p className="rounded-2xl border bg-secondary px-4 py-3 text-sm text-muted-foreground">Social Media Academy is available to you now. Your other Academy pathways remain subject to the JLT team’s usual onboarding approval.</p>}
 
       <div className={`portal-learning-workspace grid min-w-0 gap-6 ${active.length > 0 || firstClassCourses.length > 0 ? "lg:grid-cols-[minmax(0,1fr)_320px]" : ""}`}>

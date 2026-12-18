@@ -140,6 +140,8 @@ const AdminAcademy = lazy(() => import("./pages/admin/AdminAcademy"));
 const AdminAcademyProgressInsights = lazy(() => import("./pages/admin/AdminAcademyProgressInsights"));
 const AcademyActions = lazy(() => import("./pages/academy/AcademyActions"));
 const AdminAcademyActions = lazy(() => import("./pages/admin/AdminAcademyActions"));
+const AcademyCampaigns = lazy(() => import("./pages/academy/AcademyCampaigns"));
+const AdminAcademyCampaigns = lazy(() => import("./pages/admin/AdminAcademyCampaigns"));
 const AdminMomentum = lazy(() => import("./pages/admin/AdminMomentum"));
 const AdminAgentEngagement = lazy(() => import("./pages/admin/AdminAgentEngagement"));
 const AdminAgentSupport = lazy(() => import("./pages/admin/AdminAgentSupport"));
@@ -437,6 +439,7 @@ export function AuthRouter() {
           <Route path="/competitions" component={Competitions} />
           <Route path="/academy" component={AcademyHome} />
           <Route path="/academy/actions" component={AcademyActions} />
+          <Route path="/academy/campaigns" component={AcademyCampaigns} />
           <Route path="/knowledge-base" component={KnowledgeBase} />
           <Route path="/webinars" component={WebinarLibrary} />
           <Route path="/academy/preview/course/:courseId">{(params) => <AcademyCourse previewCourseId={params.courseId} />}</Route>
@@ -502,6 +505,7 @@ export function AuthRouter() {
           <Route path="/competitions" component={Competitions} />
           <Route path="/academy" component={AcademyHome} />
           <Route path="/academy/actions" component={AcademyActions} />
+          <Route path="/academy/campaigns" component={AcademyCampaigns} />
           <Route path="/knowledge-base" component={KnowledgeBase} />
           <Route path="/webinars" component={WebinarLibrary} />
           <Route path="/academy/preview/course/:courseId">{(params) => <AcademyCourse previewCourseId={params.courseId} />}</Route>
@@ -607,6 +611,7 @@ export function AuthRouter() {
         <Route path="/admin/academy" component={AdminAcademy} />
         <Route path="/admin/academy/insights" component={AdminAcademyProgressInsights} />
         <Route path="/admin/academy/actions" component={AdminAcademyActions} />
+        <Route path="/admin/academy/campaigns" component={AdminAcademyCampaigns} />
         <Route path="/admin/library" component={AdminLibrary} />
         <Route path="/admin/staff-handbook" component={StaffHandbook} />
         <Route path="/admin/ai-support" component={AdminAgentSupport} />

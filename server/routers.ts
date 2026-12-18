@@ -200,6 +200,7 @@ import { competitionsRouter } from "./competitions-router";
 import { consumerSiteRouter } from "./consumer-site-router";
 import { academyRouter } from "./academy-router";
 import { agentDevelopmentRouter } from "./agent-development-router";
+import { academyCampaignsRouter } from "./academy-campaigns-router";
 import { libraryRouter } from "./library-router";
 import { staffHandbookRouter } from "./staff-handbook-router";
 import { staffCallsRouter } from "./staff-calls-router";
@@ -492,6 +493,7 @@ async function ensureProspectWon(_email: string, _name: string, userId: number):
 export const appRouter = router({
   system: systemRouter,
   agentDevelopment: agentDevelopmentRouter,
+  academyCampaigns: academyCampaignsRouter,
   library: libraryRouter,
   mfa: mfaRouter,
   passkeys: passkeyRouter,

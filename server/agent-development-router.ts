@@ -7,6 +7,7 @@ import { createInAppNotification, getDb, getRawDbPool } from "./db";
 import { sendDirectEmail } from "./email";
 import { storagePut } from "./storage";
 import { awardMomentum, getMomentumRule } from "./momentum";
+import { getCampaignPlanVisibility, assertCampaignActionSubmissionAllowed, assertStandaloneActionPlan } from "./academy-campaigns";
 import {
   academyActionAssignments,
   academyActionPlans,
@@ -207,6 +208,7 @@ async function publishPlan(planId: number, actorId: number, options: { publishNo
   if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
   const [plan] = await db.select().from(academyActionPlans).where(eq(academyActionPlans.id, planId)).limit(1);
   if (!plan) throw new TRPCError({ code: "NOT_FOUND", message: "Academy action plan not found" });
+  await assertStandaloneActionPlan(plan.id);
   if (plan.status === "archived") throw new TRPCError({ code: "BAD_REQUEST", message: "Archived actions cannot be published" });
   const now = new Date();
   if (plan.status === "scheduled" && plan.publishAt && plan.publishAt > now && !options.publishNow) {
@@ -383,7 +385,8 @@ export const agentDevelopmentRouter = router({
         .where(and(eq(academyActionAssignments.agentId, ctx.user.id), eq(academyActionPlans.status, "published")))
         .orderBy(asc(academyActionPlans.dueAt), desc(academyActionPlans.publishedAt));
       const now = new Date();
-      return rows.map((row) => ({
+      const campaignVisibility = await getCampaignPlanVisibility(rows.map(row => row.plan.id), ctx.user.id, now);
+      return rows.filter(row => campaignVisibility.get(row.plan.id)?.visible !== false).map((row) => ({
         ...row,
         isOverdue: !!(row.assignment.dueAt ?? row.plan.dueAt) && !["completed"].includes(row.assignment.status) && new Date(row.assignment.dueAt ?? row.plan.dueAt!) < now,
       }));
@@ -416,16 +419,21 @@ export const agentDevelopmentRouter = router({
       if (row.plan.requiresUrl && !url) throw new TRPCError({ code: "BAD_REQUEST", message: "Add the requested URL before submitting" });
       if (row.plan.requiresUpload && !fileUrl) throw new TRPCError({ code: "BAD_REQUEST", message: "Upload the requested evidence before submitting" });
       const now = new Date();
+      await assertCampaignActionSubmissionAllowed(row.plan.id, ctx.user.id, now);
+      const campaignPlan = (await getCampaignPlanVisibility([row.plan.id], undefined, now)).has(row.plan.id);
+      // Campaign windows are inclusive through their last second. Match TIMESTAMP(0)
+      // without rounding forward; ordinary Academy persistence stays unchanged.
+      const submittedAt = campaignPlan ? new Date(Math.floor(now.getTime() / 1000) * 1000) : now;
       const status = row.plan.staffReviewRequired ? "review" : "completed";
       const pool = await getRawDbPool();
       await pool.execute(
         `UPDATE academy_action_assignments
          SET status = ?, completionNote = ?, evidenceUrl = ?, evidenceFileUrl = ?,
              evidenceFileKey = ?, evidenceFileName = ?, submittedAt = ?, completedAt = ?
-         WHERE id = ?`,
+        WHERE id = ?`,
         [
           status, note, url, fileUrl, optionalText(input.evidence.fileKey), optionalText(input.evidence.fileName),
-          now, status === "completed" ? now : null, row.assignment.id,
+          submittedAt, status === "completed" ? submittedAt : null, row.assignment.id,
         ],
       );
       if (shouldAwardActionMomentum({ assignmentStatus: status, momentumAwardMode: row.plan.momentumAwardMode, completionPath: "self_declared", momentumPoints: row.plan.momentumPoints })) {
@@ -534,7 +542,8 @@ export const agentDevelopmentRouter = router({
         completed: Number(row.completed ?? 0),
         awaitingReview: Number(row.awaitingReview ?? 0),
       }]));
-      return plans.map((plan) => ({
+      const campaignPlans = await getCampaignPlanVisibility(planIds);
+      return plans.filter(plan => !campaignPlans.has(plan.id)).map((plan) => ({
         ...plan,
         targetAgentIds: targets.filter((target) => target.planId === plan.id).map((target) => target.agentId),
         counts: countsByPlanId.get(plan.id) ?? { assigned: 0, completed: 0, awaitingReview: 0 },
@@ -639,6 +648,7 @@ export const agentDevelopmentRouter = router({
     })).mutation(async ({ ctx, input: submittedInput }) => {
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+      if (submittedInput.id) await assertStandaloneActionPlan(submittedInput.id);
       const [existingPlan] = submittedInput.id ? await db.select().from(academyActionPlans).where(eq(academyActionPlans.id, submittedInput.id)).limit(1) : [];
       if (submittedInput.id && !existingPlan) throw new TRPCError({ code: "NOT_FOUND", message: "Academy action plan not found" });
       if (!isFullAdmin(ctx.user) && existingPlan?.status === "archived") throw new TRPCError({ code: "FORBIDDEN", message: "Archived actions are not available in the staff workspace" });
@@ -727,6 +737,7 @@ export const agentDevelopmentRouter = router({
     publishActionPlan: engagementProcedure.input(z.object({ planId: z.number().int().positive(), publishNow: z.boolean().optional().default(false) })).mutation(async ({ ctx, input }) => publishPlan(input.planId, ctx.user.id, { publishNow: input.publishNow, staffUser: ctx.user })),
 
     archiveActionPlan: adminProcedure.input(z.object({ planId: z.number().int().positive() })).mutation(async ({ input }) => {
+      await assertStandaloneActionPlan(input.planId);
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
       const pool = await getRawDbPool();
@@ -745,6 +756,7 @@ export const agentDevelopmentRouter = router({
     }),
 
     remindActionPlanAgents: adminProcedure.input(z.object({ planId: z.number().int().positive() })).mutation(async ({ input }) => {
+      await assertStandaloneActionPlan(input.planId);
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
       const [plan] = await db.select().from(academyActionPlans).where(eq(academyActionPlans.id, input.planId)).limit(1);

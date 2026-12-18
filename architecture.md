@@ -1,3 +1,13 @@
+# Academy action campaigns — 18 December 2026
+
+Extend the existing Academy actions and Momentum ledger with three separate campaign, campaign-item and opt-in membership tables. Campaign items link to the original action plans and each participant receives original action assignments. The original evidence, review and `academy_action_assignment` award identity remain authoritative; a campaign leaderboard aggregates only the corresponding eligible awarded ledger entries and never issues a second award.
+
+A dedicated protected `academyCampaigns` router owns bounded campaign reads, full-admin draft creation, read-only CSV preview, transactional replay-safe import, explicit publication and transactional own-agent opt-in. Stable campaign/action-code identities reject conflicting reimports. Publication freezes rules and does not assign or notify anybody. Joining creates each member/assignment once without awarding points. Campaign calendar dates and action windows use Europe/London, including daylight saving. The submission timestamp determines deadline eligibility, so staff review can finish after the campaign ends.
+
+Agent and administrator campaign pages reuse existing pale-teal Portal panels with no new decorative assets. The agent page explains leaderboard visibility before joining and links back to the existing Academy Actions completion form; staff use the existing review inbox. Shared visibility and submission guards prevent early/late/nonparticipant campaign actions from bypassing the new page through old APIs, while exact missing-new-table fallback leaves ordinary Academy intact before the three separate manual SQL statements are applied. No scheduler, automatic email, duplicated commercial database or unrelated workflow change.
+
+Implementation, mounted tests and native SQL checks run in a clean detached candidate without production credentials, ordinary backend/worker boot or shared database writes. The tested candidate remains separate from released main until storage readiness, independent review and the existing non-force GitHub release gates succeed.
+
 # All-agent security rollout — 18 December 2026
 
 Extend the existing custom password/TOTP/SimpleWebAuthn authentication stack rather than replacing it. A single server agent-rollout policy permits new setup for active human, unmerged password-login agents only while existing MFA is configured. The rollout is available by default on release, with an explicit opt-out for new invitations/enrolment. Retain existing admin/pilot gates. Verified registered agent passkeys remain usable when new general-agent invitations are paused; recovery restrictions and existing session/security-epoch validation remain authoritative.

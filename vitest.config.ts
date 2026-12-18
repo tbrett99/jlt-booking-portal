@@ -5,6 +5,7 @@ const templateRoot = path.resolve(import.meta.dirname);
 
 export default defineConfig({
   root: templateRoot,
+  esbuild: { jsx: "automatic" },
   resolve: {
     alias: {
       "@": path.resolve(templateRoot, "client", "src"),
@@ -23,6 +24,9 @@ export default defineConfig({
       "client/src/components/AcademyDraftSupport.test.tsx",
       "client/src/pages/admin/AdminAgentEngagement.one-to-one.test.tsx",
       "shared/academy-assessment-drafts.test.ts",
+      "client/src/components/academy-campaigns/**/*.test.tsx",
+      "client/src/pages/admin/AdminAcademyCampaigns*.test.tsx",
+      "client/src/pages/academy/AcademyCampaigns*.test.tsx",
     ],
     environmentMatchGlobs: [
       [
@@ -31,6 +35,9 @@ export default defineConfig({
       ],
       ["client/src/components/AcademyDraftSupport.test.tsx", "happy-dom"],
       ["client/src/pages/admin/AdminAgentEngagement.one-to-one.test.tsx", "happy-dom"],
+      ["client/src/components/academy-campaigns/**/*.test.tsx", "happy-dom"],
+      ["client/src/pages/admin/AdminAcademyCampaigns*.test.tsx", "happy-dom"],
+      ["client/src/pages/academy/AcademyCampaigns*.test.tsx", "happy-dom"],
     ],
   },
 });

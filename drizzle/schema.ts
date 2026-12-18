@@ -3564,3 +3564,35 @@ export type InsertAcademyAssessmentDraft = typeof academyAssessmentDrafts.$infer
 
 // Optional admin passkey storage. Provisioned separately; no runtime DDL.
 export { passkeyCredentials, passkeyChallenges, passkeyRateLimits } from "./passkeys";
+
+// Academy opt-in campaigns: additive, separately provisioned manual DDL.
+export const academyActionCampaigns = mysqlTable("academy_action_campaigns", {
+  id: int("id").autoincrement().primaryKey(),
+  title: varchar("title", { length: 255 }).notNull(),
+  description: text("description").notNull(),
+  startsAt: timestamp("startsAt").notNull(),
+  endsAt: timestamp("endsAt").notNull(),
+  status: mysqlEnum("status", ["draft", "published", "archived"]).default("draft").notNull(),
+  createdById: int("createdById").notNull(),
+  updatedById: int("updatedById").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [index("academy_campaign_status_dates_idx").on(table.status, table.startsAt, table.endsAt)]);
+export const academyActionCampaignItems = mysqlTable("academy_action_campaign_items", {
+  id: int("id").autoincrement().primaryKey(),
+  campaignId: int("campaignId").notNull(),
+  actionCode: varchar("actionCode", { length: 100 }).notNull(),
+  planId: int("planId").notNull(),
+}, table => [
+  uniqueIndex("academy_campaign_item_code_unique").on(table.campaignId, table.actionCode),
+  uniqueIndex("academy_campaign_item_plan_unique").on(table.planId),
+]);
+export const academyActionCampaignMembers = mysqlTable("academy_action_campaign_members", {
+  id: int("id").autoincrement().primaryKey(),
+  campaignId: int("campaignId").notNull(),
+  agentId: int("agentId").notNull(),
+  joinedAt: timestamp("joinedAt").defaultNow().notNull(),
+}, table => [
+  uniqueIndex("academy_campaign_member_unique").on(table.campaignId, table.agentId),
+  index("academy_campaign_member_agent_idx").on(table.agentId),
+]);

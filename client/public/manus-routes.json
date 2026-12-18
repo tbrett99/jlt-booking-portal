@@ -1,0 +1,403 @@
+{
+  "routes": [
+    {
+      "path": "/"
+    },
+    {
+      "path": "/login"
+    },
+    {
+      "path": "/oauth2/login"
+    },
+    {
+      "path": "/reset-password"
+    },
+    {
+      "path": "/payment/result"
+    },
+    {
+      "path": "/pay/:token"
+    },
+    {
+      "path": "/apply"
+    },
+    {
+      "path": "/apply/embed"
+    },
+    {
+      "path": "/apply/form"
+    },
+    {
+      "path": "/enquiry"
+    },
+    {
+      "path": "/info"
+    },
+    {
+      "path": "/apply/:prospectId"
+    },
+    {
+      "path": "/sign-contract/:token"
+    },
+    {
+      "path": "/membership"
+    },
+    {
+      "path": "/membership/success"
+    },
+    {
+      "path": "/register"
+    },
+    {
+      "path": "/join"
+    },
+    {
+      "path": "/join/complete"
+    },
+    {
+      "path": "/join/accept"
+    },
+    {
+      "path": "/terms"
+    },
+    {
+      "path": "/unsubscribe"
+    },
+    {
+      "path": "/business-staff"
+    },
+    {
+      "path": "/dashboard"
+    },
+    {
+      "path": "/business-staff/bookings"
+    },
+    {
+      "path": "/my-bookings"
+    },
+    {
+      "path": "/my-requests"
+    },
+    {
+      "path": "/messages"
+    },
+    {
+      "path": "/bookings/new"
+    },
+    {
+      "path": "/request-amendment"
+    },
+    {
+      "path": "/cancel-booking"
+    },
+    {
+      "path": "/flight-requests"
+    },
+    {
+      "path": "/bookings/:id/amend"
+    },
+    {
+      "path": "/bookings/:id/cancel"
+    },
+    {
+      "path": "/bookings/:id/refund"
+    },
+    {
+      "path": "/bookings/:id"
+    },
+    {
+      "path": "/suppliers"
+    },
+    {
+      "path": "/knowledge-base"
+    },
+    {
+      "path": "/webinars"
+    },
+    {
+      "path": "/academy"
+    },
+    {
+      "path": "/academy/course/:enrollmentId"
+    },
+    {
+      "path": "/my-agreements"
+    },
+    {
+      "path": "/security"
+    },
+    {
+      "path": "/onboarding"
+    },
+    {
+      "path": "/dd-setup"
+    },
+    {
+      "path": "/dd-complete"
+    },
+    {
+      "path": "/commissions"
+    },
+    {
+      "path": "/my-files-in-minus"
+    },
+    {
+      "path": "/commission-timeline"
+    },
+    {
+      "path": "/notifications"
+    },
+    {
+      "path": "/my-calls"
+    },
+    {
+      "path": "/my-profile"
+    },
+    {
+      "path": "/my-public-profile"
+    },
+    {
+      "path": "/profile"
+    },
+    {
+      "path": "/pricing-calculator"
+    },
+    {
+      "path": "/my-margin"
+    },
+    {
+      "path": "/community"
+    },
+    {
+      "path": "/events"
+    },
+    {
+      "path": "/roadmap"
+    },
+    {
+      "path": "/competitions"
+    },
+    {
+      "path": "/academy/actions"
+    },
+    {
+      "path": "/academy/campaigns"
+    },
+    {
+      "path": "/academy/preview/course/:courseId"
+    },
+    {
+      "path": "/pipeline"
+    },
+    {
+      "path": "/users"
+    },
+    {
+      "path": "/amendments"
+    },
+    {
+      "path": "/amendments/pipeline"
+    },
+    {
+      "path": "/refunds"
+    },
+    {
+      "path": "/refunds/pipeline"
+    },
+    {
+      "path": "/commission-due"
+    },
+    {
+      "path": "/commission-forecast"
+    },
+    {
+      "path": "/commissions-admin"
+    },
+    {
+      "path": "/remittance"
+    },
+    {
+      "path": "/flights"
+    },
+    {
+      "path": "/cancellations"
+    },
+    {
+      "path": "/super-admin"
+    },
+    {
+      "path": "/admin/business-staff"
+    },
+    {
+      "path": "/admin/staff-access"
+    },
+    {
+      "path": "/admin/management-hq/background"
+    },
+    {
+      "path": "/admin/management-hq"
+    },
+    {
+      "path": "/reports"
+    },
+    {
+      "path": "/commission-margin"
+    },
+    {
+      "path": "/agent-performance"
+    },
+    {
+      "path": "/notification-templates"
+    },
+    {
+      "path": "/import"
+    },
+    {
+      "path": "/pts-missing-payment"
+    },
+    {
+      "path": "/commission-claimable-missing-payment"
+    },
+    {
+      "path": "/notif-prefs"
+    },
+    {
+      "path": "/admin/tasks"
+    },
+    {
+      "path": "/admin/calendar"
+    },
+    {
+      "path": "/admin/staff-holidays"
+    },
+    {
+      "path": "/admin/staff-calls"
+    },
+    {
+      "path": "/admin/staff-call-reports"
+    },
+    {
+      "path": "/admin/reimbursements"
+    },
+    {
+      "path": "/admin/inbox-config"
+    },
+    {
+      "path": "/admin/inbox-audit"
+    },
+    {
+      "path": "/admin/agent-email-log"
+    },
+    {
+      "path": "/admin/api-keys"
+    },
+    {
+      "path": "/admin/oauth-clients"
+    },
+    {
+      "path": "/admin/terms-tracker"
+    },
+    {
+      "path": "/admin/terms-review"
+    },
+    {
+      "path": "/crm/pipeline"
+    },
+    {
+      "path": "/crm/prospects"
+    },
+    {
+      "path": "/crm/prospects/:id"
+    },
+    {
+      "path": "/crm/campaigns"
+    },
+    {
+      "path": "/crm/email-marketing"
+    },
+    {
+      "path": "/crm/payment-config"
+    },
+    {
+      "path": "/crm/agents/security-rollout"
+    },
+    {
+      "path": "/crm/agents"
+    },
+    {
+      "path": "/crm/agents/:userId/contract-evidence"
+    },
+    {
+      "path": "/crm/orbit-access"
+    },
+    {
+      "path": "/crm/join-sessions"
+    },
+    {
+      "path": "/crm/abandoned-signups"
+    },
+    {
+      "path": "/crm/change-requests"
+    },
+    {
+      "path": "/crm/public-profiles"
+    },
+    {
+      "path": "/crm/memberships"
+    },
+    {
+      "path": "/crm/recruitment/dashboard"
+    },
+    {
+      "path": "/crm/recruitment"
+    },
+    {
+      "path": "/crm/recruitment/:id"
+    },
+    {
+      "path": "/crm/workflows"
+    },
+    {
+      "path": "/admin/suppliers"
+    },
+    {
+      "path": "/admin/system-workflows"
+    },
+    {
+      "path": "/admin/weekly-digest"
+    },
+    {
+      "path": "/admin/momentum"
+    },
+    {
+      "path": "/admin/roadmap"
+    },
+    {
+      "path": "/admin/competitions"
+    },
+    {
+      "path": "/admin/academy"
+    },
+    {
+      "path": "/admin/academy/insights"
+    },
+    {
+      "path": "/admin/academy/actions"
+    },
+    {
+      "path": "/admin/academy/campaigns"
+    },
+    {
+      "path": "/admin/library"
+    },
+    {
+      "path": "/admin/staff-handbook"
+    },
+    {
+      "path": "/admin/ai-support"
+    },
+    {
+      "path": "/admin/agent-engagement"
+    }
+  ]
+}

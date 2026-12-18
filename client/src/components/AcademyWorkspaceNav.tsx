@@ -5,10 +5,12 @@ import {
   ClipboardCheck,
   GraduationCap,
   UsersRound,
+  Trophy,
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
+import { useAuth } from "@/_core/hooks/useAuth";
 
-type AcademyWorkspace = "courses" | "learners" | "actions" | "notifications";
+type AcademyWorkspace = "courses" | "learners" | "actions" | "campaigns" | "notifications";
 
 type AcademyWorkspaceNavProps = {
   active: AcademyWorkspace;
@@ -26,6 +28,8 @@ function plural(value: number, singular: string, pluralLabel = `${singular}s`) {
  */
 export function AcademyWorkspaceNav({ active, className = "" }: AcademyWorkspaceNavProps) {
   const [, navigate] = useLocation();
+  const { user } = useAuth();
+  const canManageCampaigns = user?.role === "admin" || user?.role === "super_admin";
   const { data: courses = [] } = trpc.academy.admin.courses.useQuery();
   const { data: insights } = trpc.academy.admin.insights.useQuery();
   const { data: actionReviewSummary } = trpc.agentDevelopment.admin.actionReviewSummary.useQuery();
@@ -86,6 +90,15 @@ export function AcademyWorkspaceNav({ active, className = "" }: AcademyWorkspace
       icon: <ClipboardCheck size={19} />,
     },
     {
+      id: "campaigns",
+      href: "/admin/academy/campaigns",
+      title: "Campaigns",
+      description: "Import actions and run opt-in business-growth challenges.",
+      count: 0,
+      countLabel: "CSV import · Campaign leaderboards",
+      icon: <Trophy size={19} />,
+    },
+    {
       id: "notifications",
       href: "/admin/academy#notifications",
       title: "Notifications",
@@ -101,9 +114,9 @@ export function AcademyWorkspaceNav({ active, className = "" }: AcademyWorkspace
   return (
     <nav
       aria-label="Academy staff workspaces"
-      className={`grid gap-3 sm:grid-cols-2 xl:grid-cols-4 ${className}`}
+      className={`grid gap-3 sm:grid-cols-2 ${canManageCampaigns ? "xl:grid-cols-5" : "xl:grid-cols-4"} ${className}`}
     >
-      {workspaces.map((workspace) => {
+      {workspaces.filter((workspace) => workspace.id !== "campaigns" || canManageCampaigns).map((workspace) => {
         const isActive = active === workspace.id;
         return (
           <button
