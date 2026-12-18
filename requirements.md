@@ -1,3 +1,8 @@
+# Admin booking details — 18 December 2026
+
+- [ ] Show a clear Pre-authorised tag beside the booking status in the admin booking header when its existing saved commission pre-authorisation flag is enabled. This is informational only; do not change pre-authorisation, claim, payment or status rules.
+- [ ] Remove the duplicate read-only Booking details card from the admin page. Keep the original Edit booking details form as the first operational section, expanded by default for each booking. Allow native collapse/reopen without losing unsaved fields; keep Overview and existing header editing links pointing to that same form. Preserve all fields, explicit Save Details, reference validation, stage controls, notes, documents and requests. The agent booking page is unchanged.
+
 # Academy action campaigns — 18 December 2026
 
 - [ ] Add CSV bulk action import and opt-in campaigns together, using the approved ten-column template. Preview and validate before a transactional draft import; stable action codes prevent duplicates and conflicting reimports do not overwrite existing work. No automatic publication, assignments, points or emails from import.

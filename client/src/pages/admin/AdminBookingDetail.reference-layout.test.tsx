@@ -113,6 +113,19 @@ async function openFromHeader(text: "Edit booking" | "Edit references") {
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
   });
 }
+function overviewAnchor() {
+  const anchors = Array.from(container.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Booking section navigation"] a'));
+  const matches = anchors.filter(node => node.textContent?.trim() === "Overview");
+  expect(matches).toHaveLength(1);
+  expect(matches[0].getAttribute("href")).toBe("#booking-edit-details");
+  return matches[0];
+}
+async function openFromOverview() {
+  await act(async () => {
+    overviewAnchor().click();
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  });
+}
 function referenceInput(id: string, label: string) {
   expect(container.querySelectorAll(`#${id}`)).toHaveLength(1);
   const input = container.querySelector<HTMLInputElement>(`#${id}`)!;
@@ -159,6 +172,110 @@ describe("Admin booking reference layout — real mounted DOM", () => {
     noActions();
   });
 
+  it.each(["admin", "super_admin"])("shows the original true pre-authorisation as an informational header badge for %s without changing status or writing", async (role) => {
+    transport.data["auth.me"] = { id: 17, name: "Example Admin", role, email: "admin@example.test" };
+    const originalBooking = { ...booking(), commissionPreAuthorised: true };
+    transport.data["bookings.byId"] = originalBooking;
+    await mount();
+    const header = container.querySelector(".portal-page-header")!;
+    const badges = container.querySelectorAll('[aria-label="Commission pre-authorised"]');
+    expect(badges).toHaveLength(1);
+    const badge = badges[0];
+    expect(header.contains(badge)).toBe(true);
+    expect(badge.textContent?.trim()).toBe("Pre-authorised");
+    expect(badge.previousElementSibling!.textContent).toBe("Added to PTS");
+    expect(badge.closest("button,a,[role=button],details")).toBeNull();
+    expect(badge.closest("[hidden], [aria-hidden=true]")).toBeNull();
+    expect(container.querySelector<HTMLButtonElement>('[aria-label="Booking stage"]')!.textContent).toBe("Added to PTS");
+    expect(transport.data["bookings.byId"]).toEqual(originalBooking);
+    expect(transport.reads.mock.calls.map(([path]) => path)).not.toContain("commissionClaims.byBooking");
+    noActions();
+  });
+
+  it.each([
+    ["admin", "false", false], ["admin", "missing", undefined],
+    ["super_admin", "false", false], ["super_admin", "missing", undefined],
+    ["agent", "true", true], ["agent", "false", false], ["agent", "missing", undefined],
+  ])("hides the informational pre-authorisation badge for %s with an original %s flag", async (role, _label, commissionPreAuthorised) => {
+    transport.data["auth.me"] = { id: 17, name: "Example User", role, email: "user@example.test" };
+    const originalBooking = commissionPreAuthorised === undefined ? booking() : { ...booking(), commissionPreAuthorised };
+    transport.data["bookings.byId"] = originalBooking;
+    await mount();
+    const header = container.querySelector(".portal-page-header")!;
+    expect(container.querySelector('[aria-label="Commission pre-authorised"]')).toBeNull();
+    expect(header.textContent).not.toContain("Pre-authorised");
+    expect(header.textContent).toContain("Added to PTS");
+    expect(transport.data["bookings.byId"]).toEqual(originalBooking);
+    noActions();
+  });
+
+  it("updates the badge on a same-booking true-to-false refresh without remounting the collapsed editor, losing drafts or adding queries and writes", async () => {
+    transport.data["bookings.byId"] = { ...booking(), commissionPreAuthorised: true };
+    await mount();
+    expect(container.querySelector('[aria-label="Commission pre-authorised"]')).toBeTruthy();
+    const editor = container.querySelector<HTMLDetailsElement>("#booking-edit-details")!;
+    const client = editor.querySelector<HTMLInputElement>('input[placeholder="Client full name"]')!;
+    const pts = referenceInput("booking-edit-pts-ref", "PTS Ref");
+    const status = container.querySelector('[aria-label="Stage and administrative actions"]')!;
+    const statusBefore = status.textContent;
+    await inputValue(client, "Unsaved refreshed Traveller");
+    await inputValue(pts, "PTS-refresh-draft");
+    await act(async () => editor.querySelector("summary")!.click());
+    expect(editor.open).toBe(false);
+    const querySignatures = () => Array.from(new Set(transport.reads.mock.calls.map(call => JSON.stringify(call)))).sort();
+    const queriesBefore = querySignatures();
+    const refreshedBooking = { ...booking(), commissionPreAuthorised: false };
+    transport.data["bookings.byId"] = refreshedBooking;
+    await mount();
+    expect(container.querySelector('[aria-label="Commission pre-authorised"]')).toBeNull();
+    expect(container.querySelector(".portal-page-header")!.textContent).not.toContain("Pre-authorised");
+    expect(container.querySelector("#booking-edit-details")).toBe(editor);
+    expect(editor.open).toBe(false);
+    expect(editor.querySelector('input[placeholder="Client full name"]')).toBe(client);
+    expect(editor.querySelector("#booking-edit-pts-ref")).toBe(pts);
+    expect(client.value).toBe("Unsaved refreshed Traveller");
+    expect(pts.value).toBe("PTS-refresh-draft");
+    expect(status.textContent).toBe(statusBefore);
+    expect(container.querySelector<HTMLButtonElement>('[aria-label="Booking stage"]')!.textContent).toBe("Added to PTS");
+    expect(transport.data["bookings.byId"]).toEqual(refreshedBooking);
+    expect(querySignatures()).toEqual(queriesBefore);
+    expect(queriesBefore.some(query => query.includes("commissionClaims.byBooking"))).toBe(false);
+    noActions();
+    await openFromOverview();
+    expect(container.querySelectorAll("#booking-edit-details")).toHaveLength(1);
+    expect(container.querySelector("#booking-edit-details")).toBe(editor);
+    expect(editor.open).toBe(true);
+    expect(client.value).toBe("Unsaved refreshed Traveller");
+    expect(pts.value).toBe("PTS-refresh-draft");
+    expect(status.textContent).toBe(statusBefore);
+    expect(querySignatures()).toEqual(queriesBefore);
+    noActions();
+  });
+
+  it("opens a fresh native editor by default when the real route navigates to a different booking", async () => {
+    await mount();
+    const editor = container.querySelector<HTMLDetailsElement>("#booking-edit-details")!;
+    expect(editor.open).toBe(true);
+    await act(async () => editor.querySelector("summary")!.click());
+    expect(editor.open).toBe(false);
+    transport.data["bookings.byId"] = { ...booking(), id: 72, clientName: "Next Traveller" };
+    await act(async () => {
+      window.history.pushState(null, "", "/admin/bookings/72");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    const nextEditor = container.querySelector<HTMLDetailsElement>("#booking-edit-details")!;
+    expect(nextEditor).toBeTruthy();
+    expect(nextEditor).not.toBe(editor);
+    expect(nextEditor.open).toBe(true);
+    expect(nextEditor.tagName).toBe("DETAILS");
+    expect(container.querySelectorAll("#booking-edit-details")).toHaveLength(1);
+    expect(container.querySelector('main[aria-label="Booking operational workspace"]')!.firstElementChild).toBe(nextEditor);
+    expect(container.querySelector("h1")!.textContent).toBe("Next Traveller");
+    expect(container.querySelector(".portal-page-header")!.textContent).toContain("Booking #72");
+    expect(transport.reads).toHaveBeenCalledWith("bookings.byId", { id: 72 }, undefined);
+    noActions();
+  });
+
   it.each([
     ["missing", null, null, "—", "—"],
     ["numeric zero", 0, 0, "—", "—"],
@@ -179,15 +296,14 @@ describe("Admin booking reference layout — real mounted DOM", () => {
     precedes(main, rail);
     expect(main.className).not.toMatch(/order-last|order-first/);
     expect(rail.className).not.toMatch(/order-last|order-first/);
-    const details = main.querySelector("#booking-details")!;
+    expect(container.querySelector("#booking-details")).toBeNull();
+    expect(container.querySelector('a[href="#booking-details"]')).toBeNull();
     const notes = main.querySelector("#booking-notes")!;
     const docs = main.querySelector("#booking-documents")!;
     const requests = main.querySelector("#booking-requests")!;
-    expect(details.querySelectorAll("input,textarea,[role=combobox]")).toHaveLength(0);
-    expect(details.textContent).toContain("Passengers (excl. infants)");
     expect(notes.textContent).toContain("Notes & messages");
     expect(notes.querySelectorAll('[role="tab"]')).toHaveLength(2);
-    precedes(details, notes); precedes(notes, docs); precedes(docs, requests);
+    precedes(notes, docs); precedes(docs, requests);
     const status = rail.querySelector('[aria-label="Stage and administrative actions"]')!;
     const attention = container.querySelector('[aria-label="Booking activity summary"]')!;
     const overview = rail.querySelector('[aria-label="Booking quick overview"]')!;
@@ -195,14 +311,17 @@ describe("Admin booking reference layout — real mounted DOM", () => {
     const editor = main.querySelector<HTMLDetailsElement>("#booking-edit-details")!;
     precedes(container.querySelector(".portal-page-header")!, attention);
     precedes(attention, container.querySelector('[aria-label="Booking key dates and values"]')!);
-    precedes(attention, main); precedes(overview, status); precedes(status, history); precedes(details, editor); precedes(editor, notes);
-    expect(details.nextElementSibling).toBe(editor);
+    precedes(attention, main); precedes(overview, status); precedes(status, history); precedes(editor, notes);
+    expect(main.firstElementChild).toBe(editor);
+    expect(editor.tagName).toBe("DETAILS");
+    expect(editor.querySelectorAll("input")).toHaveLength(12);
+    expect(editor.textContent).toContain("Passengers (excl. infants)");
     expect(editor.nextElementSibling).toBe(notes);
     expect(rail.querySelector("#booking-edit-details")).toBeNull();
     expect(container.querySelectorAll("#booking-edit-details")).toHaveLength(1);
     expect(status.textContent).toContain("Commission review & booking status");
     expect(history.textContent).toContain("Recent activity");
-    expect(editor.open).toBe(false);
+    expect(editor.open).toBe(true);
     noActions();
   });
 
@@ -212,6 +331,7 @@ describe("Admin booking reference layout — real mounted DOM", () => {
     const anchors = container.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Booking section navigation"] a');
     expect(Array.from(anchors).map(node => node.textContent)).toEqual(["Overview", "Notes", "Documents", "Requests", "History"]);
     for (const anchor of Array.from(anchors)) expect(container.querySelectorAll(anchor.hash)).toHaveLength(1);
+    expect(overviewAnchor()).toBe(anchors[0]);
     await click("1 cancellation request awaiting action", container.querySelector('[aria-label="Booking activity summary"]')!);
     expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
     expect(vi.mocked(HTMLElement.prototype.scrollIntoView).mock.instances.at(-1)).toBe(container.querySelector("#booking-cancellations"));
@@ -224,7 +344,10 @@ describe("Admin booking reference layout — real mounted DOM", () => {
     const originalInput = editor.querySelector<HTMLInputElement>('input[placeholder="Client full name"]')!;
     expect(editor.querySelectorAll("input")).toHaveLength(12);
     expect(container.querySelectorAll('input[placeholder="Client full name"]')).toHaveLength(1);
-    await act(async () => container.querySelector<HTMLAnchorElement>('#booking-details a[href="#booking-edit-details"]')!.click());
+    expect(editor.open).toBe(true);
+    await act(async () => editor.querySelector("summary")!.click());
+    expect(editor.open).toBe(false);
+    await openFromOverview();
     expect(editor.open).toBe(true);
     expect(editor.querySelector('input[placeholder="Client full name"]')).toBe(originalInput);
     expect(editor.textContent).toContain("PTS and Orbit references must be unique across bookings");
@@ -252,7 +375,7 @@ describe("Admin booking reference layout — real mounted DOM", () => {
     expect(editReferences.parentElement!.querySelector("dl")).toBeTruthy();
     expect(container.querySelectorAll("#booking-edit-details")).toHaveLength(1);
     expect(container.querySelectorAll("#booking-edit-references")).toHaveLength(1);
-    expect(container.querySelector<HTMLDetailsElement>("#booking-edit-details")!.open).toBe(false);
+    expect(container.querySelector<HTMLDetailsElement>("#booking-edit-details")!.open).toBe(true);
     noActions();
   });
 
@@ -262,6 +385,8 @@ describe("Admin booking reference layout — real mounted DOM", () => {
     const editor = container.querySelector<HTMLDetailsElement>("#booking-edit-details")!;
     const references = editor.querySelector<HTMLElement>("#booking-edit-references")!;
     const originalInputs = Array.from(editor.querySelectorAll("input"));
+    expect(editor.open).toBe(true);
+    await act(async () => editor.querySelector("summary")!.click());
     expect(editor.open).toBe(false);
     const focus = vi.spyOn(HTMLElement.prototype, "focus");
     const animationFrame = vi.spyOn(window, "requestAnimationFrame");
@@ -297,11 +422,11 @@ describe("Admin booking reference layout — real mounted DOM", () => {
     for (const [input, draft] of [[pts, "PTS-draft"], [orbit, "ORB-draft"], [topdog, "TD-draft"], [client, "Unsaved Traveller"]] as const) {
       await inputValue(input, draft);
     }
-    for (const entry of ["Edit booking", "Edit references", "Edit details"] as const) {
+    for (const entry of ["Edit booking", "Edit references", "Overview"] as const) {
       await act(async () => summary.click());
       expect(editor.open).toBe(false);
-      if (entry === "Edit details") {
-        await act(async () => container.querySelector<HTMLAnchorElement>('#booking-details a[href="#booking-edit-details"]')!.click());
+      if (entry === "Overview") {
+        await openFromOverview();
       } else {
         await openFromHeader(entry);
       }

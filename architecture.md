@@ -1,3 +1,7 @@
+# Admin booking details — 18 December 2026
+
+The existing admin booking page displays a noninteractive Pre-authorised badge beside the header stage only for an administrator viewing a saved true `commissionPreAuthorised` flag from the original booking read. The duplicate read-only `booking-details` card is removed. The original `booking-edit-details` native disclosure is the first operational section, open on initial mount and keyed by booking identity so a different booking starts expanded. Native collapse preserves the existing mounted fields and drafts. Overview now opens and targets this existing editor; header Edit booking and Edit references retain their original focus behavior. No new data query, field, mutation or automatic save is introduced, and original reference, status, commission, payment, notes and request handlers and the separate agent page are unchanged.
+
 # Academy action campaigns — 18 December 2026
 
 Extend the existing Academy actions and Momentum ledger with three separate campaign, campaign-item and opt-in membership tables. Campaign items link to the original action plans and each participant receives original action assignments. The original evidence, review and `academy_action_assignment` award identity remain authoritative; a campaign leaderboard aggregates only the corresponding eligible awarded ledger entries and never issues a second award.

@@ -1703,6 +1703,11 @@ export default function AdminBookingDetail() {
           </div>
         </div>
         <Badge variant="outline">{booking.currentStage}</Badge>
+        {isAdmin && (booking as any).commissionPreAuthorised === true && (
+          <Badge variant="outline" aria-label="Commission pre-authorised" title="Commission pre-authorisation is enabled for this booking." className="gap-1.5 border-amber-300 bg-amber-50 px-3 py-1 text-amber-900">
+            <CheckCircle2 size={14} aria-hidden="true" /> Pre-authorised
+          </Badge>
+        )}
         <div className="flex w-full flex-wrap items-center justify-between gap-2 border-t pt-2">
           <dl className="text-xs">              <div className="flex flex-wrap items-center gap-2">
                 <dt className="text-muted-foreground">Agent</dt>
@@ -1812,7 +1817,7 @@ export default function AdminBookingDetail() {
         </article>
       </section>
       <nav aria-label="Booking section navigation" className="flex flex-wrap gap-1 rounded-xl border bg-card p-2 text-sm font-medium">
-        <a href="#booking-details" className="rounded-lg bg-[#EDF7F5] px-3 py-2 text-[#25736F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B6DDD8]">Overview</a>
+        <a href="#booking-edit-details" onClick={() => openBookingEditor()} className="rounded-lg bg-[#EDF7F5] px-3 py-2 text-[#25736F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B6DDD8]">Overview</a>
         <a href="#booking-notes" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 hover:bg-muted">
           Notes
           {isAdmin && unreadStatusText && <span aria-live="polite" aria-label={hasUnreadAgentMessages ? `${unreadAgentCount} unread agent message${unreadAgentCount === 1 ? "" : "s"}` : unreadStatusText} className={`rounded-full px-2 py-0.5 text-[11px] ${hasUnreadAgentMessages ? "bg-amber-100 font-semibold text-amber-900" : "bg-muted text-muted-foreground"}`}>{unreadStatusText}</span>}
@@ -1823,51 +1828,7 @@ export default function AdminBookingDetail() {
       </nav>
       <div className="portal-v2-workspace admin-booking-reference-workspace grid grid-cols-1 min-[1100px]:grid-cols-[minmax(0,1.5fr)_minmax(21rem,1fr)] xl:grid-cols-[minmax(0,1.5fr)_minmax(21rem,1fr)] items-start gap-5">
         <main aria-label="Booking operational workspace" className="portal-v2-main min-w-0 space-y-4">
-<Card id="booking-details" className="portal-panel scroll-mt-6"><CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3"><CardTitle className="text-base">Booking details</CardTitle><a href="#booking-edit-details" onClick={() => openBookingEditor()} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B6DDD8]"><Pencil size={12} /> Edit details</a></CardHeader><CardContent>            <dl className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-              <div>
-                <dt className="text-muted-foreground">Client</dt>
-                <dd className="font-medium mt-0.5">{booking.clientName}</dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">Client email</dt>
-                <dd className="font-medium mt-0.5">{(booking as any).clientEmail ?? "—"}</dd>
-              </div>
-              {(booking as any).destination && (
-                <div>
-                  <dt className="text-muted-foreground">Destination</dt>
-                  <dd className="font-medium mt-0.5">{(booking as any).destination}</dd>
-                </div>
-              )}
-              <div>
-                <dt className="text-muted-foreground">Departure</dt>
-                <dd className="font-medium mt-0.5">{format(new Date(booking.departureDate), "dd MMM yyyy")}</dd>
-              </div>
-              {(booking as any).bookedDate && (
-                <div>
-                  <dt className="text-muted-foreground">Booked Date</dt>
-                  <dd className="font-medium mt-0.5">{format(new Date((booking as any).bookedDate), "dd MMM yyyy")}</dd>
-                </div>
-              )}
-              <div>
-                <dt className="text-muted-foreground">Reimbursements</dt>
-                <dd className="font-medium mt-0.5">{booking.reimbursementsRequired ? "Yes" : "No"}</dd>
-              </div>
-              {(booking as any).passengers != null && (
-                <div>
-                  <dt className="text-muted-foreground">Passengers (excl. infants)</dt>
-                  <dd className="font-medium mt-0.5">{(booking as any).passengers}</dd>
-                </div>
-              )}
-              {(booking as any).numberOfNights != null && (
-                <div>
-                  <dt className="text-muted-foreground">Number of Nights</dt>
-                  <dd className="font-medium mt-0.5">{(booking as any).numberOfNights}</dd>
-                </div>
-              )}
-            </dl>
-
-</CardContent></Card>
-          <details id="booking-edit-details" className="portal-panel scroll-mt-6"><summary className="cursor-pointer rounded-xl p-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B6DDD8]">Edit booking details</summary><div className="px-4 pb-4">            <div className="space-y-4">
+          <details key={booking.id} open id="booking-edit-details" className="portal-panel scroll-mt-6"><summary className="cursor-pointer rounded-xl p-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B6DDD8]">Edit booking details</summary><div className="px-4 pb-4">            <div className="space-y-4">
               <section aria-label="Customer and travel fields" className="portal-v2-form-section space-y-3">
               <h3 className="text-sm font-semibold">Customer &amp; travel</h3>
               <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
