@@ -5,6 +5,7 @@ import { AGENT_HOME_TILES, countAgentBookingActions, type AgentHomeTileKey } fro
 import { countAgentOpenRequests } from "@shared/agent-open-requests";
 import { calendarDayWindow, expandCalendarOccurrences } from "@shared/calendar-occurrences";
 import { CompetitionsWidget } from "@/components/CompetitionsWidget";
+import { CampaignPromotion } from "@/components/academy-campaigns/CampaignPromotion";
 import { Link } from "wouter";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -306,6 +307,8 @@ export default function AgentDashboard() {
           </Link>
         </div>
       </section>
+
+      <CampaignPromotion placement="dashboard" />
 
       <section>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3 max-sm:flex-col max-sm:items-start">

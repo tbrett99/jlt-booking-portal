@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { CampaignPromotion } from "@/components/academy-campaigns/CampaignPromotion";
 
 function formatDate(value: Date | string | null | undefined) {
   return value ? new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "No deadline";
@@ -68,7 +69,7 @@ export default function AcademyActions() {
       <div className="min-w-0 mt-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><div className="min-w-0 flex items-center gap-2 text-sm font-semibold text-primary"><ClipboardCheck size={18} /> Academy Actions</div><h1 className="mt-2 text-3xl font-bold tracking-tight">Put your learning into practice.</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Your JLT team sets focused actions to help you build momentum. Complete each one with the evidence requested.</p></div><div className="rounded-2xl bg-secondary px-4 py-3 text-sm"><strong className="text-2xl text-primary">{current.length}</strong><span className="ml-2 text-muted-foreground">current action{current.length === 1 ? "" : "s"}</span></div></div>
     </header>
 
-    <Link href="/academy/campaigns" className="portal-panel flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-4 text-sm font-semibold text-primary hover:bg-secondary/40"><span>Explore Academy campaigns</span><span>Opt in, take action and build Momentum</span></Link>
+    <CampaignPromotion placement="actions" />
 
     <div className={`portal-learning-workspace grid min-w-0 gap-6 ${completed.length > 0 ? "lg:grid-cols-[minmax(0,1fr)_300px]" : ""}`}>
     <section className="portal-v2-main min-w-0 space-y-4" aria-label="Current Academy actions">
