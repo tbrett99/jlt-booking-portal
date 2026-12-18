@@ -328,13 +328,34 @@ describe("Agent-ready admin claim on behalf is Processing, never payment", () =>
   it.each([undefined, -1, 0.001, 12.345, 99999999.991, 100000000, Infinity, NaN, "12.34"])("rejects invalid or missing explicit VAT %s without rounding", async vatAmount => {
     await expect(adminClaim({ vatAmount })).rejects.toMatchObject({ code: "BAD_REQUEST" }); expect(fixture.events).toEqual([]);
   });
-  it.each([null, undefined, "", " ", "NaN", "Infinity", "-1.00", "1.001", "100000000.00", "1e2", "0x10", NaN, Infinity])("rejects invalid SAVED expected commission %s and rolls back", async expectedCommission => {
+  it.each([null, undefined, "", " ", "\t\n  "])("accepts unrecorded SAVED expected commission %j as UNKNOWN, with normal Processing, stage and audit in one commit", async expectedCommission => {
+    booking().expectedCommission = expectedCommission; const before = structuredClone(booking());
+    const claim = await adminClaim({ vatAmount: null });
+    expect(claim).toEqual({ id: 1, bookingId: 44, agentId: 10, bookingType: "other", status: "processing", grossAmount: null, vatAmount: null,
+      claimedAt: now, bookingCompleteConfirmed: true, bookingCompleteConfirmedAt: now, hasKeyTransferSupplier: true, keyTransferSupplierDeclaredAt: now });
+    expect(booking()).toEqual({ ...before, commissionVat: null, currentStage: "Commission Claimed" });
+    expect(booking().expectedCommission).toBe(expectedCommission);
+    expect(fixture.tables.pipeline_history).toEqual([{ id: 1, bookingId: 44, fromStage: "Commission Claimable", toStage: "Commission Claimed", movedById: 7 }]);
+    expect(fixture.tables.notes).toEqual([{ id: 1, bookingId: 44, authorId: 7, isInternal: false, tag: "Commissions", content: expect.any(String) }]);
+    const audit = fixture.tables.notes[0].content;
+    expect(audit).toContain("Actual administrator (#7)"); expect(audit).toContain("on behalf of the booked agent (#10)");
+    expect(audit).toContain("expected commission not recorded; amount to be confirmed during Processing.");
+    expect(audit).toContain("VAT: not recorded"); expect(audit).toContain("booking is complete");
+    expect(audit).toContain("Status: Processing; no payment recorded"); expect(audit).not.toMatch(/£(?:null|undefined|0(?:\.00)?)(?:\b|$)/);
+    expect(paymentFields.every(field => !(field in claim))).toBe(true);
+    expect(writes().map(event => event.table)).toEqual(["commission_claims", "bookings", "pipeline_history", "bookings", "notes"]);
+    expect(writes().filter(event => event.table === "bookings").every(event => !("expectedCommission" in event.values))).toBe(true);
+    expect(new Set(writes().map(event => event.txId)).size).toBe(1); expect(fixture.events.at(-1)?.kind).toBe("commit");
+  });
+  it.each(["NaN", "Infinity", "-1.00", "1.001", "100000000.00", "1e2", "0x10", NaN, Infinity])("rejects invalid SAVED expected commission %s and rolls back", async expectedCommission => {
     booking().expectedCommission = expectedCommission; const before = structuredClone(fixture.tables);
     await expect(adminClaim()).rejects.toMatchObject({ code: "BAD_REQUEST" }); expect(fixture.tables).toEqual(before); expect(writes()).toEqual([]);
   });
-  it.each(["0.00", "0", "1.2", "99999999.99"])("accepts valid SAVED commission %s without editing the saved value", async expectedCommission => {
+  it.each(["0.00", "0", 0, "1.2", 125.67, "99999999.99"])("accepts valid SAVED commission %s without editing the saved value", async expectedCommission => {
     booking().expectedCommission = expectedCommission;
     await expect(adminClaim()).resolves.toMatchObject({ grossAmount: Number(expectedCommission).toFixed(2) }); expect(booking().expectedCommission).toBe(expectedCommission);
+    expect(fixture.tables.notes[0].content).toContain(`using saved expected commission £${Number(expectedCommission).toFixed(2)}`);
+    expect(fixture.tables.notes[0].content).not.toContain("expected commission not recorded");
   });
   it.each([false, undefined, "true"])("requires actual completion confirmation (%s)", async bookingCompleteConfirmed => {
     await expect(adminClaim({ bookingCompleteConfirmed })).rejects.toMatchObject({ code: "BAD_REQUEST" }); expect(fixture.events).toEqual([]);

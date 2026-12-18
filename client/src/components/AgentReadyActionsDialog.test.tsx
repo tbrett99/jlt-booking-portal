@@ -342,6 +342,50 @@ describe("Agent-ready action dialogs with real controls", () => {
     expect(model.calls[0].input).not.toHaveProperty("agentId");
   });
 
+  it.each([
+    [null, null, ""],
+    [undefined, 0, "0.00"],
+    ["", null, ""],
+    ["   ", 0, "0.00"],
+  ] as const)("shows unknown gross %j as read-only Not recorded and claims without a gross override", async (expectedCommission, savedVat, expectedVat) => {
+    await render({
+      ...base,
+      mode: "claim",
+      expectedCommission: expectedCommission as AgentReadyActionTarget["expectedCommission"],
+      commissionVat: savedVat,
+    });
+    const gross = control<HTMLInputElement>("Gross commission (£)");
+    expect(gross.value).toBe("Not recorded");
+    expect(gross.readOnly).toBe(true);
+    expect(document.body.textContent).toContain("An amount is not required to move to Processing; a blank amount remains not recorded.");
+    expect(model.calls).toEqual([]);
+    invalidators().forEach(invalidate => expect(invalidate).not.toHaveBeenCalled());
+    expect(control<HTMLInputElement>("VAT amount (£)").value).toBe(expectedVat);
+
+    await review("no");
+    await click("Confirm admin claim");
+    expect(model.calls).toHaveLength(1);
+    expect(model.calls[0].input).toEqual({
+      bookingId: 431,
+      expectedAgentId: 27,
+      vatAmount: savedVat === null ? null : 0,
+      bookingCompleteConfirmed: true,
+      hasKeyTransferSupplier: false,
+      confirmOutstandingActions: true,
+    });
+    expect(model.calls[0].input).not.toHaveProperty("grossAmount");
+    expect(model.calls[0].input).not.toHaveProperty("expectedCommission");
+  });
+
+  it.each([0, "0.00"] as const)("displays saved zero gross %j as 0.00 rather than Not recorded", async expectedCommission => {
+    await render({ ...base, mode: "claim", expectedCommission });
+    const gross = control<HTMLInputElement>("Gross commission (£)");
+    expect(gross.value).toBe("0.00");
+    expect(gross.readOnly).toBe(true);
+    expect(gross.value).not.toBe("Not recorded");
+    expect(model.calls).toEqual([]);
+  });
+
   it.each(["top_up", "claim"] as const)("refreshes all six caches and closes %s on success with an honest toast", async mode => {
     await render({ ...base, mode });
     if (mode === "top_up") await enter("Top-up amount (£)", "5.15");

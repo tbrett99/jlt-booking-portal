@@ -224,7 +224,11 @@ export async function createAgentReadyAdminClaim(input: {
     if (departure.getTime() - now.getTime() > TWELVE_WEEKS_MS) {
       badRequest("Commission cannot be claimed more than 12 weeks before departure.");
     }
-    const grossAmount = decimalAmount(booking.expectedCommission, "Saved expected commission");
+    // A missing estimate is not £0 and is not required merely to enter Processing.
+    // Preserve the saved booking value; still reject malformed recorded amounts.
+    const missingGross = booking.expectedCommission == null
+      || (typeof booking.expectedCommission === "string" && booking.expectedCommission.trim() === "");
+    const grossAmount = missingGross ? null : decimalAmount(booking.expectedCommission, "Saved expected commission");
     const [actor] = await tx.select({ id: users.id, name: users.name }).from(users)
       .where(eq(users.id, input.actorId)).limit(1);
     if (!actor) throw new TRPCError({ code: "NOT_FOUND", message: "Administrator not found." });
@@ -248,7 +252,7 @@ export async function createAgentReadyAdminClaim(input: {
       authorId: input.actorId,
       isInternal: false,
       tag: "Commissions",
-      content: `[Commission claim audit] Admin ${actor.name ?? "Admin"} (#${input.actorId}) claimed commission on behalf of the booked agent (#${booking.agentId}), using saved expected commission £${grossAmount}. ${vatAmount === null ? "VAT: not recorded." : `VAT: £${vatAmount}.`} The administrator confirmed the booking is complete with no further amendments, reimbursements, or refunds due. Suntransfers, Transferz, or Holiday Extras: ${input.hasKeyTransferSupplier ? "Yes — confirm the relevant suppliers are on PTS and paid where required." : "No"}. Status: Processing; no payment recorded.`,
+      content: `[Commission claim audit] Admin ${actor.name ?? "Admin"} (#${input.actorId}) claimed commission on behalf of the booked agent (#${booking.agentId}), ${grossAmount === null ? "expected commission not recorded; amount to be confirmed during Processing." : `using saved expected commission £${grossAmount}.`} ${vatAmount === null ? "VAT: not recorded." : `VAT: £${vatAmount}.`} The administrator confirmed the booking is complete with no further amendments, reimbursements, or refunds due. Suntransfers, Transferz, or Holiday Extras: ${input.hasKeyTransferSupplier ? "Yes — confirm the relevant suppliers are on PTS and paid where required." : "No"}. Status: Processing; no payment recorded.`,
     });
     return claim;
   });

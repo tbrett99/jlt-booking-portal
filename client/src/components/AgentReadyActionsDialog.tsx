@@ -93,10 +93,12 @@ export function AgentReadyActionsDialog({
   const valid = owner.current === identity && (isTopUp
     ? amountPence !== null && amountPence > 0 && note.length <= 2000
     : !malformedSavedVat && (vat.trim() === "" || vatPence !== null) && bookingComplete && keySupplier !== "");
-  const grossPence = target.expectedCommission == null
+  const missingGross = target.expectedCommission == null
+    || (typeof target.expectedCommission === "string" && target.expectedCommission.trim() === "");
+  const grossPence = missingGross
     ? null
     : parsePence(String(target.expectedCommission), Number.MAX_SAFE_INTEGER);
-  const gross = target.expectedCommission == null
+  const gross = missingGross
     ? "Not recorded"
     : grossPence === null ? String(target.expectedCommission) : decimalPounds(grossPence);
 
@@ -232,7 +234,7 @@ export function AgentReadyActionsDialog({
               <div className="space-y-1.5">
                 <Label htmlFor={`${id}-gross`}>Gross commission (£)</Label>
                 <Input id={`${id}-gross`} value={gross} readOnly />
-                <p className="text-xs text-muted-foreground">Saved expected commission, shown for context only. Agent ownership is unchanged.</p>
+                <p className="text-xs text-muted-foreground">Saved expected commission, shown for context only. An amount is not required to move to Processing; a blank amount remains not recorded. Agent ownership is unchanged.</p>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor={`${id}-vat`}>VAT amount (£)</Label>

@@ -239,6 +239,108 @@ describe("actual appRouter commissionDue agent-ready actions", () => {
     expect(email.sendDirectEmail).not.toHaveBeenCalled(); expect(database.createInAppNotification).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { name: "null preflight and locked null with blank/null VAT", preflight: null, locked: null, vatAmount: null, grossAmount: null },
+    { name: "null preflight and locked null with explicit zero VAT", preflight: null, locked: null, vatAmount: 0, grossAmount: null },
+    { name: "valid preflight changed to locked null", preflight: "399.25", locked: null, vatAmount: null, grossAmount: null },
+    { name: "null preflight changed to locked valid amount", preflight: null, locked: "456.78", vatAmount: 0, grossAmount: "456.78" },
+    { name: "null preflight changed to locked recorded zero", preflight: null, locked: "0.00", vatAmount: null, grossAmount: "0.00" },
+    { name: "undefined saved amount", preflight: undefined, locked: undefined, vatAmount: null, grossAmount: null },
+    { name: "empty saved amount", preflight: "", locked: "", vatAmount: null, grossAmount: null },
+    { name: "whitespace-only saved amount", preflight: "\t\n  ", locked: "\t\n  ", vatAmount: null, grossAmount: null },
+  ])("claims through the real router, admin helper and stage helper for $name without any gross input or override", async ({ preflight, locked, vatAmount, grossAmount }) => {
+    freshBooking.expectedCommission = preflight;
+    tables.bookings[0].expectedCommission = preflight;
+    beforeTransaction = () => { tables.bookings[0].expectedCommission = locked; };
+    const input = claimInput({ vatAmount });
+    expect(input).not.toHaveProperty("grossAmount"); expect(input).not.toHaveProperty("expectedCommission");
+    const claimNow = new Date();
+    const result = await caller().adminClaimAgentReady(input); await settleOrbit();
+    const vat = vatAmount === null ? null : "0.00";
+    expect(result).toEqual(expect.objectContaining({ id: 901, bookingId: 501, agentId: 21, status: "processing", grossAmount, vatAmount: vat,
+      claimedAt: claimNow, bookingCompleteConfirmed: true, bookingCompleteConfirmedAt: claimNow,
+      hasKeyTransferSupplier: true, keyTransferSupplierDeclaredAt: claimNow }));
+    expect(tables.commission_claims).toEqual([result]); expect(transaction).toHaveBeenCalledOnce(); expect(claimHelper).toHaveBeenCalledOnce();
+    expect(claimHelper).toHaveBeenCalledWith({ bookingId: 501, expectedAgentId: 21, actorId: 41, vatAmount,
+      hasKeyTransferSupplier: true, bookingCompleteConfirmed: true });
+    expect(topUpHelper).not.toHaveBeenCalled(); expect(database.createCommissionClaim).not.toHaveBeenCalled();
+    expect(freshBooking.expectedCommission).toBe(preflight);
+    expect(tables.bookings[0]).toEqual({ ...booking(), expectedCommission: locked, commissionVat: vat, currentStage: "Commission Claimed" });
+    expect(database.updateBookingAdminFields).not.toHaveBeenCalled(); expect(database.updateCommissionVat).not.toHaveBeenCalled();
+    expect(writes.filter(write => write.table === "bookings").every(write => !("expectedCommission" in write.values))).toBe(true);
+    expect(database.updateBookingStage).toHaveBeenCalledWith(501, "Commission Claimed", 41, expect.anything());
+    expect(tables.pipeline_history).toEqual([{ id: 901, bookingId: 501, fromStage: "Commission Claimable", toStage: "Commission Claimed", movedById: 41 }]);
+    expect(tables.notes).toEqual([{ id: 901, bookingId: 501, authorId: 41, isInternal: false, tag: "Commissions", content: expect.any(String) }]);
+    const audit = tables.notes[0].content;
+    expect(audit).toContain("Synthetic Acting Admin (#41)"); expect(audit).toContain("on behalf of the booked agent (#21)");
+    expect(audit).toContain("booking is complete"); expect(audit).toContain("Status: Processing; no payment recorded");
+    expect(audit).toContain(vat === null ? "VAT: not recorded" : "VAT: £0.00");
+    if (grossAmount === null) {
+      expect(audit).toContain("expected commission not recorded; amount to be confirmed during Processing.");
+      expect(audit).not.toMatch(/£(?:null|undefined)/); expect(audit).not.toMatch(/saved expected commission £0(?:\.00)?\b/);
+      if (vat === null) expect(audit).not.toMatch(/£0(?:\.00)?\b/);
+    } else {
+      expect(audit).toContain(`using saved expected commission £${grossAmount}`);
+      expect(audit).not.toContain("expected commission not recorded");
+    }
+    expect(writes.map(write => write.table)).toEqual(["commission_claims", "bookings", "pipeline_history", "bookings", "notes"]);
+    expect(writes.every(write => write.transactional)).toBe(true);
+    expect(reads.find(read => read.table === "bookings" && read.transactional)).toMatchObject({ params: [501], locked: true });
+    for (const table of ["refunds", "amendments", "reimbursement_items"]) {
+      expect(reads.some(read => read.table === table && !read.transactional)).toBe(true);
+      expect(events.indexOf(`read:${table}`)).toBeLessThan(events.indexOf("transaction:start"));
+    }
+    expect(events.filter(event => event === "transaction:commit")).toHaveLength(1);
+    expect(orbit.pushClaimStatusToOrbit).toHaveBeenCalledOnce(); expect(orbit.pushClaimStatusToOrbit).toHaveBeenCalledWith(501);
+    expect(events.indexOf("orbit:status")).toBeGreaterThan(events.indexOf("transaction:commit"));
+    expect(database.createNote).not.toHaveBeenCalled(); expect(database.createInAppNotification).not.toHaveBeenCalled();
+    expect(email.sendDirectEmail).not.toHaveBeenCalled(); expect(email.sendNotificationEmail).not.toHaveBeenCalled(); noPayments();
+  });
+
+  it.each([
+    { name: "preflight In Contract departure hold", code: "BAD_REQUEST", preflight: true, prepare: () => {
+      tables.agent_crm_profiles[0].inContract = true; freshBooking.departureDate = "2026-12-19";
+    } },
+    { name: "locked In Contract profile race", code: "BAD_REQUEST", preflight: false, prepare: () => {
+      freshBooking.departureDate = "2026-12-19"; tables.bookings[0].departureDate = "2026-12-19";
+      beforeTransaction = () => { tables.agent_crm_profiles[0].inContract = true; };
+    } },
+    { name: "locked preauthorisation/date hold", code: "BAD_REQUEST", preflight: false, prepare: () => {
+      beforeTransaction = () => { tables.bookings[0].commissionPreAuthorised = true; tables.bookings[0].departureDate = "2026-12-17"; };
+    } },
+    { name: "locked twelve-week departure hold", code: "BAD_REQUEST", preflight: false, prepare: () => {
+      beforeTransaction = () => { tables.bookings[0].departureDate = "2027-12-19"; };
+    } },
+    { name: "preflight stale owner", code: "CONFLICT", preflight: true, prepare: () => { freshBooking.agentId = 22; } },
+    { name: "locked owner race", code: "CONFLICT", preflight: false, prepare: () => {
+      beforeTransaction = () => { tables.bookings[0].agentId = 22; };
+    } },
+    { name: "locked stale stage race", code: "CONFLICT", preflight: false, prepare: () => {
+      beforeTransaction = () => { tables.bookings[0].currentStage = "Commission Claimed"; };
+    } },
+    { name: "claim inserted after preflight", code: "CONFLICT", preflight: false, prepare: () => {
+      beforeTransaction = () => { tables.commission_claims.push({ id: 700, bookingId: 501, agentId: 22, status: "processing", grossAmount: "18.00" }); };
+    } },
+    { name: "existing financial remittance history", code: "CONFLICT", preflight: false, prepare: () => {
+      tables.remittance_lines.push({ id: 701, bookingId: 501, ptsRef: "PTS-00501", pushedToAgent: false });
+    } },
+  ])("an unrecorded amount does not bypass $name", async ({ name, prepare, code, preflight }) => {
+    freshBooking.expectedCommission = null; tables.bookings[0].expectedCommission = null; prepare();
+    await expect(caller().adminClaimAgentReady(claimInput({ vatAmount: null }))).rejects.toMatchObject({ code });
+    expect(tables.bookings[0].expectedCommission).toBeNull(); expect(writes).toEqual([]);
+    expect(tables.pipeline_history).toEqual([]); expect(tables.notes).toEqual([]);
+    expect(tables.commission_claims).toEqual(name === "claim inserted after preflight"
+      ? [{ id: 700, bookingId: 501, agentId: 22, status: "processing", grossAmount: "18.00" }] : []);
+    if (preflight) noSideEffects();
+    else {
+      expect(claimHelper).toHaveBeenCalledOnce(); expect(transaction).toHaveBeenCalledOnce();
+      expect(events).toContain("transaction:rollback"); expect(events).not.toContain("transaction:commit");
+    }
+    expect(database.updateBookingStage).not.toHaveBeenCalled(); expect(database.updateBookingAdminFields).not.toHaveBeenCalled();
+    expect(database.createNote).not.toHaveBeenCalled(); expect(database.createInAppNotification).not.toHaveBeenCalled();
+    expect(email.sendDirectEmail).not.toHaveBeenCalled(); expect(orbit.pushClaimStatusToOrbit).not.toHaveBeenCalled();
+  });
+
   it.each(["agent", "staff", "instructor", "engagement", "user"])("denies %s for both mutations through actual protected/admin middleware", async role => {
     for (const [method, input] of [["requestTopUp", topUp()], ["adminClaimAgentReady", claimInput()]] as const)
       await expect((caller({ ...admin, role }) as any)[method](input)).rejects.toMatchObject({ code: "FORBIDDEN" });
