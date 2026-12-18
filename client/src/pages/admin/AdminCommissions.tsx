@@ -16,6 +16,7 @@ import { Loader2, Banknote, CheckCircle, Clock, Trash2, Download, FileSpreadshee
 import CopyableRef from "@/components/CopyableRef";
 import { useLocation } from "wouter";
 import { getPage, getSelectableCommissionRows, sortRowsByDate } from "@/lib/commission-list-utils";
+import { formatAgentReadyDate, getLondonToday, matchesAgentReadyDeparture, sortAgentReadyRows, type AgentReadyDepartureFilter, type AgentReadySort } from "@/lib/agent-ready-list-utils";
 
 type OrbitFinancialSnapshot = {
   currency: "GBP";
@@ -455,8 +456,24 @@ export default function AdminCommissions() {
   const [paidPage, setPaidPage] = useState(1);
   const [commissionSearch, setCommissionSearch] = useState("");
   const [agentFilter, setAgentFilter] = useState("all");
+  const [agentReadyDeparture, setAgentReadyDeparture] = useState<AgentReadyDepartureFilter>("all");
+  const [agentReadySort, setAgentReadySort] = useState<AgentReadySort>("departure-oldest");
+  const [agentReadyToday, setAgentReadyToday] = useState(() => getLondonToday());
   const [agentReadyReminderConfirmOpen, setAgentReadyReminderConfirmOpen] = useState(false);
   const PAID_CLAIMS_PER_PAGE = 20;
+
+  // Refresh only the browser's calendar boundary, never bookings or reminders.
+  useEffect(() => {
+    const refreshDay = () => setAgentReadyToday(getLondonToday());
+    const timer = window.setInterval(refreshDay, 60_000);
+    window.addEventListener("focus", refreshDay);
+    document.addEventListener("visibilitychange", refreshDay);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshDay);
+      document.removeEventListener("visibilitychange", refreshDay);
+    };
+  }, []);
 
   // VAT import state
   const [vatImportOpen, setVatImportOpen] = useState(false);
@@ -510,7 +527,7 @@ export default function AdminCommissions() {
   }, [previewVatQuery.error]);
 
   const { data: claims, isLoading } = trpc.commissionClaims.all.useQuery();
-  const { data: agentReadyUnclaimed } = trpc.commissionDue.agentReadyUnclaimed.useQuery();
+  const { data: agentReadyUnclaimed, isLoading: agentReadyIsLoading, error: agentReadyError } = trpc.commissionDue.agentReadyUnclaimed.useQuery();
   const sendAgentReadyRemindersMutation = trpc.commissionDue.sendAgentReadyUnclaimedReminders.useMutation({
     onSuccess: (result) => {
       setAgentReadyReminderConfirmOpen(false);
@@ -677,13 +694,14 @@ export default function AdminCommissions() {
     }),
     [allClaims, agentFilter, commissionSearch],
   );
-  const hasCommissionFilters = agentFilter !== "all" || commissionSearch.trim().length > 0;
+  const hasCommissionFilters = agentFilter !== "all" || commissionSearch.trim().length > 0 || agentReadyDeparture !== "all";
   const filteredAgentReadyUnclaimed = useMemo(
-    () => allAgentReadyUnclaimed.filter((booking) => {
+    () => sortAgentReadyRows(allAgentReadyUnclaimed.filter((booking) => {
       const matchesAgent = agentFilter === "all" || booking.agentId === Number(agentFilter);
-      return matchesAgent && agentReadyMatchesCommissionSearch(booking, commissionSearch);
-    }),
-    [allAgentReadyUnclaimed, agentFilter, commissionSearch],
+      return matchesAgent && agentReadyMatchesCommissionSearch(booking, commissionSearch)
+        && matchesAgentReadyDeparture(booking.departureDate, agentReadyDeparture, agentReadyToday);
+    }), agentReadySort),
+    [allAgentReadyUnclaimed, agentFilter, commissionSearch, agentReadyDeparture, agentReadySort, agentReadyToday],
   );
 
   useEffect(() => {
@@ -1009,7 +1027,7 @@ export default function AdminCommissions() {
               type="button"
               variant="ghost"
               className="h-10 gap-1.5 text-muted-foreground"
-              onClick={() => { setCommissionSearch(""); setAgentFilter("all"); }}
+              onClick={() => { setCommissionSearch(""); setAgentFilter("all"); setAgentReadyDeparture("all"); }}
             >
               <X className="h-4 w-4" />Clear filters
             </Button>
@@ -1078,6 +1096,7 @@ export default function AdminCommissions() {
                 </p>
                 <p className="mt-2 text-xs leading-5 text-muted-foreground">
                   Reminder emails are sent only to active agents and agents in notice. Departed, inactive, paused, suspended and onboarding accounts remain visible for audit purposes but are skipped.
+                  {" "}Filters do not change reminder recipients: reminders cover all eligible unclaimed files.
                 </p>
               </div>
               <Button
@@ -1090,8 +1109,57 @@ export default function AdminCommissions() {
                 Send reminders to all agents
               </Button>
             </CardHeader>
+            <div className="border-b border-border px-4 pb-4 sm:px-6">
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+                <label className="block min-w-0 sm:w-56">
+                  <span className="mb-1.5 block text-sm font-medium">Departure</span>
+                  <select
+                    value={agentReadyDeparture}
+                    onChange={(event) => setAgentReadyDeparture(event.target.value as AgentReadyDepartureFilter)}
+                    aria-label="Filter agent-ready files by departure"
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#25736F]"
+                  >
+                    <option value="all">All departure dates</option>
+                    <option value="passed">Departure passed</option>
+                    <option value="upcoming">Today or upcoming</option>
+                    <option value="unknown">Missing / invalid date</option>
+                  </select>
+                </label>
+                <label className="block min-w-0 sm:w-64">
+                  <span className="mb-1.5 block text-sm font-medium">Sort files</span>
+                  <select
+                    value={agentReadySort}
+                    onChange={(event) => setAgentReadySort(event.target.value as AgentReadySort)}
+                    aria-label="Sort agent-ready files"
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#25736F]"
+                  >
+                    <option value="departure-oldest">Departure: oldest first</option>
+                    <option value="departure-newest">Departure: newest first</option>
+                    <option value="supplier-oldest">Supplier payment: oldest first</option>
+                    <option value="supplier-newest">Supplier payment: newest first</option>
+                    <option value="agent-az">Agent: A–Z</option>
+                    <option value="client-az">Client: A–Z</option>
+                    <option value="commission-highest">Expected commission: highest first</option>
+                    <option value="commission-lowest">Expected commission: lowest first</option>
+                  </select>
+                </label>
+                <Button type="button" variant="ghost" className="h-10 sm:w-auto" onClick={() => { setAgentReadyDeparture("all"); setAgentReadySort("departure-oldest"); }}>
+                  Reset view
+                </Button>
+              </div>
+              <p className="mt-3 text-xs text-muted-foreground">Departure passed means before today in UK time; today's departures are not included. Missing or invalid dates are shown last when sorting by date.</p>
+              {!agentReadyIsLoading && !agentReadyError && (
+                <p aria-label="Agent-ready file count" aria-live="polite" className="mt-2 text-sm text-muted-foreground">
+                  Showing <strong className="text-foreground">{filteredAgentReadyUnclaimed.length}</strong> of {allAgentReadyUnclaimed.length} agent-ready unclaimed file{allAgentReadyUnclaimed.length === 1 ? "" : "s"}.
+                </p>
+              )}
+            </div>
             <CardContent className="p-0">
-              {filteredAgentReadyUnclaimed.length === 0 ? (
+              {agentReadyError ? (
+                <div role="alert" className="px-4 py-12 text-center text-sm text-muted-foreground">Could not load agent-ready unclaimed files. Refresh the page to try again.</div>
+              ) : agentReadyIsLoading ? (
+                <div role="status" className="py-12 text-center text-sm text-muted-foreground">Loading agent-ready unclaimed files…</div>
+              ) : filteredAgentReadyUnclaimed.length === 0 ? (
                 <div className="py-12 text-center text-muted-foreground text-sm">No agent-ready unclaimed files match the current filters.</div>
               ) : (
                 <div className="portal-table-scroll overflow-x-auto">
@@ -1109,7 +1177,7 @@ export default function AdminCommissions() {
                     </thead>
                     <tbody>
                       {filteredAgentReadyUnclaimed.map((booking) => (
-                        <tr key={booking.id} className="border-b border-border hover:bg-accent/20 transition-colors">
+                        <tr key={booking.id} data-agent-ready-booking-id={booking.id} className="border-b border-border hover:bg-accent/20 transition-colors">
                           <td className="py-3 px-4 font-medium">{booking.clientName}</td>
                           <td className="py-3 px-4">
                             {booking.ptsRef ? <CopyableRef value={booking.ptsRef} /> : <span className="text-xs text-muted-foreground">—</span>}
@@ -1120,8 +1188,15 @@ export default function AdminCommissions() {
                               <p className="truncate text-xs text-muted-foreground" title={booking.agentEmail}>{booking.agentEmail}</p>
                             </div>
                           </td>
-                          <td className="py-3 px-4">{formatDate(booking.finalSupplierPaymentDate)}</td>
-                          <td className="py-3 px-4">{formatDate(booking.departureDate)}</td>
+                          <td className="py-3 px-4">{formatAgentReadyDate(booking.finalSupplierPaymentDate)}</td>
+                          <td className="py-3 px-4">
+                            <div className="space-y-1">
+                              <span className="block">{formatAgentReadyDate(booking.departureDate)}</span>
+                              {matchesAgentReadyDeparture(booking.departureDate, "passed", agentReadyToday) && (
+                                <Badge variant="outline" className="whitespace-nowrap border-amber-200 bg-amber-50 text-amber-950">Departure passed</Badge>
+                              )}
+                            </div>
+                          </td>
                           <td className="py-3 px-4 font-medium">{formatGbp(booking.expectedCommission)}</td>
                           <td className="py-3 px-4">
                             <Button variant="ghost" size="sm" asChild className="text-xs">
