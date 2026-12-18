@@ -1,6 +1,29 @@
 import { eq } from "drizzle-orm";
 import { agentCrmProfiles, users } from "../drizzle/schema";
 import type { getDb } from "./db";
+import { getOwnAgentIdentity } from "./own-agent-identity";
+
+/** Max approved using his JLT address for future personal remittance emails.
+ * Reuse the existing verified 47/760 association; never reactivate the retired
+ * login, change a financial payee, or infer links from matching names/emails. */
+export async function resolveRemittanceEmailAddress(
+  db: NonNullable<Awaited<ReturnType<typeof getDb>>>,
+  agentId: number,
+  savedEmail: string | null | undefined,
+): Promise<string | null> {
+  if (agentId !== 760) return savedEmail || null;
+  try {
+    const [primary] = await db.select().from(users).where(eq(users.id, 47)).limit(1);
+    if (!primary) return null;
+    const identity = await getOwnAgentIdentity(primary);
+    if (identity.linkedOwner?.id !== agentId || !primary.email) return null;
+    if (!await canReceiveRemittanceEmail(db, primary.id)) return null;
+    return primary.email;
+  } catch (_) {
+    // Do not fall back to a stale CSV address when the approved link is unavailable.
+    return null;
+  }
+}
 
 /** Email-only eligibility: preserve publication and payment-run behavior even
  * when cancellation or an unverifiable current recipient suppresses email. */

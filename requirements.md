@@ -1,3 +1,8 @@
+# Max's personal remittance emails — 18 December 2026
+
+- [ ] Send future remittance notifications for Max Kelly's personal payee account 760 to his verified main JLT email, max@thejltgroup.co.uk, under the existing approved 47/760 My Agent View association. Use this address even when the remittance's saved address is missing or stale. Preserve the retired account's blank email and disabled login.
+- [ ] Change email routing only. Retain current cancelled-payee suppression, also suppress a cancelled or unverifiable main recipient, and leave every other agent's existing recipient behavior unchanged. Do not change financial payees, booking/claim/payment state, in-app recipients or email wording; do not resend or republish batch 171226. Test offline and release through the usual non-force GitHub channel.
+
 # Admin booking details — 18 December 2026
 
 - [ ] Show a clear Pre-authorised tag beside the booking status in the admin booking header when its existing saved commission pre-authorisation flag is enabled. This is informational only; do not change pre-authorisation, claim, payment or status rules.

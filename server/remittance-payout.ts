@@ -4,7 +4,7 @@ import { agentCrmProfiles, bookings, commissionClaims, gcPaymentFailures, notes,
 import { createInAppNotification, updateBookingStage } from "./db";
 import { sendDirectEmail } from "./email";
 import { pushClaimStatusToOrbit } from "./orbit-sync";
-import { canReceiveRemittanceEmail } from "./remittance-email-recipient";
+import { canReceiveRemittanceEmail, resolveRemittanceEmailAddress } from "./remittance-email-recipient";
 import { renderRemittanceAgentEmail } from "./remittance-agent-email";
 import { buildRemittanceBookingList, readRemittanceOrbitReferences } from "./remittance-email-reference";
 
@@ -174,8 +174,9 @@ export async function completeRemittancePayout(db: any, batchId: number, actorId
     const total = lines.reduce((sum, line) => sum + parseFloat(line.remit80 ?? "0"), 0);
     const content = `Your commission payment for ${completion.batch.name ?? "this week"} has been made.\n\nTotal: £${total.toFixed(2)}\n\n${buildRemittanceBookingList(lines, references)}\n\nIf you have any questions, please contact commissions@thejltgroup.co.uk.`;
     try { await createInAppNotification({ userId: agentId, message: content }); } catch (_) {}
-    if (lines[0].agentEmail && await canReceiveRemittanceEmail(db, agentId)) {
-      try { await sendDirectEmail({ toEmail: lines[0].agentEmail, toName: lines[0].agentName ?? "Agent",
+    const email = await resolveRemittanceEmailAddress(db, agentId, lines[0].agentEmail);
+    if (email && await canReceiveRemittanceEmail(db, agentId)) {
+      try { await sendDirectEmail({ toEmail: email, toName: lines[0].agentName ?? "Agent",
         subject: `JLT Group — Commission Payment ${completion.batch.name ?? ""}`, html: renderRemittanceAgentEmail(lines[0].agentName ?? "Agent", content) }); } catch (_) {}
     }
   }

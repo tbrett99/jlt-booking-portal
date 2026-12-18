@@ -339,3 +339,203 @@ describe("remittance recipient guard invalid identity", () => {
     expect(fixture.events).toEqual([]);
   });
 });
+
+const maxPayeeId = 760, maxPrimaryId = 47, maxEmail = "max@thejltgroup.co.uk";
+
+/** Extend the offline fixture only for these cases, using the exact evidence
+ * consumed by the real getOwnAgentIdentity (not a mocked identity/resolver). */
+function configureMaxPayee(savedEmail: string | null = "stale-max@example.invalid") {
+  const retired = payee(), retiredProfile = profile();
+  Object.assign(retired, {
+    id: maxPayeeId, role: "super_admin", portalStatus: "active", isActive: false,
+    email: null, loginMethod: "email",
+  });
+  retiredProfile.userId = maxPayeeId;
+  for (const line of fixture.tables.remittance_lines) {
+    line.agentId = maxPayeeId;
+    line.agentEmail = savedEmail;
+  }
+  for (const claim of fixture.tables.commission_claims) claim.agentId = maxPayeeId;
+  const primary = {
+    id: maxPrimaryId, name: "Max Kelly", role: "super_admin", email: maxEmail,
+    portalStatus: "active", isActive: true, mustChangePassword: false, loginMethod: "email",
+  };
+  const primaryProfile = { id: 33, userId: maxPrimaryId, agentStatus: "active" };
+  fixture.tables.users.push(primary);
+  fixture.tables.agent_crm_profiles.push(primaryProfile);
+  fixture.tables.staff_access_audit = [{
+    id: 1, actorId: maxPrimaryId, targetUserId: maxPayeeId,
+    action: "duplicate_admin_login_retired",
+    metadata: JSON.stringify({
+      primaryUserId: maxPrimaryId,
+      retiredUserId: maxPayeeId,
+      originalEmail: maxEmail,
+      originalName: "Max Kelly",
+      originalRole: "super_admin",
+      originalLoginMethod: "email",
+      originalIsActive: 1,
+      originalPortalStatus: "active",
+      newEmail: null,
+      newIsActive: 0,
+      reason: "Owner approved 5 November 2026: keep current password-login Super Admin 47 and retire obsolete duplicate login 760. No deletion, merge, password or financial changes.",
+      source: "Owner-approved Railway recovery transaction",
+    }),
+  }];
+  // The real no-merge query executes; no unsupported OR predicate is evaluated
+  // because neither endpoint participates in any merge in this offline fixture.
+  fixture.tables.agent_record_merges = [];
+  return { retired, retiredProfile, primary, primaryProfile };
+}
+
+async function executeMax(route: Route) {
+  fixture.original = structuredClone(fixture.tables);
+  return execute(route);
+}
+
+function expectMaxPublicationAndFinance(route: Route, result: unknown) {
+  expect(result).toEqual({ pushed: 2, paidCount: 2, alreadyPaidCount: 0, skippedCount: 0, skipped: [],
+    ...(route === "markBatchPaid" ? { processedCount: 2, pushedCount: 2 } : {}) });
+  expect(mocks.createInAppNotification).toHaveBeenCalledTimes(1);
+  expect(mocks.createInAppNotification).toHaveBeenCalledWith({ userId: maxPayeeId, message: expectedNotification(route) });
+  expect(fixture.tables.remittance_lines).toEqual(fixture.original.remittance_lines.map(row => ({
+    ...row, pushedToAgent: true, pushedAt: expect.any(Date), processingClaimId: null,
+  })));
+  expect(fixture.tables.remittance_batches).toEqual(fixture.original.remittance_batches.map(row => ({
+    ...row, pushedToAgentsAt: expect.any(Date),
+  })));
+  expect(fixture.tables.commission_claims).toEqual(fixture.original.commission_claims.map((row, index) => ({
+    ...row, status: "paid", paidAt: index === 0 ? expect.any(Date) : originalDate, paidById: 7,
+    remittanceLineId: index === 0 ? 66 : 67,
+  })));
+  expect(fixture.tables.remittance_lines.every(row => row.agentId === maxPayeeId)).toBe(true);
+  expect(fixture.tables.commission_claims.every(row => row.agentId === maxPayeeId)).toBe(true);
+  expect(fixture.tables.bookings).toEqual(fixture.original.bookings);
+  expect(mocks.updateBookingStage.mock.calls).toEqual([[44, "Commission Paid", 7, expect.any(Object)], [45, "Commission Paid", 7, expect.any(Object)]]);
+  expect(mocks.pushClaimStatusToOrbit.mock.calls).toEqual([[44], [45]]);
+  expect(fixture.tables.notes).toHaveLength(2);
+  expect(fixture.tables.notes.every(note => note.isInternal && note.authorId === 7)).toBe(true);
+  const writes = fixture.events.filter(event => event.kind === "update" || event.kind === "insert");
+  expect(writes.filter(event => event.kind === "update").map(event => event.table)).toEqual([
+    "commission_claims", "remittance_lines", "commission_claims", "remittance_lines", "remittance_batches",
+  ]);
+  expect(writes.filter(event => event.table === "remittance_lines").map(event => event.params)).toEqual([[66], [67]]);
+  expect(writes.filter(event => event.kind === "insert").map(event => event.table)).toEqual(["notes", "notes"]);
+  for (const table of ["users", "agent_crm_profiles", "staff_access_audit", "agent_record_merges", "business_staff_memberships"]) {
+    expect(fixture.tables[table]).toEqual(fixture.original[table]);
+    expect(writes.some(event => event.table === table)).toBe(false);
+  }
+  expect(fixture.events.findIndex(event => event.kind === "notification")).toBeGreaterThan(fixture.events.findIndex(event => event.kind === "commit"));
+}
+
+function expectMaxEmail(route: Route) {
+  expect(mocks.sendDirectEmail).toHaveBeenCalledTimes(1);
+  expect(mocks.sendDirectEmail).toHaveBeenCalledWith({
+    toEmail: maxEmail, toName: "Synthetic Payee",
+    subject: "JLT Group — Commission Payment Synthetic week",
+    html: renderRemittanceAgentEmail("Synthetic Payee", expectedNotification(route)),
+  });
+}
+
+function expectVerifiedMaxRecipientReads() {
+  const identityReads = fixture.events.filter(event => event.kind === "read" && !event.join);
+  expect(identityReads.some(event => event.table === "users" && event.params.length === 2 && event.params[0] === maxPrimaryId && event.params[1] === maxPayeeId)).toBe(true);
+  expect(identityReads.filter(event => event.table === "staff_access_audit")).toEqual([
+    expect.objectContaining({ limit: 2, params: [maxPrimaryId, maxPayeeId, "duplicate_admin_login_retired"] }),
+  ]);
+  expect(identityReads.filter(event => event.table === "agent_record_merges")).toEqual([
+    expect.objectContaining({ limit: 1, params: [maxPrimaryId, maxPayeeId, maxPrimaryId, maxPayeeId] }),
+  ]);
+  expect(recipientReads().map(event => event.params)).toEqual([[maxPrimaryId], [maxPayeeId]]);
+  for (const read of recipientReads()) {
+    expect(read.fields).toEqual({ portalStatus: schema.users.portalStatus, agentStatus: schema.agentCrmProfiles.agentStatus });
+    expect(read.limit).toBe(1);
+    expect(fixture.events.indexOf(read)).toBeGreaterThan(fixture.events.findIndex(event => event.kind === "notification"));
+  }
+}
+
+describe.each(routes)("actual %s verified Max email-only routing", route => {
+  it.each([null, "stale-max@example.invalid"])("routes saved address %j only to primary 47's approved email", async savedEmail => {
+    configureMaxPayee(savedEmail);
+    const result = await executeMax(route);
+    expectMaxPublicationAndFinance(route, result);
+    expectVerifiedMaxRecipientReads();
+    expectMaxEmail(route);
+    expect(fixture.events.findIndex(event => event.kind === "email")).toBeGreaterThan(fixture.events.indexOf(recipientReads().at(-1)!));
+  });
+
+  it.each(["legacy portal", "primary portal", "legacy CRM", "primary CRM"])("suppresses %s cancellation without changing finance or falling back to CSV", async variation => {
+    const { retired, retiredProfile, primary, primaryProfile } = configureMaxPayee();
+    if (variation === "legacy portal") retired.portalStatus = "cancelled";
+    else if (variation === "primary portal") primary.portalStatus = "cancelled";
+    else if (variation === "legacy CRM") retiredProfile.agentStatus = " cancelled ";
+    else primaryProfile.agentStatus = "CANCELLED";
+    const result = await executeMax(route);
+    expectMaxPublicationAndFinance(route, result);
+    expect(mocks.sendDirectEmail).not.toHaveBeenCalled();
+    if (variation.endsWith("CRM")) expect(recipientReads().some(event => event.params[0] === (variation.startsWith("legacy") ? maxPayeeId : maxPrimaryId))).toBe(true);
+  });
+
+  it.each(["missing retired identity", "missing audit", "unverified audit", "missing primary", "wrong primary email", "inactive primary"])("fails closed for %s without using the stale line address", async variation => {
+    const { primary } = configureMaxPayee();
+    if (variation === "missing retired identity") mocks.createInAppNotification.mockImplementation(async () => {
+      // Financial validation has already committed; current identity can still
+      // disappear before the email-only read, without this route writing users.
+      fixture.events.push({ kind: "notification" });
+      fixture.tables.users = fixture.tables.users.filter(row => row.id !== maxPayeeId);
+      fixture.original.users = structuredClone(fixture.tables.users);
+    });
+    else if (variation === "missing audit") fixture.tables.staff_access_audit = [];
+    else if (variation === "unverified audit") {
+      const audit = fixture.tables.staff_access_audit[0];
+      audit.metadata = JSON.stringify({ ...JSON.parse(audit.metadata), source: "Unverified association" });
+    } else if (variation === "missing primary") fixture.tables.users = fixture.tables.users.filter(row => row.id !== maxPrimaryId);
+    else if (variation === "wrong primary email") primary.email = "wrong-primary@example.invalid";
+    else primary.isActive = false;
+    const result = await executeMax(route);
+    expectMaxPublicationAndFinance(route, result);
+    expect(mocks.sendDirectEmail).not.toHaveBeenCalled();
+  });
+
+  it("does not automatically resend or resolve identity after successful publication", async () => {
+    configureMaxPayee();
+    const first = await executeMax(route);
+    expectMaxPublicationAndFinance(route, first);
+    expectVerifiedMaxRecipientReads();
+    expectMaxEmail(route);
+    const published = structuredClone(fixture.tables);
+    const eventCount = fixture.events.length;
+    mocks.sendDirectEmail.mockClear();
+    mocks.createInAppNotification.mockClear();
+    mocks.updateBookingStage.mockClear();
+    mocks.pushClaimStatusToOrbit.mockClear();
+    const result = await execute(route);
+    expect(result).toEqual({ pushed: 0, paidCount: 0, alreadyPaidCount: 0, skippedCount: 2, skipped: [
+      { lineId: 66, bookingId: 44, reason: "already_pushed" }, { lineId: 67, bookingId: 45, reason: "already_pushed" },
+    ], ...(route === "markBatchPaid" ? { processedCount: 0, pushedCount: 0 } : {}) });
+    expect(fixture.tables).toEqual(published);
+    expect(mocks.sendDirectEmail).not.toHaveBeenCalled();
+    expect(mocks.createInAppNotification).not.toHaveBeenCalled();
+    expect(mocks.updateBookingStage).not.toHaveBeenCalled();
+    expect(mocks.pushClaimStatusToOrbit).not.toHaveBeenCalled();
+    expect(fixture.events.slice(eventCount).some(event => ["users", "agent_crm_profiles", "staff_access_audit", "agent_record_merges"].includes(event.table))).toBe(false);
+  });
+
+  it("keeps publication, payee 760 and financial completion intact when Max's email provider fails", async () => {
+    configureMaxPayee(null);
+    mocks.sendDirectEmail.mockRejectedValue(new Error("Synthetic Max provider failure"));
+    const result = await executeMax(route);
+    expectMaxPublicationAndFinance(route, result);
+    expectVerifiedMaxRecipientReads();
+    expectMaxEmail(route);
+  });
+
+  it("does not perform identity or other extra recipient lookups for an ordinary financial payee", async () => {
+    const result = await execute(route);
+    expectCurrentRead();
+    expectUnchangedPublicationAndFinance(route, result);
+    expectOriginalEmail(route);
+    const notificationIndex = fixture.events.findIndex(event => event.kind === "notification");
+    expect(fixture.events.slice(notificationIndex).filter(event => event.kind === "read" && event.table === "users")).toEqual(recipientReads());
+    expect(fixture.events.some(event => ["staff_access_audit", "agent_record_merges"].includes(event.table))).toBe(false);
+  });
+});
