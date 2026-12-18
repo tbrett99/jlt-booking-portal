@@ -3453,6 +3453,7 @@ export const appRouter = router({
           ...booking,
           agentName: agent?.name ?? "Unknown",
           agentEmail: agent?.email ?? "",
+          agentPortalStatus: agent?.portalStatus ?? null,
           agentCanReceiveReminder: isEligibleCommissionReminderAgent(agent),
         };
       });
@@ -3468,6 +3469,10 @@ export const appRouter = router({
         bookingId: z.number(),
         amountPence: z.number().int().positive(),
         note: z.string().optional(),
+        agentReadyUnclaimedOnly: z.literal(true).optional(),
+        expectedAgentId: z.number().int().positive().optional(),
+      }).refine((input) => !input.agentReadyUnclaimedOnly || input.expectedAgentId !== undefined, {
+        message: "Refresh the file before requesting a top-up.",
       }))
       .mutation(async ({ input, ctx }) => {
         const booking = await getBookingById(input.bookingId);
@@ -3477,33 +3482,41 @@ export const appRouter = router({
         if (!agent) throw new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found' });
         const amountFormatted = `£${(input.amountPence / 100).toFixed(2)}`;
         // Find or create a commission claim for this booking
-        const allClaims = await getAllCommissionClaims();
-        let claim = allClaims.find((c) => c.bookingId === input.bookingId && c.status !== 'paid');
         const { getDb } = await import('./db');
         const db = await getDb();
         if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
         const { commissionClaims: claimsTable } = await import('../drizzle/schema');
         const { eq } = await import('drizzle-orm');
-        if (!claim) {
-          // Create a new claim — status will be set to top_up_required immediately after
-          const { createCommissionClaim } = await import('./db');
-          await createCommissionClaim(input.bookingId, booking.agentId, 'other');
-          const freshClaims = await getAllCommissionClaims();
-          claim = freshClaims.find((c) => c.bookingId === input.bookingId && c.status !== 'paid') ?? undefined;
+        let claim: Awaited<ReturnType<typeof getCommissionClaimByBooking>>;
+        if (input.agentReadyUnclaimedOnly) {
+          const { createAgentReadyTopUp } = await import("./commission-agent-ready-actions");
+          claim = await createAgentReadyTopUp({ bookingId: input.bookingId, expectedAgentId: input.expectedAgentId!, actorId: ctx.user.id, amountPence: input.amountPence, note: input.note });
+        } else {
+          const allClaims = await getAllCommissionClaims();
+          claim = allClaims.find((c) => c.bookingId === input.bookingId && c.status !== 'paid');
+          if (!claim) {
+            // Create a new claim — status will be set to top_up_required immediately after
+            const { createCommissionClaim } = await import('./db');
+            await createCommissionClaim(input.bookingId, booking.agentId, 'other');
+            const freshClaims = await getAllCommissionClaims();
+            claim = freshClaims.find((c) => c.bookingId === input.bookingId && c.status !== 'paid') ?? undefined;
+          }
         }
         if (!claim) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Could not create claim' });
         // Move directly to the distinct Top-Up Required queue. This deliberately
         // does not change finalSupplierPaymentDate: a file in minus must not be
         // artificially deferred in the normal payment-date workflow.
         const now = new Date();
-        await db.update(claimsTable).set({
-          status: 'top_up_required',
-          topUpAmountPence: input.amountPence,
-          topUpNote: input.note?.trim() || null,
-          topUpRequestedAt: now,
-          topUpRequestedById: ctx.user.id,
-          topUpNotifiedAt: null,
-        }).where(eq(claimsTable.id, (claim as any).id));
+        if (!input.agentReadyUnclaimedOnly) {
+          await db.update(claimsTable).set({
+            status: 'top_up_required',
+            topUpAmountPence: input.amountPence,
+            topUpNote: input.note?.trim() || null,
+            topUpRequestedAt: now,
+            topUpRequestedById: ctx.user.id,
+            topUpNotifiedAt: null,
+          }).where(eq(claimsTable.id, (claim as any).id));
+        }
         // Add visible note on booking
         const noteContent = input.note
           ? `[System] Top-up of ${amountFormatted} requested by ${ctx.user.name ?? 'Admin'}. Note: ${input.note}`
@@ -3517,16 +3530,19 @@ export const appRouter = router({
           linkUrl: `/my-files-in-minus`,
         });
         // Email to agent
-        if (agent.email) {
+        const topUpEmailText = (value: string) => input.agentReadyUnclaimedOnly
+          ? value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;")
+          : value;
+        if (agent.email && (!input.agentReadyUnclaimedOnly || isEligibleCommissionReminderAgent(agent))) {
           const emailResult = await sendDirectEmail({
             toEmail: agent.email,
             toName: agent.name ?? 'Agent',
             subject: `Action Required — File in Minus: ${booking.clientName} (Orbit ref: ${bookingOrbitReference(booking) ?? "not recorded"}; Booking #${booking.id})`,
-            html: `<p>Hi ${agent.name ?? 'there'},</p>
-<p>Your commission file for booking <strong>${booking.clientName} (#${booking.id})</strong> is currently in minus.</p>
+            html: `<p>Hi ${topUpEmailText(agent.name ?? 'there')},</p>
+<p>Your commission file for booking <strong>${topUpEmailText(booking.clientName)} (#${booking.id})</strong> is currently in minus.</p>
 <p>Please top up your account by <strong>${amountFormatted}</strong> and then notify us via your portal dashboard once done.</p>
 ${orbitReferenceEmailParagraph(booking, true)}
-${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '<br/>')}</p>` : ''}
+${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).replace(/\n/g, '<br/>')}</p>` : ''}
 <p style="margin-top:20px;padding:14px 18px;background:#f0fffe;border-top:3px solid #02E6D2;border-radius:6px;"><a href="https://portal.thejltgroup.co.uk/my-files-in-minus" style="display:inline-block;background:#02E6D2;color:#1a1a2e;padding:10px 22px;border-radius:6px;text-decoration:none;font-weight:700;">View My Files in Minus &rarr;</a></p>`,
             userId: agent.id,
             triggerKey: "commission_top_up_initial",
@@ -3536,6 +3552,30 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           }
         }
         return { success: true };
+      }),
+
+    adminClaimAgentReady: adminProcedure
+      .input(z.object({
+        bookingId: z.number().int().positive(),
+        expectedAgentId: z.number().int().positive(),
+        vatAmount: z.number().finite().min(0).max(99999999.99).refine((value) => Number(value.toFixed(2)) === value, "Enter VAT with at most two decimal places.").nullable(),
+        bookingCompleteConfirmed: z.literal(true),
+        hasKeyTransferSupplier: z.boolean(),
+        confirmOutstandingActions: z.literal(true),
+      }))
+      .mutation(async ({ input, ctx }) => {
+        const booking = await getBookingById(input.bookingId);
+        if (!booking) throw new TRPCError({ code: "NOT_FOUND", message: "Booking not found." });
+        if (booking.agentId !== input.expectedAgentId || booking.currentStage !== "Commission Claimable") {
+          throw new TRPCError({ code: "CONFLICT", message: "The file or agent has changed. Refresh the queue before claiming." });
+        }
+        await assertAgentCanProgressCommission(booking.agentId, booking.departureDate);
+        await requireOutstandingActionsConfirmation(booking.id, input.confirmOutstandingActions);
+        const { createAgentReadyAdminClaim } = await import("./commission-agent-ready-actions");
+        const claim = await createAgentReadyAdminClaim({ bookingId: booking.id, expectedAgentId: input.expectedAgentId, actorId: ctx.user.id, vatAmount: input.vatAmount, hasKeyTransferSupplier: input.hasKeyTransferSupplier, bookingCompleteConfirmed: true });
+        // Existing Orbit status sync only; this is not payment processing or email.
+        void import("./orbit-sync").then(({ pushClaimStatusToOrbit }) => pushClaimStatusToOrbit(booking.id)).catch(() => {});
+        return claim;
       }),
 
     sendShortFundsMessage: adminProcedure
@@ -3669,16 +3709,19 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
 
         const claimNow = new Date();
         const claimAgentId = ownIdentity.linkedOwner ? booking.agentId : ctx.user.id;
-        const claim = await createCommissionClaim(input.bookingId, claimAgentId, input.bookingType, input.grossAmount, claimStatus as any, {
-          bookingCompleteConfirmed: true,
+        const { createUnclaimedAgentCommissionClaim } = await import("./commission-agent-ready-actions");
+        const claim = await createUnclaimedAgentCommissionClaim({
+          bookingId: input.bookingId,
+          expectedAgentId: claimAgentId,
+          bookingType: input.bookingType,
+          grossAmount: input.grossAmount,
+          initialStatus: claimStatus,
           bookingCompleteConfirmedAt: claimNow,
           hasKeyTransferSupplier: input.hasKeyTransferSupplier,
-          keyTransferSupplierDeclaredAt: claimNow,
         });
-        // Auto-apply admin-set VAT to the claim if it was recorded when the booking was marked claimable
-        if (claim && (booking as any).commissionVat != null) {
-          await updateCommissionVat(claim.id, parseFloat(String((booking as any).commissionVat)));
-        }
+        // A competing claim rejects before this continuation; VAT is inherited
+        // from the helper's freshly locked booking, never the preflight snapshot.
+        import("./orbit-sync").then(({ pushClaimStatusToOrbit }) => pushClaimStatusToOrbit(booking.id)).catch(() => {});
         // Sync the booking's expectedCommission with the gross amount the agent declared
         await updateBookingAdminFields(input.bookingId, { expectedCommission: input.grossAmount });
         // Move booking to Commission Claimed

@@ -65,6 +65,13 @@ vi.mock("./business-staff-access", async importOriginal => ({
 }));
 import { appRouter } from "./routers";
 import { READ_ONLY_PORTAL_EMAIL } from "./read-only-identity";
+import * as commissionActions from "./commission-agent-ready-actions";
+
+// Observe the real helper; never replace its implementation or transaction.
+const strictClaim = vi.spyOn(
+  commissionActions,
+  "createUnclaimedAgentCommissionClaim"
+);
 
 type Row = Record<string, any>;
 const dialect = new MySqlDialect();
@@ -190,8 +197,19 @@ function offlineDb() {
   ];
   for (const [table, alias] of aliases)
     tables[getTableName(table)] = tables[alias];
-  const queries: { table: string; sql: string; params: unknown[] }[] = [];
+  const queries: {
+    table: string;
+    sql: string;
+    params: unknown[];
+    lock?: string;
+    limit: number;
+  }[] = [];
   const writes: Row[] = [];
+  const transactions: string[] = [];
+  const controls: {
+    beforeBookingLock?: () => void;
+    omitClaimReadback?: boolean;
+  } = {};
   const matches = (condition: any, context: Record<string, Row>) => {
     const compiled = dialect.sqlToQuery(condition);
     let index = 0;
@@ -222,80 +240,212 @@ function offlineDb() {
       throw new Error(`Unsupported synthetic predicate: ${compiled.sql}`);
     return checks.every(Boolean);
   };
-  const db = {
-    select(fields?: Row) {
-      let table: any, condition: any, joined: any, joinCondition: any;
-      const query: any = {
-        from(value: any) {
-          table = value;
-          return query;
-        },
-        where(value: any) {
-          condition = value;
-          return query;
-        },
-        innerJoin(value: any, on: any) {
-          joined = value;
-          joinCondition = on;
-          return query;
-        },
-        orderBy() {
-          return query;
-        },
-        then(resolve: any, reject: any) {
-          return Promise.resolve()
-            .then(() => {
+  function connection(transaction = false, snapshot?: () => void) {
+    let bookingLocked = false;
+    let claimLocked = false;
+    return {
+      select(fields?: Row) {
+        let table: any, condition: any, joined: any, joinCondition: any;
+        let maximum = Infinity,
+          lock: string | undefined;
+        const query: any = {
+          from(value: any) {
+            table = value;
+            return query;
+          },
+          where(value: any) {
+            condition = value;
+            return query;
+          },
+          innerJoin(value: any, on: any) {
+            joined = value;
+            joinCondition = on;
+            return query;
+          },
+          orderBy() {
+            return query;
+          },
+          limit(value: number) {
+            maximum = value;
+            return query;
+          },
+          for(value: string) {
+            lock = value;
+            return query;
+          },
+          then(resolve: any, reject: any) {
+            return Promise.resolve()
+              .then(() => {
+                const name = getTableName(table);
+                if (!condition)
+                  throw new Error("Unbounded synthetic select forbidden");
+                const compiled = dialect.sqlToQuery(condition);
+                queries.push({
+                  table: name,
+                  ...compiled,
+                  lock,
+                  limit: maximum,
+                });
+                if (!(name in tables))
+                  throw new Error(`Unapproved table ${name}`);
+                if (lock) {
+                  if (!transaction || lock !== "update" || maximum !== 1)
+                    throw new Error(
+                      "Expected bounded transactional FOR UPDATE"
+                    );
+                  if (name === "bookings") {
+                    controls.beforeBookingLock?.();
+                    controls.beforeBookingLock = undefined;
+                    snapshot?.();
+                    bookingLocked = true;
+                  } else if (name === "commission_claims" && bookingLocked) {
+                    claimLocked = true;
+                  } else
+                    throw new Error(
+                      "Claim locks must follow the parent booking lock"
+                    );
+                }
+                if (
+                  transaction &&
+                  name === "commission_claims" &&
+                  !lock &&
+                  controls.omitClaimReadback
+                )
+                  return [];
+                return tables[name]
+                  .flatMap(row => {
+                    const context: Record<string, Row> = { [name]: row };
+                    if (joined) {
+                      const join = dialect.sqlToQuery(joinCondition);
+                      if (
+                        join.params.length ||
+                        !/^`[^`]+`\.`bookingId` = `bookings`\.`id`$/.test(
+                          join.sql
+                        )
+                      )
+                        throw new Error(
+                          `Unsupported synthetic join: ${join.sql}`
+                        );
+                      const parent = tables.bookings.find(
+                        b => b.id === row.bookingId
+                      );
+                      if (!parent) return [];
+                      context[getTableName(joined)] = parent;
+                    }
+                    if (!matches(condition, context)) return [];
+                    return [
+                      fields
+                        ? Object.fromEntries(
+                            Object.entries(fields).map(([key, column]: any) => [
+                              key,
+                              context[getTableName(column.table)]?.[
+                                column.name
+                              ],
+                            ])
+                          )
+                        : structuredClone(row),
+                    ];
+                  })
+                  .slice(0, maximum);
+              })
+              .then(resolve, reject);
+          },
+        };
+        return query;
+      },
+      insert(table: any) {
+        return {
+          values: async (values: Row) => {
+            const name = getTableName(table);
+            if (
+              !transaction ||
+              name !== "commission_claims" ||
+              !bookingLocked ||
+              !claimLocked
+          )
+            throw new Error(
+              "Claim insert requires parent and existing-claim locks"
+            );
+          if (tables[name].some(row => row.bookingId === values.bookingId))
+            throw Object.assign(new Error("Duplicate booking claim"), {
+              code: "ER_DUP_ENTRY",
+              });
+            const claim: Row = Object.fromEntries(
+              Object.entries(schema.commissionClaims)
+                .filter(
+                  ([, column]: any) =>
+                    column?.name && column?.table === schema.commissionClaims
+                )
+                .map(([key]) => [key, null])
+            );
+            Object.assign(
+              claim,
+              {
+                id: 900,
+                bookingType: "other",
+                status: "pending",
+                bookingCompleteConfirmed: false,
+                hasKeyTransferSupplier: false,
+                claimedAt: new Date(),
+                createdAt: new Date(),
+                updatedAt: new Date(),
+              },
+              structuredClone(values)
+            );
+            for (const key of ["grossAmount", "vatAmount"])
+              if (claim[key] != null)
+                claim[key] = Number(claim[key]).toFixed(2);
+            writes.push({ table: name, values: structuredClone(values) });
+            tables[name].push(claim);
+            return [{ insertId: claim.id, affectedRows: 1 }];
+          },
+        };
+      },
+      update(table: any) {
+        return {
+          set: (values: Row) => ({
+            where: async (condition: any) => {
+              writes.push({
+                table: getTableName(table),
+                values,
+                ...dialect.sqlToQuery(condition),
+              });
               const name = getTableName(table);
-              const compiled = dialect.sqlToQuery(condition);
-              queries.push({ table: name, ...compiled });
               if (!(name in tables))
                 throw new Error(`Unapproved table ${name}`);
-              return tables[name].flatMap(row => {
-                const context: Record<string, Row> = { [name]: row };
-                if (joined) {
-                  const join = dialect.sqlToQuery(joinCondition);
-                  if (
-                    join.params.length ||
-                    !/^`[^`]+`\.`bookingId` = `bookings`\.`id`$/.test(join.sql)
-                  )
-                    throw new Error(`Unsupported synthetic join: ${join.sql}`);
-                  const parent = tables.bookings.find(
-                    b => b.id === row.bookingId
-                  );
-                  if (!parent) return [];
-                  context[getTableName(joined)] = parent;
-                }
-                if (!matches(condition, context)) return [];
-                return [
-                  fields
-                    ? Object.fromEntries(
-                        Object.entries(fields).map(([key, column]: any) => [
-                          key,
-                          context[getTableName(column.table)]?.[column.name],
-                        ])
-                      )
-                    : structuredClone(row),
-                ];
-              });
-            })
-            .then(resolve, reject);
-        },
-      };
-      return query;
-    },
-    update(table: any) {
-      return {
-        set: (values: Row) => ({
-          where: async (condition: any) => {
-            writes.push({
-              table: getTableName(table),
-              values,
-              ...dialect.sqlToQuery(condition),
-            });
-            return [{ affectedRows: 1 }];
-          },
-        }),
-      };
+              const rows = tables[name].filter(row =>
+                matches(condition, { [name]: row })
+              );
+              rows.forEach(row => Object.assign(row, structuredClone(values)));
+              return [{ affectedRows: rows.length }];
+            },
+          }),
+        };
+      },
+    };
+  }
+  const db = {
+    ...connection(),
+    async transaction<T>(
+      work: (tx: ReturnType<typeof connection>) => Promise<T>
+    ) {
+      let snapshot: typeof tables | undefined;
+      const writeCount = writes.length;
+      transactions.push("begin");
+      try {
+        const result = await work(
+          connection(true, () => {
+            snapshot ??= structuredClone(tables);
+          })
+        );
+        transactions.push("commit");
+        return result;
+      } catch (error) {
+        if (snapshot) Object.assign(tables, snapshot);
+        writes.splice(writeCount);
+        transactions.push("rollback");
+        throw error;
+      }
     },
   };
   return {
@@ -303,11 +453,98 @@ function offlineDb() {
     tables,
     queries,
     writes,
+    transactions,
+    controls,
     booking: () => tables.bookings[0],
     claims: () => tables.commission_claims,
   };
 }
 let f: ReturnType<typeof offlineDb>;
+let expectedOrbitBookingId: number | undefined;
+async function successfulClaim(input = payload, user: any = max) {
+  // Existing claims remain available to every read/receipt/payment regression.
+  // Only a success case's target booking is deliberately made unclaimed.
+  const booking = f.tables.bookings.find(row => row.id === input.bookingId)!;
+  for (let index = f.claims().length - 1; index >= 0; index--)
+    if (f.claims()[index].bookingId === input.bookingId)
+      f.claims().splice(index, 1);
+  expectedOrbitBookingId = input.bookingId;
+  const claim = await caller(user).commissionClaims.claim(input);
+  expect(strictClaim).toHaveBeenCalledTimes(1);
+  expect(strictClaim).toHaveBeenCalledWith({
+    bookingId: input.bookingId,
+    expectedAgentId: booking.agentId,
+    bookingType: input.bookingType,
+    grossAmount: input.grossAmount,
+    initialStatus: claim.status,
+    bookingCompleteConfirmedAt: now,
+    hasKeyTransferSupplier: input.hasKeyTransferSupplier,
+  });
+  expect(claim).toMatchObject({
+    id: 900,
+    bookingId: input.bookingId,
+    agentId: booking.agentId,
+    bookingType: input.bookingType,
+    grossAmount: input.grossAmount.toFixed(2),
+    vatAmount:
+      booking.commissionVat == null
+        ? null
+        : Number(booking.commissionVat).toFixed(2),
+    bookingCompleteConfirmed: true,
+    bookingCompleteConfirmedAt: now,
+    hasKeyTransferSupplier: input.hasKeyTransferSupplier,
+    keyTransferSupplierDeclaredAt: now,
+    claimedAt: now,
+    createdAt: now,
+    updatedAt: now,
+  });
+  expect(f.claims().find(row => row.id === 900)).toEqual(claim);
+  expect(f.transactions).toEqual(["begin", "commit"]);
+  expect(f.queries.slice(0, 3)).toMatchObject([
+    { table: "bookings", params: [input.bookingId], lock: "update", limit: 1 },
+    {
+      table: "commission_claims",
+      params: [input.bookingId],
+      lock: "update",
+      limit: 1,
+    },
+    {
+      table: "commission_claims",
+      params: [input.bookingId],
+      lock: undefined,
+      limit: 1,
+    },
+  ]);
+  expect(f.writes).toEqual([
+    expect.objectContaining({ table: "commission_claims" }),
+  ]);
+  expect(mocks.fn("createCommissionClaim")).not.toHaveBeenCalled();
+  expect(mocks.fn("updateCommissionVat")).not.toHaveBeenCalled();
+  expect(mocks.fn("updateBookingAdminFields")).toHaveBeenCalledWith(
+    input.bookingId,
+    { expectedCommission: input.grossAmount }
+  );
+  expect(mocks.fn("updateBookingStage")).toHaveBeenCalledWith(
+    input.bookingId,
+    "Commission Claimed",
+    user.id
+  );
+  const notes = mocks.fn("createNote").mock.calls.map(([note]: any[]) => note);
+  expect(notes).toHaveLength(2);
+  expect(
+    notes.every(
+      (note: any) =>
+        note.authorId === user.id && note.bookingId === input.bookingId
+    )
+  ).toBe(true);
+  expect(notes.find((note: any) => !note.isInternal)?.content).toContain(
+    "[System] Commission claimed"
+  );
+  expect(notes.find((note: any) => note.isInternal)?.content).toContain(
+    "[Commission claim audit]"
+  );
+  return claim;
+}
 function noWrites() {
   expect(f.writes).toEqual([]);
   for (const [name, fn] of mocks.functions) {
@@ -323,18 +560,20 @@ beforeEach(() => {
   vi.clearAllMocks();
   for (const fn of mocks.functions.values())
     fn.mockReset().mockResolvedValue(undefined);
+  expectedOrbitBookingId = undefined;
   mocks.linkedStatus = "active";
-  mocks.identity
-    .mockReset()
-    .mockImplementation(async (user: any) =>
-      user.id === 47 && user.email === max.email && user.role === "super_admin"
-        ? {
-            ownerIds: [47, 760],
-            linkedOwner: { id: 760, portalStatus: mocks.linkedStatus },
-          }
-        : { ownerIds: [user.id], linkedOwner: null }
+  mocks.identity.mockReset().mockImplementation(async (user: any) =>
+    user.id === 47 && user.email === max.email && user.role === "super_admin"
+      ? {
+          ownerIds: [47, 760],
+          linkedOwner: { id: 760, portalStatus: mocks.linkedStatus },
+        }
+      : { ownerIds: [user.id], linkedOwner: null }
     );
   f = offlineDb();
+  mocks.orbit.mockImplementation(async () => {
+    expect(f.transactions).toEqual(["begin", "commit"]);
+  });
   mocks.fn("getDb").mockResolvedValue(f.db);
   mocks.fn("getRawDbPool").mockRejectedValue(new Error("Raw DB forbidden"));
   mocks
@@ -356,9 +595,6 @@ beforeEach(() => {
     );
   mocks.fn("getAllUsers").mockResolvedValue([]);
   mocks
-    .fn("createCommissionClaim")
-    .mockResolvedValue({ id: 900, bookingId: payload.bookingId });
-  mocks
     .fn("getReimbItemsWithMissingDocsByAgent")
     .mockImplementation(async (id: number) =>
       f.tables.bookings.filter(b => b.agentId === id)
@@ -372,10 +608,16 @@ beforeEach(() => {
     })
   );
 });
-afterEach(() => {
+afterEach(async () => {
   expect(mocks.driver).not.toHaveBeenCalled();
   expect(mocks.email).not.toHaveBeenCalled();
-  expect(mocks.orbit).not.toHaveBeenCalled();
+  if (expectedOrbitBookingId === undefined)
+    expect(mocks.orbit).not.toHaveBeenCalled();
+  else {
+    await vi.waitFor(() => expect(mocks.orbit).toHaveBeenCalledTimes(1));
+    expect(mocks.orbit).toHaveBeenCalledWith(expectedOrbitBookingId);
+    expect(f.transactions).toEqual(["begin", "commit"]);
+  }
   expect(mocks.storage).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
   expect(mocks.fn("getRawDbPool")).not.toHaveBeenCalled();
@@ -553,29 +795,23 @@ describe("actual commission claim ownership and unchanged eligibility", () => {
     async ownerId => {
       f.booking().agentId = ownerId;
       f.booking().commissionVat = "20.00";
-      await caller().commissionClaims.claim({
+      const claim = await successfulClaim({
         ...payload,
         hasKeyTransferSupplier: true,
       });
-      expect(mocks.fn("createCommissionClaim")).toHaveBeenCalledWith(
-        5374845,
-        ownerId,
-        "other",
-        100,
-        "processing",
-        {
-          bookingCompleteConfirmed: true,
-          bookingCompleteConfirmedAt: now,
-          hasKeyTransferSupplier: true,
-          keyTransferSupplierDeclaredAt: now,
-        }
-      );
+      expect(claim).toMatchObject({
+        bookingId: 5374845,
+        agentId: ownerId,
+        bookingType: "other",
+        grossAmount: "100.00",
+        status: "processing",
+      });
       expect(mocks.fn("updateBookingStage")).toHaveBeenCalledWith(
         5374845,
         "Commission Claimed",
         47
       );
-      expect(mocks.fn("updateCommissionVat")).toHaveBeenCalledWith(900, 20);
+      expect(claim.vatAmount).toBe("20.00");
       expect(mocks.fn("updateBookingAdminFields")).toHaveBeenCalledWith(
         5374845,
         { expectedCommission: 100 }
@@ -601,17 +837,25 @@ describe("actual commission claim ownership and unchanged eligibility", () => {
   });
   it("uses linked owner's in_notice status, not active actor 47", async () => {
     mocks.linkedStatus = "in_notice";
-    await caller().commissionClaims.claim(payload);
-    expect(mocks.fn("createCommissionClaim").mock.calls[0].slice(0, 5)).toEqual(
-      [5374845, 760, "other", 100, "notice_hold"]
-    );
+    const claim = await successfulClaim();
+    expect(claim).toMatchObject({
+      bookingId: 5374845,
+      agentId: 760,
+      bookingType: "other",
+      grossAmount: "100.00",
+      status: "notice_hold",
+    });
   });
   it("linked owner's notice does not contaminate primary 47's own claim", async () => {
     mocks.linkedStatus = "in_notice";
-    await caller().commissionClaims.claim({ ...payload, bookingId: 47_001 });
-    expect(mocks.fn("createCommissionClaim").mock.calls[0].slice(0, 5)).toEqual(
-      [47_001, 47, "other", 100, "processing"]
-    );
+    const claim = await successfulClaim({ ...payload, bookingId: 47_001 });
+    expect(claim).toMatchObject({
+      bookingId: 47_001,
+      agentId: 47,
+      bookingType: "other",
+      grossAmount: "100.00",
+      status: "processing",
+    });
   });
   it.each([
     {
@@ -656,8 +900,9 @@ describe("actual commission claim ownership and unchanged eligibility", () => {
         departureDate: new Date(departure),
         commissionPreAuthorised: preauth,
       });
-      await caller().commissionClaims.claim(payload);
-      expect(mocks.fn("createCommissionClaim")).toHaveBeenCalledTimes(1);
+      const claim = await successfulClaim();
+      expect(claim.status).toBe("processing");
+      expect(strictClaim).toHaveBeenCalledTimes(1);
     }
   );
   it.each([
@@ -674,14 +919,21 @@ describe("actual commission claim ownership and unchanged eligibility", () => {
   });
   it("keeps a normal agent's owner, audit actor and £0 personal-booking behavior", async () => {
     f.tables.bookings.find(b => b.id === 88_001)!.isPersonalBooking = true;
-    await caller(agent).commissionClaims.claim({
-      ...payload,
-      bookingId: 88_001,
-      grossAmount: 0,
-    });
-    expect(mocks.fn("createCommissionClaim").mock.calls[0].slice(0, 5)).toEqual(
-      [88_001, 88, "other", 0, "processing"]
+    const claim = await successfulClaim(
+      {
+        ...payload,
+        bookingId: 88_001,
+        grossAmount: 0,
+      },
+      agent
     );
+    expect(claim).toMatchObject({
+      bookingId: 88_001,
+      agentId: 88,
+      bookingType: "other",
+      grossAmount: "0.00",
+      status: "processing",
+    });
     expect(mocks.fn("updateBookingStage")).toHaveBeenCalledWith(
       88_001,
       "Commission Claimed",
@@ -692,6 +944,89 @@ describe("actual commission claim ownership and unchanged eligibility", () => {
     await expect(
       caller(agent).commissionClaims.claim(payload)
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    noWrites();
+  });
+  it.each([
+    "pending",
+    "processing",
+    "awaiting_payment",
+    "paid",
+    "top_up_required",
+    "notice_hold",
+  ])(
+    "rejects a winning existing %s claim before any old continuation",
+    async status => {
+      Object.assign(f.claims()[0], {
+        status,
+        topUpAmountPence: 1234,
+        topUpNote: "Staff's saved request",
+        topUpRequestedById: 99,
+      });
+      const snapshot = structuredClone(f.tables);
+      await expect(
+        caller().commissionClaims.claim(payload)
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(strictClaim).toHaveBeenCalledTimes(1);
+      expect(f.queries).toMatchObject([
+        { table: "bookings", params: [5374845], lock: "update", limit: 1 },
+        {
+          table: "commission_claims",
+          params: [5374845],
+          lock: "update",
+          limit: 1,
+        },
+      ]);
+      expect(f.transactions).toEqual(["begin", "rollback"]);
+      expect(f.tables).toEqual(snapshot);
+      expect(mocks.fn("getAllUsers")).not.toHaveBeenCalled();
+      noWrites();
+    }
+  );
+  it.each([
+    { label: "owner", values: { agentId: 999 } },
+    { label: "stage", values: { currentStage: "Commission Claimed" } },
+  ])(
+    "rejects a fresh locked $label change after the eligible preflight read",
+    async ({ values }) => {
+      mocks
+        .fn("getBookingById")
+        .mockResolvedValueOnce(structuredClone(f.booking()));
+      f.controls.beforeBookingLock = () => Object.assign(f.booking(), values);
+      await expect(
+        caller().commissionClaims.claim(payload)
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(f.booking()).toMatchObject(values);
+      expect(f.transactions).toEqual(["begin", "rollback"]);
+      expect(f.queries).toHaveLength(1);
+      expect(mocks.fn("getAllUsers")).not.toHaveBeenCalled();
+      noWrites();
+    }
+  );
+  it("inherits fresh locked VAT instead of the stale preflight snapshot", async () => {
+    f.booking().commissionVat = "20.00";
+    mocks
+      .fn("getBookingById")
+      .mockResolvedValueOnce(structuredClone(f.booking()));
+    f.controls.beforeBookingLock = () => {
+      f.booking().commissionVat = "31.25";
+    };
+    const claim = await successfulClaim();
+    expect(claim.vatAmount).toBe("31.25");
+    expect(mocks.fn("updateCommissionVat")).not.toHaveBeenCalled();
+  });
+  it("rolls back an inserted claim when its persisted readback fails without any continuation", async () => {
+    const bookingId = 600_001;
+    f.tables.bookings.push({ ...structuredClone(f.booking()), id: bookingId });
+    const snapshot = structuredClone(f.tables);
+    f.controls.omitClaimReadback = true;
+    await expect(
+      caller().commissionClaims.claim({ ...payload, bookingId })
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(strictClaim).toHaveBeenCalledTimes(1);
+    expect(f.queries).toHaveLength(3);
+    expect(f.transactions).toEqual(["begin", "rollback"]);
+    expect(f.tables).toEqual(snapshot);
+    expect(mocks.fn("getAllUsers")).not.toHaveBeenCalled();
     noWrites();
   });
 });

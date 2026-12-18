@@ -17,6 +17,7 @@ import CopyableRef from "@/components/CopyableRef";
 import { useLocation } from "wouter";
 import { getPage, getSelectableCommissionRows, sortRowsByDate } from "@/lib/commission-list-utils";
 import { formatAgentReadyDate, getLondonToday, matchesAgentReadyDeparture, sortAgentReadyRows, type AgentReadyDepartureFilter, type AgentReadySort } from "@/lib/agent-ready-list-utils";
+import { AgentReadyActionsDialog, type AgentReadyActionTarget } from "@/components/AgentReadyActionsDialog";
 
 type OrbitFinancialSnapshot = {
   currency: "GBP";
@@ -97,6 +98,8 @@ type AgentReadyUnclaimedRow = {
   departureDate: Date | string | null;
   finalSupplierPaymentDate: Date | string | null;
   expectedCommission: number | string | null;
+  commissionVat?: number | string | null;
+  agentPortalStatus?: string | null;
   agentCanReceiveReminder: boolean;
 };
 
@@ -460,6 +463,7 @@ export default function AdminCommissions() {
   const [agentReadySort, setAgentReadySort] = useState<AgentReadySort>("departure-oldest");
   const [agentReadyToday, setAgentReadyToday] = useState(() => getLondonToday());
   const [agentReadyReminderConfirmOpen, setAgentReadyReminderConfirmOpen] = useState(false);
+  const [agentReadyActionTarget, setAgentReadyActionTarget] = useState<AgentReadyActionTarget | null>(null);
   const PAID_CLAIMS_PER_PAGE = 20;
 
   // Refresh only the browser's calendar boundary, never bookings or reminders.
@@ -1091,6 +1095,7 @@ export default function AdminCommissions() {
                 <p className="mt-1 text-sm text-muted-foreground">
                   These bookings have already been marked Commission Claimable. They are shown for follow-up only, not as new Commission Due reviews.
                 </p>
+                <p className="mt-2 text-xs text-muted-foreground">Use Request top-up for a PTS shortfall, or Admin claim to claim for the agent with a VAT review and move to Processing. Neither action records payment.</p>
                 <p className="mt-3 max-w-3xl rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-950">
                   <strong>Historic imports:</strong> some files may show as ready to claim even though commission was paid before they were imported. If an agent confirms this, ask them to add a message to the relevant booking so the JLT team can review and update it.
                 </p>
@@ -1184,7 +1189,11 @@ export default function AdminCommissions() {
                           </td>
                           <td className="py-3 px-4">
                             <div className="w-36 max-w-[9rem] sm:w-40 sm:max-w-[10rem]">
-                              <p className="truncate font-medium" title={booking.agentName}>{booking.agentName}</p>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="min-w-0 truncate font-medium" title={booking.agentName}>{booking.agentName}</p>
+                                {booking.agentPortalStatus === "suspended" && <Badge variant="outline" className="border-amber-200 bg-amber-50 px-1.5 text-[10px] text-amber-950">Suspended</Badge>}
+                                {booking.agentPortalStatus === "cancelled" && <Badge variant="outline" className="border-red-200 bg-red-50 px-1.5 text-[10px] text-red-800">Cancelled</Badge>}
+                              </div>
                               <p className="truncate text-xs text-muted-foreground" title={booking.agentEmail}>{booking.agentEmail}</p>
                             </div>
                           </td>
@@ -1199,11 +1208,15 @@ export default function AdminCommissions() {
                           </td>
                           <td className="py-3 px-4 font-medium">{formatGbp(booking.expectedCommission)}</td>
                           <td className="py-3 px-4">
-                            <Button variant="ghost" size="sm" asChild className="text-xs">
-                              <a href={`/bookings/${booking.id}`} target="_blank" rel="noopener noreferrer">
-                                Open <ExternalLink className="h-3.5 w-3.5" />
-                              </a>
-                            </Button>
+                            <div className="flex flex-col items-start gap-1.5">
+                              <Button variant="ghost" size="sm" asChild className="text-xs">
+                                <a href={`/bookings/${booking.id}`} target="_blank" rel="noopener noreferrer">
+                                  Open <ExternalLink className="h-3.5 w-3.5" />
+                                </a>
+                              </Button>
+                              <Button type="button" variant="outline" size="sm" className="text-xs" disabled={agentReadyActionTarget !== null} onClick={() => setAgentReadyActionTarget({ ...booking, mode: "top_up" })}>Request top-up</Button>
+                              <Button type="button" size="sm" className="text-xs" disabled={agentReadyActionTarget !== null} onClick={() => setAgentReadyActionTarget({ ...booking, mode: "claim" })}>Admin claim</Button>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -1214,6 +1227,10 @@ export default function AdminCommissions() {
             </CardContent>
           </Card>
         </TabsContent>
+
+        {agentReadyActionTarget && (
+          <AgentReadyActionsDialog key={`${agentReadyActionTarget.mode}:${agentReadyActionTarget.id}:${agentReadyActionTarget.agentId}`} target={agentReadyActionTarget} onClose={() => setAgentReadyActionTarget(null)} />
+        )}
 
         {/* NOTICE PERIOD TAB */}
         <TabsContent value="notice_hold" className="min-w-0">
