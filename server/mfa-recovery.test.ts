@@ -38,7 +38,9 @@ function fixture() {
 describe("challenge-bound restricted MFA recovery", () => {
   it("requires only existing primary-auth challenge, not pilot eligibility or a Portal session, then confirms real TOTP and returns codes exactly once", async () => {
     const f = fixture();
-    expect(f.service.canEnrolMfa(f.db.state.accounts[2].account)).toBe(false);
+    // Account availability is expanded, but the pending recovery factor still
+    // cannot use ordinary enrolment; only the existing bound challenge can recover.
+    expect(f.service.canEnrolMfa(f.db.state.accounts[2].account)).toBe(true);
     expect(await f.service.readMfaState(2)).toMatchObject({
       enabled: true,
       recoveryRequired: true,

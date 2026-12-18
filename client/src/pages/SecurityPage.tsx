@@ -66,16 +66,20 @@ export default function SecurityPage() {
   const user = account.data;
   const passkeysEligible =
     !session.locked &&
-    (user.role === "admin" || user.role === "super_admin") &&
+    (user.role === "admin" || user.role === "super_admin" || user.role === "agent") &&
     user.isActive === true &&
     user.portalStatus === "active" &&
     user.mustChangePassword === false &&
     user.loginMethod === "password" &&
-    !(user as { readOnly?: boolean }).readOnly;
+    !(user as { readOnly?: boolean }).readOnly &&
+    !(user as { merged?: boolean }).merged &&
+    (user as { impersonatedBy?: number }).impersonatedBy === undefined &&
+    !(user as { supportImpersonation?: boolean }).supportImpersonation;
   return (
     <SecurityPanel
       key={user.id}
       passkeysEligible={passkeysEligible}
+      agentAccount={user.role === "agent"}
       passkeysScope={`${location}?${search}`}
     />
   );
@@ -83,9 +87,11 @@ export default function SecurityPage() {
 
 function SecurityPanel({
   passkeysEligible,
+  agentAccount,
   passkeysScope,
 }: {
   passkeysEligible: boolean;
+  agentAccount: boolean;
   passkeysScope: string;
 }) {
   const utils = trpc.useUtils();
@@ -343,6 +349,10 @@ function SecurityPanel({
     URL.revokeObjectURL(url);
   }
 
+  const passkeySetupReady = !agentAccount || (
+    !!status?.configured && status.enabled && !enrolment && recoveryCodes.length === 0
+  );
+
   return (
     <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] mx-auto w-full max-w-7xl portal-v2-page space-y-5 p-4 sm:p-6">
       <header className="portal-page-header flex-col flex flex-wrap items-start justify-between gap-3">
@@ -358,7 +368,9 @@ function SecurityPanel({
           </p>
         </div>
         <span className="rounded-full bg-primary/20 px-3 py-1 text-xs font-semibold text-foreground">
-          {status?.adminEnrolmentAvailable
+          {agentAccount
+            ? "Optional protection"
+            : status?.adminEnrolmentAvailable
             ? "Optional admin rollout"
             : status?.canEnrol
               ? "Optional pilot"
@@ -367,6 +379,14 @@ function SecurityPanel({
       </header>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]" data-account-workspace>
         <section className="min-w-0 space-y-5" aria-label="Sign-in methods">
+        {agentAccount && (
+          <p className="rounded-lg bg-primary/10 p-3 text-sm">
+            Setup order: enable your Authenticator app, save your recovery codes,
+            then optionally add a passkey. A verified passkey replaces your password
+            and authenticator code for that sign-in; your Authenticator stays available
+            as a fallback. There is no setup deadline.
+          </p>
+        )}
         <Card className="portal-panel overflow-hidden shadow-sm">
           <CardHeader className="border-b border-border bg-muted/30">
             <div className="flex items-center gap-3">
@@ -625,11 +645,13 @@ function SecurityPanel({
                 <div className="space-y-4">
                   <p className="text-sm text-muted-foreground">
                     {status.enabled
-                      ? "You will be asked for an authenticator code when you sign in. Keep recovery codes safe in case you lose your phone."
+                      ? "When signing in with your password, you will be asked for an authenticator code. Keep recovery codes safe in case you lose your phone."
                       : status.adminEnrolmentAvailable
                         ? "Use an authenticator app to add a six-digit verification code after your password. Admin setup is optional; there is no enrolment deadline."
                         : status.canEnrol
-                          ? "Use an authenticator app to add a six-digit verification code after your password. This pilot is optional."
+                          ? agentAccount
+                            ? "Use an authenticator app to add a six-digit verification code after your password. Setup is optional; there is no enrolment deadline."
+                            : "Use an authenticator app to add a six-digit verification code after your password. This pilot is optional."
                           : "Two-step sign-in adds a six-digit verification code after your password. Enrolment is optional."}
                   </p>
                   {status.enabled ? (
@@ -704,7 +726,12 @@ function SecurityPanel({
             )}
           </CardContent>
         </Card>
-        {passkeysEligible && <PasskeysPanel key={passkeysScope} />}
+        {passkeysEligible && (
+          <PasskeysPanel
+            key={`${passkeysScope}:${agentAccount ? passkeySetupReady : "admin"}`}
+            agentSetupReady={passkeySetupReady}
+          />
+        )}
         </section>
         <aside aria-label="Authenticator and account recovery guidance" className="portal-panel space-y-3 rounded-xl bg-[#E6F4F1] p-5 text-[#24343D]">
           <Smartphone

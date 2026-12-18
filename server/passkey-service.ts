@@ -16,7 +16,11 @@ import {
   PASSKEY_MAX_CREDENTIALS,
   type PasskeyStatus,
 } from "../shared/passkeys";
-import { validMfaKey } from "./mfa-crypto";
+import { createMfaCrypto, validMfaKey } from "./mfa-crypto";
+import {
+  agentSecurityRolloutEnabled,
+  isAgentSecurityRolloutAccount,
+} from "./agent-security-rollout-policy";
 import { isReadOnlyPortalAccount } from "./read-only-identity";
 import type { MfaAccount } from "./mfa-store";
 import type { MfaPasswordProof } from "./mfa-service";
@@ -54,7 +58,9 @@ const allowed = (account: MfaAccount | null): account is MfaAccount =>
   account.mustChangePassword === false &&
   account.merged === false &&
   account.loginMethod === "password" &&
-  (account.role === "admin" || account.role === "super_admin") &&
+  (account.role === "admin" ||
+    account.role === "super_admin" ||
+    isAgentSecurityRolloutAccount(account)) &&
   !isReadOnlyPortalAccount(account) &&
   typeof account.passwordHash === "string" &&
   /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(account.passwordHash);
@@ -124,6 +130,31 @@ export function createPasskeyService(config: {
   const now = config.now ?? (() => new Date());
   const webauthn = { ...simpleWebAuthn, ...config.webauthn };
   const enabled = () => passkeysEnabled(env());
+  // Rollback stops NEW agent enrolment only. Saved passkeys, removal and
+  // sign-in retain their independent fresh-account/recovery/epoch safeguards.
+  const registrationAllowed = (tx: PasskeyTransaction, at: Date) => {
+    if (!fresh(tx, at)) return false;
+    if (tx.account!.role !== "agent") return true;
+    if (
+      !agentSecurityRolloutEnabled(env()) ||
+      !isAgentSecurityRolloutAccount(tx.account) ||
+      !tx.factor.enabled ||
+      !tx.factor.encryptedSeed
+    )
+      return false;
+    try {
+      // Confirm that the existing Authenticator fallback is usable, without
+      // exposing its seed or changing any TOTP/recovery state.
+      createMfaCrypto(env().PORTAL_MFA_ENCRYPTION_KEY!).decrypt(
+        tx.factor.encryptedSeed,
+        tx.account!.id,
+        "active"
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const requireEnabled = () => {
     if (!enabled())
       throw new PasskeyError({
@@ -200,7 +231,7 @@ export function createPasskeyService(config: {
           return {
             available: true,
             canEnrol:
-              !blocked(tx, now()) &&
+              registrationAllowed(tx, now()) &&
               credentials.length < PASSKEY_MAX_CREDENTIALS,
             credentials,
           };
@@ -226,7 +257,7 @@ export function createPasskeyService(config: {
           await config.store.transaction(userId, async tx => {
             await tx.assertManagementSession(session, now());
             if (
-              !fresh(tx, now()) ||
+              !registrationAllowed(tx, now()) ||
               !proofMatches(tx, userId, proof) ||
               active(tx).length >= PASSKEY_MAX_CREDENTIALS
             )
@@ -240,6 +271,10 @@ export function createPasskeyService(config: {
             return yes({
               userHandle:
                 tx.credentials[0]?.userHandle ?? pending?.userHandle ?? token(),
+              displayName:
+                tx.account!.role === "agent"
+                  ? "Portal agent"
+                  : "Portal administrator",
               credentials: active(tx),
             });
           })
@@ -250,8 +285,8 @@ export function createPasskeyService(config: {
           userID: new Uint8Array(
             Buffer.from(snapshot.userHandle!, "base64url")
           ),
-          userName: "Portal administrator",
-          userDisplayName: "Portal administrator",
+          userName: snapshot.displayName,
+          userDisplayName: snapshot.displayName,
           attestationType: "none",
           timeout: LIFE,
           supportedAlgorithmIDs: [-7, -257],
@@ -272,7 +307,7 @@ export function createPasskeyService(config: {
             const at = now();
             if (
               !enabled() ||
-              !fresh(tx, at) ||
+              !registrationAllowed(tx, at) ||
               !proofMatches(tx, userId, proof) ||
               active(tx).length >= PASSKEY_MAX_CREDENTIALS
             )
@@ -312,7 +347,12 @@ export function createPasskeyService(config: {
             });
             await tx.audit("passkey_registration_started", at);
             await tx.assertManagementSession(session, now());
-            if (!enabled() || expiresAt.getTime() <= now().getTime()) reject();
+            if (
+              !enabled() ||
+              !registrationAllowed(tx, now()) ||
+              expiresAt.getTime() <= now().getTime()
+            )
+              reject();
             return yes({ token: rawToken, options, expiresAt });
           })
         );
@@ -344,6 +384,7 @@ export function createPasskeyService(config: {
             await tx.saveChallenge(c);
             if (
               c.bindingHash !== sessionBinding ||
+              !registrationAllowed(tx, now()) ||
               !challengeValid(c, now()) ||
               !sameState(
                 tx,
@@ -387,6 +428,7 @@ export function createPasskeyService(config: {
             );
             if (
               !enabled() ||
+              !registrationAllowed(tx, at) ||
               !c ||
               !c.consumedAt ||
               !challengeValid(c, at) ||
@@ -454,7 +496,11 @@ export function createPasskeyService(config: {
             await tx.audit("passkey_registered", at);
             await tx.assertManagementSession(session, now());
             // A slow SQL write must not cross the expiry boundary before commit.
-            if (!enabled() || c.expiresAt.getTime() <= now().getTime())
+            if (
+              !enabled() ||
+              !registrationAllowed(tx, now()) ||
+              c.expiresAt.getTime() <= now().getTime()
+            )
               reject();
             return yes({ success: true as const, version: tx.factor.version });
           })

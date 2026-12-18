@@ -126,7 +126,7 @@ describe("optional admin-first MFA service eligibility", () => {
     role => {
       const f = fixture();
       const user = { ...f.account, role };
-      expect(f.service.canEnrolMfa(user)).toBe(false);
+      expect(f.service.canEnrolMfa(user)).toBe(role === "agent");
       expect(f.service.adminMfaEnrolmentAvailable(user)).toBe(false);
     }
   );
@@ -182,10 +182,15 @@ describe("optional admin-first MFA service eligibility", () => {
         "offline-password"
       );
       f.account.role = role;
-      await expect(
-        f.service.beginMfaEnrolment(f.account.id, "Admin", proof)
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
-      expect(f.factor.pendingIdHash).toBeNull();
+      const begin = f.service.beginMfaEnrolment(f.account.id, "Admin", proof);
+      if (role === "agent") {
+        // Approved role expansion: the locked current agent qualifies independently.
+        await expect(begin).resolves.toHaveProperty("enrolmentId");
+        expect(f.factor.pendingIdHash).not.toBeNull();
+      } else {
+        await expect(begin).rejects.toMatchObject({ code: "FORBIDDEN" });
+        expect(f.factor.pendingIdHash).toBeNull();
+      }
       expect(f.factor.enabled).toBe(false);
     }
   );
@@ -202,11 +207,17 @@ describe("optional admin-first MFA service eligibility", () => {
     const f = fixture();
     const pending = await f.begin();
     Object.assign(f.account, patch);
-    await expect(f.confirm(pending)).rejects.toMatchObject({
-      code: "FORBIDDEN",
-    });
-    expect(f.factor.enabled).toBe(false);
-    expect(f.tx.replaceRecoveryHashes).not.toHaveBeenCalled();
+    if ("role" in patch && patch.role === "agent") {
+      // Approved agent rollout supersedes only the old non-pilot role denial.
+      await expect(f.confirm(pending)).resolves.toMatchObject({ version: 1 });
+      expect(f.factor.enabled).toBe(true);
+    } else {
+      await expect(f.confirm(pending)).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
+      expect(f.factor.enabled).toBe(false);
+      expect(f.tx.replaceRecoveryHashes).not.toHaveBeenCalled();
+    }
   });
   it("switching the flag off between begin and confirm denies activation", async () => {
     const f = fixture();

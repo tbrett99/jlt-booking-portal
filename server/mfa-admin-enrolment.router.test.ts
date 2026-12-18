@@ -154,6 +154,9 @@ describe("real MFA router optional admin-first status", () => {
         mandatory: false,
         adminEnrolmentAvailable: true,
         adminEnrolmentReminder: true,
+        agentEnrolmentAvailable: false,
+        agentEnrolmentReminder: false,
+        agentRolloutReminderEnabled: false,
         recoveryCodesRemaining: 0,
         enabledAt: null,
       });
@@ -207,7 +210,9 @@ describe("real MFA router optional admin-first status", () => {
       expect(
         await testRouter.createCaller(await own()).mfa.status()
       ).toMatchObject({
-        canEnrol: false,
+        canEnrol: role === "agent",
+        agentEnrolmentAvailable: role === "agent",
+        agentEnrolmentReminder: role === "agent",
         adminEnrolmentAvailable: false,
         adminEnrolmentReminder: false,
       });
@@ -358,6 +363,20 @@ describe("real optional admin MFA mutations preserve ownership and freshness", (
     async role => {
       mock.byId.mockResolvedValue({ ...ADMIN, role });
       const caller = testRouter.createCaller(await own());
+      if (role === "agent") {
+        // Current active password agents qualify without inheriting stale admin scope.
+        await expect(
+          caller.mfa.beginEnrolment({ password: "offline-password" })
+        ).resolves.toHaveProperty("enrolmentId");
+        await expect(
+          caller.mfa.confirmEnrolment({
+            enrolmentId: "offline-pending",
+            code: "123456",
+          })
+        ).resolves.toMatchObject({ success: true });
+        expect(mock.password).toHaveBeenCalled();
+        return;
+      }
       await expect(
         caller.mfa.beginEnrolment({ password: "offline-password" })
       ).rejects.toMatchObject({ code: "FORBIDDEN" });

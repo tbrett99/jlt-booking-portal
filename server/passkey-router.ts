@@ -20,6 +20,7 @@ import { portalSessionService } from "./portal-session-service";
 import { isReadOnlyPortalAccount } from "./read-only-identity";
 import { publicAuthIdentity } from "./public-auth-identity";
 import { passkeyService } from "./passkey-service";
+import { isAgentSecurityRolloutAccount } from "./agent-security-rollout-policy";
 
 export const PASSKEY_REGISTRATION_COOKIE = "jlt_passkey_register";
 export const PASSKEY_LOGIN_COOKIE = "jlt_passkey_login";
@@ -33,7 +34,7 @@ const unavailable = () =>
 const denied = () =>
   new TRPCError({
     code: "FORBIDDEN",
-    message: "Passkeys are available only in your own active admin account.",
+    message: "Passkeys are available only in your own eligible active account.",
   });
 const procedure = publicProcedure.use(({ ctx, next }) => {
   ctx.res.setHeader("Cache-Control", "no-store");
@@ -50,7 +51,10 @@ function mutationOrigin(ctx: TrpcContext) {
 }
 function eligible(user: Awaited<ReturnType<typeof freshMfaUser>>) {
   return (
-    ["admin", "super_admin"].includes(user.role) &&
+    // No rollout switch here: previously enrolled agents must keep sign-in
+    // and owned credential management when new enrolment is disabled.
+    (["admin", "super_admin"].includes(user.role) ||
+      isAgentSecurityRolloutAccount(user)) &&
     user.isActive === true &&
     user.portalStatus === "active" &&
     user.mustChangePassword === false &&
@@ -66,7 +70,8 @@ async function ownAccount(ctx: TrpcContext) {
     !raw ||
     !session ||
     session.openId !== ctx.user.openId ||
-    session.impersonatedBy !== undefined
+    session.impersonatedBy !== undefined ||
+    session.supportImpersonation !== undefined
   )
     throw denied();
   const user = await freshMfaUser(ctx.user.id);

@@ -162,7 +162,7 @@ describe("admin enrolment through the real Drizzle MFA store", () => {
         async tx => tx.account
       );
       expect(earlier!.role).toBe("agent");
-      expect(f.service.canEnrolMfa(earlier)).toBe(false);
+      expect(f.service.canEnrolMfa(earlier)).toBe(true);
       f.account.role = role;
       const current = await f.store.transaction(
         USER_ID,
@@ -226,7 +226,22 @@ describe("admin enrolment through the real Drizzle MFA store", () => {
       expect(current!.role).toBe(role);
       expect(earlier!.role).toBe("admin");
       expect(f.service.adminMfaEnrolmentAvailable(current)).toBe(false);
-      expect(f.service.canEnrolMfa(current)).toBe(false);
+      expect(f.service.canEnrolMfa(current)).toBe(role === "agent");
+      if (role === "agent") {
+        // The real locked agent snapshot now has independent approved rollout eligibility.
+        await expect(
+          f.service.beginMfaEnrolment(USER_ID, "Agent", proof)
+        ).resolves.toHaveProperty("enrolmentId");
+        expect(f.factor.pendingIdHash).not.toBeNull();
+        expect(f.factor.enabled).toBe(false);
+        expect(f.recoveries).toHaveLength(0);
+        expect(f.audits.map(row => row.event)).toEqual([
+          "password_reauthenticated",
+          "enrolment_started",
+        ]);
+        expectLockedUserSelect(f);
+        return;
+      }
       await expect(
         f.service.beginMfaEnrolment(USER_ID, "Admin", proof)
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -254,25 +269,27 @@ describe("admin enrolment through the real Drizzle MFA store", () => {
     expectLockedUserSelect(f);
   });
 
-  it("reselects a downgraded role at confirm and denies activation with a valid TOTP", async () => {
+  it("reselects a downgraded role at confirm and allows independently eligible agent activation with a valid TOTP", async () => {
     const f = fakeMysql("super_admin");
     const proof = await f.service.verifyMfaPassword(USER_ID, PASSWORD);
     const pending = await f.service.beginMfaEnrolment(USER_ID, "Admin", proof);
     f.account.role = "agent";
+    // Approved role expansion: the freshly reselected agent qualifies independently.
     await expect(
       f.service.confirmMfaEnrolment(
         USER_ID,
         pending.enrolmentId,
         totp(pending.secret)
       )
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    expect(f.factor.enabled).toBe(false);
-    expect(f.factor.version).toBe(0);
-    expect(f.factor.pendingIdHash).not.toBeNull();
-    expect(f.recoveries).toHaveLength(0);
+    ).resolves.toMatchObject({ version: 1 });
+    expect(f.factor.enabled).toBe(true);
+    expect(f.factor.version).toBe(1);
+    expect(f.factor.pendingIdHash).toBeNull();
+    expect(f.recoveries).toHaveLength(10);
     expect(f.audits.map(row => row.event)).toEqual([
       "password_reauthenticated",
       "enrolment_started",
+      "enabled",
     ]);
     expectLockedUserSelect(f);
   });

@@ -8,6 +8,10 @@ import {
   type MfaTransaction,
 } from "./mfa-store";
 import { isReadOnlyPortalAccount } from "./read-only-identity";
+import {
+  agentSecurityRolloutEnabled,
+  isAgentSecurityRolloutAccount,
+} from "./agent-security-rollout-policy";
 
 export class MfaError extends TRPCError {}
 /** Server-internal reauthentication snapshot. Never return it from a route or include it in audit/errors. */
@@ -27,6 +31,7 @@ type Environment = Pick<
   | "PORTAL_MFA_ENCRYPTION_KEY"
   | "PORTAL_MFA_ENROLMENT_USER_IDS"
   | "PORTAL_MFA_ADMIN_ENROLMENT_ENABLED"
+  | "PORTAL_AGENT_SECURITY_ROLLOUT_ENABLED"
 >;
 export type MfaEligibilityUser = {
   id: number;
@@ -36,6 +41,8 @@ export type MfaEligibilityUser = {
   isActive: boolean;
   portalStatus: string;
   mustChangePassword: boolean;
+  loginMethod?: unknown;
+  merged?: unknown;
 };
 const WINDOW = 15 * 60_000;
 const ENROLMENT_LIFETIME = 10 * 60_000;
@@ -222,10 +229,18 @@ export function createMfaService(options: {
     env().PORTAL_MFA_ADMIN_ENROLMENT_ENABLED === "true" &&
     accountAllowed(user) &&
     (user!.role === "admin" || user!.role === "super_admin");
+  const agentEnrolmentAvailable = (
+    user: MfaEligibilityUser | null | undefined
+  ) =>
+    configured() &&
+    agentSecurityRolloutEnabled(env()) &&
+    isAgentSecurityRolloutAccount(user);
   const canEnrol = (user: MfaEligibilityUser | null | undefined) =>
     configured() &&
     accountAllowed(user) &&
-    (pilot(user!.id) || adminEnrolmentAvailable(user));
+    (pilot(user!.id) ||
+      adminEnrolmentAvailable(user) ||
+      agentEnrolmentAvailable(user));
   const transaction = async <T>(
     userId: number,
     work: (
@@ -289,6 +304,7 @@ export function createMfaService(options: {
     mfaConfigured: configured,
     canEnrolMfa: canEnrol,
     adminMfaEnrolmentAvailable: adminEnrolmentAvailable,
+    agentMfaEnrolmentAvailable: agentEnrolmentAvailable,
     async updateMfaPassword(
       userId: number,
       passwordHash: string,
@@ -411,7 +427,11 @@ export function createMfaService(options: {
     },
     beginMfaEnrolment(userId: number, label: string, proof: MfaPasswordProof) {
       return transaction(userId, async (tx, crypto, at) => {
-        if (!freshAllowed(tx.account) || !canEnrol(tx.account))
+        if (
+          !freshAllowed(tx.account) ||
+          !canEnrol(tx.account) ||
+          isMfaRecoveryRequired(tx.factor)
+        )
           return { ok: false, kind: "ineligible" };
         if (!matchesPasswordProof(tx, userId, proof)) return invalid();
         if (tx.factor.enabled) return { ok: false, kind: "conflict" };
@@ -450,7 +470,11 @@ export function createMfaService(options: {
     confirmMfaEnrolment(userId: number, enrolmentId: string, code: string) {
       return transaction(userId, async (tx, crypto, at) => {
         // Password reauthentication by the route is not a substitute for this fresh locked eligibility check.
-        if (!freshAllowed(tx.account) || !canEnrol(tx.account))
+        if (
+          !freshAllowed(tx.account) ||
+          !canEnrol(tx.account) ||
+          isMfaRecoveryRequired(tx.factor)
+        )
           return { ok: false, kind: "ineligible" };
         if (blocked(tx, at)) return { ok: false, kind: "limited" };
         const factor = tx.factor;
@@ -876,6 +900,7 @@ export const {
   mfaConfigured,
   canEnrolMfa,
   adminMfaEnrolmentAvailable,
+  agentMfaEnrolmentAvailable,
   verifyMfaPassword,
   updateMfaPassword,
   revokeMfaSessions,

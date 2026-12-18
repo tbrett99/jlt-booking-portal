@@ -226,7 +226,7 @@ describe("optional admin passkey router", () => {
   );
   it.each([
     {},
-    { role: "agent" },
+    { role: "user" },
     { isActive: false },
     { portalStatus: "suspended" },
     { portalStatus: "onboarding" },
@@ -427,7 +427,7 @@ describe("optional admin passkey router", () => {
     expect(mock.issue).not.toHaveBeenCalled();
   });
   it.each([
-    { role: "agent" },
+    { role: "user" },
     { isActive: false },
     { mustChangePassword: true },
     { openId: "replaced-account" },
@@ -495,6 +495,194 @@ describe("optional admin passkey router", () => {
       } as any)
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(mock.finishAuthentication).not.toHaveBeenCalled();
+  });
+});
+
+describe("active agent passkey router eligibility and unchanged security boundaries", () => {
+  const agent = { ...ADMIN, role: "agent" };
+  beforeEach(() => {
+    mock.byId.mockResolvedValue({ ...agent });
+    mock.byOpenId.mockResolvedValue({ ...agent });
+  });
+  it("permits an agent's own metadata and password-reauthenticated browser-bound registration", async () => {
+    const ctx = await own({}, agent);
+    expect(await caller(ctx).status()).toMatchObject({
+      available: true,
+      canEnrol: true,
+    });
+    await caller(ctx).beginRegistration({
+      password: "private-password",
+      label: "Agent laptop",
+    });
+    expect(mock.password).toHaveBeenCalledWith(47, "private-password");
+    expect(mock.beginRegistration).toHaveBeenCalledWith(
+      47,
+      expect.objectContaining({ version: 7 }),
+      expect.stringMatching(/^[a-f0-9]{64}$/),
+      "Agent laptop",
+      expect.objectContaining({ mfaVerified: true })
+    );
+    expect(ctx.res.cookie).toHaveBeenCalledWith(
+      PASSKEY_REGISTRATION_COOKIE,
+      TOKEN,
+      expect.objectContaining({ httpOnly: true, sameSite: "strict" })
+    );
+    expect(mock.session).toHaveBeenCalledTimes(2);
+  });
+  it("finishes an own agent registration and refreshes its verified cookie without disabling Authenticator", async () => {
+    const ctx = await own({}, agent);
+    ctx.req.headers.cookie += `; ${PASSKEY_REGISTRATION_COOKIE}=${TOKEN}`;
+    expect(
+      await caller(ctx).finishRegistration({ response: registration })
+    ).toEqual({ success: true });
+    expect(mock.issue).toHaveBeenCalledWith(
+      agent.openId,
+      expect.objectContaining({ mfaVersion: 7, mfaVerified: true })
+    );
+  });
+  it("keeps saved agent sign-in and removal eligible with new general-agent rollout explicitly false", async () => {
+    vi.stubEnv("PORTAL_AGENT_SECURITY_ROLLOUT_ENABLED", "false");
+    mock.status.mockResolvedValue({
+      available: true,
+      canEnrol: false,
+      credentials: [{ id: ID }],
+    });
+    const ctx = await own({}, agent);
+    expect(await caller(ctx).status()).toMatchObject({
+      canEnrol: false,
+      credentials: [{ id: ID }],
+    });
+    expect(
+      await caller(ctx).removeCredential({
+        credentialId: ID,
+        password: "private-password",
+      })
+    ).toEqual({ success: true });
+    const signedIn = await caller(
+      context(null, `${PASSKEY_LOGIN_COOKIE}=${TOKEN}`)
+    ).finishAuthentication({ response: assertion });
+    expect(signedIn).toMatchObject({ success: true, user: { role: "agent" } });
+    expect(mock.issue).toHaveBeenCalledWith(
+      agent.openId,
+      expect.objectContaining({ mfaVerified: true })
+    );
+  });
+  it("issues a verified agent session without password/TOTP input after a verified passkey assertion", async () => {
+    const ctx = context(null, `${PASSKEY_LOGIN_COOKIE}=${TOKEN}`);
+    const result = await caller(ctx).finishAuthentication({
+      response: assertion,
+    });
+    expect(result).toMatchObject({
+      success: true,
+      mustChangePassword: false,
+      user: { role: "agent" },
+    });
+    expect(result.user).not.toHaveProperty("tempPassword");
+    expect(mock.password).not.toHaveBeenCalled();
+    expect(mock.issue).toHaveBeenCalledWith(
+      agent.openId,
+      expect.objectContaining({
+        mfaVersion: 7,
+        mfaVerified: true,
+        expiresInMs: 43_200_000,
+      })
+    );
+  });
+  it.each([
+    { impersonatedBy: 99 },
+    { mfaVerified: false },
+    { mfaVersion: 6 },
+    { openId: "other-agent" },
+  ])(
+    "rejects restricted agent session before password reauthentication: %j",
+    async claims => {
+      await expect(
+        caller(await own(claims, agent)).beginRegistration({
+          password: "private-password",
+          label: "Agent laptop",
+        })
+      ).rejects.toBeDefined();
+      expect(mock.password).not.toHaveBeenCalled();
+      expect(mock.beginRegistration).not.toHaveBeenCalled();
+    }
+  );
+  it("rejects an agent's revoked persisted session and pending recovery before management", async () => {
+    mock.session.mockRejectedValue(
+      new Error("Persisted agent session revoked")
+    );
+    await expect(
+      caller(await own({}, agent)).beginRegistration({
+        password: "private-password",
+        label: "Agent laptop",
+      })
+    ).rejects.toBeDefined();
+    mock.session.mockResolvedValue(undefined);
+    mock.state.mockResolvedValue({
+      enabled: true,
+      recoveryRequired: true,
+      version: 7,
+      recoveryCodesRemaining: 0,
+    });
+    await expect(
+      caller(await own({}, agent)).beginRegistration({
+        password: "private-password",
+        label: "Agent laptop",
+      })
+    ).rejects.toBeDefined();
+    expect(mock.password).not.toHaveBeenCalled();
+    expect(mock.beginRegistration).not.toHaveBeenCalled();
+  });
+  it("does not issue an agent session when recovery becomes pending after verified assertion", async () => {
+    const actual =
+      await vi.importActual<typeof import("./_core/sdk")>("./_core/sdk");
+    mock.state.mockResolvedValue({
+      enabled: true,
+      recoveryRequired: true,
+      version: 7,
+      recoveryCodesRemaining: 0,
+    });
+    mock.issue.mockImplementation((...args) =>
+      actual.sdk.createSessionToken(
+        ...(args as Parameters<typeof actual.sdk.createSessionToken>)
+      )
+    );
+    const ctx = context(null, `${PASSKEY_LOGIN_COOKIE}=${TOKEN}`);
+    await expect(
+      caller(ctx).finishAuthentication({ response: assertion })
+    ).rejects.toBeDefined();
+    expect(ctx.res.cookie).not.toHaveBeenCalled();
+  });
+  it.each([
+    { isActive: false },
+    { portalStatus: "onboarding" },
+    { portalStatus: "paused" },
+    { mustChangePassword: true },
+    { loginMethod: "oauth" },
+    { email: "1t0pbsh3@mail.grokbot.com" },
+  ])(
+    "rejects freshly restricted agent management and verified login: %j",
+    async fields => {
+      mock.byId.mockResolvedValue({ ...agent, ...fields });
+      await expect(caller(await own({}, agent)).status()).rejects.toBeDefined();
+      await expect(
+        caller(
+          context(null, `${PASSKEY_LOGIN_COOKIE}=${TOKEN}`)
+        ).finishAuthentication({ response: assertion })
+      ).rejects.toBeDefined();
+      expect(mock.status).not.toHaveBeenCalled();
+      expect(mock.issue).not.toHaveBeenCalled();
+    }
+  );
+  it("rejects a freshly merged agent before metadata or verified session issuance", async () => {
+    mock.merged.mockRejectedValue(new Error("Merged agent"));
+    await expect(caller(await own({}, agent)).status()).rejects.toBeDefined();
+    await expect(
+      caller(
+        context(null, `${PASSKEY_LOGIN_COOKIE}=${TOKEN}`)
+      ).finishAuthentication({ response: assertion })
+    ).rejects.toBeDefined();
+    expect(mock.status).not.toHaveBeenCalled();
+    expect(mock.issue).not.toHaveBeenCalled();
   });
 });
 

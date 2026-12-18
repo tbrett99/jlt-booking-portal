@@ -17,6 +17,8 @@ const mock = vi.hoisted(() => ({
   invalidateAuth: vi.fn(),
   login: vi.fn(),
   mfaStatus: vi.fn(),
+  mfaBegin: vi.fn(),
+  mfaConfirm: vi.fn(),
   create: vi.fn(),
   get: vi.fn(),
   toast: vi.fn(),
@@ -41,7 +43,11 @@ vi.mock("@/lib/trpc", () => ({
           me: { query: mock.authRead },
           loginWithPassword: { mutate: mock.login },
         },
-        mfa: { status: { query: mock.mfaStatus } },
+        mfa: {
+          status: { query: mock.mfaStatus },
+          beginEnrolment: { mutate: mock.mfaBegin },
+          confirmEnrolment: { mutate: mock.mfaConfirm },
+        },
       },
       auth: { me: { invalidate: mock.invalidateAuth } },
     }),
@@ -303,8 +309,12 @@ describe("actual Security passkey card", () => {
     expect(button("Set up authenticator")).toBeTruthy();
     // Retain this test identity; the approved composition replaces the old grid
     // with one methods work area followed by visible recovery context.
-    const methods = container.querySelector('section[aria-label="Sign-in methods"]');
-    const recovery = container.querySelector('aside[aria-label="Authenticator and account recovery guidance"]');
+    const methods = container.querySelector(
+      'section[aria-label="Sign-in methods"]'
+    );
+    const recovery = container.querySelector(
+      'aside[aria-label="Authenticator and account recovery guidance"]'
+    );
     expect(methods).not.toBeNull();
     expect(recovery).not.toBeNull();
     expect(methods!.contains(button("Set up authenticator")!)).toBe(true);
@@ -313,10 +323,15 @@ describe("actual Security passkey card", () => {
     expect(methods!.textContent!.indexOf("Passkeys")).toBeGreaterThan(
       methods!.textContent!.indexOf("Authenticator app")
     );
-    expect(methods!.compareDocumentPosition(recovery!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      methods!.compareDocumentPosition(recovery!) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(recovery!.textContent).toContain("Your phone. Your protection.");
     expect(recovery!.textContent).toContain("Identity checks are required");
-    expect(recovery!.textContent).toContain("no self-service bypass or automatic MFA reset");
+    expect(recovery!.textContent).toContain(
+      "no self-service bypass or automatic MFA reset"
+    );
     expect(recovery!.closest("details, [hidden]")).toBeNull();
     expect(container.textContent).toContain(
       "Your existing login stays available"
@@ -325,7 +340,7 @@ describe("actual Security passkey card", () => {
     expect(mock.beginRegistration).not.toHaveBeenCalled();
   });
   it.each([
-    { role: "agent" },
+    { portalStatus: "onboarding" },
     { role: "instructor" },
     { readOnly: true },
     { isActive: false },
@@ -570,6 +585,105 @@ describe("actual Security passkey card", () => {
     expect(container.querySelector("#passkeys-heading")).toBeNull();
     expect(container.querySelector("#passkey-password")).toBeNull();
   });
+});
+
+describe("active agent optional passkey setup order", () => {
+  beforeEach(() => {
+    mock.account = { ...admin, role: "agent" };
+  });
+  it("preserves one-time QR/recovery-code lifecycle and offers passkeys only after saved-code acknowledgement", async () => {
+    mock.mfaBegin.mockResolvedValue({ enrolmentId: "agent-setup", secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", otpauthUri: "otpauth://totp/JLT?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", expiresAt: new Date(Date.now() + 300000) });
+    mock.mfaConfirm.mockResolvedValue({ recoveryCodes: ["ONCE-AGENT-RECOVERY"] });
+    await render(SecurityPage);
+    await click("Set up authenticator");
+    await input("security-password", "PRIVATE-PASSWORD");
+    await submit("security-password");
+    expect(container.querySelector("#security-confirm-code")).toBeTruthy();
+    expect(button("Add passkey")).toBeUndefined();
+    mock.mfaStatus.mockResolvedValue({ configured: true, enabled: true, canEnrol: true, mandatory: false, recoveryCodesRemaining: 1, enabledAt: new Date() });
+    await input("security-confirm-code", "123456");
+    await submit("security-confirm-code");
+    expect(container.querySelector('img[alt="Authenticator setup QR code"]')).toBeNull();
+    expect(container.textContent).toContain("ONCE-AGENT-RECOVERY");
+    expect(button("Add passkey")).toBeUndefined();
+    expect(button("Done — hide codes")!.disabled).toBe(true);
+    await act(async () => container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    await click("Done — hide codes");
+    expect(container.textContent).not.toContain("ONCE-AGENT-RECOVERY");
+    expect(button("Add passkey")).toBeTruthy();
+    expect(mock.statusRead).toHaveBeenCalledTimes(2);
+    expectNoNative();
+  });
+  it("reads agent passkeys without automatic setup, but offers add only after Authenticator is enabled", async () => {
+    await render(SecurityPage);
+    expect(mock.statusRead).toHaveBeenCalledOnce();
+    expect(container.textContent).toContain(
+      "Setup order: enable your Authenticator app"
+    );
+    expect(container.textContent).not.toContain("Optional pilot");
+    expect(container.textContent).not.toContain("admin staff only");
+    expect(button("Add passkey")).toBeUndefined();
+    expect(button("Set up authenticator")).toBeTruthy();
+    expectNoNative();
+    mock.mfaStatus.mockResolvedValue({
+      configured: true,
+      enabled: true,
+      canEnrol: true,
+      mandatory: false,
+      recoveryCodesRemaining: 8,
+      enabledAt: new Date(),
+    });
+    await click("Refresh security status");
+    expect(button("Add passkey")).toBeTruthy();
+    await click("Add passkey");
+    await input("passkey-label", "Agent laptop");
+    await input("passkey-password", "PRIVATE-PASSWORD");
+    await submit("passkey-password");
+    expect(
+      mock.create.mock.calls[0][0].publicKey.authenticatorSelection
+        .userVerification
+    ).toBe("required");
+    expect(mock.finishRegistration).toHaveBeenCalledOnce();
+    expect(container.textContent).toContain("Passkey added.");
+    expect(button("Generate new recovery codes")).toBeTruthy();
+  });
+  it("keeps saved agent credentials removable when new enrolment is unavailable", async () => {
+    mock.status.canEnrol = false;
+    mock.status.credentials = [credential];
+    await render(SecurityPage);
+    expect(container.textContent).toContain("Work laptop");
+    expect(button("Add passkey")).toBeUndefined();
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Remove Work laptop"]'
+        )!
+        .click()
+    );
+    expect(container.querySelector("#passkey-password")).toBeTruthy();
+    expectNoNative();
+  });
+  it("does not offer new setup when Authenticator status is unavailable", async () => {
+    mock.mfaStatus.mockRejectedValue(new Error("Offline"));
+    await render(SecurityPage);
+    expect(button("Add passkey")).toBeUndefined();
+    expect(button("Retry security status")).toBeTruthy();
+    expectNoNative();
+  });
+  it.each([
+    { merged: true },
+    { impersonatedBy: 99 },
+    { readOnly: true },
+    { isActive: false },
+  ])(
+    "never mounts credential management for restricted agent %j",
+    async fields => {
+      mock.account = { ...mock.account, ...fields };
+      await render(SecurityPage);
+      expect(mock.statusRead).not.toHaveBeenCalled();
+      expectNoNative();
+    }
+  );
 });
 
 describe("actual Login passkey control", () => {

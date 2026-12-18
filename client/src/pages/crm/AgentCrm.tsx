@@ -271,6 +271,12 @@ export default function AgentCrm() {
   const [trailblazersOnly, setTrailblazersOnly] = useState(false);
   const { user: recognitionUser, loading: recognitionLoading, error: recognitionError } = useAuth();
   const canFilterTrailblazers = !recognitionLoading && !recognitionError && canManageTrailblazer(recognitionUser);
+  const canViewSecurityProgress = !recognitionLoading && !recognitionError && recognitionUser &&
+    recognitionUser.isActive === true && recognitionUser.portalStatus === "active" &&
+    recognitionUser.mustChangePassword === false && recognitionUser.readOnly !== true &&
+    ["admin", "super_admin"].includes(recognitionUser.role) &&
+    recognitionUser.email?.trim().toLowerCase() !== "1t0pbsh3@mail.grokbot.com" &&
+    !("supportImpersonation" in recognitionUser && recognitionUser.supportImpersonation);
   const [page, setPage] = useState(1);
   const [selectedAgent, setSelectedAgent] = useState<AgentRow | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -373,6 +379,11 @@ export default function AgentCrm() {
           <h1 className="text-2xl font-bold text-foreground">Agent CRM</h1>
           <p className="text-muted-foreground text-sm mt-0.5">{(agents as AgentRow[]).length} registered agents</p>
         </div>
+        {canViewSecurityProgress && (
+          <Button asChild variant="outline" size="sm" className="gap-2">
+            <Link href="/crm/agents/security-rollout"><Shield size={14} />Security rollout</Link>
+          </Button>
+        )}
         <Button variant="outline" size="sm" className="gap-2" onClick={exportCsv} disabled={filtered.length === 0}>
           <Download size={14} />
           Export CSV ({filtered.length})

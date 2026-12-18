@@ -31,7 +31,11 @@ type Action =
   | { kind: "remove"; credential: Credential }
   | null;
 
-export default function PasskeysPanel() {
+export default function PasskeysPanel({
+  agentSetupReady = true,
+}: {
+  agentSetupReady?: boolean;
+}) {
   const utils = trpc.useUtils();
   const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState(true);
@@ -121,7 +125,8 @@ export default function PasskeysPanel() {
     if (locked.current || !status?.available || !action || !password) return;
     if (
       action.kind === "add" &&
-      (!status.canEnrol ||
+      (!agentSetupReady ||
+        !status.canEnrol ||
         unavailable ||
         !label.trim() ||
         label.trim().length > 80)
@@ -238,7 +243,7 @@ export default function PasskeysPanel() {
               Passkeys
             </h2>
             <p className="text-sm text-muted-foreground">
-              Optional · admin staff only
+              Optional sign-in method
             </p>
           </div>
         </div>
@@ -401,7 +406,10 @@ export default function PasskeysPanel() {
                   busy ||
                   !password ||
                   (action.kind === "add"
-                    ? !label.trim() || !!unavailable
+                    ? !agentSetupReady ||
+                      !status?.canEnrol ||
+                      !label.trim() ||
+                      !!unavailable
                     : !confirmed)
                 }
               >
@@ -419,7 +427,7 @@ export default function PasskeysPanel() {
               </Button>
             </div>
           </form>
-        ) : status?.available && status.canEnrol ? (
+        ) : status?.available && status.canEnrol && agentSetupReady ? (
           <Button
             type="button"
             disabled={busy || !!unavailable}
@@ -429,8 +437,9 @@ export default function PasskeysPanel() {
           </Button>
         ) : status?.available ? (
           <p className="text-sm text-muted-foreground">
-            Passkey setup is not available for this account. Your existing login
-            stays available.
+            {agentSetupReady
+              ? "New passkey setup is not available for this account. Your existing login stays available."
+              : "Enable your Authenticator app and save your recovery codes before adding a passkey. Any saved passkeys and your existing login stay available."}
           </p>
         ) : null}
         {!action && (

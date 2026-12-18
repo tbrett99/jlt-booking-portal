@@ -1,10 +1,18 @@
+# All-agent security rollout — 18 December 2026
+
+Extend the existing custom password/TOTP/SimpleWebAuthn authentication stack rather than replacing it. A single server agent-rollout policy permits new setup for active human, unmerged password-login agents only while existing MFA is configured. The rollout is available by default on release, with an explicit opt-out for new invitations/enrolment. Retain existing admin/pilot gates. Verified registered agent passkeys remain usable when new general-agent invitations are paused; recovery restrictions and existing session/security-epoch validation remain authoritative.
+
+`AgentSecurityReminder` mounts beside the existing admin reminder inside `PortalSessionGuard`. It reads fresh own-session non-secret status directly, never caches credentials, and destroys outstanding ownership on identity/route/lock changes. A landing-screen popup offers setup or a 24-hour reminder; other routes receive a quiet banner. Only non-secret invitation timestamps may be stored locally. There is no deadline gate, forced logout or new background worker. Existing Security manages the Authenticator/recovery codes and then optional agent passkeys, using the existing exact Portal RP/origin, user-verification and password-reauthentication controls.
+
+The CRM security-rollout view uses the existing protected support authority and bounded read-only pagination over existing users, factors and passkeys. It links to the agent's current CRM Security tab, without adding any second reset flow, secret disclosure or automatic bulk action. Tests and build run in an isolated detached tree without normal backend/worker bootstrap, managed database/provider calls or real-account acceptance. Release through the existing non-force GitHub channel; retain the paused membership checker and every unrelated workflow.
+
 # Agent CRM security support — 18 December 2026
 
 Reuse the current CRM profile navigation and pale-teal panel styling for a Security section, with password-reset links, the existing authenticator support panel, and Super Admin-only View as agent. User Management agent shortcuts lead to this selected CRM section; retain non-agent support without a second directory or recovery implementation. Private status and drafts belong to one selected actor/target/route and are removed on lock or ownership changes.
 
 Support impersonation of an MFA-enabled agent must carry a distinct, server-validated staff authorization rather than claiming the agent completed MFA. Bind access to the supporting Super Admin's own current session and security epoch, retain target epoch/account/recovery restrictions, and revalidate authority throughout the session. Keep the banner and safe exit, use existing durable audit storage, and prohibit security-credential mutations while impersonating. Password-reset support reuses existing token/email infrastructure, uses the saved agent login address and canonical Portal origin, and never returns the link or password to staff.
 
-No schema, dependency, provider, timeout, broad agent rollout or unrelated financial/booking/calendar changes are intended. All implementation and tests are in a new detached, credential-free, network-isolated candidate; normal application/worker bootstrap and production account mutations are not verification steps. Existing dated architecture and release notes below are retained as history.
+The earlier CRM support release made no schema, dependency, provider, timeout, broad agent rollout or unrelated financial/booking/calendar changes. The subsequent same-day rollout is specified above. Implementation and tests remain in a new detached, credential-free, network-isolated candidate; normal application/worker bootstrap and production account mutations are not verification steps. Existing dated architecture and release notes below are retained as history.
 
 # Current Portal design
 

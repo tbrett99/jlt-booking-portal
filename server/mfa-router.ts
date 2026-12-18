@@ -15,6 +15,7 @@ import {
   mfaConfigured,
   canEnrolMfa,
   adminMfaEnrolmentAvailable,
+  agentMfaEnrolmentAvailable,
   readMfaState,
   verifyMfaPassword,
   beginMfaEnrolment,
@@ -36,6 +37,7 @@ import {
 } from "./mfa-login";
 import type { TrpcContext } from "./_core/context";
 import { assertPortalMfaSession } from "./mfa-session";
+import { portalSessionService } from "./portal-session-service";
 
 const password = z.string().min(1).max(256);
 const code = z.string().min(1).max(100);
@@ -67,7 +69,9 @@ async function ownSecurityUser(ctx: TrpcContext, mutation = false) {
     });
   }
   await assertPortalMfaSession(ctx.user.id, session);
-  return freshMfaUser(ctx.user.id);
+  const user = await freshMfaUser(ctx.user.id);
+  await portalSessionService.assertAuthenticated(user, session);
+  return user;
 }
 
 export const mfaRouter = router({
@@ -81,15 +85,31 @@ export const mfaRouter = router({
     const ownSession =
       !!session &&
       session.openId === user.openId &&
-      session.impersonatedBy === undefined;
+      session.impersonatedBy === undefined &&
+      session.supportImpersonation === undefined &&
+      state.recoveryRequired !== true &&
+      (session.mfaVersion ?? 0) === state.version &&
+      (!state.enabled || session.mfaVerified === true) &&
+      (await portalSessionService.status(user, session)).authenticated;
     const adminEnrolmentAvailable =
       ownSession && adminMfaEnrolmentAvailable(user);
+    const agentEnrolmentAvailable =
+      ownSession && agentMfaEnrolmentAvailable(user);
+    const agentRolloutReminderEnabled =
+      agentEnrolmentAvailable &&
+      process.env.PORTAL_AGENT_SECURITY_ROLLOUT_REMINDER_ENABLED !== "false";
     return {
       configured: mfaConfigured(),
       enabled: state.enabled,
       canEnrol: ownSession && canEnrolMfa(user),
       adminEnrolmentAvailable,
       adminEnrolmentReminder: adminEnrolmentAvailable && !state.enabled,
+      agentEnrolmentAvailable,
+      agentRolloutReminderEnabled,
+      agentEnrolmentReminder:
+        agentEnrolmentAvailable &&
+        !state.enabled &&
+        agentRolloutReminderEnabled,
       mandatory: false as const,
       recoveryCodesRemaining: state.recoveryCodesRemaining,
       enabledAt: state.enabledAt,

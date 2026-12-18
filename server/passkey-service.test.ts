@@ -133,7 +133,6 @@ describe("optional admin passkey engine with isolated durable-store double", () 
     expect(f.state.audits).toContain("passkey_login_verified");
   });
   it.each([
-    { role: "agent" },
     { role: "user" },
     { isActive: false },
     { portalStatus: "onboarding" },
@@ -145,6 +144,21 @@ describe("optional admin passkey engine with isolated durable-store double", () 
   ])("denies fresh ineligible enrollment: %j", async changes => {
     const f = setup();
     Object.assign(f.state.account, changes);
+    await expect(
+      f.service.beginRegistration(
+        47,
+        f.proof(),
+        TEST_BINDING,
+        "device",
+        f.session()
+      )
+    ).rejects.toThrow();
+    expect((await f.service.status(47)).canEnrol).toBe(false);
+  });
+  it("rejects active agent enrollment without an enabled healthy Authenticator factor", async () => {
+    const f = setup();
+    f.state.account.role = "agent";
+    expect(f.state.factor.enabled).toBe(false);
     await expect(
       f.service.beginRegistration(
         47,
@@ -322,7 +336,7 @@ describe("optional admin passkey engine with isolated durable-store double", () 
           f.state.account.passwordHash = "$2b$12$" + "B".repeat(53);
         if (mutation === "version") f.state.factor.version++;
         if (mutation === "merge") f.state.account.merged = true;
-        if (mutation === "role") f.state.account.role = "agent";
+        if (mutation === "role") f.state.account.role = "user";
         if (mutation === "blocked")
           f.state.factor.blockedUntil = new Date("2027-01-01");
         if (mutation === "clock") f.advance(300001);
@@ -383,7 +397,7 @@ describe("optional admin passkey engine with isolated durable-store double", () 
           f.state.account.passwordHash = "$2b$12$" + "B".repeat(53);
         if (mutation === "version") f.state.factor.version++;
         if (mutation === "merge") f.state.account.merged = true;
-        if (mutation === "role") f.state.account.role = "agent";
+        if (mutation === "role") f.state.account.role = "user";
         if (mutation === "inactive") f.state.account.isActive = false;
         if (mutation === "sso") f.state.account.loginMethod = "oauth";
         if (mutation === "blocked")
@@ -731,7 +745,8 @@ describe("passkey management owning-session and first-enrolment epoch blockers",
     f.state.factor.version = 4;
     f.state.factor.enabled = true;
     // An enrolled factor has an active encrypted seed; enabled/null is restricted recovery.
-    f.state.factor.encryptedSeed = "synthetic-enrolled-seed-not-decrypted-by-passkeys";
+    f.state.factor.encryptedSeed =
+      "synthetic-enrolled-seed-not-decrypted-by-passkeys";
     const service = createPasskeyService({
       store: f.store,
       env: () => TEST_ENV,

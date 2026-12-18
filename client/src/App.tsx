@@ -10,6 +10,7 @@ import PortalLayout from "./components/PortalLayout";
 import { Link } from "wouter";
 import PortalSessionGuard from "./components/PortalSessionGuard";
 import AdminMfaReminder from "./components/AdminMfaReminder";
+import AgentSecurityReminder from "./components/AgentSecurityReminder";
 const BusinessStaffWorkspace = lazy(() => import("./pages/business/BusinessStaffWorkspace"));
 const AdminBusinessStaff = lazy(() => import("./pages/business/AdminBusinessStaff"));
 import BusinessStaffPortalLayout, { BusinessStaffPortalProvider } from "./pages/business/BusinessStaffPortalLayout";
@@ -103,6 +104,7 @@ const MembershipSelection = lazy(() => import("./pages/crm/MembershipSelection")
 const WonAgentPortal = lazy(() => import("./pages/crm/WonAgentPortal"));
 const MembershipSuccess = lazy(() => import("./pages/crm/MembershipSuccess"));
 const AgentCrm = lazy(() => import("./pages/crm/AgentCrm"));
+const AgentSecurityRollout = lazy(() => import("./pages/crm/AgentSecurityRollout"));
 const OrbitAccess = lazy(() => import("./pages/crm/OrbitAccess"));
 const ContractEvidenceViewer = lazy(() => import("./pages/crm/ContractEvidenceViewer"));
 const JoinSessions = lazy(() => import("./pages/crm/JoinSessions"));
@@ -577,6 +579,7 @@ export function AuthRouter() {
         <Route path="/crm/campaigns" component={CrmCampaigns} />
         <Route path="/crm/email-marketing" component={EmailMarketing} />
         <Route path="/crm/payment-config" component={CrmPaymentConfig} />
+        <Route path="/crm/agents/security-rollout" component={AgentSecurityRollout} />
         <Route path="/crm/agents" component={AgentCrm} />
         <Route path="/crm/agents/:userId/contract-evidence" component={ContractEvidenceViewer} />
         <Route path="/crm/orbit-access" component={OrbitAccess} />
@@ -671,7 +674,7 @@ function App() {
                 </div>
               </div>
             }>
-              {isConsumerSite ? <ConsumerSite /> : <PortalSessionGuard><AdminMfaReminder /><AuthRouter /></PortalSessionGuard>}
+              {isConsumerSite ? <ConsumerSite /> : <PortalSessionGuard><AdminMfaReminder /><AgentSecurityReminder /><AuthRouter /></PortalSessionGuard>}
             </Suspense>
           </TooltipProvider>
         </ViewModeProvider>

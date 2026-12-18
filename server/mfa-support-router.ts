@@ -15,6 +15,10 @@ import { isReadOnlyPortalAccount } from "./read-only-identity";
 import { mfaSupportService } from "./mfa-support-service";
 import { z } from "zod";
 import { agentSecurityPasswordResetService } from "./agent-security-password-reset";
+import {
+  agentSecurityRolloutInput,
+  agentSecurityRolloutProgress,
+} from "./agent-security-rollout-progress";
 
 const denied = () =>
   new TRPCError({
@@ -53,6 +57,12 @@ async function ownAdministrator(ctx: TrpcContext) {
   return { user, session };
 }
 export const mfaSupportRouter = router({
+  rolloutStatus: procedure
+    .input(agentSecurityRolloutInput)
+    .query(async ({ ctx, input }) => {
+      const { user, session } = await ownAdministrator(ctx);
+      return agentSecurityRolloutProgress.status(user.id, input, session);
+    }),
   status: procedure
     .input(mfaSupportStatusInput)
     .query(async ({ ctx, input }) => {
