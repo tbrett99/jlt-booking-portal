@@ -52,7 +52,7 @@ export interface GcBillingRequest {
   };
 }
 
-export async function createBillingRequest(opts: {
+export async function createBillingRequest(_opts: {
   givenName?: string;
   familyName?: string;
   email?: string;
@@ -62,13 +62,8 @@ export async function createBillingRequest(opts: {
       mandate_request: { scheme: "bacs" },
     },
   };
-  if (opts.givenName || opts.familyName || opts.email) {
-    body.billing_requests.prefilled_customer = {
-      ...(opts.givenName && { given_name: opts.givenName }),
-      ...(opts.familyName && { family_name: opts.familyName }),
-      ...(opts.email && { email: opts.email }),
-    };
-  }
+  // Customer prefilling belongs on the hosted Billing Request Flow, not this resource.
+  // Keep this request mandate-only: it cannot collect a joining fee or create a subscription.
   const res = await gcRequest<{ billing_requests: GcBillingRequest }>(
     "POST",
     "/billing_requests",

@@ -5776,6 +5776,11 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           billingRequestId: brq.id,
           redirectUri: `${input.origin}/dd-complete`,
           exitUri: `${input.origin}/dd-setup`,
+          prefilledCustomer: {
+            givenName,
+            familyName,
+            email: user.email ?? undefined,
+          },
         });
 
         // Store locally
