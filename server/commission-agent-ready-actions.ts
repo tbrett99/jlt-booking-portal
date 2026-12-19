@@ -68,7 +68,7 @@ async function lockUnclaimedBooking(tx: Transaction, input: Pick<ActionIdentity,
 
 /** Same parent row and lock order as db.ts createCommissionClaim and handovers.
  * Staff guards are current locking reads, including finance left by legacy reopens. */
-async function lockUnclaimedAgentReadyBooking(tx: Transaction, input: ActionIdentity): Promise<Booking> {
+async function lockUnclaimedAgentReadyBooking(tx: Transaction, input: ActionIdentity, action: "claim" | "top_up" = "claim"): Promise<Booking> {
   const booking = await lockUnclaimedBooking(tx, input);
   // PTS is the remittance's authoritative external identifier; never guess from
   // client name, agent, Orbit CRM ref or legacy TopDog ref. Imports can store
@@ -82,11 +82,16 @@ async function lockUnclaimedAgentReadyBooking(tx: Transaction, input: ActionIden
   // Even an unpublished linked/imported line is financial history. This also
   // rejects published lines whose deleted claim can no longer be joined.
   if (remittance.length) conflict("This booking already has remittance history. Review its existing financial records.");
+  // A past unpaid stage alone must not prevent asking an agent to cover a shortfall.
+  // Top-ups still cannot reopen paid work; admin claims keep all historical guards.
+  const protectedStages = action === "top_up" ? ["Commission Paid"] : FINANCIAL_STAGES;
   const history = await tx.select({ id: pipelineHistory.id }).from(pipelineHistory)
     .where(and(eq(pipelineHistory.bookingId, booking.id),
-      or(inArray(pipelineHistory.toStage, FINANCIAL_STAGES), inArray(pipelineHistory.fromStage, FINANCIAL_STAGES))))
+      or(inArray(pipelineHistory.toStage, protectedStages), inArray(pipelineHistory.fromStage, protectedStages))))
     .limit(1).for("update");
-  if (history.length) conflict("This booking has already entered the commission workflow. Review its financial history.");
+  if (history.length) conflict(action === "top_up"
+    ? "This booking has previously been marked Commission Paid. Review its financial history before requesting a top-up."
+    : "This booking has already entered the commission workflow. Review its financial history.");
   // Applied quote snapshots are not payments and must not block a first claim;
   // a held revision is durable evidence that a financial lifecycle existed.
   const heldRevision = await tx.select({ id: orbitFinancialSyncEvents.id }).from(orbitFinancialSyncEvents)
@@ -169,7 +174,7 @@ export async function createAgentReadyTopUp(input: {
   const db = await getDb();
   if (!db) throw new Error("DB unavailable");
   return db.transaction(async tx => {
-    const booking = await lockUnclaimedAgentReadyBooking(tx, input);
+    const booking = await lockUnclaimedAgentReadyBooking(tx, input, "top_up");
     return insertClaim(tx, {
       bookingId: booking.id,
       agentId: booking.agentId,

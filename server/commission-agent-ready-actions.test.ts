@@ -165,7 +165,15 @@ beforeEach(() => {
 afterEach(() => { expect(fetch).not.toHaveBeenCalled(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const actions = [{ name: "top-up", execute: topUp }, { name: "admin claim", execute: adminClaim }];
-describe.each(actions)("Agent-ready $name locked stale-request safeguards", ({ execute }) => {
+const unpaidHistoryCases = ["Commission Claimed", "Commission Due for Payment"].flatMap(stage =>
+  (["fromStage", "toStage"] as const).map(field => ({ stage, field })));
+const addUnpaidHistory = ({ stage, field }: typeof unpaidHistoryCases[number]) => {
+  fixture.tables.pipeline_history.push({ id: 1, bookingId: 44,
+    fromStage: "Commission Claimable", toStage: "Commission Claimable", [field]: stage,
+    movedById: 20, movedAt: new Date("2026-09-01T09:30:00Z") });
+};
+const screenshotTopUp = () => topUp({ amountPence: Math.round(Number("20.77") * 100) });
+describe.each(actions)("Agent-ready $name locked stale-request safeguards", ({ name, execute }) => {
   it.each([
     { name: "missing booking", mutate: () => { fixture.tables.bookings = []; }, code: "NOT_FOUND" },
     { name: "changed owner", mutate: () => { booking().agentId = 20; }, code: "CONFLICT" },
@@ -207,9 +215,19 @@ describe.each(actions)("Agent-ready $name locked stale-request safeguards", ({ e
     fixture.tables.remittance_lines.push({ id: 1, bookingId: null, ptsRef: "44" }, { id: 2, bookingId: null, ptsRef: "000440" });
     await expect(execute()).resolves.toMatchObject({ bookingId: 44 });
   });
-  it.each(["Commission Claimed", "Commission Due for Payment", "Commission Paid"])("rejects reopened historical %s stage without a surviving claim", async stage => {
-    fixture.tables.pipeline_history.push({ id: 1, bookingId: 44, fromStage: stage, toStage: "Commission Claimable" });
-    await expect(execute()).rejects.toMatchObject({ code: "CONFLICT" }); expect(writes()).toEqual([]);
+  it.each(["Commission Claimed", "Commission Due for Payment", "Commission Paid"].flatMap(stage =>
+    (["fromStage", "toStage"] as const).map(field => ({ stage, field }))))("applies the action-specific guard to historical $field=$stage without a surviving claim", async ({ stage, field }) => {
+    fixture.tables.pipeline_history.push({ id: 1, bookingId: 44,
+      fromStage: "Commission Claimable", toStage: "Commission Claimable", [field]: stage });
+    const before = structuredClone(fixture.tables);
+    if (name === "top-up" && stage !== "Commission Paid") {
+      await expect(execute()).resolves.toMatchObject({ bookingId: 44, status: "top_up_required" });
+      expect(fixture.tables).toEqual({ ...before, commission_claims: [expect.objectContaining({ bookingId: 44, status: "top_up_required" })] });
+      expect(writes().map(event => event.table)).toEqual(["commission_claims"]);
+    } else {
+      await expect(execute()).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(fixture.tables).toEqual(before); expect(writes()).toEqual([]);
+    }
   });
   it("rejects protected Orbit history but allows applied quote revisions", async () => {
     fixture.tables.orbit_financial_sync_events.push({ id: 1, bookingId: 44, outcome: "held_for_claim_review" });
@@ -303,6 +321,113 @@ describe("Agent-ready top-up request only", () => {
     expect(fixture.events.indexOf(acquired[1])).toBeGreaterThan(firstCommit);
     // Existing claim => original helper's notify=false branch; no provider import.
     expect(writes()).toHaveLength(1);
+  });
+});
+
+describe("Reopened unpaid history permits only a new agent-ready top-up request", () => {
+  it.each(unpaidHistoryCases)("requests £20.77 / 2077 pence after $field=$stage without rewriting historical rows, booking, dates, owner, audit or payment fields", async history => {
+    addUnpaidHistory(history);
+    fixture.tables.pipeline_history.push({ id: 2, bookingId: 55, fromStage: "Commission Paid", toStage: "Commission Claimable", movedById: 7, movedAt: now });
+    fixture.tables.notes.push({ id: 1, bookingId: 44, authorId: 20, isInternal: false, tag: "Commissions", content: "Preserved historical audit", createdAt: new Date("2026-09-01T09:30:00Z") });
+    const before = structuredClone(fixture.tables);
+    expect(before.commission_claims).toEqual([]); expect(before.remittance_lines).toEqual([]);
+    expect(booking()).toMatchObject({ currentStage: "Commission Claimable", agentId: 10 });
+    const claim = await screenshotTopUp();
+    expect(claim).toEqual({ id: 1, bookingId: 44, agentId: 10, bookingType: "other", status: "top_up_required", vatAmount: "11.23",
+      topUpAmountPence: 2077, topUpNote: "Please arrange the top-up.", topUpRequestedById: 7, topUpRequestedAt: now });
+    expect(fixture.tables).toEqual({ ...before, commission_claims: [claim] });
+    expect(paymentFields.every(field => !(field in claim))).toBe(true);
+    expect(claim).not.toHaveProperty("grossAmount"); expect(claim).not.toHaveProperty("claimedAt");
+    expect(claim).not.toHaveProperty("bookingCompleteConfirmed"); expect(claim).not.toHaveProperty("topUpNotifiedAt");
+    expect(claim).not.toHaveProperty("topUpResolvedAt");
+    expect(writes().map(event => [event.kind, event.table])).toEqual([["insert", "commission_claims"]]);
+    expect(fixture.events.filter(event => event.kind === "commit")).toHaveLength(1);
+    const locks = fixture.events.filter(event => event.kind === "read" && event.lock);
+    expect(locks.map(event => event.table)).toEqual(["bookings", "commission_claims", "remittance_lines", "pipeline_history", "orbit_financial_sync_events"]);
+    expect(locks.every(event => event.txId === writes()[0].txId && fixture.events.indexOf(event) < fixture.events.indexOf(writes()[0]))).toBe(true);
+  });
+  it("allows mixed claimed and due history in both directions when no paid history, claim or remittance survives", async () => {
+    unpaidHistoryCases.forEach((history, index) => {
+      addUnpaidHistory(history); fixture.tables.pipeline_history.at(-1)!.id = index + 1;
+    });
+    const before = structuredClone(fixture.tables);
+    const claim = await screenshotTopUp();
+    expect(claim).toMatchObject({ status: "top_up_required", topUpAmountPence: 2077 });
+    expect(fixture.tables).toEqual({ ...before, commission_claims: [claim] }); expect(writes()).toHaveLength(1);
+  });
+  it.each((["fromStage", "toStage"] as const).flatMap(field => [false, true].map(mixed => ({ field, mixed }))))("rejects paid $field history (mixed older paid/newer unpaid=$mixed) before any top-up or admin write", async ({ field, mixed }) => {
+    if (mixed) unpaidHistoryCases.forEach((history, index) => {
+      addUnpaidHistory(history); Object.assign(fixture.tables.pipeline_history.at(-1)!, { id: index + 2, movedAt: new Date("2026-12-01T09:30:00Z") });
+    });
+    // Older paid row is deliberately after newer unpaid rows in transport order.
+    fixture.tables.pipeline_history.push({ id: 1, bookingId: 44,
+      fromStage: "Commission Claimable", toStage: "Commission Claimable", [field]: "Commission Paid",
+      movedById: 20, movedAt: new Date("2026-08-01T09:30:00Z") });
+    const before = structuredClone(fixture.tables);
+    await expect(screenshotTopUp()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(fixture.tables).toEqual(before); expect(writes()).toEqual([]);
+    await expect(adminClaim()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(fixture.tables).toEqual(before); expect(writes()).toEqual([]);
+    expect(fixture.events.filter(event => event.kind === "rollback")).toHaveLength(2);
+    expect(fixture.events.filter(event => event.kind === "commit")).toEqual([]);
+  });
+  it.each(schema.commissionClaims.status.enumValues.flatMap(status => [10, 20].map(agentId => ({ status, agentId }))))("does not bypass an actual $status claim owned by agent $agentId alongside unpaid history", async ({ status, agentId }) => {
+    addUnpaidHistory(unpaidHistoryCases[0]);
+    fixture.tables.commission_claims.push({ id: 100, bookingId: 44, agentId, status, paidAt: null, remittanceLineId: null });
+    const before = structuredClone(fixture.tables);
+    await expect(screenshotTopUp()).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(adminClaim()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(fixture.tables).toEqual(before); expect(writes()).toEqual([]);
+  });
+  it.each([
+    { name: "unpublished linked remittance", table: "remittance_lines", row: { bookingId: 44, ptsRef: "unrelated", pushedToAgent: false } },
+    { name: "published linked remittance", table: "remittance_lines", row: { bookingId: 44, ptsRef: "unrelated", pushedToAgent: true, pushedAt: now } },
+    { name: "unpublished exact detached PTS remittance", table: "remittance_lines", row: { bookingId: null, ptsRef: " 00044 ", pushedToAgent: false } },
+    { name: "published exact PTS remittance linked elsewhere", table: "remittance_lines", row: { bookingId: 55, ptsRef: "00044", pushedToAgent: true, pushedAt: now } },
+    { name: "held remittance", table: "remittance_lines", row: { bookingId: 44, ptsRef: "00044", pushedToAgent: false, processingClaimId: 100 } },
+    { name: "held Orbit financial revision", table: "orbit_financial_sync_events", row: { bookingId: 44, outcome: "held_for_claim_review" } },
+  ])("does not bypass $name alongside unpaid history", async ({ table, row }) => {
+    addUnpaidHistory(unpaidHistoryCases[1]); fixture.tables[table].push({ id: 1, ...row });
+    const before = structuredClone(fixture.tables);
+    await expect(screenshotTopUp()).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(adminClaim()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(fixture.tables).toEqual(before); expect(writes()).toEqual([]);
+  });
+  it.each([
+    { name: "current owner", patch: { agentId: 20 } },
+    { name: "current stage", patch: { currentStage: "Commission Claimed" } },
+  ])("still rejects a changed $name alongside unpaid history", async ({ patch }) => {
+    addUnpaidHistory(unpaidHistoryCases[2]); Object.assign(booking(), patch);
+    const before = structuredClone(fixture.tables);
+    await expect(screenshotTopUp()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(fixture.tables).toEqual(before); expect(writes()).toEqual([]);
+  });
+  it.each(unpaidHistoryCases)("rejects repeated £20.77 actions after $field=$stage, retaining exactly one request and unchanged history", async history => {
+    addUnpaidHistory(history); const initial = structuredClone(fixture.tables);
+    const claim = await screenshotTopUp(); const beforeRetry = structuredClone(fixture.tables);
+    await expect(screenshotTopUp()).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(adminClaim()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(fixture.tables).toEqual(beforeRetry); expect(fixture.tables).toEqual({ ...initial, commission_claims: [claim] });
+    expect(writes()).toHaveLength(1); expect(fixture.events.filter(event => event.kind === "commit")).toHaveLength(1);
+  });
+  it.each(unpaidHistoryCases)("serializes concurrent £20.77 requests after $field=$stage under the shared booking lock, creating one only", async history => {
+    addUnpaidHistory(history); const before = structuredClone(fixture.tables);
+    const results = await Promise.allSettled([screenshotTopUp(), screenshotTopUp(), screenshotTopUp()]);
+    expect(results.map(result => result.status)).toEqual(["fulfilled", "rejected", "rejected"]);
+    results.slice(1).forEach(result => expect((result as PromiseRejectedResult).reason).toMatchObject({ code: "CONFLICT" }));
+    const claim = (results[0] as PromiseFulfilledResult<Row>).value;
+    expect(claim).toMatchObject({ topUpAmountPence: 2077, status: "top_up_required" });
+    expect(fixture.tables).toEqual({ ...before, commission_claims: [claim] }); expect(writes()).toHaveLength(1);
+    const commit = fixture.events.findIndex(event => event.kind === "commit");
+    expect(fixture.events.filter(event => event.kind === "commit")).toHaveLength(1);
+    expect(fixture.events.filter(event => event.kind === "begin" && fixture.events.indexOf(event) < commit)).toHaveLength(3);
+    const acquisitions = fixture.events.filter(event => event.kind === "lock_acquired");
+    expect(acquisitions).toHaveLength(3); expect(fixture.events.indexOf(acquisitions[1])).toBeGreaterThan(commit);
+  });
+  it.each(unpaidHistoryCases)("rolls back an insert failure after allowed $field=$stage without changing any historical or booking rows", async history => {
+    addUnpaidHistory(history); const before = structuredClone(fixture.tables); fixture.controls.failTable = "commission_claims";
+    await expect(screenshotTopUp()).rejects.toThrow("Synthetic commission_claims failure");
+    expect(fixture.tables).toEqual(before); expect(writes()).toEqual([]); expect(fixture.events.at(-1)?.kind).toBe("rollback");
   });
 });
 
