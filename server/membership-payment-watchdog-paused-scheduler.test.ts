@@ -60,6 +60,7 @@ const mocks = vi.hoisted(() => {
     releaseJourney: vi.fn(),
     overdueJourneyAlerts: vi.fn(),
     confirmationReminders: vi.fn(),
+    campaignActionEmails: vi.fn(),
   };
 });
 
@@ -112,6 +113,9 @@ vi.mock("./agent-development-router", () => ({
   releaseAvailableJourneyActions: mocks.releaseJourney,
   sendOverdueJourneyActionAlerts: mocks.overdueJourneyAlerts,
 }));
+vi.mock("./academy-campaign-action-emails", () => ({
+  processAcademyCampaignActionEmails: mocks.campaignActionEmails,
+}));
 vi.mock("./community-db", () => ({
   getAgentsNeedingConfirmationReminder: mocks.confirmationReminders,
   recordConfirmationReminder: mocks.recordConfirmationReminder,
@@ -133,8 +137,8 @@ import { startScheduler } from "./scheduler";
 const PAUSED_MESSAGE =
   "[MembershipPaymentWorkerWatchdog] PAUSED while the checker is disabled; no monitoring checks scheduled.";
 
-// The pre-pause scheduler had 14 live registrations. Only the watchdog's
-// second */5 registration is removed; disabled export/IMAP/backup stay disabled.
+// All 13 original non-watchdog schedules remain, plus the authorised campaign
+// action email check. Disabled watchdog/export/IMAP/backup remain disabled.
 const EXPECTED_SCHEDULES = [
   ["0 * * * *", { timezone: "UTC" }],
   ["0 9 * * *", { timezone: "UTC" }],
@@ -144,6 +148,7 @@ const EXPECTED_SCHEDULES = [
   ["*/15 * * * *", { timezone: "UTC" }],
   ["0 9 * * 1", { timezone: "Europe/London" }],
   ["5 8 * * 1", { timezone: "Europe/London" }],
+  ["*/5 * * * *", { timezone: "Europe/London" }],
   ["0 9 * * 5", { timezone: "Europe/London" }],
   ["10 8 * * 1-5", { timezone: "Europe/London" }],
   ["0 8 * * *", { timezone: "UTC" }],
@@ -158,7 +163,19 @@ function expectWatchdogUntouched() {
 }
 
 function campaignCallback() {
-  const jobs = mocks.jobs.filter(job => job.expression === "*/5 * * * *");
+  const jobs = mocks.jobs.filter(
+    job => job.expression === "*/5 * * * *" && job.options.timezone === "UTC"
+  );
+  expect(jobs).toHaveLength(1);
+  return jobs[0].callback;
+}
+
+function academyEmailCallback() {
+  const jobs = mocks.jobs.filter(
+    job =>
+      job.expression === "*/5 * * * *" &&
+      job.options.timezone === "Europe/London"
+  );
   expect(jobs).toHaveLength(1);
   return jobs[0].callback;
 }
@@ -192,6 +209,12 @@ beforeEach(() => {
   mocks.releaseJourney.mockResolvedValue({ assignments: 0, alerts: 0 });
   mocks.overdueJourneyAlerts.mockResolvedValue({ alerts: 0 });
   mocks.confirmationReminders.mockResolvedValue([]);
+  mocks.campaignActionEmails.mockResolvedValue({
+    accepted: 0,
+    skipped: 0,
+    review: 0,
+    processed: 0,
+  });
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubGlobal("fetch", mocks.fetch);
@@ -232,11 +255,11 @@ afterEach(() => {
 });
 
 describe("scheduler with the membership checker watchdog paused", () => {
-  it("registers exactly the 13 unrelated schedules in their original order and timezones", async () => {
+  it("preserves all 13 unrelated schedules and registers only the authorised campaign email check", async () => {
     startScheduler();
     await Promise.resolve();
 
-    expect(mocks.schedule).toHaveBeenCalledTimes(13);
+    expect(mocks.schedule).toHaveBeenCalledTimes(14);
     expect(
       mocks.schedule.mock.calls.map(([expression, callback, options]) => {
         expect(callback).toEqual(expect.any(Function));
@@ -245,12 +268,13 @@ describe("scheduler with the membership checker watchdog paused", () => {
     ).toEqual(EXPECTED_SCHEDULES);
     expect(
       mocks.jobs.filter(job => job.expression === "*/5 * * * *")
-    ).toHaveLength(1);
+    ).toHaveLength(2);
     expect(console.log).toHaveBeenCalledWith(PAUSED_MESSAGE);
     expect(mocks.commissionQueue.mock.calls).toEqual([[]]);
     expect(mocks.getDb).not.toHaveBeenCalled();
     expect(mocks.campaignQueue).not.toHaveBeenCalled();
     expect(mocks.campaignAlerts).not.toHaveBeenCalled();
+    expect(mocks.campaignActionEmails).not.toHaveBeenCalled();
     expect(console.error).not.toHaveBeenCalled();
   });
 
@@ -301,7 +325,7 @@ describe("scheduler with the membership checker watchdog paused", () => {
     await Promise.resolve();
     expect(mocks.commissionQueue.mock.calls).toEqual([[]]);
     expect(mocks.getDb).not.toHaveBeenCalled();
-    expect(mocks.jobs).toHaveLength(13);
+    expect(mocks.jobs).toHaveLength(14);
 
     for (const job of mocks.jobs) await job.callback();
 
@@ -316,6 +340,7 @@ describe("scheduler with the membership checker watchdog paused", () => {
     expect(mocks.releaseJourney.mock.calls).toEqual([[]]);
     expect(mocks.overdueJourneyAlerts.mock.calls).toEqual([[]]);
     expect(mocks.confirmationReminders.mock.calls).toEqual([[]]);
+    expect(mocks.campaignActionEmails.mock.calls).toEqual([[]]);
     expect(console.log).toHaveBeenCalledWith(
       "[RecruitmentFollowUp] RESEND_API_KEY not set — skipping"
     );
@@ -329,5 +354,80 @@ describe("scheduler with the membership checker watchdog paused", () => {
     expect(mocks.commissionQueue.mock.calls).toEqual([[], [], []]);
     expect(mocks.getDb).toHaveBeenCalledTimes(3);
     expectWatchdogUntouched();
+  });
+});
+
+describe("native Academy campaign action email callback", () => {
+  it("does not check or send campaign action email during scheduler startup", async () => {
+    startScheduler();
+    await Promise.resolve();
+    expect(mocks.campaignActionEmails).not.toHaveBeenCalled();
+    await academyEmailCallback()();
+    expect(mocks.campaignActionEmails.mock.calls).toEqual([[]]);
+    expect(mocks.campaignQueue).not.toHaveBeenCalled();
+    expect(mocks.getDb).not.toHaveBeenCalled();
+  });
+
+  it("suppresses overlapping callbacks and allows the next finished tick", async () => {
+    let finish!: (value: {
+      accepted: number;
+      skipped: number;
+      review: number;
+      processed: number;
+    }) => void;
+    mocks.campaignActionEmails.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        })
+    );
+    startScheduler();
+    const tick = academyEmailCallback();
+    const first = tick();
+    await vi.waitFor(() =>
+      expect(mocks.campaignActionEmails).toHaveBeenCalledTimes(1)
+    );
+    await tick();
+    expect(mocks.campaignActionEmails).toHaveBeenCalledTimes(1);
+    finish({ accepted: 0, skipped: 0, review: 0, processed: 0 });
+    await first;
+    await tick();
+    expect(mocks.campaignActionEmails).toHaveBeenCalledTimes(2);
+  });
+
+  it("contains a dispatcher failure, releases its latch and never logs private details", async () => {
+    mocks.campaignActionEmails.mockRejectedValueOnce(
+      new Error("PRIVATE email/evidence")
+    );
+    startScheduler();
+    const tick = academyEmailCallback();
+    await expect(tick()).resolves.toBeUndefined();
+    await tick();
+    expect(mocks.campaignActionEmails).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(console.error).mock.calls).toEqual([
+      [
+        "[AcademyCampaignActionEmails] Scheduled email check failed; inspect email logs.",
+      ],
+    ]);
+  });
+
+  it("reports counts only for nonempty work and leaves all other scheduled jobs untouched", async () => {
+    mocks.campaignActionEmails.mockResolvedValue({
+      accepted: 1,
+      skipped: 2,
+      review: 1,
+      processed: 4,
+    });
+    startScheduler();
+    const tick = academyEmailCallback();
+    await tick();
+    expect(console.log).toHaveBeenCalledWith(
+      "[AcademyCampaignActionEmails] 1 accepted; 2 skipped; 1 require review"
+    );
+    expect(mocks.campaignQueue).not.toHaveBeenCalled();
+    expect(mocks.workflowEmails).not.toHaveBeenCalled();
+    expect(mocks.publishAcademy).not.toHaveBeenCalled();
+    expect(mocks.releaseJourney).not.toHaveBeenCalled();
+    expect(mocks.overdueJourneyAlerts).not.toHaveBeenCalled();
   });
 });

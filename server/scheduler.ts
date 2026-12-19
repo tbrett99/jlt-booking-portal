@@ -778,6 +778,35 @@ export function startScheduler() {
     { timezone: "Europe/London" }
   );
 
+  // Campaign release emails and one 24-hour deadline reminder. No startup send.
+  // Durable per-assignment/type reservations also protect across deployments.
+  let academyCampaignEmailCheckRunning = false;
+  cron.schedule(
+    "*/5 * * * *",
+    async () => {
+      if (academyCampaignEmailCheckRunning) return;
+      academyCampaignEmailCheckRunning = true;
+      try {
+        const { processAcademyCampaignActionEmails } = await import(
+          "./academy-campaign-action-emails"
+        );
+        const result = await processAcademyCampaignActionEmails();
+        if (result.processed > 0) {
+          console.log(
+            `[AcademyCampaignActionEmails] ${result.accepted} accepted; ${result.skipped} skipped; ${result.review} require review`
+          );
+        }
+      } catch {
+        console.error(
+          "[AcademyCampaignActionEmails] Scheduled email check failed; inspect email logs."
+        );
+      } finally {
+        academyCampaignEmailCheckRunning = false;
+      }
+    },
+    { timezone: "Europe/London" }
+  );
+
   // Accelerator journeys release work at 09:00 UK time every Friday for each
   // learner's own schedule. Both assignments and configured alert emails are
   // durable and idempotent, so retries cannot duplicate them.
@@ -974,7 +1003,7 @@ export function startScheduler() {
   );
 
   console.log(
-    "[Scheduler] Cron jobs registered: task reminders (hourly), membership payment recovery (external HTTP cron), Commission Due review queue (every 15 min), Academy action publishing (Monday 08:05 Europe/London), Top-Up Required reminders (Monday 09:00 Europe/London), recruitment follow-up (09:00 UTC), workflow emails (every 15 min), drip emails (every 15 min), campaign queue (every 15 min), confirmation reminders (08:00 UTC), agent event reminders (07:00 UTC), weekly calendar summary (Friday 08:00 UTC) — nightly export DISABLED, inbox auto-import DISABLED"
+    "[Scheduler] Cron jobs registered: task reminders (hourly), membership payment recovery (external HTTP cron), Commission Due review queue (every 15 min), Academy action publishing (Monday 08:05 Europe/London), Academy campaign action emails (every 5 min), Top-Up Required reminders (Monday 09:00 Europe/London), recruitment follow-up (09:00 UTC), workflow emails (every 15 min), drip emails (every 15 min), campaign queue (every 15 min), confirmation reminders (08:00 UTC), agent event reminders (07:00 UTC), weekly calendar summary (Friday 08:00 UTC) — nightly export DISABLED, inbox auto-import DISABLED"
   );
 }
 
