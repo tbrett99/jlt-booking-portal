@@ -86,10 +86,10 @@ describe("Optional GoCardless replacement-history reads", () => {
   it("keeps base mandate and subscription in the status response and exposes unavailable history explicitly", () => {
     const source = readFileSync(new URL("./routers.ts", import.meta.url), "utf8");
     const status = source.slice(source.indexOf("    adminGetDdStatus:"), source.indexOf("    adminRequestMandateReplacement:"));
-    expect(status).toContain("getGcMandateByUserId(input.userId)");
-    expect(status).toContain("getGcSubscriptionByUserId(input.userId)");
+    expect(status).toContain("getVerifiedMembershipSubscriptionStatus(input.userId)");
+    // Base mandate/subscription now come from current-mandate verified read helper.
     expect(status).toContain("getGcMandateReplacementHistoryStateByUserId(input.userId)");
-    expect(status).toContain("subscription, replacements, replacementHistoryAvailable");
+    expect(status).toContain("...status, replacements, replacementHistoryAvailable");
     expect(status).not.toContain("getGcMandateReplacementHistoryByUserId(input.userId)");
     expect(status).not.toContain("await updateMandate(");
     expect(status).not.toMatch(/\.insert\(|\.update\(|\.delete\(/);

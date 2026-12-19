@@ -29,6 +29,7 @@ import { Download } from "lucide-react";
 import { toast } from "sonner";
 import { Link } from "wouter";
 import { useAuth } from "@/_core/hooks/useAuth";
+import { useOwnedCallQuery } from "@/components/staff-calls/useOwnedCallQuery";
 import { canManageTrailblazer, hasTrailblazerTag, loadedCrmTags, TRAILBLAZER_TAG, TrailblazerBadge } from "./TrailblazerPresentation";
 import { DEPARTURE_REASON_OPTIONS, type DepartureReasonKey } from "@shared/departure-reasons";
 import { canLinkGoCardlessMandate } from "@shared/gocardless-mandate-status";
@@ -2933,7 +2934,7 @@ function DirectDebitTabForAgent({ userId, paymentExempt: initialPaymentExempt, p
     isError: isDdStatusError,
     error: ddStatusError,
     refetch: refetchDdStatus,
-  } = trpc.gocardless.adminGetDdStatus.useQuery({ userId });
+  } = trpc.gocardless.adminGetDdStatus.useQuery({ userId }, { staleTime: 0, refetchOnMount: "always", retry: false });
   const isDdStatusReadable = !isDdStatusLoading && !isDdStatusFetching && !isDdStatusError && !!ddStatus;
   // A successful null is authoritative: never fall back to an older mandate prop.
   const mandate = ddStatus?.mandate ?? null;
@@ -2947,11 +2948,7 @@ function DirectDebitTabForAgent({ userId, paymentExempt: initialPaymentExempt, p
   } = trpc.gocardless.adminGetPaymentSchedule.useQuery({ userId });
 
   const hasLivePaymentSchedule = (paymentSchedule?.items?.length ?? 0) > 0;
-  const canCreateSubscription = isDdStatusReadable && !subscription && (
-    mandate ? canLinkGoCardlessMandate(mandate.status) : (
-      !!paymentSchedule && !isPaymentScheduleLoading && !isPaymentScheduleFetching && !paymentScheduleError && !hasLivePaymentSchedule
-    )
-  );
+  const canCreateSubscription = isDdStatusReadable && ddStatus?.setup.canCreate === true;
   const canReplaceMandate = isDdStatusReadable && ddStatus?.replacementHistoryAvailable === true;
   const [showCreateSub, setShowCreateSub] = useState(false);
   const [createSubDay, setCreateSubDay] = useState<number>(mandate?.preferredPaymentDay ?? 1);
@@ -3099,7 +3096,7 @@ function DirectDebitTabForAgent({ userId, paymentExempt: initialPaymentExempt, p
             <div className="flex justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
               <span className="text-muted-foreground">Status</span>
               <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                mandate.status === "active" ? "bg-teal-100 text-teal-800" :
+                mandate.status === "active" && ddStatus?.setup.complete ? "bg-teal-100 text-teal-800" :
                 mandate.status === "pending" ? "bg-blue-100 text-blue-800" :
                 mandate.status === "cancelled" ? "bg-red-100 text-red-800" :
                 mandate.status === "consumed" ? "bg-orange-100 text-orange-800" :
@@ -3136,6 +3133,9 @@ function DirectDebitTabForAgent({ userId, paymentExempt: initialPaymentExempt, p
           </div>
         )}
 
+        {isDdStatusReadable && ddStatus?.setup && (
+          <p role={ddStatus.setup.complete ? "status" : "alert"} className={`mt-2 text-xs ${ddStatus.setup.complete ? "text-emerald-700" : "text-amber-900"}`}>{ddStatus.setup.reason}</p>
+        )}
         {/* Refresh status button — shown whenever a mandate exists */}
         {isDdStatusReadable && mandate && (
           <div className="mt-2">
@@ -3327,7 +3327,7 @@ function DirectDebitTabForAgent({ userId, paymentExempt: initialPaymentExempt, p
         <div>
           <h3 className="text-sm font-semibold mb-3 flex items-center gap-2">
             <Calendar size={14} />
-            Subscription
+            Subscription ({subscription.status})
           </h3>
           <div className="rounded-lg border p-4 space-y-2 text-sm">
             <div className="flex justify-between portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
@@ -3604,18 +3604,34 @@ const ONBOARDING_STEPS = [
 
 type ChecklistKey = typeof ONBOARDING_STEPS[number]["key"];
 
-function AdminOnboardingChecklistTab({ userId, agentName, agentEmail, paymentExempt, open, onRefresh }: {
+function AdminOnboardingChecklistTab(props: {
   userId: number; agentName: string; agentEmail: string; paymentExempt: boolean; open: boolean; onRefresh: () => void;
 }) {
+  const { user: actor } = useAuth();
+  const actorKey = `${actor?.id}:${actor?.role}`;
+  return <AdminOnboardingChecklistForAgent key={`${actorKey}:${props.userId}`} {...props} actorKey={actorKey} />;
+}
+
+function AdminOnboardingChecklistForAgent({ userId, agentName, agentEmail, paymentExempt, open, onRefresh, actorKey }: {
+  userId: number; agentName: string; agentEmail: string; paymentExempt: boolean; open: boolean; onRefresh: () => void; actorKey: string;
+}) {
   const utils = trpc.useUtils();
-  const { data: checklist, isLoading } = trpc.crm.agentCrm.getOnboardingChecklist.useQuery(
-    { userId },
-    { enabled: open }
-  );
-  const { data: ddStatus, refetch: refetchDd } = trpc.gocardless.adminGetDdStatus.useQuery(
-    { userId },
-    { enabled: open }
-  );
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const read = useOwnedCallQuery(`admin-onboarding:${actorKey}:${userId}`, async () => {
+    const [checklist, ddStatus] = await Promise.all([
+      utils.client.crm.agentCrm.getOnboardingChecklist.query({ userId }),
+      utils.client.gocardless.adminGetDdStatus.query({ userId }),
+    ]);
+    return { checklist, ddStatus };
+  }, open);
+  const checklist = read.data?.checklist;
+  const ddStatus = read.data?.ddStatus;
+  const isLoading = read.isLoading;
+  const ddReady = !read.isFetching && !read.error && ddStatus?.setup.complete === true;
+  const ddExempt = paymentExempt || ddStatus?.setup.status === "exempt";
+  const canCreateSubscription = !read.isFetching && !read.error && ddStatus?.setup.canCreate === true;
+  const refetchDd = read.refetch;
   // Check for pending team invites for this agent
   const { data: pendingInvite } = trpc.join.adminGetPendingInviteForAgent.useQuery(
     { userId },
@@ -3630,82 +3646,79 @@ function AdminOnboardingChecklistTab({ userId, agentName, agentEmail, paymentExe
   });
   const [subPaymentDay, setSubPaymentDay] = useState<string>("1");
   const [showSubForm, setShowSubForm] = useState(false);
-  const createSub = trpc.gocardless.adminCreateSubscription.useMutation({
-    onSuccess: () => {
-      toast.success("Subscription created successfully");
-      refetchDd();
-      // Auto-tick the checklist step
-      handleToggle("ddSubscriptionCreated", true);
-      setShowSubForm(false);
-      void utils.membershipPayments.invalidate();
-    },
-    onError: (e) => toast.error(e.message),
-  });
-
-  const [localState, setLocalState] = useState<Record<ChecklistKey, boolean>>({
-    academyAccessApproved: false,
-    jltEmailSetup: false,
-    idDocsReviewed: false,
-    contractReviewed: false,
-    portalAccessApproved: false,
-    ddSubscriptionCreated: false,
-  });
-
-  const [initialised, setInitialised] = useState(false);
-
+  const createSub = trpc.gocardless.adminCreateSubscription.useMutation();
+  const emptyState: Record<ChecklistKey, boolean> = {
+    academyAccessApproved: false, jltEmailSetup: false, idDocsReviewed: false,
+    contractReviewed: false, portalAccessApproved: false, ddSubscriptionCreated: false,
+  };
+  const [localState, setLocalState] = useState(emptyState);
   useEffect(() => {
-    if (checklist !== undefined && !initialised) {
-      // Auto-tick ddSubscriptionCreated if a subscription already exists in GC
-      const subExists = !!(ddStatus as any)?.subscription;
-      setLocalState({
-        academyAccessApproved: checklist?.academyAccessApproved ?? false,
-        jltEmailSetup: checklist?.jltEmailSetup ?? false,
-        idDocsReviewed: checklist?.idDocsReviewed ?? false,
-        contractReviewed: checklist?.contractReviewed ?? false,
-        portalAccessApproved: checklist?.portalAccessApproved ?? false,
-        ddSubscriptionCreated: subExists || (checklist?.ddSubscriptionCreated ?? false),
-      });
-      // Persist the auto-tick to DB if subscription exists but checklist not yet ticked
-      if (subExists && !(checklist?.ddSubscriptionCreated)) {
-        updateChecklist.mutate({ userId, ddSubscriptionCreated: true });
+    if (checklist !== undefined) setLocalState({
+      academyAccessApproved: checklist?.academyAccessApproved ?? false,
+      jltEmailSetup: checklist?.jltEmailSetup ?? false,
+      idDocsReviewed: checklist?.idDocsReviewed ?? false,
+      contractReviewed: checklist?.contractReviewed ?? false,
+      portalAccessApproved: checklist?.portalAccessApproved ?? false,
+      ddSubscriptionCreated: false, // completion is always fresh server evidence, never a manual tick
+    });
+    setShowSubForm(false);
+  }, [checklist, ddStatus]);
+  const visibleState = { ...localState, ddSubscriptionCreated: ddReady };
+  const updateChecklist = trpc.crm.agentCrm.updateOnboardingChecklist.useMutation();
+  const activatePortal = trpc.users.activatePortalAccess.useMutation();
+
+  async function handleToggle(key: ChecklistKey, value: boolean) {
+    if (key === "ddSubscriptionCreated" || updateChecklist.isPending || read.isFetching || read.error) return;
+    const previous = localState;
+    setLocalState({ ...localState, [key]: value });
+    try {
+      await updateChecklist.mutateAsync({ userId, [key]: value });
+      if (!alive.current) return;
+      if (key === "portalAccessApproved" && value) {
+        try { await activatePortal.mutateAsync({ userId }); }
+        catch (error) {
+          if (alive.current) setLocalState(previous);
+          throw error;
+        }
       }
-      setInitialised(true);
-    }
-  }, [checklist, ddStatus, initialised]);
-
-  const updateChecklist = trpc.crm.agentCrm.updateOnboardingChecklist.useMutation({
-    onSuccess: () => {
-      utils.crm.agentCrm.getOnboardingChecklist.invalidate({ userId });
-      onRefresh();
-    },
-    onError: (e) => toast.error(e.message),
-  });
-
-  const activatePortal = trpc.users.activatePortalAccess.useMutation({
-    onSuccess: () => {
-      toast.success(`Portal access activated for ${agentName}`);
-      onRefresh();
-    },
-    onError: (e) => toast.error(e.message),
-  });
-
-  function handleToggle(key: ChecklistKey, value: boolean) {
-    const newState = { ...localState, [key]: value };
-    setLocalState(newState);
-    updateChecklist.mutate({ userId, [key]: value });
-
-    // Auto-activate portal access when that step is ticked
-    if (key === "portalAccessApproved" && value) {
-      activatePortal.mutate({ userId });
+      if (!alive.current) return;
+      void utils.crm.agentCrm.getOnboardingChecklist.invalidate({ userId });
+      await refetchDd();
+      if (alive.current) onRefresh();
+    } catch (error) {
+      if (!alive.current) return;
+      setLocalState(previous);
+      toast.error(error instanceof Error ? error.message : "Checklist update failed");
     }
   }
 
-  const onboardingSteps = paymentExempt
+  async function handleCreateSubscription() {
+    if (!canCreateSubscription || createSub.isPending) return;
+    try {
+      await createSub.mutateAsync({ userId, dayOfMonth: parseInt(subPaymentDay) });
+      if (!alive.current) return;
+      const fresh = await refetchDd();
+      if (!alive.current) return;
+      if (fresh?.data.ddStatus.setup.complete) {
+        await updateChecklist.mutateAsync({ userId, ddSubscriptionCreated: true });
+        if (!alive.current) return;
+        toast.success("Current recurring subscription verified");
+      }
+      setShowSubForm(false);
+      void utils.membershipPayments.invalidate();
+      void utils.crm.agentCrm.getOnboardingChecklist.invalidate({ userId });
+      onRefresh();
+    } catch (error) {
+      if (alive.current) toast.error(error instanceof Error ? error.message : "Subscription setup could not be completed");
+    }
+  }
+
+  const onboardingSteps = ddExempt
     ? ONBOARDING_STEPS.filter((step) => step.key !== "ddSubscriptionCreated")
     : ONBOARDING_STEPS;
-  const completedCount = onboardingSteps.filter((step) => localState[step.key]).length;
+  const completedCount = onboardingSteps.filter((step) => visibleState[step.key]).length;
   const totalCount = onboardingSteps.length;
-  const allComplete = completedCount === totalCount;
+  const allComplete = !read.isFetching && !read.error && completedCount === totalCount;
 
   if (isLoading) {
     return (
@@ -3717,6 +3730,7 @@ function AdminOnboardingChecklistTab({ userId, agentName, agentEmail, paymentExe
 
   return (
     <div className="space-y-5">
+      {read.error && <div role="alert" className="rounded-lg border border-amber-300 p-4 text-sm text-amber-900">Current onboarding and Direct Debit status could not be loaded. Saved ticks do not verify subscription setup. <Button size="sm" variant="outline" onClick={() => void refetchDd()}>Retry status</Button></div>}
       {/* Pending invite banner */}
       {pendingInvite && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-700 p-4">
@@ -3785,14 +3799,14 @@ function AdminOnboardingChecklistTab({ userId, agentName, agentEmail, paymentExe
       {/* Checklist items */}
       <div className="space-y-2">
         {onboardingSteps.map((step, idx) => {
-          const done = localState[step.key];
+          const done = visibleState[step.key];
           const isPortalStep = step.key === "portalAccessApproved";
           const isDdStep = step.key === "ddSubscriptionCreated";
           const isEmailStep = step.key === "jltEmailSetup";
-          const mandate = (ddStatus as any)?.mandate;
-          const subscription = (ddStatus as any)?.subscription;
+          const mandate = ddStatus?.mandate;
+          const subscription = ddStatus?.subscription;
           const mandateStatusColor = {
-            active: "text-emerald-600 bg-emerald-50",
+            active: ddReady ? "text-emerald-600 bg-emerald-50" : "text-gray-600 bg-gray-50",
             submitted: "text-blue-600 bg-blue-50",
             pending_submission: "text-amber-600 bg-amber-50",
             pending: "text-amber-600 bg-amber-50",
@@ -3814,6 +3828,7 @@ function AdminOnboardingChecklistTab({ userId, agentName, agentEmail, paymentExe
                   <Checkbox
                     id={`checklist-${step.key}`}
                     checked={done}
+                    disabled={isDdStep || updateChecklist.isPending || read.isFetching || !!read.error}
                     onCheckedChange={(v) => handleToggle(step.key, !!v)}
                     className={done ? "border-emerald-500 data-[state=checked]:bg-emerald-500" : ""}
                   />
@@ -3844,8 +3859,12 @@ function AdminOnboardingChecklistTab({ userId, agentName, agentEmail, paymentExe
                   )}
 
                   {/* Inline DD subscription panel */}
-                  {isDdStep && !done && (
+                  {isDdStep && (
                     <div className="ml-7 mt-3 space-y-2">
+                      <p role={ddReady ? "status" : "alert"} className={`text-xs ${ddReady ? "text-emerald-700" : "text-amber-800"}`}>
+                        {read.error ? `Direct Debit status could not be verified: ${read.error.message}` : ddStatus?.setup.reason ?? "Direct Debit verification is unavailable. Do not create another subscription."}
+                      </p>
+                      <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => void refetchDd()} disabled={read.isFetching}>Refresh setup status</Button>
                       {/* Mandate status row */}
                       {mandate ? (
                         <div className="flex items-center gap-2 flex-wrap portal-filters">
@@ -3865,12 +3884,12 @@ function AdminOnboardingChecklistTab({ userId, agentName, agentEmail, paymentExe
                       )}
 
                       {/* Subscription already exists */}
-                      {subscription ? (
+                      {ddReady && subscription ? (
                         <div className="flex items-center gap-2">
                           <CheckCircle2 size={13} className="text-emerald-500" />
                           <span className="text-xs text-emerald-700 font-medium">Subscription active — £{(subscription.amount / 100).toFixed(2)}/mo, {subscription.dayOfMonth === 1 ? "1st" : subscription.dayOfMonth === 15 ? "15th" : "28th"} of month</span>
                         </div>
-                      ) : mandate && canLinkGoCardlessMandate(mandate.status) && !showSubForm ? (
+                      ) : canCreateSubscription && mandate && !showSubForm ? (
                         <Button
                           size="sm"
                           variant="outline"
@@ -3882,7 +3901,7 @@ function AdminOnboardingChecklistTab({ userId, agentName, agentEmail, paymentExe
                         >
                           <Plus size={12} /> Create Subscription
                         </Button>
-                      ) : mandate && canLinkGoCardlessMandate(mandate.status) && showSubForm ? (
+                      ) : canCreateSubscription && mandate && showSubForm ? (
                         <div className="flex items-center gap-2 flex-wrap portal-filters">
                           <span className="text-xs text-muted-foreground">Payment day:</span>
                           <Select value={subPaymentDay} onValueChange={setSubPaymentDay}>
@@ -3898,8 +3917,8 @@ function AdminOnboardingChecklistTab({ userId, agentName, agentEmail, paymentExe
                           <Button
                             size="sm"
                             className="h-7 text-xs"
-                            disabled={createSub.isPending}
-                            onClick={() => createSub.mutate({ userId, dayOfMonth: parseInt(subPaymentDay) })}
+                            disabled={!canCreateSubscription || createSub.isPending}
+                            onClick={() => void handleCreateSubscription()}
                           >
                             {createSub.isPending ? "Creating..." : "Confirm"}
                           </Button>

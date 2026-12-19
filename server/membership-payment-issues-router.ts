@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import { incompleteMembershipSetupSql } from "../shared/membership-subscription-setup-sql";
 import { adminProcedure, router } from "./_core/trpc";
 import { getDb } from "./db";
 import { getArchivedAgentMergeIds } from "./agent-merge-identity";
@@ -162,9 +163,14 @@ export async function issueBase(): Promise<SQL> {
   const membershipStatus = sql`LOWER(TRIM(COALESCE(NULLIF(TRIM(${agentCrmProfiles.agentStatus}), ''), ${users.portalStatus})))`;
   const ddConcernMember = sql`COALESCE(${agentCrmProfiles.paymentExempt}, 0) = 0
     AND ${membershipStatus} IN (${sql.join(
-      DIRECT_DEBIT_CONCERN_MEMBERSHIP_STATUSES.map(status => sql`${status}`),
+      [...DIRECT_DEBIT_CONCERN_MEMBERSHIP_STATUSES, "in_notice"].map(status => sql`${status}`),
       sql`, `
     )})`;
+  const setupIncomplete = incompleteMembershipSetupSql({
+    mandateId: sql`${gcMandates.mandateId}`, mandateStatus: sql`${gcMandates.status}`,
+    subscriptionId: sql`${gcSubscriptions.subscriptionId}`, subscriptionStatus: sql`${gcSubscriptions.status}`,
+    subscriptionMandateId: sql`${gcSubscriptions.mandateId}`,
+  });
   const currentMember = sql`COALESCE(${agentCrmProfiles.paymentExempt}, 0) = 0
     AND ${users.portalStatus} <> 'onboarding'
     AND ${users.portalStatus} NOT IN ('cancelled', 'paused')
@@ -199,12 +205,10 @@ export async function issueBase(): Promise<SQL> {
       AND ${outbox.status} IN ('pending', 'sending')) AS mailPendingCount,
     (SELECT COUNT(*) FROM ${outbox} WHERE ${outbox.userId} = ${users.id}
       AND ${outbox.status} = 'accepted') AS mailAcceptedCount,
-    (${ddConcernMember} AND (${gcMandates.id} IS NULL OR ${gcMandates.mandateId} IS NULL
-      OR ${gcMandates.status} IN ('cancelled', 'failed', 'expired', 'consumed', 'blocked', 'suspended_by_payer'))) AS ddIssue,
+    (${ddConcernMember} AND ${setupIncomplete}) AS ddIssue,
     (COALESCE(${agentCrmProfiles.paymentExempt}, 0) = 0 AND ${users.portalStatus} = 'onboarding'
       AND ${membershipStatus} NOT IN ('cancelled', 'departed', 'left')
-      AND (${gcMandates.id} IS NULL OR ${gcMandates.mandateId} IS NULL
-      OR ${gcMandates.status} IN ('cancelled', 'failed', 'expired', 'consumed', 'blocked', 'suspended_by_payer'))) AS onboardingDd,
+      AND ${setupIncomplete}) AS onboardingDd,
     (COALESCE(${accounts.historyReviewRequired}, 0) = 1 OR ${accounts.lastError} IS NOT NULL
       OR (${currentMember} AND (${accounts.userId} IS NULL OR ${accounts.lastSyncedAt} IS NULL))) AS reviewIssue
     FROM ${users}
@@ -215,7 +219,7 @@ export async function issueBase(): Promise<SQL> {
       ORDER BY latest_m.createdAt DESC, latest_m.id DESC LIMIT 1)
     LEFT JOIN ${gcSubscriptions} ON ${gcSubscriptions.id} = (
       SELECT latest_s.id FROM ${gcSubscriptions} latest_s WHERE latest_s.userId = ${users.id}
-      AND latest_s.mandateId = ${gcMandates.mandateId}
+      AND BINARY latest_s.mandateId = BINARY ${gcMandates.mandateId}
       ORDER BY latest_s.createdAt DESC, latest_s.id DESC LIMIT 1)
     WHERE (${users.role} = 'agent' OR ${agentCrmProfiles.userId} IS NOT NULL OR ${accounts.userId} IS NOT NULL) AND ${visibleIdentity}
       AND (NOT EXISTS (SELECT 1 FROM ${businessStaffMemberships} bsm WHERE bsm.staffUserId = ${users.id})
@@ -276,7 +280,7 @@ export function normalizePaymentIssue(row: IssueRow) {
     ddIssue:
       Boolean(Number(row.ddIssue)) &&
       !Number(row.paymentExempt) &&
-      isDirectDebitConcernMembership(agentStatus, row.portalStatus),
+      (isDirectDebitConcernMembership(agentStatus, row.portalStatus) || agentStatus === "in_notice"),
     onboardingDd:
       Boolean(Number(row.onboardingDd)) &&
       !Number(row.paymentExempt) &&

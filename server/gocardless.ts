@@ -20,12 +20,14 @@ function gcHeaders() {
 async function gcRequest<T>(
   method: string,
   path: string,
-  body?: unknown
+  body?: unknown,
+  idempotencyKey?: string,
 ): Promise<T> {
   const res = await fetch(`${GC_BASE_URL}${path}`, {
     method,
-    headers: gcHeaders(),
+    headers: { ...gcHeaders(), ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}) },
     body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15_000),
   });
   const json = (await res.json()) as T & { error?: { message: string; type: string; errors?: any[] } };
   if (!res.ok) {
@@ -162,6 +164,7 @@ export interface GcMandate {
   status: string;
   scheme: string;
   next_possible_charge_date: string | null;
+  links?: { customer?: string; customer_bank_account?: string; billing_request?: string };
 }
 
 export async function getMandate(mandateId: string): Promise<GcMandate> {
@@ -170,6 +173,13 @@ export async function getMandate(mandateId: string): Promise<GcMandate> {
     `/mandates/${mandateId}`
   );
   return res.mandates;
+}
+
+export async function getCustomerBankAccount(id: string): Promise<{ id: string; links?: { customer?: string } }> {
+  const res = await gcRequest<{ customer_bank_accounts: { id: string; links?: { customer?: string } } }>(
+    "GET", `/customer_bank_accounts/${encodeURIComponent(id)}`,
+  );
+  return res.customer_bank_accounts;
 }
 
 // ─── Subscriptions ────────────────────────────────────────────────────────────
@@ -183,6 +193,8 @@ export interface GcSubscription {
   start_date: string;
   day_of_month: number | null;
   upcoming_payments: { charge_date: string; amount: number }[];
+  interval?: number;
+  links?: { mandate?: string; customer?: string };
 }
 
 /** Reads the live recurring schedule rather than relying on the last Portal sync. */
@@ -194,12 +206,35 @@ export async function getSubscription(subscriptionId: string): Promise<GcSubscri
   return res.subscriptions;
 }
 
+/** Exhaust the customer inventory; partial/uncertain inventories must never permit creation. */
+export async function listSubscriptionsForCustomer(customerId: string): Promise<GcSubscription[]> {
+  const subscriptions: GcSubscription[] = [];
+  const seen = new Set<string>();
+  let after: string | undefined;
+  for (let page = 0; page < 100; page++) {
+    const params = new URLSearchParams({ customer: customerId, limit: "500" });
+    if (after) params.set("after", after);
+    const res = await gcRequest<{ subscriptions: GcSubscription[]; meta?: { cursors?: { after?: string | null } } }>(
+      "GET", `/subscriptions?${params}`,
+    );
+    if (!Array.isArray(res.subscriptions) || !res.meta?.cursors) throw new Error("Subscription inventory incomplete");
+    subscriptions.push(...res.subscriptions);
+    const next = res.meta.cursors.after;
+    if (!next) return subscriptions;
+    if (seen.has(next)) throw new Error("Subscription inventory cursor repeated");
+    seen.add(next);
+    after = next;
+  }
+  throw new Error("Subscription inventory exceeds safe pagination bound");
+}
+
 export async function createSubscription(opts: {
   mandateId: string;
   amountPence: number;
   name: string;
   startDate: string; // YYYY-MM-DD
   dayOfMonth?: number; // 1–28
+  idempotencyKey?: string;
 }): Promise<GcSubscription> {
   const body: any = {
     subscriptions: {
@@ -218,7 +253,8 @@ export async function createSubscription(opts: {
   const res = await gcRequest<{ subscriptions: GcSubscription }>(
     "POST",
     "/subscriptions",
-    body
+    body,
+    opts.idempotencyKey,
   );
   return res.subscriptions;
 }

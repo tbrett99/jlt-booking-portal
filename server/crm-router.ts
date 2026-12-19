@@ -2042,6 +2042,13 @@ export const crmRouter = router({
     }),
 
     // ─── Agent self-onboarding ───────────────────────────────────────────────
+    getMyOnboardingDirectDebitStatus: protectedProcedure.query(async ({ ctx }) => {
+      await assertAgentNotMerged(ctx.user.id);
+      const { getVerifiedMembershipSubscriptionStatus } = await import("./membership-subscription-status");
+      const status = await getVerifiedMembershipSubscriptionStatus(ctx.user.id);
+      return { ...status, userId: ctx.user.id };
+    }),
+
     saveOnboardingProfile: protectedProcedure
       .input(z.object({
         name: z.string().min(1).max(255),
@@ -2071,7 +2078,7 @@ export const crmRouter = router({
         const { getDb } = await import("./db");
         const db = await getDb();
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
-        const { users, gcMandates, gcSubscriptions } = await import("../drizzle/schema");
+        const { users } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
         // Update the user's display name
         await db.update(users).set({ name: input.name }).where(eq(users.id, ctx.user.id));
@@ -2079,64 +2086,25 @@ export const crmRouter = router({
         const { name, notifyOnComplete, ...profileFields } = input;
         // jltEmailPreference is included in profileFields automatically
         await upsertAgentCrmProfile(ctx.user.id, profileFields);
-        // Create the GoCardless subscription whenever a payment day is set and mandate is active
-        // (not gated on notifyOnComplete — subscription should be created as soon as the agent picks their day)
-        if (input.preferredPaymentDay) {
+        // Saving personal details is separate from verified recurring payment setup.
+        // The webhook and this explicit save share the same mandate/duplicate guards.
+        let directDebitSetup: { status: "ready" | "pending" | "review" | "exempt"; reason: string; subscriptionId?: string } = {
+          status: "pending",
+          reason: "Choose a monthly payment day to finish Direct Debit setup.",
+        };
+        if (input.preferredPaymentDay || notifyOnComplete) {
           try {
-            const mandateRows = await db
-              .select()
-              .from(gcMandates)
-              .where(eq(gcMandates.userId, ctx.user.id))
-              .limit(1);
-            const mandate = mandateRows[0];
-            // Always sync preferredPaymentDay to gc_mandates row (even if mandate isn't active yet)
-            if (mandate) {
-              await db
-                .update(gcMandates)
-                .set({ preferredPaymentDay: input.preferredPaymentDay })
-                .where(eq(gcMandates.id, mandate.id));
-            }
-            if (mandate?.mandateId && mandate.status === "active") {
-              const existingSubs = await db
-                .select()
-                .from(gcSubscriptions)
-                .where(eq(gcSubscriptions.userId, ctx.user.id))
-                .limit(1);
-              if (existingSubs.length === 0) {
-                const { createSubscription, calcSubscriptionStartDate } = await import("./gocardless");
-                const { createGcSubscription } = await import("./gocardless-db");
-                const { getAgentCrmProfile } = await import("./agent-crm-db");
-                const profile = await getAgentCrmProfile(ctx.user.id);
-                const tier = profile?.membershipTier ?? "business_class";
-                // Determine amount: Business Class Solo = £87/mo, First Class Solo = £127/mo
-                // Team amounts are handled separately; default to solo rate
-                const amountPence = tier === "first_class" ? 12700 : 8700;
-                const startDate = calcSubscriptionStartDate(
-                  mandate.joiningFeePaidAt ?? new Date(),
-                  input.preferredPaymentDay
-                );
-                const tierLabel = tier === "first_class" ? "First Class" : "Business Class";
-                const sub = await createSubscription({
-                  mandateId: mandate.mandateId,
-                  amountPence,
-                  name: `JLT ${tierLabel} Membership`,
-                  startDate,
-                  dayOfMonth: input.preferredPaymentDay,
-                });
-                await createGcSubscription({
-                  userId: ctx.user.id,
-                  mandateId: mandate.mandateId,
-                  subscriptionId: sub.id,
-                  amount: sub.amount,
-                  startDate,
-                  dayOfMonth: input.preferredPaymentDay,
-                  nextChargeDate: (sub as any).upcoming_payments?.[0]?.charge_date,
-                });
-              }
-            }
+            const { reconcileJoinDirectDebit } = await import("./join-direct-debit");
+            directDebitSetup = await reconcileJoinDirectDebit({
+              userId: ctx.user.id,
+              preferredPaymentDay: input.preferredPaymentDay ?? undefined,
+            });
           } catch (subErr: any) {
             console.error("[Onboarding] Subscription creation failed:", subErr.message);
-            // Don't block onboarding completion — admin can create subscription manually
+            directDebitSetup = {
+              status: "review",
+              reason: "Your details were saved, but Direct Debit setup could not be confirmed. The team needs to review it; do not submit another payment.",
+            };
           }
         }
         // Notify JLT team when onboarding is complete — email only
@@ -2144,16 +2112,17 @@ export const crmRouter = router({
           try {
             const { sendSupportEmail } = await import("./email");
             await sendSupportEmail({
-              subject: `Agent Onboarding Complete: ${name}`,
+              subject: `${directDebitSetup.status === "ready" || directDebitSetup.status === "exempt" ? "Agent Onboarding Complete" : "Agent Onboarding — Direct Debit setup incomplete"}: ${name}`,
               html: `
                 <div style="font-family:'Poppins',Arial,sans-serif;max-width:600px;margin:0 auto;background:#FFF6ED;padding:32px;border-radius:16px;">
-                  <h2 style="color:#414141;margin:0 0 16px;">Agent Onboarding Complete</h2>
+                  <h2 style="color:#414141;margin:0 0 16px;">${directDebitSetup.status === "ready" || directDebitSetup.status === "exempt" ? "Agent Onboarding Complete" : "Agent details saved — Direct Debit setup incomplete"}</h2>
                   <table style="width:100%;border-collapse:collapse;">
                     <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Agent Name</td><td style="padding:6px 0;color:#414141;font-weight:600;">${name}</td></tr>
                     <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Agent User ID</td><td style="padding:6px 0;color:#414141;">${ctx.user.id}</td></tr>
                     <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Preferred payment day</td><td style="padding:6px 0;color:#414141;">${input.preferredPaymentDay ?? "not set"}</td></tr>
                     <tr><td style="padding:6px 0;color:#6b7280;font-size:.9rem;">Completed at</td><td style="padding:6px 0;color:#414141;">${new Date().toUTCString()}</td></tr>
                   </table>
+                  <p style="margin:12px 0;color:#414141;">Monthly Direct Debit: ${directDebitSetup.status === "ready" ? "verified subscription recorded" : directDebitSetup.status === "exempt" ? "payment exemption recorded" : "not confirmed — review required"}.</p>
                   <p style="margin:20px 0 0;"><a href="https://portal.thejltgroup.co.uk/crm/${ctx.user.id}" style="display:inline-block;background:#02E6D2;color:#1a1a2e;font-weight:600;padding:10px 24px;border-radius:8px;text-decoration:none;font-family:'Poppins',Arial,sans-serif;font-size:14px;">View Agent in CRM →</a></p>
                   <p style="margin:12px 0 0;color:#414141;">Please <strong>review their onboarding documents and activate their portal access</strong> in the CRM.</p>
                   <p style="margin:8px 0 0;color:#9ca3af;font-size:.8rem;">JLT Group Booking Portal — automated notification</p>
@@ -2162,7 +2131,7 @@ export const crmRouter = router({
             });
           } catch {}
         }
-        return { success: true };
+        return { success: true, directDebitSetup };
       }),
 
     uploadOnboardingDoc: protectedProcedure
@@ -2924,12 +2893,20 @@ export const crmRouter = router({
         ddSubscriptionCreated: z.boolean().optional(),
       }))
       .mutation(async ({ input, ctx }) => {
+        await assertAgentNotMerged(input.userId);
         const { getDb } = await import("./db");
         const db = await getDb();
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
         const { adminOnboardingChecklist } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
         const { userId, ...fields } = input;
+        if (fields.ddSubscriptionCreated === true) {
+          const { getVerifiedMembershipSubscriptionStatus } = await import("./membership-subscription-status");
+          const current = await getVerifiedMembershipSubscriptionStatus(userId);
+          if (current.status !== "ready") {
+            throw new TRPCError({ code: "PRECONDITION_FAILED", message: `Direct Debit subscription cannot be marked complete: ${current.reason}` });
+          }
+        }
         // Upsert: try update first, then insert
         const existing = await db
           .select({ id: adminOnboardingChecklist.id })
@@ -2980,7 +2957,8 @@ export const crmRouter = router({
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
       const { users, agentCrmProfiles, adminOnboardingChecklist, joinSessions } = await import("../drizzle/schema");
-      const { and, eq } = await import("drizzle-orm");
+      const { and, eq, sql } = await import("drizzle-orm");
+      const { currentMembershipSetupJoins } = await import("../shared/membership-subscription-setup-sql");
       const rows = await db
         .select({
           userId: users.id,
@@ -3001,7 +2979,11 @@ export const crmRouter = router({
           contractReviewed: adminOnboardingChecklist.contractReviewed,
           welcomeEmailSent: adminOnboardingChecklist.welcomeEmailSent,
           portalAccessApproved: adminOnboardingChecklist.portalAccessApproved,
-          ddSubscriptionCreated: adminOnboardingChecklist.ddSubscriptionCreated,
+          ddSubscriptionCreated: sql<boolean>`EXISTS (SELECT 1 ${currentMembershipSetupJoins}
+            WHERE u.id = ${users.id} AND m.mandateId IS NOT NULL AND TRIM(m.mandateId) <> ''
+            AND m.status = 'active' AND s.subscriptionId IS NOT NULL AND TRIM(s.subscriptionId) <> ''
+            AND s.status = 'active' AND BINARY s.mandateId = BINARY m.mandateId)`,
+          paymentExempt: agentCrmProfiles.paymentExempt,
           // Agent self-onboarding fields
           personalEmail: agentCrmProfiles.personalEmail,
           mobile: agentCrmProfiles.mobile,
@@ -3028,7 +3010,7 @@ export const crmRouter = router({
           r.idDocsReviewed ?? false,
           r.contractReviewed ?? false,
           r.portalAccessApproved ?? false,
-          r.ddSubscriptionCreated ?? false,
+          ...(r.paymentExempt ? [] : [Boolean(r.ddSubscriptionCreated)]),
         ];
         const completedSteps = adminSteps.filter(Boolean).length;
         // Agent self-onboarding completion — what the agent has filled in themselves

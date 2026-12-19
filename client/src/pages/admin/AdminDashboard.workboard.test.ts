@@ -45,7 +45,9 @@ describe("Admin Dashboard operational workboard", () => {
   it("keeps only the requested controls and replaces the former generic urgent block", () => {
     expect(source).toContain("PTS files missing payment date");
     expect(source).toContain("Claimable files missing payment date");
-    expect(source).toContain("Mandate without Direct Debit");
+    expect(source).toContain("Direct Debit setup incomplete");
+    expect(source).toContain("Current members whose mandate or recurring subscription setup needs review.");
+    expect(source).not.toContain("Agents with an active GoCardless mandate but no subscription.");
     expect(source).not.toContain("Requires Immediate Attention");
     expect(source).not.toContain("Departures — Next 14 Days");
     expect(source).not.toContain("Recent Bookings");

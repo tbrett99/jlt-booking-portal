@@ -203,7 +203,7 @@ describe("membershipPayments read-only API", () => {
     expect(query).toContain(
       "ORDER BY latest_m.createdAt DESC, latest_m.id DESC LIMIT 1"
     );
-    expect(query).toContain("latest_s.mandateId = `gc_mandates`.`mandateId`");
+    expect(query).toContain("BINARY latest_s.mandateId = BINARY `gc_mandates`.`mandateId`");
     expect(query).not.toContain("gc_payment_events");
     expect(query).toContain(
       "NOT IN ('cancelled', 'paused', 'departed', 'left')"
@@ -217,7 +217,7 @@ describe("membershipPayments read-only API", () => {
       expect(query).toContain("latest_m.userId = `users`.`id`");
       expect(query).toContain("ORDER BY latest_m.createdAt DESC, latest_m.id DESC LIMIT 1");
       expect(query).toContain("latest_s.userId = `users`.`id`");
-      expect(query).toContain("latest_s.mandateId = `gc_mandates`.`mandateId`");
+      expect(query).toContain("BINARY latest_s.mandateId = BINARY `gc_mandates`.`mandateId`");
       expect(query).not.toContain("latest_m.userId = latest_m.id");
     };
     results([], [{ total: 1 }], [row()]);
@@ -411,7 +411,7 @@ describe("CRM membership controls Direct Debit concerns, not financial history",
     }
   });
 
-  it.each(["cancelled", "departed", "left", "in_notice", "onboarding", "unknown"])("does not flag %s solely for mandate cancellation", status => {
+  it.each(["cancelled", "departed", "left", "onboarding", "unknown"])("does not flag %s solely for mandate cancellation", status => {
     for (const portalStatus of ["active", "onboarding", "suspended"]) {
       expect(isDirectDebitConcernMembership(status, portalStatus)).toBe(false);
       expect(normalizePaymentIssue(row({ agentStatus: status, portalStatus, isActive: 1, mandateStatus: "cancelled", ddIssue: 1 })).ddIssue).toBe(false);
@@ -456,7 +456,7 @@ describe("CRM membership controls Direct Debit concerns, not financial history",
     const ddPredicate = (query: { sql: string }) => query.sql.match(/AS mailAcceptedCount,([\s\S]*?) AS ddIssue,/)?.[1];
     const predicate = ddPredicate(pageRows);
     expect(predicate).toBeTruthy();
-    expect(predicate).toContain("LOWER(TRIM(COALESCE(NULLIF(TRIM(`agent_crm_profiles`.`agentStatus`), ''), `users`.`portalStatus`))) IN (?, ?, ?)");
+    expect(predicate).toContain("LOWER(TRIM(COALESCE(NULLIF(TRIM(`agent_crm_profiles`.`agentStatus`), ''), `users`.`portalStatus`))) IN (?, ?, ?, ?)");
     expect(predicate).not.toContain("`users`.`isActive`");
     expect(predicate).not.toContain("`users`.`portalStatus` NOT IN");
     expect(pageRows.params.slice(0, 3)).toEqual(["active", "suspended", "paused"]);

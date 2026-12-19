@@ -65,8 +65,8 @@ const CONTROL_TILES = [
   },
   {
     key: "missedMandates",
-    title: "Mandate without Direct Debit",
-    detail: "Agents with an active GoCardless mandate but no subscription.",
+    title: "Direct Debit setup incomplete",
+    detail: "Current members whose mandate or recurring subscription setup needs review.",
     href: "/crm/agents",
     icon: CreditCard,
     tone: "rose",

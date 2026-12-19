@@ -24,7 +24,7 @@ const liveSchedule = {
 };
 const linkedMandate = { mandateId: "MD_CURRENT_AGENT", status: "active", preferredPaymentDay: 15 };
 const subscription = { subscriptionId: "SB_CURRENT_AGENT", amount: 8700, startDate: "2026-01-15", nextChargeDate: "2026-11-15" };
-const readableStatus = { mandate: linkedMandate, subscription, replacements: [], replacementHistoryAvailable: true };
+const readableStatus = { setup: { complete: true, canCreate: true, verificationAvailable: true, reason: "Verified current recurring subscription" }, mandate: linkedMandate, subscription, replacements: [], replacementHistoryAvailable: true };
 
 type QueryResult = {
   data?: any;
@@ -138,7 +138,7 @@ describe("CRM Direct Debit status UI", () => {
 
   it("honours a successful null over a stale initial mandate and explains the live £87 collection", () => {
     const html = renderTab({
-      status: { data: { ...readableStatus, mandate: null, subscription: null } },
+      status: { data: { ...readableStatus, setup: { ...readableStatus.setup, canCreate: false }, mandate: null, subscription: null } },
       initialMandate: { mandateId: "MD_STALE_PROP", status: "active" },
     });
     expect(html).toContain("A GoCardless collection schedule is available, but the mandate is not linked in the Portal. Do not set up another Direct Debit.");
@@ -150,12 +150,13 @@ describe("CRM Direct Debit status UI", () => {
 
   it("describes only the Portal linkage when both mandate and schedule are absent", () => {
     const html = renderTab({
-      status: { data: { ...readableStatus, mandate: null, subscription: null } },
+      status: { data: { ...readableStatus, setup: { ...readableStatus.setup, canCreate: false }, mandate: null, subscription: null } },
       schedule: { data: { items: [] } },
     });
     expect(html).toContain("No Direct Debit mandate is linked in the Portal.");
     expect(html).not.toContain("No Direct Debit mandate set up yet");
-    expect(html).toContain("Set Up Direct Debit Manually");
+    // Superseded: a null mandate cannot be a verified Bacs creation authority.
+    expect(html).not.toContain("Set Up Direct Debit Manually");
     expect(html).toContain("Link GC Subscription by Email");
   });
 
@@ -163,7 +164,7 @@ describe("CRM Direct Debit status UI", () => {
     ["loading", { isLoading: true, isFetching: true }],
     ["failed", { error: new Error("Schedule lookup failed") }],
   ])("does not offer new manual setup with a null mandate and %s schedule", (_label, schedule) => {
-    const html = renderTab({ status: { data: { ...readableStatus, mandate: null, subscription: null } }, schedule });
+    const html = renderTab({ status: { data: { ...readableStatus, setup: { ...readableStatus.setup, canCreate: false }, mandate: null, subscription: null } }, schedule });
     expect(html).not.toContain("Set Up Direct Debit Manually");
     expect(html).toContain("No Direct Debit mandate is linked in the Portal.");
   });

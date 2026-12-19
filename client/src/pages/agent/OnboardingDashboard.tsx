@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
+import { usePortalSessionLock } from "@/contexts/PortalSessionContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -61,8 +62,55 @@ function Section({
 }
 
 export default function OnboardingDashboard() {
-  const { user, loading: authLoading } = useAuth({ redirectOnUnauthenticated: true });
+  const { user, loading: authLoading, error: authError } = useAuth({ redirectOnUnauthenticated: true });
+  const sessionLock = usePortalSessionLock();
   const utils = trpc.useUtils();
+
+  const ownAgentAvailable = !authLoading && !authError && !sessionLock.locked &&
+    user?.role === "agent" && Number.isSafeInteger(user.id) && user.id > 0 &&
+    user.isActive === true && !user.readOnly && !(user as any).supportImpersonation &&
+    !(user as any).impersonatedBy && !(user as any).businessStaffOnly &&
+    ["active", "onboarding"].includes(user.portalStatus);
+  const actorKey = `${user?.id ?? "anonymous"}:${ownAgentAvailable}`;
+  const actorRef = useRef({ key: actorKey, version: 0 });
+  if (actorRef.current.key !== actorKey) {
+    actorRef.current = { key: actorKey, version: actorRef.current.version + 1 };
+  }
+  const [directDebitMessage, setDirectDebitMessage] = useState<{ version: number; text: string } | null>(null);
+  const directDebitStatus = trpc.crm.agentCrm.getMyOnboardingDirectDebitStatus.useQuery(undefined, {
+    enabled: ownAgentAvailable,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchInterval: false,
+  });
+  const previousActor = useRef({ key: actorKey, available: ownAgentAvailable });
+  useEffect(() => {
+    if (previousActor.current.key !== actorKey) {
+      setDirectDebitMessage(null);
+      // An already-enabled query has the same no-input key across actor changes.
+      // Refresh once for the new owner, never reuse the old owner's ready result.
+      if (previousActor.current.available && ownAgentAvailable) void directDebitStatus.refetch();
+      previousActor.current = { key: actorKey, available: ownAgentAvailable };
+    }
+  }, [actorKey, ownAgentAvailable]);
+  const verifiedDirectDebit = ownAgentAvailable && previousActor.current.key === actorKey && !directDebitStatus.isLoading &&
+    !directDebitStatus.isFetching && !directDebitStatus.isError &&
+    directDebitStatus.data?.userId === user?.id ? directDebitStatus.data : null;
+  const directDebitNotice = !verifiedDirectDebit
+    ? "Direct Debit status unavailable — setup is not confirmed. Refresh the status or contact the JLT team; do not submit another payment."
+    : verifiedDirectDebit.status === "pending"
+      ? "Direct Debit setup pending — awaiting confirmation. Do not submit another payment."
+      : verifiedDirectDebit.status === "review"
+        ? "Direct Debit setup needs review — contact the JLT team. Do not submit another payment."
+        : verifiedDirectDebit.status === "exempt"
+          ? "Payment exemption verified — no individual subscription required."
+          : verifiedDirectDebit.status === "ready"
+            ? "Direct Debit setup verified."
+            : "Direct Debit status unavailable — setup is not confirmed. Contact the JLT team; do not submit another payment.";
 
   const { data: profileData, isLoading: profileLoading } = trpc.crm.agentCrm.getMyProfile.useQuery(undefined, {
     enabled: !!user,
@@ -203,7 +251,7 @@ export default function OnboardingDashboard() {
   const bankComplete = !!((profile as any)?.bankAccountName && (profile as any)?.bankSortCode && (profile as any)?.bankAccountNumber);
   const emergencyComplete = !!((profile as any)?.emergencyContactName && (profile as any)?.emergencyContactPhone);
   const docsComplete = !!(profile?.idDocUrl && profile?.proofOfAddressUrl);
-  const paymentComplete = !!((profile as any)?.preferredPaymentDay);
+  const paymentComplete = verifiedDirectDebit?.status === "ready" || verifiedDirectDebit?.status === "exempt";
   const jltEmailComplete = !!((profile as any)?.jltEmailPreference);
   const allComplete = personalComplete && bankComplete && emergencyComplete && docsComplete && paymentComplete && jltEmailComplete;
 
@@ -269,33 +317,57 @@ export default function OnboardingDashboard() {
 
   const handleSavePaymentDay = async () => {
     if (!preferredPaymentDay) { toast.error("Please select a payment date"); return; }
+    if (!ownAgentAvailable) return;
+    const version = actorRef.current.version;
     setSaving("payment");
     try {
-      await saveProfile.mutateAsync({
+      const result = await saveProfile.mutateAsync({
         name, preferredPaymentDay, notifyOnComplete: false,
       });
-      toast.success("Payment date saved");
+      if (actorRef.current.version !== version) return;
+      const setup = result.directDebitSetup;
+      if (setup.status === "ready" || setup.status === "exempt") {
+        setDirectDebitMessage(null);
+        toast.success(setup.status === "exempt" ? "Payment day saved — payment exemption verified" : "Payment day saved — Direct Debit setup verified");
+      } else {
+        const message = `Payment day saved — Direct Debit setup ${setup.status === "review" ? "needs review" : "pending"}. Do not submit another payment.`;
+        setDirectDebitMessage({ version, text: message });
+        toast.message(message);
+      }
       setOpenSection("jltemail");
       utils.crm.agentCrm.getMyProfile.invalidate();
+      void directDebitStatus.refetch();
     } finally { setSaving(null); }
   };
 
   const handleSaveJltEmail = async () => {
     if (!jltEmailPreview) { toast.error("Please complete your JLT email address"); return; }
+    if (!ownAgentAvailable) return;
+    const version = actorRef.current.version;
     setSaving("jltemail");
     try {
-      const isLastStep = personalComplete && bankComplete && emergencyComplete && docsComplete && paymentComplete;
-      await saveProfile.mutateAsync({
+      // A saved day is enough to request the final explicit reconciliation, not
+      // evidence that onboarding is complete. The server decides the outcome.
+      const isLastStep = personalComplete && bankComplete && emergencyComplete && docsComplete &&
+        (!!(profile as any)?.preferredPaymentDay || verifiedDirectDebit?.status === "exempt");
+      const result = await saveProfile.mutateAsync({
         name,
         jltEmailPreference: jltEmailPreview,
         notifyOnComplete: isLastStep,
       });
-      if (isLastStep) {
+      if (actorRef.current.version !== version) return;
+      if (isLastStep && (result.directDebitSetup.status === "ready" || result.directDebitSetup.status === "exempt")) {
+        setDirectDebitMessage(null);
         toast.success("Onboarding complete! The JLT team will set up your email and activate your portal access shortly.");
+      } else if (isLastStep) {
+        const message = `JLT email preference saved — Direct Debit setup ${result.directDebitSetup.status === "review" ? "needs review" : "pending"}. Onboarding is not complete; do not submit another payment.`;
+        setDirectDebitMessage({ version, text: message });
+        toast.message(message);
       } else {
         toast.success("JLT email preference saved");
       }
       utils.crm.agentCrm.getMyProfile.invalidate();
+      void directDebitStatus.refetch();
     } finally { setSaving(null); }
   };
 
@@ -542,7 +614,7 @@ export default function OnboardingDashboard() {
           open={openSection === "payment"} onToggle={() => setOpenSection(openSection === "payment" ? "personal" : "payment")}>
           <div className="space-y-4">
             <p className="text-xs text-muted-foreground">
-              Choose the day of the month for your monthly membership subscription. Your first payment will be at least 28 days from today.
+              Choose your preferred day for the monthly membership subscription. Saving a payment day does not confirm Direct Debit setup.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {PAYMENT_DAYS.map(({ value, label }) => (
@@ -562,7 +634,7 @@ export default function OnboardingDashboard() {
             </div>
             {preferredPaymentDay && (
               <p className="text-xs text-muted-foreground bg-muted/50 rounded-lg p-3">
-                Your first payment will be on or after the <strong>{preferredPaymentDay === 1 ? "1st" : preferredPaymentDay === 15 ? "15th" : "28th"}</strong> of the month, at least 28 days from today. Subsequent payments are taken on the same date each month.
+                Your saved payment preference is the <strong>{preferredPaymentDay === 1 ? "1st" : preferredPaymentDay === 15 ? "15th" : "28th"}</strong> of the month. An existing subscription keeps its GoCardless collection schedule; saving this preference does not change or backdate payments. New setup remains subject to the joining-fee period and provider readiness.
               </p>
             )}
             <Button
@@ -576,6 +648,15 @@ export default function OnboardingDashboard() {
             </Button>
           </div>
         </Section>
+
+        <div role="status" aria-label="Monthly Direct Debit status" className={`rounded-lg border p-3 text-xs space-y-2 ${paymentComplete ? "border-border text-muted-foreground" : "border-amber-200 bg-amber-50 text-amber-800"}`}>
+          {(profile as any)?.preferredPaymentDay && <p>Payment day saved: {(profile as any).preferredPaymentDay} of the month.</p>}
+          <p>{directDebitStatus.isFetching && ownAgentAvailable ? "Checking Direct Debit status — setup is not confirmed yet." : directDebitNotice}</p>
+          {!paymentComplete && directDebitMessage?.version === actorRef.current.version && <p>{directDebitMessage.text}</p>}
+          <Button variant="outline" size="sm" onClick={() => { if (ownAgentAvailable) void directDebitStatus.refetch(); }} disabled={!ownAgentAvailable || directDebitStatus.isFetching}>
+            Refresh Direct Debit status
+          </Button>
+        </div>
 
         <Section title="JLT Email Address" icon={<Mail size={13} />} complete={jltEmailComplete}
           open={openSection === "jltemail"} onToggle={() => setOpenSection(openSection === "jltemail" ? "personal" : "jltemail")}>

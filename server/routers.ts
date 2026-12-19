@@ -5833,24 +5833,11 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     adminGetDdStatus: adminProcedure
       .input(z.object({ userId: z.number().int() }))
       .query(async ({ input }) => {
-        const mandate = await getGcMandateByUserId(input.userId);
-        const subscription = await getGcSubscriptionByUserId(input.userId);
+        await assertAgentNotMerged(input.userId);
+        const { getVerifiedMembershipSubscriptionStatus } = await import("./membership-subscription-status");
+        const status = await getVerifiedMembershipSubscriptionStatus(input.userId);
         const { replacements, replacementHistoryAvailable } = await getGcMandateReplacementHistoryStateByUserId(input.userId);
-        // Also fetch preferredPaymentDay from CRM profile as the authoritative source
-        const { getAgentCrmProfile } = await import("./agent-crm-db");
-        const crmProfile = await getAgentCrmProfile(input.userId);
-        const preferredPaymentDay = mandate?.preferredPaymentDay ?? crmProfile?.preferredPaymentDay ?? null;
-        // A status read must not rewrite settings or ownership. Explicit edits
-        // continue to use their existing audited mutation workflows.
-        // Fetch scheme from GoCardless if mandate exists (needed to handle Faster Payments UI)
-        let mandateScheme: string | null = null;
-        if (mandate?.mandateId) {
-          try {
-            const gcMandateInfo = await getGcMandate(mandate.mandateId);
-            mandateScheme = gcMandateInfo.scheme ?? null;
-          } catch (_) { /* non-fatal */ }
-        }
-        return { mandate: mandate ? { ...mandate, preferredPaymentDay, scheme: mandateScheme } : null, subscription, replacements, replacementHistoryAvailable };
+        return { ...status, replacements, replacementHistoryAvailable };
       }),
 
     /**
@@ -6055,117 +6042,58 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       .input(z.object({
         userId: z.number().int(),
         dayOfMonth: z.number().int().min(1).max(28),
-        mandateId: z.string().optional(), // optional override when no DB mandate row exists
+        mandateId: z.string().optional(), // confirmation of current linked ownership only
       }))
       .mutation(async ({ input, ctx }) => {
+        await assertAgentNotMerged(input.userId);
         const mandate = await getGcMandateByUserId(input.userId);
-        // Allow proceeding if admin provides a mandate ID directly (no DB row required)
-        const effectiveMandateId = input.mandateId ?? mandate?.mandateId;
-        if (!effectiveMandateId) throw new TRPCError({ code: "NOT_FOUND", message: "No mandate found — please enter the GoCardless Mandate ID from the GC dashboard" });
-        // A terminal or unavailable mandate is not reusable collection authority.
-        if (mandate && !canLinkGoCardlessMandate(mandate.status) && !input.mandateId) throw new TRPCError({ code: "BAD_REQUEST", message: `Cannot create subscription: mandate is ${mandate.status}.` });
-        const existingSub = await getGcSubscriptionByUserId(input.userId);
-        if (existingSub) throw new TRPCError({ code: "CONFLICT", message: "Agent already has an active subscription" });
-
-        // Get agent profile for tier/amount
-        const { getAgentCrmProfile } = await import("./agent-crm-db");
-        const profile = await getAgentCrmProfile(input.userId);
-        const { getMonthlyAmount: getAmt, TIER_LABELS } = await import("../shared/membership");
-        const tier = (profile?.membershipTier ?? "business_class") as import("../shared/membership").MembershipTier;
-        // Look up membership type (solo/duo/trio) from join session
-        const { joinSessions: jsSessions } = await import("../drizzle/schema");
-        const { eq: eqJs } = await import("drizzle-orm");
-        const { getDb: getDbJs } = await import("./db");
-        const dbJs = await getDbJs();
-        const [jsRow] = dbJs ? await dbJs.select({ membershipType: jsSessions.membershipType })
-          .from(jsSessions).where(eqJs(jsSessions.userId, input.userId)).limit(1) : [];
-        const membershipType = ((jsRow?.membershipType ?? "solo") as import("../shared/membership").MembershipType);
-        const amountPence = getAmt(tier, membershipType);
-        const tierLabel = TIER_LABELS[tier] ?? tier;
-
-        const startDate = calcSubscriptionStartDate(
-          mandate?.joiningFeePaidAt ?? new Date(),
-          input.dayOfMonth
-        );
-
-        // Fetch mandate scheme — Faster Payments mandates do not support day_of_month on subscriptions
-        // Verify the effective provider ID even for manual overrides; fail closed if the live read fails.
-        const gcMandateInfo = await getGcMandate(effectiveMandateId);
-        if (!canLinkGoCardlessMandate(gcMandateInfo.status)) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: `Cannot create subscription: mandate is ${gcMandateInfo.status}.` });
+        // An arbitrary provider ID is not ownership evidence. Use the existing
+        // linking workflow first; overrides may only confirm the current owned ID.
+        if (input.mandateId && input.mandateId !== mandate?.mandateId) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Link and verify this Bacs mandate to the agent before creating a subscription. A manual ID cannot override current ownership." });
         }
-        const isFasterPayments = gcMandateInfo.scheme === "faster_payments";
-
-        const sub = await createSubscription({
-          mandateId: effectiveMandateId,
-          amountPence,
-          name: `JLT ${tierLabel} Membership`,
-          startDate,
-          dayOfMonth: isFasterPayments ? undefined : input.dayOfMonth,
-        });
-
-        await createGcSubscription({
-          userId: input.userId,
-          mandateId: effectiveMandateId,
-          subscriptionId: sub.id,
-          amount: sub.amount,
-          startDate,
-          dayOfMonth: input.dayOfMonth,
-          nextChargeDate: (sub as any).upcoming_payments?.[0]?.charge_date,
-        });
-
-        // Update preferred payment day on mandate row
-        const { getDb } = await import("./db");
-        const { gcMandates: gcMandatesTable, users: usersTable } = await import("../drizzle/schema");
-        const { eq: eqFn } = await import("drizzle-orm");
-        const dbInst = await getDb();
-        if (!dbInst) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
-        await dbInst
-          .update(gcMandatesTable)
-          .set({ preferredPaymentDay: input.dayOfMonth, updatedAt: new Date() })
-          .where(eqFn(gcMandatesTable.userId, input.userId));
-
-        // Notify support@
-        const { sendSupportEmail } = await import("./email");
-        const [agent] = await dbInst.select({ name: usersTable.name, email: usersTable.email }).from(usersTable).where(eqFn(usersTable.id, input.userId)).limit(1);
-        await sendSupportEmail({
-          subject: `DD Subscription Created — ${agent?.name ?? input.userId}`,
-          html: `<p>Admin <strong>${ctx.user.name}</strong> manually created a GoCardless subscription for agent <strong>${agent?.name}</strong> (${agent?.email}).</p><p>Subscription ID: <code>${sub.id}</code> | Amount: £${(amountPence / 100).toFixed(2)}/mo | Start: ${startDate} | Day: ${input.dayOfMonth}</p>`,
-        });
-
-        return { success: true, subscriptionId: sub.id, startDate, amount: amountPence };
+        const { getVerifiedMembershipSubscriptionStatus } = await import("./membership-subscription-status");
+        const current = await getVerifiedMembershipSubscriptionStatus(input.userId);
+        if (current.status === "ready" || current.status === "exempt") return { ...current, success: true };
+        if (!current.canCreate) throw new TRPCError({ code: "PRECONDITION_FAILED", message: current.reason });
+        // Ordinary joins retain their strict reconciler; audited legacy/manual
+        // links and replacements use the explicit duplicate-safe staff path.
+        const { createAdminMembershipSubscription } = await import("./admin-membership-direct-debit");
+        const result = await createAdminMembershipSubscription({ userId: input.userId, preferredPaymentDay: input.dayOfMonth, ...(input.mandateId !== undefined ? { mandateId: input.mandateId } : {}) });
+        if (result.status !== "ready" && result.status !== "exempt") {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: result.reason });
+        }
+        // Do not notify on reads, adoption, replay or an uncertain provider/SQL outcome.
+        if (result.status === "ready" && result.created && result.subscriptionId && result.startDate && result.amount !== undefined) {
+          const { sendSupportEmail } = await import("./email");
+          const escape = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
+          await sendSupportEmail({
+            subject: `DD Subscription Created — ${result.agentName ?? input.userId}`,
+            html: `<p>Admin <strong>${escape(ctx.user.name)}</strong> manually created a GoCardless subscription for agent <strong>${escape(result.agentName)}</strong> (${escape(result.agentEmail)}).</p><p>Subscription ID: <code>${escape(result.subscriptionId)}</code> | Amount: £${(result.amount / 100).toFixed(2)}/mo | Start: ${escape(result.startDate)} | Day: ${input.dayOfMonth}</p>`,
+          });
+        }
+        return { ...result, success: true };
       }),
 
     /**
-     * Admin: find all agents with an active mandate but no subscription.
+     * Admin: find expected current members with incomplete local DD setup.
      * Used by the dashboard alert to surface missed subscriptions.
      */
     adminGetMissedSubscriptions: adminProcedure.query(async () => {
       const { getDb } = await import("./db");
-      const { gcMandates: gcMandatesTable, gcSubscriptions: gcSubsTable, users: usersTable, agentCrmProfiles: crmTable } = await import("../drizzle/schema");
-      const { eq: eqFn, isNull, and } = await import("drizzle-orm");
+      const { currentMembershipSetupJoins, currentMembershipSetupExpected, currentMembershipSetupIncomplete, currentMembershipSetupProjection } = await import("../shared/membership-subscription-setup-sql");
       const db = await getDb();
-      if (!db) return [];
-      // Find mandates that are active and have no corresponding subscription row
-      const rows = await db
-        .select({
-          userId: gcMandatesTable.userId,
-          mandateId: gcMandatesTable.mandateId,
-          preferredPaymentDay: gcMandatesTable.preferredPaymentDay,
-          joiningFeePaidAt: gcMandatesTable.joiningFeePaidAt,
-          userName: usersTable.name,
-          userEmail: usersTable.email,
-          membershipTier: crmTable.membershipTier,
-        })
-        .from(gcMandatesTable)
-        .innerJoin(usersTable, eqFn(usersTable.id, gcMandatesTable.userId))
-        .leftJoin(crmTable, eqFn(crmTable.userId, gcMandatesTable.userId))
-        .leftJoin(gcSubsTable, eqFn(gcSubsTable.userId, gcMandatesTable.userId))
-        .where(and(
-          eqFn(gcMandatesTable.status, "active"),
-          isNull(gcSubsTable.id),
-        ));
-      return rows;
+      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Direct Debit setup list is unavailable: database not configured." });
+      const result = await db.execute(sql`SELECT ${currentMembershipSetupProjection}
+        ${currentMembershipSetupJoins}
+        WHERE ${currentMembershipSetupExpected} AND ${currentMembershipSetupIncomplete}
+        ORDER BY u.name ASC, u.id ASC LIMIT 100`);
+      return result[0] as unknown as {
+        userId: number; userName: string | null; userEmail: string | null;
+        mandateId: string | null; mandateStatus: string | null; preferredPaymentDay: number | null;
+        joiningFeePaidAt: Date | null; membershipTier: string | null;
+        subscriptionId: string | null; subscriptionStatus: string | null; providerVerification: "unknown";
+      }[];
     }),
 
     /**

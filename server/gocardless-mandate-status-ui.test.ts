@@ -43,17 +43,15 @@ describe("GoCardless exact mandate status and collection safety", () => {
     expect(mandateLoop).not.toMatch(/:\s*["']pending["']/);
   });
 
-  it("checks the actual provider mandate before creating a subscription, including manual-ID overrides", () => {
+  // Superseded: manual creation now uses the shared verified status + single reconciler,
+  // not a second route-specific provider/create implementation.
+  it("verifies current authority and ownership before the shared duplicate-safe reconciler", () => {
     const source = procedure("adminCreateSubscription", "adminGetMissedSubscriptions");
-    const liveRead = source.indexOf("const gcMandateInfo = await getGcMandate(effectiveMandateId)");
-    const liveGuard = source.indexOf("if (!canLinkGoCardlessMandate(gcMandateInfo.status))");
-    const create = source.indexOf("const sub = await createSubscription(");
-    expect(liveRead).toBeGreaterThan(-1);
-    expect(liveGuard).toBeGreaterThan(liveRead);
-    expect(create).toBeGreaterThan(liveGuard);
-    expect(source.slice(liveRead, create)).not.toContain("catch");
-    expect(source.slice(liveRead, create)).not.toContain("!input.mandateId");
-    expect(source).toContain("!canLinkGoCardlessMandate(mandate.status) && !input.mandateId");
+    expect(source).toContain("getVerifiedMembershipSubscriptionStatus(input.userId)");
+    expect(source).toContain("input.mandateId !== mandate?.mandateId");
+    expect(source).toContain("if (!current.canCreate)");
+    expect(source.indexOf("if (!current.canCreate)")).toBeLessThan(source.indexOf("await createAdminMembershipSubscription("));
+    expect(source).not.toContain("await createSubscription(");
   });
 
   it("derives operational mandate write status typing from the schema without altering replacement audit typing", () => {
@@ -67,12 +65,14 @@ describe("GoCardless exact mandate status and collection safety", () => {
 });
 
 describe("unusable mandate presentation and DD issue flags", () => {
-  it.each(["ddIssue", "onboardingDd"])("includes unusable states in %s but not pending approval", flag => {
-    const statusList = issueSource.match(new RegExp("gcMandates\\.status\\} IN \\(([^)]*)\\)\\)\\) AS " + flag));
-    expect(statusList).not.toBeNull();
-    for (const status of ["cancelled", "failed", "expired", "consumed", "blocked", "suspended_by_payer"])
-      expect(statusList?.[1]).toContain(`'${status}'`);
-    expect(statusList?.[1]).not.toContain("pending_customer_approval");
+  // Pending mandate authorisation is now incomplete setup (not a failed payment),
+  // and missing/current non-active subscriptions are concerns too.
+  it.each(["ddIssue", "onboardingDd"])("uses the current mandate/subscription setup predicate for %s", flag => {
+    expect(issueSource).toContain(`\${setupIncomplete}) AS ${flag}`);
+    const setupSql = read("../shared/membership-subscription-setup-sql.ts");
+    expect(setupSql).toContain("mandateStatus} <> 'active'");
+    expect(setupSql).toContain("subscriptionStatus} <> 'active'");
+    expect(setupSql).toContain("subscriptionId} IS NULL");
   });
 
   it("warns about consumed mandates in the DD tab and onboarding panel", () => {
@@ -81,12 +81,12 @@ describe("unusable mandate presentation and DD issue flags", () => {
   });
 
   it("hides both CRM subscription creation entry points and an already-open onboarding form for unusable mandates", () => {
-    expect(crmSource).toContain("const canCreateSubscription = isDdStatusReadable && !subscription");
-    expect(crmSource).toContain("mandate ? canLinkGoCardlessMandate(mandate.status)");
+    expect(crmSource).toContain("const canCreateSubscription = isDdStatusReadable && ddStatus?.setup.canCreate === true");
+    expect(crmSource).toContain("ddStatus?.setup.canCreate === true");
     expect(crmSource).toContain("{canCreateSubscription && (");
     expect(crmSource).toContain("disabled={!canCreateSubscription || createSubMutation.isPending");
-    expect(crmSource).toContain("mandate && canLinkGoCardlessMandate(mandate.status) && !showSubForm");
-    expect(crmSource).toContain("mandate && canLinkGoCardlessMandate(mandate.status) && showSubForm");
+    expect(crmSource).toContain("canCreateSubscription && mandate && !showSubForm");
+    expect(crmSource).toContain("canCreateSubscription && mandate && showSubForm");
     expect(crmSource).not.toContain('mandate?.status !== "cancelled" && mandate?.status !== "expired"');
   });
 });

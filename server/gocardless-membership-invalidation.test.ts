@@ -22,7 +22,7 @@ const cases = [
   { component: "DirectDebitTabForAgent", name: "linkByEmailMutation", route: "trpc.gocardless.linkByEmail", dd: true, schedule: true, mandates: true, related: true },
   { component: "DirectDebitTabForAgent", name: "updateProfileMutation", route: "trpc.crm.agentCrm.updateProfile", dd: false, schedule: false, mandates: false, related: false },
   { component: "SyncGcButton", name: "syncMutation", route: "trpc.gocardless.syncSubscriptions", dd: false, schedule: false, mandates: false, related: false },
-  { component: "AdminOnboardingChecklistTab", name: "createSub", route: "trpc.gocardless.adminCreateSubscription", dd: true, schedule: false, mandates: false, related: false },
+  { component: "AdminOnboardingChecklistForAgent", name: "createSub", route: "trpc.gocardless.adminCreateSubscription", dd: true, schedule: false, mandates: false, related: false },
 ] as const;
 type MutationCase = typeof cases[number];
 
@@ -71,7 +71,7 @@ function loadCallbacks(testCase: MutationCase, userId = 42) {
   const overview = vi.fn().mockResolvedValue(undefined);
   const issues = vi.fn().mockResolvedValue(undefined);
   const mandates = vi.fn().mockResolvedValue(undefined);
-  const dd = vi.fn();
+  const dd = vi.fn().mockResolvedValue({ data: { ddStatus: { setup: { complete: true } } } });
   const schedule = vi.fn();
   const onSynced = vi.fn();
   const handleToggle = vi.fn();
@@ -85,7 +85,7 @@ function loadCallbacks(testCase: MutationCase, userId = 42) {
     userId,
     utils: {
       membershipPayments: { invalidate: membership },
-      crm: { agentCrm: { getOverview: { invalidate: overview } } },
+      crm: { agentCrm: { getOverview: { invalidate: overview }, getOnboardingChecklist: { invalidate: vi.fn() } } },
       gocardless: {
         adminGetCurrentPaymentIssues: { invalidate: issues },
         adminListMandates: { invalidate: mandates },
@@ -99,6 +99,23 @@ function loadCallbacks(testCase: MutationCase, userId = 42) {
     handleToggle,
     ...setters,
   };
+  // Approved change: manual DD success now awaits fresh server verification and
+  // a guarded checklist write. Execute that actual handler instead of assuming
+  // an unconditional mutation onSuccess auto-tick. All existing case rows remain.
+  if (testCase.name === "createSub") {
+    const handler = componentNode(testCase.component).body!.statements.find(node =>
+      ts.isFunctionDeclaration(node) && node.name?.text === "handleCreateSubscription"
+    );
+    if (!handler) throw new Error("Missing verified manual setup success handler");
+    const create = vi.fn().mockResolvedValue({ status: "ready" });
+    const tick = vi.fn().mockResolvedValue({ success: true });
+    const extra = { alive: { current: true }, canCreateSubscription: true, createSub: { mutateAsync: create, isPending: false }, updateChecklist: { mutateAsync: tick }, subPaymentDay: "15", onRefresh: vi.fn() };
+    const compiled = ts.transpileModule(handler.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+    const all = { ...symbols, ...extra };
+    const success = new Function(...Object.keys(all), `${compiled}\nreturn handleCreateSubscription;`)(...Object.values(all));
+    const options = { onSuccess: success, onError: async (error: Error) => { create.mockRejectedValueOnce(error); await success(); } };
+    return { options, membership, overview, issues, mandates, dd, schedule, onSynced, handleToggle, toast, setters, tick };
+  }
   // Execute the actual source options/callbacks, selected via the TS AST. Do not
   // import the page, server router, database, provider, or mutation implementations.
   const compiled = ts.transpileModule(
@@ -172,7 +189,7 @@ describe("GoCardless CRM membership cache invalidation (offline callbacks)", () 
     expect(harness.mandates).toHaveBeenCalledTimes(testCase.mandates ? 1 : 0);
     if (testCase.name === "syncMutation") expect(harness.onSynced.mock.calls).toEqual([[]]);
     if (testCase.name === "createSub")
-      expect(harness.handleToggle.mock.calls).toEqual([["ddSubscriptionCreated", true]]);
+      expect(harness.tick?.mock.calls).toEqual([[{ userId: 42, ddSubscriptionCreated: true }]]);
   });
 
   it.each(cases)("$component: $name does not invalidate or refresh on error", async testCase => {
@@ -197,6 +214,21 @@ describe("GoCardless CRM membership cache invalidation (offline callbacks)", () 
   );
 
   it.each(cases)("$component: $name preserves its route, payload, and local success actions", testCase => {
+    if (testCase.name === "createSub") {
+      const component = componentNode(testCase.component);
+      const declaration = component.body!.statements.filter(ts.isVariableStatement).flatMap(node => [...node.declarationList.declarations]).find(node => node.name.getText(parsed) === "createSub")!;
+      expect(declaration.initializer!.getText(parsed)).toBe(`${testCase.route}.useMutation()`);
+      const handler = component.body!.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "handleCreateSubscription")!;
+      const text = handler.getText(parsed);
+      expect(text).toContain("if (fresh?.data.ddStatus.setup.complete)");
+      expect(text).toContain("await updateChecklist.mutateAsync({ userId, ddSubscriptionCreated: true })");
+      expect(text).toContain("utils.membershipPayments.invalidate()");
+      expect(text).toContain("if (!alive.current) return");
+      const actionCalls = callNodes(handler).filter(call => call.expression.getText(parsed) === "createSub.mutateAsync");
+      expect(actionCalls).toHaveLength(1);
+      expect(actionCalls[0].arguments.map(argument => compact(argument.getText(parsed)))).toEqual(existingPayloads.createSub.map(compact));
+      return;
+    }
     const options = mutationOptions(testCase);
     const success = options.properties.find(property =>
       ts.isPropertyAssignment(property) && property.name.getText(parsed) === "onSuccess"
@@ -221,7 +253,7 @@ describe("GoCardless CRM membership cache invalidation (offline callbacks)", () 
   });
 
   it("keeps read refreshes separate from mutation execution", () => {
-    for (const component of ["DirectDebitTabForAgent", "SyncGcButton", "AdminOnboardingChecklistTab"]) {
+    for (const component of ["DirectDebitTabForAgent", "SyncGcButton", "AdminOnboardingChecklistForAgent"]) {
       const calls = callNodes(componentNode(component));
       for (const call of calls.filter(node => /^(?:refetchDdStatus|refetchDd|refetchPaymentSchedule)$/.test(node.expression.getText(parsed))))
         expect(call.arguments).toHaveLength(0);

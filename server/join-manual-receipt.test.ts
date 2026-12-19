@@ -4,7 +4,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import ts from "typescript";
 import { eq } from "drizzle-orm";
 import { MySqlDialect } from "drizzle-orm/mysql-core";
-import { joinSessions } from "../drizzle/schema";
+import { joinSessions, agentCrmProfiles, gcMandates, teamInvites, users as usersTable } from "../drizzle/schema";
 
 const { getDb } = vi.hoisted(() => ({ getDb: vi.fn() }));
 vi.mock("./db", () => ({ getDb }));
@@ -197,6 +197,9 @@ describe("normalized-email manual-recovery retry guard", () => {
   });
 });
 
+import { createJoinDirectDebitReconciler, joinSubscriptionStartDate, joinSubscriptionIdempotencyKey, type JoinDirectDebitStore, type JoinDirectDebitProvider } from "./join-direct-debit";
+import { reconcileJoinMandateEvent } from "./join-direct-debit-webhook";
+
 const coreSource = readFileSync(new URL("./_core/index.ts", import.meta.url), "utf8");
 const coreAst = ts.createSourceFile("index.ts", coreSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 function actualWebhookCallback(): ts.ArrowFunction {
@@ -215,7 +218,15 @@ function actualWebhookCallback(): ts.ArrowFunction {
 const webhookSource = actualWebhookCallback().getText(coreAst);
 
 type ProviderEvent = { id: string; resource_type: string; action: string; links: Record<string, string> };
-function webhookHarness(options: { marked?: boolean; invalid?: boolean; localBrq?: string | null; noLocal?: boolean } = {}) {
+function webhookHarness(options: {
+  marked?: boolean; invalid?: boolean; localBrq?: string | null; noLocal?: boolean;
+  verifiedBacs?: boolean; newAccount?: boolean; mandateStatus?: string; scheme?: string;
+  failure?: "provider" | "sql" | "create"; adopted?: boolean; supportError?: boolean;
+  stalePreServiceUser?: number; postServiceUser?: number; noPostServiceLocal?: boolean;
+  localRows?: Array<Record<string, unknown>>; brqRows?: Array<Record<string, unknown>>;
+  sessionRows?: Array<Record<string, unknown>>; serviceSession?: Record<string, unknown>;
+  billingRequest?: Record<string, unknown>; liveLinks?: Record<string, string>;
+} = {}) {
   const order: string[] = [];
   const receive = vi.fn(async () => { order.push("durable-receipt"); });
   const enrich = vi.fn(async () => { order.push("enrich"); });
@@ -227,12 +238,30 @@ function webhookHarness(options: { marked?: boolean; invalid?: boolean; localBrq
   });
   const insertMandate = vi.fn().mockResolvedValue(undefined);
   const createAgentUser = vi.fn().mockResolvedValue({ id: 8001 });
-  const markWon = vi.fn().mockResolvedValue(undefined);
-  const updateMandate = vi.fn().mockResolvedValue(undefined);
-  const createSub = vi.fn().mockResolvedValue({ id: "SB_NEW", amount: 12345 });
-  const persistSub = vi.fn().mockResolvedValue(undefined);
-  const mandate = options.noLocal ? null : { id: 1, userId: 8001,
-    billingRequestId: options.localBrq ?? null, joiningFeePaidAt: new Date("2026-11-05T00:00:00Z") };
+  const markWon = vi.fn(async () => { order.push("mark-won"); });
+  const updateMandate = vi.fn(async (_id: number, values: any) => { if (mandate) Object.assign(mandate, values); });
+  const inventory: any[] = [];
+  const savedSubscriptions: any[] = [];
+  const createSub = vi.fn(async (opts: any) => {
+    order.push("provider-create");
+    if (options.failure === "create") throw new Error("Provider create failed");
+    const sub = { id: "SB_NEW", amount: opts.amountPence, status: "active", currency: "GBP", interval_unit: "monthly", start_date: opts.startDate, day_of_month: opts.dayOfMonth, upcoming_payments: [], links: { mandate: opts.mandateId } };
+    inventory.push(sub);
+    return sub;
+  });
+  const persistSub = vi.fn(async (...args: any[]) => {
+    order.push("sql-subscription");
+    if (options.failure === "sql") throw new Error("Subscription SQL failed");
+    if (args.length === 3) savedSubscriptions.push({ id: 1, userId: args[0], mandateId: args[1], subscriptionId: args[2].id, status: "active" });
+  });
+  let mandate: any = options.noLocal ? null : { id: 1, userId: 8001,
+    billingRequestId: options.localBrq ?? (options.verifiedBacs ? "BRQ_OLD" : null), mandateId: options.verifiedBacs ? "MD_BACS" : "MD_MANUALLY_LINKED", status: "pending", preferredPaymentDay: 1, joiningFeePaidAt: new Date("2026-11-05T00:00:00Z") };
+  const support = vi.fn(async (message: { subject: string }) => {
+    order.push(message.subject.startsWith("Direct Debit Mandate Active") ? "dd-support" : "join-support");
+    if (options.supportError && message.subject.startsWith("Direct Debit Mandate Active")) throw new Error("Support email failed");
+  });
+  const welcome = vi.fn(async () => { order.push("welcome"); });
+  const paymentEvent = vi.fn().mockResolvedValue(undefined);
   // Whitelisted modules only; importing the real index would start the server.
   const requireMock = (name: string) => {
     if (name === "crypto") return { createHmac, timingSafeEqual };
@@ -241,27 +270,82 @@ function webhookHarness(options: { marked?: boolean; invalid?: boolean; localBrq
     };
     if (name === "../membership-payment-service") return { processMembershipPaymentOutbox: processOutbox };
     if (name === "../gocardless-db") return { createGcMandate: insertMandate };
-    if (name === "../../drizzle/schema") return { joinSessions, agentCrmProfiles: {} };
-    if (name === "drizzle-orm") return { eq };
+    if (name === "../../drizzle/schema") return { joinSessions, agentCrmProfiles, gcMandates, teamInvites, users: usersTable };
+    if (name === "../join-direct-debit") return { joinSubscriptionStartDate, joinSubscriptionIdempotencyKey };
+    if (name === "../email") return { sendDirectEmail: welcome };
+    if (name === "drizzle-orm") return { eq, and: (...predicates: any[]) => predicates };
     throw new Error(`Unexpected module import: ${name}`);
   };
-  const application = { ...session(), membershipTier: "business_class", membershipType: "solo" };
-  const mockDb = { select: vi.fn(() => ({ from: () => ({ where: () => ({ limit: async () => [application] }) }) })) };
+  const application = { ...session({ userId: options.newAccount ? null : 8001, joiningFeeManualReceipt: options.invalid ? {} : options.marked ? { ...receipt } : null }), signerName: "Test Agent", membershipTier: "business_class", membershipType: "solo", mandateId: null };
+  const localRows = () => options.localRows?.map(row => ({ ...mandate, ...row })) ?? (mandate ? [mandate] : []);
+  const brqRows = () => options.brqRows?.map(row => ({ ...mandate, ...row })) ?? localRows();
+  const sessionRows = () => options.sessionRows?.map(row => ({ ...application, ...row })) ?? [application];
+  const ownershipReads: Array<{ table: "mandate" | "billing_request" | "session"; values: string[]; count: number }> = [];
+  const mockDb = { select: vi.fn(() => ({ from: (table: any) => ({ where: (predicate: any) => {
+    const values = predicate?.queryChunks?.filter((chunk: any) => typeof chunk?.value === "string").map((chunk: any) => chunk.value) ?? [];
+    const brqLookup = predicate?.queryChunks?.includes(gcMandates.billingRequestId);
+    const found = table === joinSessions ? (values.includes("BRQ_NEW") ? [] : sessionRows()) :
+      table === gcMandates ? (brqLookup ? brqRows() : localRows()) :
+      table === teamInvites || (options.newAccount && table === agentCrmProfiles) ? [] : mandate ? [mandate] : [];
+    if (table === gcMandates || table === joinSessions)
+      ownershipReads.push({ table: table === joinSessions ? "session" : brqLookup ? "billing_request" : "mandate", values, count: found.length });
+    return Object.assign(Promise.resolve(found), { limit: async () => found });
+  } }) })),
+    update: vi.fn((table: any) => ({ set: (values: any) => ({ where: async () => { if (table === joinSessions) Object.assign(application, values); } }) })),
+    insert: vi.fn(() => ({ values: () => ({ onDuplicateKeyUpdate: async () => {} }) })),
+  };
+  const provider: JoinDirectDebitProvider = {
+    getBillingRequest: async id => {
+      order.push("provider-brq");
+      if (options.failure === "provider") throw new Error("Provider lookup failed");
+      return { id, status: "fulfilled", mandate_request: { scheme: "bacs", links: { mandate: "MD_BACS" } }, links: { customer: "CU_TEST" }, ...options.billingRequest } as any;
+    },
+    getMandate: async id => ({ id, status: options.mandateStatus ?? "active", scheme: options.scheme ?? "bacs", next_possible_charge_date: "2026-12-20", links: { customer: "CU_TEST", ...options.liveLinks } }),
+    getCustomerBankAccount: async id => ({ id, links: { customer: "CU_TEST" } }),
+    getSubscription: async id => { const sub = inventory.find(row => row.id === id); if (!sub) throw new Error("unexpected provider subscription"); return sub; },
+    listSubscriptionsForCustomer: async () => inventory, createSubscription: createSub,
+  };
+  if (options.adopted) inventory.push({ id: "SB_EXISTING", amount: 8700, status: "active", currency: "GBP", interval_unit: "monthly", start_date: "2027-01-01", links: { mandate: "MD_BACS" } });
+  const store: JoinDirectDebitStore = {
+    getUser: async id => ({ id, role: "agent", isActive: true, portalStatus: "onboarding" }),
+    getProfile: async id => ({ userId: id, membershipTier: "business_class", agentStatus: "active", paymentExempt: false, preferredPaymentDay: 1 }),
+    assertNotMerged: async () => {}, getSessions: async () => [{ ...application, ...options.serviceSession } as any],
+    getMandates: async () => mandate ? [mandate as any] : [], getSubscriptions: async () => savedSubscriptions,
+    saveMandate: async (sess, row, id, status) => {
+      if (row) await updateMandate(row.id, { mandateId: id, status });
+      else { await insertMandate({ userId: sess.userId, billingRequestId: sess.billingRequestId }); mandate = { id: 1, userId: sess.userId, billingRequestId: sess.billingRequestId, mandateId: id, status }; }
+    },
+    saveSubscription: persistSub,
+  };
+  const reconcile = createJoinDirectDebitReconciler({ store, provider, serialize: work => work(), today: () => "2026-12-19" });
+  let localReads = 0;
+  const getLocalById = vi.fn(async (id: string) => {
+    localReads++;
+    if (options.verifiedBacs) {
+      if (localReads === 1 && options.stalePreServiceUser !== undefined) return { ...mandate, userId: options.stalePreServiceUser };
+      if (persistSub.mock.calls.length && options.noPostServiceLocal) return null;
+      if (persistSub.mock.calls.length && options.postServiceUser !== undefined) return { ...mandate, userId: options.postServiceUser };
+      return mandate?.mandateId === id ? { ...mandate } : null;
+    }
+    return mandate;
+  });
   const symbols = {
     require: requireMock,
     process: { env: { GOCARDLESS_WEBHOOK_SECRET: "offline-test-secret" } },
     Buffer, console: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
     hasManualJoiningFeeReceiptForBillingRequest: guard, ManualJoiningFeeReceiptError, completesJoinFlow,
     getDb: vi.fn().mockResolvedValue(mockDb), joinSessions, eq, createAgentUser,
-    markRecruitmentProspectWonForPaidJoin: markWon,
+    markRecruitmentProspectWonForPaidJoin: markWon, reconcileJoinDirectDebit: reconcile, reconcileJoinMandateEvent,
     getGcMandateByBillingRequestId: vi.fn().mockResolvedValue(mandate),
-    getGcMandateByMandateId: vi.fn().mockResolvedValue(mandate), updateGcMandate: updateMandate,
+    getGcMandateByMandateId: getLocalById, updateGcMandate: updateMandate,
     getGcMandateReplacementByBillingRequestId: vi.fn().mockResolvedValue(null),
-    getMandate: vi.fn().mockResolvedValue({ scheme: "bacs" }),
+    getMandate: provider.getMandate, getBillingRequest: provider.getBillingRequest,
     getGcSubscriptionByUserId: vi.fn().mockResolvedValue(null),
     calcSubscriptionStartDate: vi.fn().mockReturnValue("2026-12-01"),
     getMonthlyAmount: vi.fn().mockReturnValue(12345), createSubscription: createSub,
-    createGcSubscription: persistSub, sendSupportEmail: vi.fn().mockResolvedValue(undefined),
+    createGcSubscription: persistSub, sendSupportEmail: support, createPaymentEvent: paymentEvent,
+    bcrypt: { hash: vi.fn().mockResolvedValue("offline-password-hash") },
+    generateUniqueAgentIdForUser: vi.fn().mockResolvedValue("TEST-8001"), agentCrmProfiles, teamInvites, usersTable,
   };
   const compiled = ts.transpileModule(`const handler = ${webhookSource};`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
@@ -276,7 +360,7 @@ function webhookHarness(options: { marked?: boolean; invalid?: boolean; localBrq
     return response;
   };
   return { run, order, receive, enrich, processOutbox, guard, insertMandate, createAgentUser, markWon,
-    updateMandate, createSub, persistSub };
+    updateMandate, createSub, persistSub, support, welcome, paymentEvent, getLocalById, ownershipReads };
 }
 const event = (resource_type: string, action: string, links: Record<string, string>): ProviderEvent =>
   ({ id: `EV_${resource_type}_${action}`, resource_type, action, links });
@@ -337,7 +421,7 @@ describe("actual webhook source wiring (offline AST-extracted callback)", () => 
   it("blocks an old local mandate's BRQ when the active event omits its BRQ", async () => {
     const harness = webhookHarness({ marked: true, localBrq: "BRQ_OLD" });
     expect((await harness.run([event("mandates", "active", { mandate: "MD_OLD" })])).statusCode).toBe(200);
-    expect(harness.guard.mock.calls).toEqual([[undefined], ["BRQ_OLD"]]);
+    expect(harness.guard.mock.calls).toContainEqual(["BRQ_OLD"]);
     expect(harness.createSub).not.toHaveBeenCalled(); expect(harness.updateMandate).not.toHaveBeenCalled();
   });
   it.each([false, true])("propagates malformed active evidence outside recovery's catch (local BRQ=%s)", async localOnly => {
@@ -355,8 +439,175 @@ describe("actual webhook source wiring (offline AST-extracted callback)", () => 
   });
   it("retains linked-user mandate recovery for an unmarked ordinary BRQ", async () => {
     const harness = webhookHarness({ noLocal: true });
-    expect((await harness.run([event("billing_requests", "fulfilled", { billing_request: "BRQ_ORDINARY" })])).statusCode).toBe(200);
+    expect((await harness.run([event("billing_requests", "fulfilled", { billing_request: "BRQ_OLD" })])).statusCode).toBe(200);
     expect(harness.insertMandate).toHaveBeenCalledOnce(); expect(harness.markWon).toHaveBeenCalledWith("agent@example.test", 8001, 7001);
     expect(harness.createAgentUser).not.toHaveBeenCalled();
+  });
+
+  const ddSupportCalls = (harness: ReturnType<typeof webhookHarness>) =>
+    harness.support.mock.calls.filter(([message]) => message.subject.startsWith("Direct Debit Mandate Active"));
+
+  it.each([
+    [false, "billing_requests", "fulfilled"], [false, "payments", "confirmed"],
+    [true, "billing_requests", "fulfilled"], [true, "payments", "confirmed"],
+  ] as const)("notifies verified completion creation once (new account=%s, %s.%s), never again on completion/mandate replay", async (newAccount, resource, action) => {
+    const harness = webhookHarness({ verifiedBacs: true, noLocal: true, newAccount });
+    const completion = event(resource, action, { billing_request: "BRQ_OLD", payment: "PM_REAL" });
+    expect((await harness.run([completion])).statusCode).toBe(200);
+    expect(harness.createSub).toHaveBeenCalledOnce(); expect(harness.persistSub).toHaveBeenCalledOnce();
+    expect(ddSupportCalls(harness)).toHaveLength(1);
+    expect(ddSupportCalls(harness)[0][0]).toMatchObject({ subject: "Direct Debit Mandate Active — Agent ID 8001" });
+    expect(harness.order.indexOf("dd-support")).toBeGreaterThan(harness.order.indexOf("sql-subscription"));
+    if (newAccount) {
+      expect(harness.createAgentUser).toHaveBeenCalledOnce(); expect(harness.welcome).toHaveBeenCalledOnce();
+      expect(harness.support.mock.calls.filter(([message]) => message.subject.startsWith("New Agent Joined"))).toHaveLength(1);
+      for (const effect of ["join-support", "welcome", "mark-won"])
+        expect(harness.order.indexOf(effect)).toBeLessThan(harness.order.indexOf("provider-brq"));
+    } else expect(harness.createAgentUser).not.toHaveBeenCalled();
+    expect((await harness.run([completion, event("mandates", "active", { mandate: "MD_BACS", billing_request: "BRQ_OLD" })])).statusCode).toBe(200);
+    expect(harness.createSub).toHaveBeenCalledOnce(); expect(ddSupportCalls(harness)).toHaveLength(1);
+    expect(harness.welcome).toHaveBeenCalledTimes(newAccount ? 1 : 0);
+  });
+
+  it("notifies mandate creation using the current exact local user, not a stale pre-reconciliation owner", async () => {
+    const harness = webhookHarness({ verifiedBacs: true, stalePreServiceUser: 9999 });
+    expect((await harness.run([event("mandates", "created", { mandate: "MD_BACS", billing_request: "BRQ_OLD" })])).statusCode).toBe(200);
+    expect(harness.createSub).toHaveBeenCalledOnce(); expect(ddSupportCalls(harness)).toHaveLength(1);
+    expect(ddSupportCalls(harness)[0][0].subject).toBe("Direct Debit Mandate Active — Agent ID 8001");
+    expect(harness.getLocalById).toHaveBeenCalledTimes(2);
+    expect((await harness.run([event("mandates", "active", { mandate: "MD_BACS" })])).statusCode).toBe(200);
+    expect(ddSupportCalls(harness)).toHaveLength(1); expect(harness.createSub).toHaveBeenCalledOnce();
+  });
+
+  it.each([0, -1, 1.5, Number.NaN])("does not notify mandate creation without a positive verified current local user (%s)", async postServiceUser => {
+    const harness = webhookHarness({ verifiedBacs: true, postServiceUser });
+    expect((await harness.run([event("mandates", "created", { mandate: "MD_BACS", billing_request: "BRQ_OLD" })])).statusCode).toBe(200);
+    expect(harness.createSub).toHaveBeenCalledOnce(); expect(ddSupportCalls(harness)).toHaveLength(0);
+  });
+  it("does not fall back to a billing-request owner when the post-service exact mandate row is missing", async () => {
+    const harness = webhookHarness({ verifiedBacs: true, noPostServiceLocal: true });
+    expect((await harness.run([event("mandates", "created", { mandate: "MD_BACS", billing_request: "BRQ_OLD" })])).statusCode).toBe(200);
+    expect(harness.createSub).toHaveBeenCalledOnce(); expect(ddSupportCalls(harness)).toHaveLength(0);
+  });
+
+  it.each([false, true])("does not notify adoption even when local subscription persistence changes (new account=%s)", async newAccount => {
+    const harness = webhookHarness({ verifiedBacs: true, adopted: true, newAccount });
+    expect((await harness.run([event("billing_requests", "fulfilled", { billing_request: "BRQ_OLD" })])).statusCode).toBe(200);
+    expect(harness.createSub).not.toHaveBeenCalled(); expect(harness.persistSub).toHaveBeenCalledOnce();
+    expect(ddSupportCalls(harness)).toHaveLength(0);
+  });
+  it.each(["submitted", "cancelled"])("does not notify completion when live BACS is %s rather than ready", async mandateStatus => {
+    const harness = webhookHarness({ verifiedBacs: true, mandateStatus });
+    expect((await harness.run([event("billing_requests", "fulfilled", { billing_request: "BRQ_OLD" })])).statusCode).toBe(200);
+    expect(harness.createSub).not.toHaveBeenCalled(); expect(ddSupportCalls(harness)).toHaveLength(0);
+  });
+  it.each(["provider", "sql", "create"] as const)("preserves new-agent support, welcome and markWon before fallible %s reconciliation without claiming DD ready", async failure => {
+    const harness = webhookHarness({ verifiedBacs: true, newAccount: true, failure });
+    const response = await harness.run([event("billing_requests", "fulfilled", { billing_request: "BRQ_OLD" })]);
+    expect(response.statusCode).toBe(failure === "create" ? 200 : 500);
+    expect(harness.createAgentUser).toHaveBeenCalledOnce(); expect(harness.welcome).toHaveBeenCalledOnce();
+    expect(harness.markWon).toHaveBeenCalledWith("agent@example.test", 8001, 7001);
+    expect(harness.support.mock.calls.filter(([message]) => message.subject.startsWith("New Agent Joined"))).toHaveLength(1);
+    for (const effect of ["join-support", "welcome", "mark-won"])
+      expect(harness.order.indexOf(effect)).toBeLessThan(harness.order.indexOf("provider-brq"));
+    expect(ddSupportCalls(harness)).toHaveLength(0);
+  });
+  it("catches a verified DD support email error without undoing setup or resending on replay", async () => {
+    const harness = webhookHarness({ verifiedBacs: true, supportError: true });
+    const completion = event("billing_requests", "fulfilled", { billing_request: "BRQ_OLD" });
+    expect((await harness.run([completion])).statusCode).toBe(200);
+    expect(harness.persistSub).toHaveBeenCalledOnce(); expect(ddSupportCalls(harness)).toHaveLength(1);
+    expect((await harness.run([completion])).statusCode).toBe(200);
+    expect(harness.createSub).toHaveBeenCalledOnce(); expect(ddSupportCalls(harness)).toHaveLength(1);
+  });
+
+  it.each(["cancelled", "failed", "expired"])("retains verified terminal BACS join history and support for %s", async action => {
+    const harness = webhookHarness({ verifiedBacs: true, mandateStatus: action });
+    expect((await harness.run([event("mandates", action, { mandate: "MD_BACS", billing_request: "BRQ_OLD" })])).statusCode).toBe(200);
+    expect(harness.createSub).not.toHaveBeenCalled(); expect(ddSupportCalls(harness)).toHaveLength(0);
+    expect(harness.paymentEvent).toHaveBeenCalledWith(expect.objectContaining({ userId: 8001, mandateId: "MD_BACS", eventType: `mandates_${action}`, status: action }));
+    expect(harness.support).toHaveBeenCalledOnce();
+    expect(harness.support.mock.calls[0][0].subject).toContain(`DD Mandate ${action.charAt(0).toUpperCase() + action.slice(1)}`);
+  });
+  const rejectedTerminalMappings: Array<[string, Parameters<typeof webhookHarness>[0], Record<string, string>?]> = [
+    ["same-owner duplicate exact MD", { localRows: [{}, { id: 2 }] }],
+    ["foreign-owner duplicate exact MD", { localRows: [{}, { id: 2, userId: 9999, billingRequestId: "BRQ_FOREIGN" }] }],
+    ["NULL-owner duplicate exact MD", { localRows: [{}, { id: 2, userId: null }] }],
+    ["NULL sole MD owner", { localRows: [{ userId: null }] }],
+    ["zero sole MD owner", { localRows: [{ userId: 0 }] }],
+    ["negative sole MD owner", { localRows: [{ userId: -1 }] }],
+    ["fractional sole MD owner", { localRows: [{ userId: 1.5 }] }],
+    ["unsafe sole MD owner", { localRows: [{ userId: Number.MAX_SAFE_INTEGER + 1 }] }],
+    ["invalid local row ID", { localRows: [{ id: 0 }] }],
+    ["conflicting stored MD identity", { localRows: [{ mandateId: "MD_OTHER" }] }],
+    ["conflicting local BRQ identity", { localRows: [{ billingRequestId: "BRQ_FOREIGN" }] }],
+    ["conflicting event BRQ identity", {}, { mandate: "MD_BACS", billing_request: "BRQ_FOREIGN" }],
+    ["same-owner duplicate BRQ", { brqRows: [{}, { id: 2, mandateId: "MD_OTHER" }] }],
+    ["foreign-owner duplicate BRQ", { brqRows: [{}, { id: 2, userId: 9999, mandateId: "MD_OTHER" }] }],
+    ["NULL-owner duplicate BRQ", { brqRows: [{}, { id: 2, userId: null, mandateId: "MD_OTHER" }] }],
+    ["different sole BRQ row", { brqRows: [{ id: 2 }] }],
+    ["different sole BRQ owner", { brqRows: [{ userId: 9999 }] }],
+    ["different sole BRQ mandate", { brqRows: [{ mandateId: "MD_OTHER" }] }],
+    ["missing exact BRQ row", { brqRows: [] }],
+    ["same-owner duplicate join session", { sessionRows: [{}, { id: 7002 }] }],
+    ["foreign-owner duplicate join session", { sessionRows: [{}, { id: 7002, userId: 9999 }] }],
+    ["NULL-owner join session", { sessionRows: [{ userId: null }] }],
+    ["foreign-owner join session", { sessionRows: [{ userId: 9999 }] }],
+    ["conflicting session BRQ", { sessionRows: [{ billingRequestId: "BRQ_OTHER" }] }],
+    ["conflicting session mandate", { sessionRows: [{ mandateId: "MD_OTHER" }] }],
+    ["conflicting provider BRQ", { billingRequest: { id: "BRQ_OTHER" } }],
+    ["conflicting provider BACS mandate", { billingRequest: { mandate_request: { scheme: "bacs", links: { mandate: "MD_OTHER" } } } }],
+    ["conflicting dual BRQ mandate authority", { billingRequest: { links: { customer: "CU_TEST", mandate_request_mandate: "MD_OTHER" } } }],
+    ["provider mandate bound to another BRQ", { liveLinks: { billing_request: "BRQ_OTHER" } }],
+    ["provider BRQ Faster Payments authority", { billingRequest: { mandate_request: { scheme: "faster_payments", links: { mandate: "MD_BACS" } } } }],
+    ["service session ownership review", { serviceSession: { userId: 9999 } }],
+    ["service pending without verified mandate", { serviceSession: { joiningFeePaidAt: null } }],
+  ];
+  for (const action of ["cancelled", "failed", "expired"]) {
+    it.each(rejectedTerminalMappings)(`blocks ${action} %s without status, audit, DD support or terminal support`, async (_name, options, links) => {
+      const harness = webhookHarness({ verifiedBacs: true, mandateStatus: action, ...options });
+      expect((await harness.run([event("mandates", action, links ?? { mandate: "MD_BACS", billing_request: "BRQ_OLD" })])).statusCode).toBe(200);
+      expect(harness.updateMandate).not.toHaveBeenCalled(); expect(harness.paymentEvent).not.toHaveBeenCalled();
+      expect(ddSupportCalls(harness)).toHaveLength(0); expect(harness.support).not.toHaveBeenCalled();
+      expect(harness.createSub).not.toHaveBeenCalled(); expect(harness.persistSub).not.toHaveBeenCalled();
+    });
+  }
+  it.each(["cancelled", "failed", "expired"])("retains sole-owned terminal %s when the event omits BRQ and ignores a stale first-row owner", async action => {
+    const harness = webhookHarness({ verifiedBacs: true, mandateStatus: action, stalePreServiceUser: 9999 });
+    expect((await harness.run([event("mandates", action, { mandate: "MD_BACS" })])).statusCode).toBe(200);
+    expect(harness.updateMandate).toHaveBeenCalledWith(1, { status: action });
+    expect(harness.paymentEvent).toHaveBeenCalledWith(expect.objectContaining({ userId: 8001, mandateId: "MD_BACS", status: action }));
+    expect(harness.support).toHaveBeenCalledOnce(); expect(ddSupportCalls(harness)).toHaveLength(0);
+    expect(harness.ownershipReads.filter(read => read.table === "mandate").length).toBeGreaterThanOrEqual(3);
+    expect(harness.ownershipReads.filter(read => read.table === "billing_request").every(read => read.values.includes("BRQ_OLD"))).toBe(true);
+  });
+  it.each(["linked-only", "matching-dual"])("retains terminal BACS with %s exact BRQ authority", async authority => {
+    const harness = webhookHarness({ verifiedBacs: true, mandateStatus: "cancelled", billingRequest: {
+      mandate_request: { scheme: "bacs", ...(authority === "matching-dual" ? { links: { mandate: "MD_BACS" } } : {}) },
+      links: { customer: "CU_TEST", mandate_request_mandate: "MD_BACS" },
+    } });
+    expect((await harness.run([event("mandates", "cancelled", { mandate: "MD_BACS", billing_request: "BRQ_OLD" })])).statusCode).toBe(200);
+    expect(harness.updateMandate).toHaveBeenCalledWith(1, { status: "cancelled" });
+    expect(harness.paymentEvent).toHaveBeenCalledOnce(); expect(harness.support).toHaveBeenCalledOnce();
+  });
+  it.each(["cancelled", "failed", "expired"])("preserves normal sole-owned manually linked %s terminal effects without a BRQ", async action => {
+    const harness = webhookHarness({ mandateStatus: action });
+    expect((await harness.run([event("mandates", action, { mandate: "MD_MANUALLY_LINKED" })])).statusCode).toBe(200);
+    expect(harness.updateMandate).toHaveBeenCalledWith(1, { status: action });
+    expect(harness.paymentEvent).toHaveBeenCalledOnce(); expect(harness.support).toHaveBeenCalledOnce();
+    expect(harness.createSub).not.toHaveBeenCalled();
+  });
+  it.each(["cancelled", "failed", "expired"])("blocks Faster Payments %s from terminal history/support", async action => {
+    const harness = webhookHarness({ verifiedBacs: true, scheme: "faster_payments", mandateStatus: action });
+    expect((await harness.run([event("mandates", action, { mandate: "MD_BACS", billing_request: "BRQ_OLD" })])).statusCode).toBe(200);
+    expect(harness.paymentEvent).not.toHaveBeenCalled(); expect(harness.support).not.toHaveBeenCalled();
+    expect(harness.createSub).not.toHaveBeenCalled(); expect(harness.updateMandate).not.toHaveBeenCalled();
+  });
+  it.each(["cancelled", "failed", "expired"])("does not write stale terminal %s history/support when the current provider status is submitted", async action => {
+    const harness = webhookHarness({ verifiedBacs: true, mandateStatus: "submitted" });
+    expect((await harness.run([event("mandates", action, { mandate: "MD_BACS", billing_request: "BRQ_OLD" })])).statusCode).toBe(200);
+    expect(harness.paymentEvent).not.toHaveBeenCalled(); expect(harness.support).not.toHaveBeenCalled();
+    expect(harness.createSub).not.toHaveBeenCalled();
+    expect(harness.updateMandate).toHaveBeenCalledWith(1, expect.objectContaining({ status: "submitted" }));
   });
 });

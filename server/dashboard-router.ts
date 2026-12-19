@@ -5,6 +5,8 @@ import { normaliseTaskIdentityEmail, resolveEquivalentTaskOwnerIds } from "../sh
 import { listActiveAdminTaskOwners } from "./admin-task-identity";
 import { calendarDayWindow, expandCalendarOccurrences } from "../shared/calendar-occurrences";
 
+import { currentMembershipSetupJoins, currentMembershipSetupExpected, currentMembershipSetupIncomplete, currentMembershipSetupProjection } from "../shared/membership-subscription-setup-sql";
+
 /**
  * Dashboard stats router — returns all counts needed by the Admin Dashboard
  * in a single SQL query instead of fetching full table rows client-side.
@@ -404,21 +406,16 @@ export const dashboardRouter = router({
         LIMIT 4
       `),
       db.execute(sql`
-        SELECT m.userId, u.name AS userName, u.email AS userEmail, m.mandateId,
-               p.membershipTier
-        FROM gc_mandates m
-        INNER JOIN users u ON u.id = m.userId
-        LEFT JOIN agent_crm_profiles p ON p.userId = m.userId
-        LEFT JOIN gc_subscriptions s ON s.userId = m.userId
-        WHERE m.status = 'active' AND s.id IS NULL
-        ORDER BY u.name ASC
+        SELECT ${currentMembershipSetupProjection}
+        ${currentMembershipSetupJoins}
+        WHERE ${currentMembershipSetupExpected} AND ${currentMembershipSetupIncomplete}
+        ORDER BY u.name ASC, u.id ASC
         LIMIT 4
       `),
       db.execute(sql`
         SELECT COUNT(*) AS count
-        FROM gc_mandates m
-        LEFT JOIN gc_subscriptions s ON s.userId = m.userId
-        WHERE m.status = 'active' AND s.id IS NULL
+        ${currentMembershipSetupJoins}
+        WHERE ${currentMembershipSetupExpected} AND ${currentMembershipSetupIncomplete}
       `),
       // Use the exact source query that powers Team Calendar, then expand the
       // same recurrence rules within a UK calendar-day window below.

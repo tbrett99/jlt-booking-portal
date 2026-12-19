@@ -33,6 +33,8 @@ export default defineConfig({
       "client/src/components/academy-actions/**/*.test.tsx",
       "client/src/pages/admin/AdminAcademyCampaigns*.test.tsx",
       "client/src/pages/academy/AcademyCampaigns*.test.tsx",
+      "client/src/pages/agent/OnboardingDashboard.direct-debit.test.tsx",
+      "client/src/pages/**/AgentCrm.direct-debit.test.tsx",
     ],
     environmentMatchGlobs: [
       [
@@ -45,6 +47,8 @@ export default defineConfig({
       ["client/src/components/academy-actions/**/*.test.tsx", "happy-dom"],
       ["client/src/pages/admin/AdminAcademyCampaigns*.test.tsx", "happy-dom"],
       ["client/src/pages/academy/AcademyCampaigns*.test.tsx", "happy-dom"],
+      ["client/src/pages/agent/OnboardingDashboard.direct-debit.test.tsx", "happy-dom"],
+      ["client/src/pages/**/AgentCrm.direct-debit.test.tsx", "happy-dom"],
     ],
   },
 });

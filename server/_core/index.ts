@@ -28,7 +28,6 @@ import { sendNotificationEmail, sendDirectEmail, sendSupportEmail } from "../ema
 import {
   getBillingRequest,
   createSubscription,
-  calcSubscriptionStartDate,
   getMandate,
   getSubscription,
 } from "../gocardless";
@@ -55,6 +54,8 @@ import { getMonthlyAmount } from "../../shared/membership";
 import bcrypt from "bcryptjs";
 import { completesJoinFlow } from "../join-payment-utils";
 import { hasManualJoiningFeeReceiptForBillingRequest, ManualJoiningFeeReceiptError } from "../join-manual-receipt";
+import { reconcileJoinDirectDebit } from "../join-direct-debit";
+import { reconcileJoinMandateEvent } from "../join-direct-debit-webhook";
 
 // HTML escape helper to prevent XSS in server-rendered payment page
 function escHtml(str: string): string {
@@ -1131,6 +1132,33 @@ async function startServer() {
       const events: Array<{ id: string; action: string; resource_type: string; links: Record<string, string> }> =
         payload?.events ?? [];
 
+      // Completion can create the BACS subscription before a mandate event arrives.
+      // Notify only for verified creation, never adoption/replay or uncertain setup.
+      const notifyVerifiedJoinSubscriptionCreated = async (
+        setup: Awaited<ReturnType<typeof reconcileJoinDirectDebit>> | undefined,
+        verifiedUserId?: number,
+      ) => {
+        if (setup?.status !== "ready" || setup.reason !== "created_verified_subscription" || setup.changed !== true ||
+            !setup.subscriptionId || !setup.mandateId) return;
+        // Completion already has the exact reconciled user. Mandate dispatch must
+        // resolve the current exact local BACS AFTER reconciliation, not a stale
+        // pre-service row or an arbitrary billing-request owner's record.
+        if (verifiedUserId === undefined) {
+          const currentLocal = await getGcMandateByMandateId(setup.mandateId);
+          if (currentLocal?.mandateId !== setup.mandateId) return;
+          verifiedUserId = currentLocal.userId ?? undefined;
+        }
+        if (!Number.isSafeInteger(verifiedUserId) || !verifiedUserId || verifiedUserId <= 0) return;
+        try {
+          await sendSupportEmail({
+            subject: `Direct Debit Mandate Active — Agent ID ${verifiedUserId}`,
+            html: `<p>GoCardless subscription <strong>${setup.subscriptionId}</strong> was created after verified BACS reconciliation for mandate <strong>${setup.mandateId}</strong>.</p>`,
+          });
+        } catch (supportEmailErr) {
+          console.error("[GC Webhook] Failed to send support DD mandate email:", supportEmailErr);
+        }
+      };
+
       // Do not acknowledge a webhook until its database work has completed. The prior
       // fire-and-forget approach could lose payment events during a process restart
       // after GoCardless had already received HTTP 200.
@@ -1164,45 +1192,29 @@ async function startServer() {
           if (!billingRequestId) continue;
 
           const db = await getDb();
-          if (!db) continue;
+          if (!db) throw new Error("Database unavailable during join completion");
 
           // Find the join session for this billing request
           const sessionRows = await db
             .select()
             .from(joinSessions)
-            .where(eq(joinSessions.billingRequestId, billingRequestId))
-            .limit(1);
+            .where(eq(joinSessions.billingRequestId, billingRequestId));
+          if (sessionRows.length > 1) throw new Error("Join billing-request ownership is ambiguous");
           const session = sessionRows[0];
           if (!session) {
             console.log(`[GC Webhook] billing_request.fulfilled: no join session for ${billingRequestId}`);
             continue;
           }
 
-          // Idempotency: if already processed AND mandate row exists, skip
+          // Completion replay must finish the one-time local effects before attempting the
+          // fallible later-BACS reconciliation. A provider/SQL failure must never make a
+          // replay permanently skip paid-join completion; the durable user/session identity
+          // makes the recruitment conversion idempotent.
           if (session.userId) {
-            // Check if mandate row was already created
-            const existingMandate = await getGcMandateByBillingRequestId(billingRequestId);
-            if (existingMandate) {
-              console.log(`[GC Webhook] billing_request.fulfilled: already fully processed for session ${session.id}`);
-              await markRecruitmentProspectWonForPaidJoin(session.email, session.userId, session.id);
-              continue;
-            }
-            // User exists but mandate row is missing — create it now
-            console.log(`[GC Webhook] billing_request.fulfilled: user ${session.userId} exists but mandate row missing — creating now`);
-            try {
-              const { createGcMandate: insertMandate } = await import("../gocardless-db");
-              await insertMandate({
-                userId: session.userId,
-                billingRequestId: session.billingRequestId!,
-                billingRequestFlowId: session.billingRequestId!,
-                preferredPaymentDay: 1,
-                joiningFeePaidAt: session.joiningFeePaidAt ?? new Date(),
-              });
-              console.log(`[GC Webhook] billing_request.fulfilled: created missing mandate row for user ${session.userId}`);
-            } catch (mErr: any) {
-              console.error(`[GC Webhook] Failed to create missing mandate row for user ${session.userId}:`, mErr.message);
-            }
             await markRecruitmentProspectWonForPaidJoin(session.email, session.userId, session.id);
+            const setup = await reconcileJoinDirectDebit({ userId: session.userId, billingRequestId });
+            await notifyVerifiedJoinSubscriptionCreated(setup, session.userId);
+            console.log("[GC Webhook] Existing join Direct Debit reconciliation", setup.status, setup.reason);
             continue;
           }
 
@@ -1333,63 +1345,6 @@ async function startServer() {
             console.error("[GC Webhook] Failed to auto-link team members:", teamLinkErr);
           }
 
-          // Create the gc_mandates row now that we have the real userId.
-          // We do this here (not in join-router) so the insert never runs without a valid userId.
-          // IMPORTANT: Fetch the billing request from GC to get the Bacs mandate_request_mandate ID.
-          // The billing_request.fulfilled event only gives us the billingRequestId, not the Bacs mandate ID.
-          // Storing the Bacs mandate ID now ensures the mandates.active webhook can find this row later.
-          if (session.billingRequestId) {
-            // Fetch the Bacs mandate ID from GoCardless
-            let bacsMandateId: string | undefined;
-            try {
-              const brDetails = await getBillingRequest(session.billingRequestId);
-              bacsMandateId = brDetails.links?.mandate_request_mandate ?? brDetails.mandate_request?.links?.mandate;
-              if (bacsMandateId) {
-                console.log(`[GC Webhook] billing_request.fulfilled: Bacs mandate ID resolved: ${bacsMandateId}`);
-              } else {
-                console.warn(`[GC Webhook] billing_request.fulfilled: Bacs mandate ID not yet available for ${session.billingRequestId} (still fulfilling)`);
-              }
-            } catch (brFetchErr: any) {
-              console.warn(`[GC Webhook] billing_request.fulfilled: could not fetch billing request for Bacs mandate ID:`, brFetchErr.message);
-            }
-            try {
-              const { createGcMandate: insertMandate } = await import("../gocardless-db");
-              await insertMandate({
-                userId: newUser.id,
-                billingRequestId: session.billingRequestId,
-                billingRequestFlowId: session.billingRequestId, // flow ID not stored on session; use brq ID as reference
-                preferredPaymentDay: 1, // default — agent updates during onboarding
-                joiningFeePaidAt: new Date(),
-              });
-              // If we got the Bacs mandate ID, update the row immediately
-              if (bacsMandateId) {
-                const newRow = await getGcMandateByBillingRequestId(session.billingRequestId);
-                if (newRow) {
-                  await updateGcMandate(newRow.id, { mandateId: bacsMandateId, status: "submitted" });
-                  console.log(`[GC Webhook] billing_request.fulfilled: stored Bacs mandate ID ${bacsMandateId} on row ${newRow.id}`);
-                }
-              }
-            } catch (mandateErr: any) {
-              // If a row already exists (duplicate), update it instead
-              if (mandateErr?.code === "ER_DUP_ENTRY" || String(mandateErr?.message).includes("duplicate")) {
-                try {
-                  const existing = await getGcMandateByBillingRequestId(session.billingRequestId);
-                  if (existing) {
-                    await updateGcMandate(existing.id, {
-                      userId: newUser.id,
-                      joiningFeePaidAt: new Date(),
-                      ...(bacsMandateId ? { mandateId: bacsMandateId, status: "submitted" } : {}),
-                    });
-                  }
-                } catch (upErr) {
-                  console.error(`[GC Webhook] Failed to upsert gc_mandate for billing request ${session.billingRequestId}:`, upErr);
-                }
-              } else {
-                console.error(`[GC Webhook] Failed to create gc_mandate for billing request ${session.billingRequestId}:`, mandateErr);
-              }
-            }
-          }
-
           // Notify support@ by email only (no Manus in-app notification)
           try {
             await sendSupportEmail({
@@ -1451,6 +1406,103 @@ async function startServer() {
           console.log(`[GC Webhook] billing_request.fulfilled: created agent user ${newUser.id} for ${session.email}`);
 
           await markRecruitmentProspectWonForPaidJoin(session.email, newUser.id, session.id);
+
+          // This completion may precede BACS creation. Never infer authority from the fee
+          // mandate; later created/active or completion events resume this exact join. This
+          // remains deliberately after all finite one-time effects above.
+          const setup = await reconcileJoinDirectDebit({ userId: newUser.id, billingRequestId });
+          await notifyVerifiedJoinSubscriptionCreated(setup, newUser.id);
+          console.log("[GC Webhook] New join Direct Debit reconciliation", setup.status, setup.reason);
+        }
+
+        // Scheme is verified BEFORE any legacy lifecycle write. Fee Faster Payments
+        // active/consumed events cannot overwrite the BACS or create recurring charges.
+        let verifiedTerminalLocal: Awaited<ReturnType<typeof getGcMandateByMandateId>> = null;
+        if (event.resource_type === "mandates") {
+          if (manualJoiningFee) continue;
+          const exactLocal = event.links.mandate ? await getGcMandateByMandateId(event.links.mandate) : null;
+          if (await hasManualJoiningFeeReceiptForBillingRequest(exactLocal?.billingRequestId)) continue;
+          const { gcMandates: mandatesTable } = await import("../../drizzle/schema");
+          const webhookDb = await getDb();
+          if (!webhookDb) throw new Error("Database unavailable during mandate reconciliation");
+          const terminalEvent = ["cancelled", "failed", "expired"].includes(event.action);
+          const getExactTerminalLocal = async (mandateId: string, requireBrq = false) => {
+            // LIMIT 1 is not ownership evidence: inspect every exact MD and BRQ row.
+            const rows = await webhookDb.select().from(mandatesTable).where(eq(mandatesTable.mandateId, mandateId));
+            if (rows.length !== 1) return null;
+            const row = rows[0];
+            if (!Number.isSafeInteger(row.id) || row.id <= 0 || !Number.isSafeInteger(row.userId) || !row.userId || row.userId <= 0 ||
+                row.mandateId !== mandateId || (requireBrq && !row.billingRequestId) ||
+                (event.links.billing_request && event.links.billing_request !== row.billingRequestId)) return null;
+            if (!row.billingRequestId) return row;
+            const brqRows = await webhookDb.select().from(mandatesTable).where(eq(mandatesTable.billingRequestId, row.billingRequestId));
+            if (brqRows.length !== 1 || brqRows[0].id !== row.id || brqRows[0].userId !== row.userId ||
+                brqRows[0].mandateId !== mandateId || brqRows[0].billingRequestId !== row.billingRequestId) return null;
+            return row;
+          };
+          if (terminalEvent) {
+            const terminalLocal = event.links.mandate ? await getExactTerminalLocal(event.links.mandate) : null;
+            if (!terminalLocal) continue;
+            if (terminalLocal.billingRequestId) {
+              const sessions = await webhookDb.select().from(joinSessions).where(eq(joinSessions.billingRequestId, terminalLocal.billingRequestId));
+              if (sessions.length && (sessions.length !== 1 || sessions[0].billingRequestId !== terminalLocal.billingRequestId ||
+                  sessions[0].userId !== terminalLocal.userId || (sessions[0].mandateId && sessions[0].mandateId !== event.links.mandate))) continue;
+            }
+          }
+          const dispatch = await reconcileJoinMandateEvent(event, {
+            getMandate, getBillingRequest,
+            getLocalMandates: id => webhookDb.select().from(mandatesTable).where(eq(mandatesTable.mandateId, id)),
+            getSessions: id => webhookDb.select().from(joinSessions).where(eq(joinSessions.billingRequestId, id)),
+            reconcile: reconcileJoinDirectDebit,
+          });
+          if (dispatch.handled) {
+            if (dispatch.result) console.log("[GC Webhook] Join Direct Debit reconciliation", dispatch.result.status, dispatch.result.reason);
+
+            // Terminal bacs_not_active is a verified review result, not an ownership
+            // rejection. No other mapping/session/BRQ review may fall through.
+            if (terminalEvent && dispatch.result?.status === "review" && dispatch.result.reason === "bacs_not_active" &&
+                dispatch.result.mandateId === event.links.mandate) {
+              const mandateId = event.links.mandate;
+              const terminalLocal = mandateId ? await getExactTerminalLocal(mandateId, true) : null;
+              if (terminalLocal) {
+                const terminalLive = await getMandate(mandateId);
+                const terminalBrq = await getBillingRequest(terminalLocal.billingRequestId!);
+                const nested = terminalBrq.mandate_request?.links?.mandate;
+                const linked = terminalBrq.links?.mandate_request_mandate;
+                const terminalSessions = await webhookDb.select().from(joinSessions).where(eq(joinSessions.billingRequestId, terminalLocal.billingRequestId!));
+                if (terminalLive.id === mandateId && terminalLive.scheme === "bacs" && terminalLive.status === event.action &&
+                    (!terminalLive.links?.billing_request || terminalLive.links.billing_request === terminalLocal.billingRequestId) &&
+                    terminalBrq.id === terminalLocal.billingRequestId && terminalBrq.mandate_request?.scheme === "bacs" &&
+                    !(nested && linked && nested !== linked) && (nested ?? linked) === mandateId &&
+                    terminalSessions.length === 1 && terminalSessions[0].billingRequestId === terminalLocal.billingRequestId &&
+                    terminalSessions[0].userId === terminalLocal.userId &&
+                    (!terminalSessions[0].mandateId || terminalSessions[0].mandateId === mandateId)) {
+                  verifiedTerminalLocal = terminalLocal;
+                }
+              }
+            }
+
+            if (event.links.mandate === dispatch.result?.mandateId) {
+              await notifyVerifiedJoinSubscriptionCreated(dispatch.result);
+            }
+            if (!verifiedTerminalLocal) continue;
+          }
+          // Non-join/manual replacement paths retain their existing behavior, but only
+          // a verified live BACS with exact mapping may reach those lifecycle handlers.
+          const live = await getMandate(event.links.mandate);
+          if (live.id !== event.links.mandate || live.scheme !== "bacs") continue;
+          if (terminalEvent) {
+            verifiedTerminalLocal ??= await getExactTerminalLocal(event.links.mandate);
+            if (!verifiedTerminalLocal || live.status !== event.action ||
+                (live.links?.billing_request && live.links.billing_request !== verifiedTerminalLocal.billingRequestId)) continue;
+          }
+          if (event.links.billing_request) {
+            const brq = await getBillingRequest(event.links.billing_request);
+            const nested = brq.mandate_request?.links?.mandate;
+            const linked = brq.links?.mandate_request_mandate;
+            if (brq.id !== event.links.billing_request || brq.mandate_request?.scheme !== "bacs" || (nested ?? linked) !== live.id ||
+                (terminalEvent && nested && linked && nested !== linked)) continue;
+          }
         }
 
         // Mandate became active → create the subscription
@@ -1516,7 +1568,10 @@ async function startServer() {
             }
           }
 
-          // Update local mandate status
+          // Live status, not webhook order, controls the non-join replacement badge.
+          const verifiedMandate = await getMandate(mandateId);
+          if (verifiedMandate.id !== mandateId || verifiedMandate.scheme !== "bacs" || verifiedMandate.status !== "active") continue;
+          if (localMandate.mandateId && localMandate.mandateId !== mandateId && !billingRequestId) continue;
           await updateGcMandate(localMandate.id, { mandateId, status: "active" });
           if (billingRequestId) {
             const replacement = await getGcMandateReplacementByBillingRequestId(billingRequestId);
@@ -1530,27 +1585,14 @@ async function startServer() {
             }
           }
 
-          // Fetch the live mandate from GoCardless to determine its scheme.
-          // Faster Payments mandates do NOT support day_of_month or a custom start_date —
-          // GoCardless determines the charge date automatically from next_possible_charge_date.
-          let mandateScheme = "bacs"; // safe default
-          let mandateNextChargeDate: string | null = null;
-          try {
-            const gcMandate = await getMandate(mandateId);
-            mandateScheme = gcMandate.scheme ?? "bacs";
-            mandateNextChargeDate = gcMandate.next_possible_charge_date ?? null;
-          } catch (schemeErr: any) {
-            console.warn(`[GC Webhook] Could not fetch mandate scheme for ${mandateId}, defaulting to bacs:`, schemeErr.message);
-          }
-          const isFasterPayments = mandateScheme === "faster_payments";
-
-          // Calculate subscription start date (Bacs only — Faster Payments ignores this)
+          const isFasterPayments = false; // only verified BACS can reach this path
           const joiningFeeDate = localMandate.joiningFeePaidAt ?? new Date();
           const dayOfMonth = localMandate.preferredPaymentDay ?? 1;
-          const startDate = isFasterPayments
-            ? (mandateNextChargeDate ?? calcSubscriptionStartDate(joiningFeeDate, dayOfMonth))
-            : calcSubscriptionStartDate(joiningFeeDate, dayOfMonth);
+          const { joinSubscriptionStartDate, joinSubscriptionIdempotencyKey } = await import("../join-direct-debit");
+          if (!verifiedMandate.next_possible_charge_date) continue;
+          const startDate = joinSubscriptionStartDate(joiningFeeDate, dayOfMonth, new Date().toISOString().slice(0, 10), verifiedMandate.next_possible_charge_date);
 
+          if (!localMandate.userId) continue;
           // Guard: skip when an existing subscription is still live. If the new
           // mandate replaces a cancelled/finished subscription, refresh that
           // subscription from GoCardless first, then safely permit the new one.
@@ -1617,6 +1659,7 @@ async function startServer() {
             amountPence: monthlyAmountPence,
             name: "JLT Monthly Membership",
             startDate,
+            idempotencyKey: joinSubscriptionIdempotencyKey(localMandate.userId!, mandateId),
             ...(isFasterPayments ? {} : { dayOfMonth }),
           });
 
@@ -1681,7 +1724,7 @@ async function startServer() {
             const newStatus = event.action as "submitted" | "pending_submission";
             // Also persist the real mandateId if we didn't have it before
             await updateGcMandate(localMandate.id, {
-              status: newStatus,
+              status: (await getMandate(mandateId!)).status as typeof newStatus,
               ...(mandateId && !localMandate.mandateId ? { mandateId } : {}),
             });
             console.log(`[GC Webhook] Mandate ${mandateId} status → ${newStatus} for user ${localMandate.userId}`);
@@ -1696,13 +1739,12 @@ async function startServer() {
           ["cancelled", "failed", "expired"].includes(event.action)
         ) {
           const mandateId = event.links.mandate;
-          const billingRequestId = event.links.billing_request ?? null;
-          const localMandate = billingRequestId
-            ? await getGcMandateByBillingRequestId(billingRequestId)
-            : null;
+          const localMandate = verifiedTerminalLocal;
           if (localMandate) {
+            const currentMandate = await getMandate(mandateId!);
+            if (currentMandate.id !== mandateId || currentMandate.scheme !== "bacs" || currentMandate.status !== event.action) continue;
             await updateGcMandate(localMandate.id, {
-              status: event.action as "cancelled" | "failed" | "expired",
+              status: currentMandate.status as "cancelled" | "failed" | "expired",
             });
             // Record the event
             await createPaymentEvent({
