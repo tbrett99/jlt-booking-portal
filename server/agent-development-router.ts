@@ -8,6 +8,8 @@ import { sendDirectEmail } from "./email";
 import { storagePut } from "./storage";
 import { awardMomentum, getMomentumRule } from "./momentum";
 import { getCampaignPlanVisibility, assertCampaignActionSubmissionAllowed, assertStandaloneActionPlan } from "./academy-campaigns";
+import { academyActionSubmissionsInput } from "../shared/academy-action-submissions";
+import { getAcademyActionSubmissions } from "./academy-action-submissions";
 import {
   academyActionAssignments,
   academyActionPlans,
@@ -625,6 +627,20 @@ export const agentDevelopmentRouter = router({
           ? { submittedAt: last.assignment.submittedAt, id: last.assignment.id }
           : null,
       };
+    }),
+
+    actionSubmissions: engagementProcedure.input(academyActionSubmissionsInput).query(async ({ ctx, input }) => {
+      if (!isFullAdmin(ctx.user)) throw new TRPCError({ code: "FORBIDDEN", message: "Admin access required" });
+      const { parse } = await import("cookie");
+      const { COOKIE_NAME } = await import("../shared/const");
+      const { sdk } = await import("./_core/sdk");
+      const session = await sdk.verifySession(parse(ctx.req.headers.cookie ?? "")[COOKIE_NAME]);
+      if (!session || session.openId !== ctx.user.openId || session.impersonatedBy !== undefined || session.supportImpersonation !== undefined) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Use your own signed-in admin account to view submissions." });
+      }
+      const pool = await getRawDbPool();
+      if (!pool) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Submissions are unavailable. Please try again." });
+      return getAcademyActionSubmissions(pool, ctx.user, input);
     }),
 
     saveActionPlan: engagementProcedure.input(z.object({

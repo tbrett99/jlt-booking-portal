@@ -338,7 +338,7 @@ function AdminDetailEditor({
         href="/admin/academy/actions"
         className="inline-block max-w-full break-words text-sm font-semibold text-primary underline"
       >
-        Review pending staff approvals in Academy Actions
+        View all agent submissions in Academy Actions
       </Link>
       <CampaignLeaderboard campaign={currentCampaign} />
     </div>

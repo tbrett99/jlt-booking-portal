@@ -46,6 +46,12 @@ A shared `CampaignPromotion` component replaces the thin Academy Actions link wi
 
 Implementation, mounted tests and native SQL checks run in a clean detached candidate without production credentials, ordinary backend/worker boot or shared database writes. The tested candidate remains separate from released main until storage readiness, independent review and the existing non-force GitHub release gates succeed.
 
+# Central Academy action submissions — 19 December 2026
+
+The existing `/admin/academy/actions` page opens a central Submissions view before its action-management tools. `AcademyActionSubmissions` renders all agents together with simple search/campaign/status filters and one inline expanded evidence panel; the original review inbox remains available separately. Navigation makes submissions explicit without adding an agent-profile step or a separate application page.
+
+The protected `agentDevelopment.admin.actionSubmissions` read calls a dedicated bounded raw-SQL reader over existing action assignments, plans, users and campaign/item metadata. Non-null submission timestamps include automatically completed and archived history, not only pending staff decisions. Stable descending timestamp/ID keyset pagination avoids per-agent or per-row detail requests. The reader validates current full-admin account authority before and after reading, projects only submission evidence and display identity, parameterizes filters and preserves UTC timestamp storage with UK date display. Exact missing campaign-table fallback retains ordinary submissions; unrelated failures remain visible rather than false empty results. Actor/filter/lock/refresh/error changes suppress stale private evidence. The new list performs no writes; original submit/review/points/email/scheduler/storage/authentication/financial workflows and the paused membership checker stay byte-exact outside the new read and UI integration.
+
 # All-agent security rollout — 18 December 2026
 
 Extend the existing custom password/TOTP/SimpleWebAuthn authentication stack rather than replacing it. A single server agent-rollout policy permits new setup for active human, unmerged password-login agents only while existing MFA is configured. The rollout is available by default on release, with an explicit opt-out for new invitations/enrolment. Retain existing admin/pilot gates. Verified registered agent passkeys remain usable when new general-agent invitations are paused; recovery restrictions and existing session/security-epoch validation remain authoritative.

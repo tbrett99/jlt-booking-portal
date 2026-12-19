@@ -79,8 +79,8 @@ export function AcademyWorkspaceNav({ active, className = "" }: AcademyWorkspace
     {
       id: "actions",
       href: "/admin/academy/actions",
-      title: "Journey & Actions",
-      description: "Set Accelerator releases and accountability work.",
+      title: "Actions & Submissions",
+      description: "View agent submissions, review work and manage actions.",
       count: counts.actionsAwaitingReview,
       countLabel: counts.actionsAwaitingReview
         ? `${plural(counts.actionsAwaitingReview, "Action")} to review`

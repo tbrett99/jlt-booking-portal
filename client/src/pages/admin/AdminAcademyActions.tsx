@@ -3,6 +3,7 @@ import { CheckCircle2, ClipboardCheck, Clock3, Eye, FileUp, Link2, Mail, Plus, S
 import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
 import { AcademyWorkspaceNav } from "@/components/AcademyWorkspaceNav";
+import { AcademyActionSubmissions } from "@/components/academy-actions/AcademyActionSubmissions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -149,6 +150,7 @@ export default function AdminAcademyActions() {
   const { data: plans = [], isLoading } = trpc.agentDevelopment.admin.actionPlans.useQuery();
   const { data: academyCourses = [] } = trpc.academy.admin.courses.useQuery();
   const { data: agents = [] } = trpc.users.listAgents.useQuery();
+  const [submissionView, setSubmissionView] = useState<"all" | "review">("all");
   const [draft, setDraft] = useState(blank);
   const [selectedPlanId, setSelectedPlanId] = useState<number | null>(null);
   const [journeyCourseId, setJourneyCourseId] = useState<number | null>(null);
@@ -203,14 +205,20 @@ export default function AdminAcademyActions() {
   return <div className="portal-page mx-auto max-w-7xl space-y-6">
       <header className="min-w-0 portal-page-header portal-panel rounded-2xl border border-border bg-card   p-6 text-foreground shadow-sm md:p-8">
       <div className="min-w-0 portal-action-row flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <div><div className="min-w-0 flex items-center gap-2 text-sm font-semibold text-primary"><ClipboardCheck size={18} /> Academy Actions</div><h1 className="mt-2 text-3xl font-bold tracking-tight">Create the habits that grow an agent&apos;s business.</h1><p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">Set one-off onboarding actions, publish two focused Accelerator actions per week, or coach selected agents with evidence and staff review where it matters.</p></div>
+        <div><div className="min-w-0 flex items-center gap-2 text-sm font-semibold text-primary"><ClipboardCheck size={18} /> Academy Actions</div><h1 className="mt-2 text-3xl font-bold tracking-tight">Actions &amp; submissions</h1><p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">See submissions from all agents in one place, review evidence and manage Academy actions.</p></div>
         <Button onClick={newWeeklyPlan} className="break-words max-w-full whitespace-normal h-auto min-h-9 bg-primary text-primary-foreground hover:bg-primary/90"><Plus className="mr-2" size={17} /> New weekly action</Button>
         </div>
       </header>
 
       <AcademyWorkspaceNav active="actions" />
 
-      <ActionReviewQueue plans={plans as any[]} academyCourses={academyCourses as any[]} />
+      <section className="min-w-0 space-y-4" aria-label="Action submissions workspace">
+        <div className="flex flex-wrap gap-2" aria-label="Submission views">
+          <Button type="button" variant={submissionView === "all" ? "default" : "outline"} aria-pressed={submissionView === "all"} onClick={() => setSubmissionView("all")}>All submissions</Button>
+          <Button type="button" variant={submissionView === "review" ? "default" : "outline"} aria-pressed={submissionView === "review"} onClick={() => setSubmissionView("review")}>Awaiting review</Button>
+        </div>
+        {submissionView === "all" ? <AcademyActionSubmissions /> : <ActionReviewQueue plans={plans as any[]} academyCourses={academyCourses as any[]} />}
+      </section>
 
       <div className="min-w-0 grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
       <section className="min-w-0 space-y-5" aria-label="Action plan management">

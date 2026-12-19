@@ -15,7 +15,7 @@ describe("Academy workspace and governance overhaul", () => {
   it("uses one staff workspace navigator across content, learners and Actions, with a direct agent Action link", () => {
     expect(workspaceNav).toContain("Courses");
     expect(workspaceNav).toContain("Learners & Support");
-    expect(workspaceNav).toContain("Journey & Actions");
+    expect(workspaceNav).toContain("Actions & Submissions");
     expect(workspaceNav).toContain("Notifications");
     expect(manager).toContain('<AcademyWorkspaceNav active="courses"');
     expect(learnerOperations).toContain('<AcademyWorkspaceNav active="learners"');
