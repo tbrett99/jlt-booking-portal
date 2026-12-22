@@ -11,6 +11,11 @@
 import React, { useRef, useState, useEffect } from "react";
 import { useSearch } from "wouter";
 import SignatureCanvas from "react-signature-canvas";
+import {
+  BusinessIdentityForm,
+  emptyBusinessIdentity,
+  readBusinessIdentity,
+} from "@/components/signed-agreements/BusinessIdentityForm";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,6 +44,7 @@ export default function JoinAccept() {
   const sigRef = useRef<SignatureCanvas>(null);
   const [signerName, setSignerName] = useState("");
   const [signerAddress, setSignerAddress] = useState("");
+  const [businessDetails, setBusinessDetails] = useState(emptyBusinessIdentity);
   const [hasDrawn, setHasDrawn] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [done, setDone] = useState(false);
@@ -73,6 +79,7 @@ export default function JoinAccept() {
     setHasDrawn(false);
     setSignerName("");
     setSignerAddress("");
+    setBusinessDetails(emptyBusinessIdentity());
     setConsent(false);
     setErrors({});
     setDone(false);
@@ -90,6 +97,13 @@ export default function JoinAccept() {
       return;
     if (!consent) {
       toast.error("Please confirm you have read and agree to the exact PDF.");
+      return;
+    }
+    const businessIdentity = readBusinessIdentity(businessDetails);
+    if (!businessIdentity) {
+      toast.error(
+        "Complete the business details and confirm your authority to sign."
+      );
       return;
     }
     const submittedOwner = owner;
@@ -121,6 +135,7 @@ export default function JoinAccept() {
         signatureDataUrl,
         signerName: signerName.trim(),
         signerAddress: signerAddress.trim(),
+        businessIdentity,
         signingUserAgent: navigator.userAgent,
         consentConfirmed: true,
         templateId: template.templateId,
@@ -338,6 +353,12 @@ export default function JoinAccept() {
               )}
             </div>
 
+            <BusinessIdentityForm
+              value={businessDetails}
+              onChange={setBusinessDetails}
+              disabled={actor.denied || acceptMutation.isPending || !pdfUrl}
+            />
+
             <div className="flex items-start gap-3 rounded-xl border bg-[#D9EFEC]/20 p-4">
               <Checkbox
                 id="contract-consent"
@@ -363,6 +384,7 @@ export default function JoinAccept() {
                 actor.denied ||
                 !pdfUrl ||
                 !consent ||
+                !readBusinessIdentity(businessDetails) ||
                 !hasDrawn ||
                 !user
               }

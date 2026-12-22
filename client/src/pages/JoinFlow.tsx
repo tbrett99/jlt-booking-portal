@@ -11,6 +11,11 @@
 import React, { useRef, useState, useEffect, useCallback } from "react";
 import { useLocation, useSearch } from "wouter";
 import SignatureCanvas from "react-signature-canvas";
+import {
+  BusinessIdentityForm,
+  emptyBusinessIdentity,
+  readBusinessIdentity,
+} from "@/components/signed-agreements/BusinessIdentityForm";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -498,6 +503,7 @@ export function ContractStep({
   const sigRef = useRef<SignatureCanvas>(null);
   const [signerName, setSignerName] = useState("");
   const [signerAddress, setSignerAddress] = useState("");
+  const [businessDetails, setBusinessDetails] = useState(emptyBusinessIdentity);
   const [hasDrawn, setHasDrawn] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -521,6 +527,7 @@ export function ContractStep({
     setHasDrawn(false);
     setSignerName("");
     setSignerAddress("");
+    setBusinessDetails(emptyBusinessIdentity());
     setConsent(false);
     setErrors({});
   }, [owner]);
@@ -537,6 +544,13 @@ export function ContractStep({
       return;
     if (!consent) {
       toast.error("Please confirm you have read and agree to the exact PDF.");
+      return;
+    }
+    const businessIdentity = readBusinessIdentity(businessDetails);
+    if (!businessIdentity) {
+      toast.error(
+        "Complete the business details and confirm your authority to sign."
+      );
       return;
     }
     const submittedOwner = owner;
@@ -564,6 +578,7 @@ export function ContractStep({
         signatureDataUrl,
         signerName: signerName.trim(),
         signerAddress: signerAddress.trim(),
+        businessIdentity,
         signingUserAgent: navigator.userAgent,
         consentConfirmed: true,
         templateId: template.templateId,
@@ -668,6 +683,12 @@ export function ContractStep({
             )}
           </div>
 
+          <BusinessIdentityForm
+            value={businessDetails}
+            onChange={setBusinessDetails}
+            disabled={actor.denied || signMutation.isPending || !pdfUrl}
+          />
+
           <div className="flex items-start gap-3 rounded-xl border bg-[#D9EFEC]/20 p-4">
             <Checkbox
               id="contract-consent"
@@ -693,6 +714,7 @@ export function ContractStep({
               actor.denied ||
               !pdfUrl ||
               !consent ||
+              !readBusinessIdentity(businessDetails) ||
               !hasDrawn
             }
             className="w-full h-12 text-base font-semibold max-w-full whitespace-normal"

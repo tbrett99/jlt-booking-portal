@@ -34,6 +34,10 @@ import {
   buildSignedAgreementPdfs,
 } from "./signed-agreement-pdf";
 import type { SigningMetadata } from "../shared/signed-agreements";
+import {
+  businessIdentitySchema,
+  type AgreementBusinessIdentity,
+} from "../shared/agreement-business-identity";
 
 export const AGREEMENT_EVIDENCE_NAMESPACE = "agreement-evidence-v1:";
 export const AGREEMENT_VERSION_NAMESPACE = "agreement-version-v1:";
@@ -62,6 +66,7 @@ const metadataSchema = z
     consentConfirmed: z.literal(true),
     originalSha256: shaSchema,
     signatureSha256: shaSchema,
+    businessIdentity: businessIdentitySchema.optional(),
   })
   .strict();
 const evidenceSchema = z
@@ -415,6 +420,20 @@ export async function saveFrozenTermsVersion(
   });
 }
 
+function snapshotBusinessIdentity<
+  T extends { businessIdentity?: AgreementBusinessIdentity },
+>(input: T): T {
+  if (input.businessIdentity === undefined) return { ...input };
+  const checked = businessIdentitySchema.safeParse(input.businessIdentity);
+  if (!checked.success)
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message:
+        "Check the contracting business details and confirm your authority to sign.",
+    });
+  return { ...input, businessIdentity: Object.freeze(checked.data) };
+}
+
 async function prepareEvidence(
   input: {
     source: z.infer<typeof sourceSchema>;
@@ -425,6 +444,7 @@ async function prepareEvidence(
     signerName: string;
     signerEmail: string;
     signerAddress?: string | null;
+    businessIdentity?: AgreementBusinessIdentity;
     signatureImage: string;
     consentConfirmed: boolean;
     signedAt: Date;
@@ -452,12 +472,23 @@ async function prepareEvidence(
     consentConfirmed: true,
     originalSha256: checked.sha256,
     signatureSha256: signature.sha256,
+    ...(input.businessIdentity === undefined
+      ? {}
+      : { businessIdentity: input.businessIdentity }),
   });
+  if (metadata.businessIdentity) Object.freeze(metadata.businessIdentity);
   const built = await buildSignedAgreementPdfs(
     original,
     signature.bytes,
     metadata as SigningMetadata
-  );
+  ).catch(error => {
+    if (
+      error instanceof Error &&
+      error.message.startsWith("The business details cannot fit")
+    )
+      throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
+    throw error;
+  });
   if (
     built.signedPdf.length > MAX_ARTIFACT_BYTES ||
     built.certificatePdf.length > MAX_ARTIFACT_BYTES
@@ -493,6 +524,8 @@ async function prepareEvidence(
     originalPageCount: checked.pageCount,
   };
   const state = evidenceSchema.parse({ ...body, integrityMac: mac(body) });
+  if (state.metadata.businessIdentity)
+    Object.freeze(state.metadata.businessIdentity);
   const item = publicEvidence(state);
   return {
     ...state,
@@ -510,12 +543,15 @@ export async function prepareContractEvidence(input: {
   signerName: string;
   signerEmail: string;
   signerAddress?: string | null;
+  businessIdentity?: AgreementBusinessIdentity;
   signatureImage: string;
   consentConfirmed: boolean;
   signedAt: Date;
   ipAddress: string | null;
   userAgent: string | null;
 }): Promise<PreparedEvidence> {
+  // Snapshot before any asynchronous reads; later caller mutation cannot alter evidence.
+  input = snapshotBusinessIdentity(input);
   const db = await database();
   let template: any;
   if (input.source === "crm") {
@@ -587,12 +623,14 @@ export async function prepareTermsEvidence(input: {
   userId: number;
   signerName: string;
   signerEmail: string;
+  businessIdentity?: AgreementBusinessIdentity;
   signatureImage: string;
   consentConfirmed: boolean;
   signedAt: Date;
   ipAddress: string | null;
   userAgent: string | null;
 }): Promise<PreparedEvidence> {
+  input = snapshotBusinessIdentity(input);
   const frozen = await getFrozenTermsVersion(input.termsVersionId);
   if (!frozen || frozen.documentSha256 !== input.documentSha256)
     throw new TRPCError({
@@ -667,6 +705,30 @@ export async function getPreparedEvidenceBySource(
     .limit(1);
   return row ? parsedState(row, evidenceSchema) : null;
 }
+/** Read an existing frozen terms acceptance for replay comparison; never regenerate it. */
+export async function getPreparedTermsEvidence(
+  signingId: number,
+  writer?: any
+) {
+  idSchema.parse(signingId);
+  const db = writer ?? (await database());
+  const [row] = await db
+    .select()
+    .from(managementHqDatasets)
+    .where(
+      eq(
+        managementHqDatasets.datasetId,
+        `${AGREEMENT_EVIDENCE_NAMESPACE}terms-signing-${signingId}`
+      )
+    )
+    .limit(1);
+  if (!row) return null;
+  const state = parsedState(row, evidenceSchema);
+  if (state.source !== "terms" || state.signingId !== signingId)
+    return unavailable();
+  return state;
+}
+
 export async function assertContractTemplateUnchanged(
   writer: any,
   prepared: PreparedEvidence

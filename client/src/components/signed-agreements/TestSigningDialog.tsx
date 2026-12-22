@@ -19,6 +19,11 @@ import {
   useAgreementActor,
   type UploadedAgreementPdf,
 } from "./AgreementUi";
+import {
+  BusinessIdentityForm,
+  emptyBusinessIdentity,
+  readBusinessIdentity,
+} from "./BusinessIdentityForm";
 
 const MIB = 1024 * 1024;
 
@@ -114,6 +119,9 @@ function OwnedTestSigningDialog({
   const [signedName, setSignedName] = useState(defaultName);
   const [versionLabel, setVersionLabel] = useState("");
   const [testConsent, setTestConsent] = useState(false);
+  const [businessIdentityDraft, setBusinessIdentityDraft] = useState(
+    emptyBusinessIdentity
+  );
   const [hasDrawn, setHasDrawn] = useState(false);
   const [revision, setRevision] = useState(0);
   const [uploadKey, setUploadKey] = useState(0);
@@ -206,11 +214,13 @@ function OwnedTestSigningDialog({
     setSignedName(defaultName);
     setVersionLabel("");
     setTestConsent(false);
+    setBusinessIdentityDraft(emptyBusinessIdentity());
     setHasDrawn(false);
     signatureRef.current?.clear();
     setUploadKey(value => value + 1);
     mutation.reset();
   };
+  const businessIdentity = readBusinessIdentity(businessIdentityDraft);
   const canGenerate =
     !!pdf &&
     signedName.trim().length >= 3 &&
@@ -218,10 +228,18 @@ function OwnedTestSigningDialog({
     versionLabel.trim().length > 0 &&
     versionLabel.length <= 50 &&
     hasDrawn &&
-    testConsent;
+    testConsent &&
+    !!businessIdentity;
 
   const generate = async () => {
-    if (!alive.current || inFlight.current || !canGenerate || !pdf) return;
+    if (
+      !alive.current ||
+      inFlight.current ||
+      !canGenerate ||
+      !pdf ||
+      !businessIdentity
+    )
+      return;
     if (!signatureRef.current || signatureRef.current.isEmpty()) {
       invalidate();
       setHasDrawn(false);
@@ -251,6 +269,7 @@ function OwnedTestSigningDialog({
         signedName: signedName.trim(),
         signatureImage: signatureRef.current.toDataURL("image/png"),
         testConsent: true,
+        businessIdentity,
       });
       if (!isCurrent()) return;
       if (
@@ -375,6 +394,16 @@ function OwnedTestSigningDialog({
               </p>
             </div>
           </div>
+          <BusinessIdentityForm
+            value={businessIdentityDraft}
+            onChange={value => {
+              invalidate();
+              setBusinessIdentityDraft(value);
+            }}
+            disabled={busy}
+            idPrefix="test-business-identity"
+            testOnly
+          />
           <DrawnSignature
             signatureRef={signatureRef}
             disabled={busy}

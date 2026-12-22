@@ -19,6 +19,11 @@ import {
   useAgreementActor,
 } from "@/components/signed-agreements/AgreementUi";
 
+import {
+  BusinessIdentityForm,
+  emptyBusinessIdentity,
+  readBusinessIdentity,
+} from "@/components/signed-agreements/BusinessIdentityForm";
 import { useOwnedCallQuery } from "@/components/staff-calls/useOwnedCallQuery";
 
 const TERMS_SUMMARY = `By signing below, you confirm that you have read and understood the updated JLT Group Membership Agreement (including all Appendices) in full, and you agree to be bound by its terms and conditions, effective 30 days from the date of verbal notice (12 May 2026).
@@ -36,6 +41,9 @@ export function TermsSigningBanner() {
   const [signedName, setSignedName] = useState("");
   const [agreed, setAgreed] = useState(false);
   const [hasDrawn, setHasDrawn] = useState(false);
+  const [businessIdentityDraft, setBusinessIdentityDraft] = useState(
+    emptyBusinessIdentity
+  );
   const [signedOwner, setSignedOwner] = useState<string | null>(null);
   const signatureRef = useRef<SignatureCanvas>(null);
   const utils = trpc.useUtils();
@@ -61,6 +69,7 @@ export function TermsSigningBanner() {
     setSignedName("");
     setAgreed(false);
     setHasDrawn(false);
+    setBusinessIdentityDraft(emptyBusinessIdentity());
     signatureRef.current?.clear();
   }, [owner]);
   const signMutation = trpc.terms.sign.useMutation();
@@ -85,13 +94,15 @@ export function TermsSigningBanner() {
     !!version?.documentUrl &&
     !!version?.documentSha256 &&
     /^[a-f0-9]{64}$/i.test(version.documentSha256);
+  const businessIdentity = readBusinessIdentity(businessIdentityDraft);
   const canSign =
     actor.ownAgent &&
     signedName.trim().length >= 2 &&
     agreed &&
-    (!frozen || (frozenReady && hasDrawn));
+    (!frozen || (frozenReady && hasDrawn && !!businessIdentity));
   const handleSign = async () => {
-    if (!canSign || signMutation.isPending) return;
+    if (!canSign || signMutation.isPending || (frozen && !businessIdentity))
+      return;
     if (frozen && (!signatureRef.current || signatureRef.current.isEmpty())) {
       setHasDrawn(false);
       toast.error("Please draw your signature.");
@@ -105,11 +116,12 @@ export function TermsSigningBanner() {
           ? signatureRef.current!.toDataURL("image/png")
           : undefined,
         signingUserAgent: navigator.userAgent,
-        ...(frozen
+        ...(frozen && businessIdentity
           ? {
               termsVersionId: version!.id,
               documentSha256: version!.documentSha256!,
               consentConfirmed: true,
+              businessIdentity,
             }
           : {}),
       });
@@ -209,6 +221,14 @@ export function TermsSigningBanner() {
                 className="max-w-sm"
               />
             </div>
+            {frozen && (
+              <BusinessIdentityForm
+                value={businessIdentityDraft}
+                onChange={setBusinessIdentityDraft}
+                disabled={actor.denied || signMutation.isPending}
+                idPrefix="terms-business-identity"
+              />
+            )}
             {frozen && (
               <DrawnSignature
                 signatureRef={signatureRef}

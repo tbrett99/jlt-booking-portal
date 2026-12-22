@@ -1,3 +1,5 @@
+import type { AgreementBusinessIdentity } from "./agreement-business-identity";
+
 /** Factual metadata captured for a newly signed frozen agreement. */
 export type SigningMetadata = {
   reference: string;
@@ -11,4 +13,6 @@ export type SigningMetadata = {
   consentConfirmed: boolean;
   originalSha256: string;
   signatureSha256: string;
+  /** Absent on historical evidence; never synthesized from a current profile. */
+  businessIdentity?: AgreementBusinessIdentity;
 };

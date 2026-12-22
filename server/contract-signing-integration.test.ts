@@ -270,6 +270,14 @@ const input = {
   signatureDataUrl: png,
   signerName: "Test Person",
   signerAddress: "12 Test Street",
+  businessIdentity: {
+    businessType: "sole_trader" as const,
+    legalName: "Test Person",
+    tradingName: "Synthetic Travel",
+    businessAddress: "12 Test Street, Example Town, AB1 2CD",
+    signerRole: "Owner",
+    authorityConfirmed: true as const,
+  },
   templateId: 7,
   documentSha256: sha,
   consentConfirmed: true as const,
@@ -1322,5 +1330,73 @@ describe("CRM source owner retention and locked prospect identity", () => {
     expect(result).toMatchObject({ source: "crm", sourceId: 66, userId: null });
     expect(db.rows(managementHqDatasets)[0]).toEqual(saved);
     expect(db.rows(prospectContracts)[0].signedAt).toBeInstanceOf(Date);
+  });
+});
+
+describe("approved business identity through all new-joiner signing routes", () => {
+  it.each([joinSign, inviteSign, crmSign])(
+    "rejects missing, incomplete or unconfirmed business identity before signing",
+    async sign => {
+      for (const businessIdentity of [
+        undefined,
+        {},
+        { ...input.businessIdentity, legalName: " " },
+        { ...input.businessIdentity, authorityConfirmed: false },
+        {
+          ...input.businessIdentity,
+          businessType: "company",
+          companyNumber: "",
+        },
+      ]) {
+        await expect(sign({ businessIdentity })).rejects.toMatchObject({
+          code: "BAD_REQUEST",
+        });
+      }
+      expect(mocks.prepare).not.toHaveBeenCalled();
+      expect(db.writes).toEqual([]);
+      expect(mocks.email).not.toHaveBeenCalled();
+      expect(mocks.provider).not.toHaveBeenCalled();
+    }
+  );
+  it.each([joinSign, inviteSign, crmSign])(
+    "freezes the normalized legal party in real evidence without changing continuation",
+    async sign => {
+      await sign({
+        businessIdentity: {
+          ...input.businessIdentity,
+          legalName: "  Test Person  ",
+          tradingName: "  Synthetic Travel  ",
+        },
+      });
+      expect(mocks.prepare.mock.calls[0][0].businessIdentity).toEqual(
+        input.businessIdentity
+      );
+      expect(db.state.evidence![0].metadata.businessIdentity).toEqual(
+        input.businessIdentity
+      );
+      const captured = structuredClone(db.state.evidence![0]);
+      db.rows(agentCrmProfiles)[0].businessName =
+        "Later unrelated profile change";
+      expect(db.state.evidence![0]).toEqual(captured);
+      expect(
+        db.rows(managementHqDatasets)[0].state.metadata.businessIdentity
+      ).toEqual(input.businessIdentity);
+    }
+  );
+  it("changed business details cannot replace an already signed personal joining agreement", async () => {
+    await joinSign();
+    const before = structuredClone(db.state);
+    vi.clearAllMocks();
+    await expect(
+      joinSign({
+        businessIdentity: {
+          ...input.businessIdentity,
+          tradingName: "Another business",
+        },
+      })
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(db.state).toEqual(before);
+    expect(mocks.prepare).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled();
   });
 });

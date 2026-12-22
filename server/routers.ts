@@ -1,4 +1,5 @@
 import { testSigningInput } from "./terms-test-signing";
+import { businessIdentitySchema, businessIdentityEqual } from "../shared/agreement-business-identity";
 import { parse as parseSupportCookies } from "cookie";
 import { assertMfaMutationOrigin } from "./mfa-login";
 import { clearImpersonationCookies, finishSupportFromCookie, newSupportClaim, supportImpersonationService, supportNoStore } from "./support-impersonation-service";
@@ -7317,6 +7318,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         termsVersionId: z.number().int().positive().optional(),
         documentSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
         consentConfirmed: z.boolean().optional(),
+        businessIdentity: businessIdentitySchema.optional(),
       }))
       .mutation(async ({ ctx, input }) => {
         const evidence = await import('./signed-agreements');
@@ -7333,15 +7335,27 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         if (frozen && (input.termsVersionId !== active.id || input.documentSha256 !== frozen.documentSha256)) {
           throw new TRPCError({ code: 'CONFLICT', message: 'The terms changed. Review the refreshed document before signing.' });
         }
+        if (frozen && !input.businessIdentity) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Complete the business details and confirm your authority to sign.' });
+        if (!frozen && input.businessIdentity) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'This older terms version does not support new signed-document details. Its original acceptance is unchanged.' });
+        const replay = async (signing: { id: number }, writer: any = db) => {
+          if (frozen) {
+            const saved = await evidence.getPreparedTermsEvidence(signing.id, writer);
+            if (saved && saved.userId !== actor.id) throw new TRPCError({ code: 'FORBIDDEN' });
+            if (saved?.metadata.businessIdentity && !businessIdentityEqual(saved.metadata.businessIdentity, input.businessIdentity)) {
+              throw new TRPCError({ code: 'CONFLICT', message: 'This agreement was already signed with different business details. The saved agreement has not changed.' });
+            }
+          }
+          return { success: true, alreadySigned: true };
+        };
         const [existing] = await db.select().from(termsSignings).where(and(eq(termsSignings.termsVersionId, active.id), eq(termsSignings.userId, actor.id))).limit(1);
-        if (existing) return { success: true, alreadySigned: true };
+        if (existing) return replay(existing);
         const signedAt = new Date();
         signedAt.setMilliseconds(0);
         const ipAddress = ctx.req.ip ?? ctx.req.socket?.remoteAddress ?? null;
         const prepared = frozen ? await evidence.prepareTermsEvidence({
           termsVersionId: active.id, documentSha256: input.documentSha256!, userId: actor.id,
           signerName: input.signedName, signerEmail: actor.email ?? '', signatureImage: input.signatureImage ?? '',
-          consentConfirmed: input.consentConfirmed === true, signedAt, ipAddress,
+          consentConfirmed: input.consentConfirmed === true, businessIdentity: input.businessIdentity, signedAt, ipAddress,
           userAgent: ctx.req.headers['user-agent']?.slice(0, 500) ?? input.signingUserAgent ?? null,
         }) : null;
         await evidence.assertAgreementReader(ctx.req, actor);
@@ -7353,7 +7367,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           const currentFrozen = await evidence.getFrozenTermsVersion(active.id, tx);
           if ((frozen?.documentSha256 ?? null) !== (currentFrozen?.documentSha256 ?? null)) throw new TRPCError({ code: 'CONFLICT', message: 'The terms changed. Review the refreshed document before signing.' });
           const [winner] = await tx.select().from(termsSignings).where(and(eq(termsSignings.termsVersionId, active.id), eq(termsSignings.userId, actor.id))).limit(1);
-          if (winner) return { success: true, alreadySigned: true };
+          if (winner) return replay(winner, tx);
           const [result] = await tx.insert(termsSignings).values({ termsVersionId: active.id, userId: actor.id,
             signedName: input.signedName, signatureImage: input.signatureImage ?? null, ipAddress,
             userAgent: ctx.req.headers['user-agent']?.slice(0, 500) ?? input.signingUserAgent ?? null, signedAt });

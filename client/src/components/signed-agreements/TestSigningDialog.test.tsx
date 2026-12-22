@@ -156,15 +156,26 @@ const button = (label: string) =>
 const generateLabel = "Generate TEST signed copy & certificate";
 const downloads = () =>
   Array.from(document.querySelectorAll<HTMLAnchorElement>("a[download]"));
+const businessIdentity = {
+  businessType: "sole_trader",
+  legalName: "Synthetic Legal Party",
+  businessAddress: "123 Synthetic Business Street",
+  signerRole: "Owner",
+  authorityConfirmed: true,
+};
 const click = (label: string) =>
   act(async () => {
     button(label).click();
   });
 async function input(selector: string, value: string) {
-  const node = document.querySelector<HTMLInputElement>(selector)!;
+  const node = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+    selector
+  )!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
+      node.tagName === "TEXTAREA"
+        ? window.HTMLTextAreaElement.prototype
+        : window.HTMLInputElement.prototype,
       "value"
     )!.set!.call(node, value);
     node.dispatchEvent(new Event("input", { bubbles: true }));
@@ -188,10 +199,36 @@ const draw = () =>
       .querySelector("canvas")!
       .dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
   });
-const consent = () =>
-  act(async () => {
-    document.querySelector<HTMLButtonElement>('[role="checkbox"]')!.click();
+const consent = async () => {
+  if (
+    document.querySelector<HTMLInputElement>(
+      "#test-business-identity-legal-name"
+    )?.value === ""
+  ) {
+    await input(
+      "#test-business-identity-legal-name",
+      businessIdentity.legalName
+    );
+    await input(
+      "#test-business-identity-business-address",
+      businessIdentity.businessAddress
+    );
+    await input(
+      "#test-business-identity-signer-role",
+      businessIdentity.signerRole
+    );
+    await act(async () => {
+      document
+        .querySelector<HTMLInputElement>(
+          "#test-business-identity-authority-confirmed"
+        )!
+        .click();
+    });
+  }
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>("#test-signing-consent")!.click();
   });
+};
 async function ready() {
   await show();
   await choose();
@@ -435,6 +472,7 @@ describe("Private TestSigningDialog (actual mounted React)", () => {
       signedName: "Edited Test Signer",
       signatureImage: "data:image/png;base64,c2lnbmF0dXJl",
       testConsent: true,
+      businessIdentity,
     });
     expect(mock.mutationOptions).toHaveBeenCalledWith({
       retry: false,

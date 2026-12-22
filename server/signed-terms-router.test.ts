@@ -103,6 +103,14 @@ const active = {
 const binding = {
   signedName: "Test Person",
   termsVersionId: 5,
+  businessIdentity: {
+    businessType: "sole_trader" as const,
+    legalName: "Test Person",
+    tradingName: "Synthetic Travel",
+    businessAddress: "12 Test Street, Example Town, AB1 2CD",
+    signerRole: "Owner",
+    authorityConfirmed: true as const,
+  },
   documentSha256: hash(original),
   consentConfirmed: true,
   signatureImage: "synthetic drawn PNG boundary",
@@ -551,5 +559,69 @@ describe("actual parent terms procedures", () => {
     expect(db.rows(termsVersions)).toEqual([active]);
     expect(db.rows(managementHqDatasets)).toEqual([]);
     expect(db.trace.at(-1)).toBe("rollback");
+  });
+});
+
+describe("approved frozen terms business identity", () => {
+  it("requires complete explicit business identity before generating or saving a frozen agreement", async () => {
+    await freeze();
+    for (const businessIdentity of [
+      undefined,
+      { ...binding.businessIdentity, authorityConfirmed: false },
+      { ...binding.businessIdentity, legalName: " " },
+      {
+        ...binding.businessIdentity,
+        businessType: "company",
+        companyNumber: "",
+      },
+    ]) {
+      await expect(
+        caller().terms.sign({ ...binding, businessIdentity } as any)
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    }
+    expect(db.rows(termsSignings)).toEqual([]);
+    expect(external.build).not.toHaveBeenCalled();
+    expect(external.put).not.toHaveBeenCalled();
+  });
+  it("stores confirmed company identity in the immutable evidence and renderer payload", async () => {
+    await freeze();
+    const businessIdentity = {
+      ...binding.businessIdentity,
+      businessType: "company" as const,
+      legalName: "Synthetic Travel Limited",
+      companyNumber: "00123456",
+      signerRole: "Director",
+    };
+    await caller().terms.sign({ ...binding, businessIdentity });
+    expect(external.build.mock.calls[0][2].businessIdentity).toEqual(
+      businessIdentity
+    );
+    const row = db
+      .rows(managementHqDatasets)
+      .find(r => r.datasetId.startsWith("agreement-evidence-v1:"))!;
+    expect(row.state.metadata.businessIdentity).toEqual(businessIdentity);
+    expect(db.rows(termsSignings)).toHaveLength(1);
+  });
+});
+
+describe("frozen terms business details replay", () => {
+  it("rejects different business details without regenerating or overwriting an already signed agreement", async () => {
+    await freeze();
+    await caller().terms.sign(binding);
+    const before = structuredClone(db.state);
+    external.build.mockClear();
+    external.put.mockClear();
+    await expect(
+      caller().terms.sign({
+        ...binding,
+        businessIdentity: {
+          ...binding.businessIdentity,
+          tradingName: "Changed brand",
+        },
+      })
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(db.state).toEqual(before);
+    expect(external.build).not.toHaveBeenCalled();
+    expect(external.put).not.toHaveBeenCalled();
   });
 });

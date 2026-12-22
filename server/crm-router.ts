@@ -5,6 +5,7 @@ import { writableAgentUser } from "./agent-merge-user-write";
 import { router, protectedProcedure, publicProcedure } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { businessIdentitySchema } from "../shared/agreement-business-identity";
 import { nanoid } from "nanoid";
 import { isOnboardingEligible } from "./onboarding-eligibility";
 import { DEPARTURE_REASON_KEYS } from "../shared/departure-reasons";
@@ -806,6 +807,7 @@ export const crmRouter = router({
           templateId: z.number().int().positive(),
           documentSha256: z.string().regex(/^[a-f0-9]{64}$/),
           consentConfirmed: z.literal(true),
+          businessIdentity: businessIdentitySchema,
           signingUserAgent: z.string().optional(),
           contractTextSnapshot: z.string().optional(), // compatibility only; never authoritative
         })
@@ -842,7 +844,7 @@ export const crmRouter = router({
           source: "crm", sourceId: contract.id, userId: evidenceOwnerId,
           templateId: input.templateId, documentSha256: input.documentSha256,
           signerName: input.signerName, signerEmail: prospect.email, signerAddress: input.signerAddress,
-          signatureImage: input.signatureDataUrl, consentConfirmed: input.consentConfirmed,
+          signatureImage: input.signatureDataUrl, consentConfirmed: input.consentConfirmed, businessIdentity: input.businessIdentity,
           signedAt, ipAddress: signingIp, userAgent: signingUserAgent,
         });
         const { createHash } = await import("crypto");

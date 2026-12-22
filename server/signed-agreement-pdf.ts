@@ -22,6 +22,10 @@ import {
   type PDFPage,
 } from "pdf-lib";
 import type { SigningMetadata } from "../shared/signed-agreements";
+import {
+  businessIdentitySchema,
+  type AgreementBusinessIdentity,
+} from "../shared/agreement-business-identity";
 
 const MAX_ORIGINAL_BYTES = 10 * 1024 * 1024;
 const MAX_ORIGINAL_PAGES = 150;
@@ -441,6 +445,10 @@ function validateMetadata(
       );
     total += value.length;
   }
+  if (metadata.businessIdentity) {
+    for (const value of Object.values(metadata.businessIdentity))
+      if (typeof value === "string") total += value.length;
+  }
   if (total > 20_000) failure("Signing metadata exceeds 20000 characters.");
   if (
     !SHA256.test(metadata.originalSha256) ||
@@ -478,8 +486,13 @@ function validateMetadata(
 
 function assertGlyphs(font: PDFFont, metadata: SigningMetadata): void {
   const supported = new Set(font.getCharacterSet());
-  for (const [field, value] of Object.entries(metadata)) {
-    if (typeof value !== "string") continue;
+  const visit = (value: unknown, field: string): void => {
+    if (value && typeof value === "object") {
+      for (const [key, nested] of Object.entries(value))
+        visit(nested, `${field}.${key}`);
+      return;
+    }
+    if (typeof value !== "string") return;
     for (const character of value) {
       if (["\r", "\n", "\t"].includes(character)) continue;
       const code = character.codePointAt(0)!;
@@ -490,7 +503,8 @@ function assertGlyphs(font: PDFFont, metadata: SigningMetadata): void {
         );
       }
     }
-  }
+  };
+  for (const [field, value] of Object.entries(metadata)) visit(value, field);
 }
 
 function linesFor(font: PDFFont, text: string, size = 10): string[] {
@@ -570,6 +584,31 @@ const TEST_HEADING = "TEST SIGNING / NOT A SIGNED AGREEMENT";
 const TEST_NOTICE =
   "TEST ONLY: No terms acceptance was recorded. This preview does not create a signing record or certify a signed agreement. The supplied details and drawn signature are for testing only.";
 
+function businessIdentityFields(
+  identity: AgreementBusinessIdentity,
+  testOnly: boolean
+): [string, string][] {
+  const types = {
+    sole_trader: "Sole trader",
+    company: "Company",
+    other: "Other",
+  };
+  return [
+    ["Business type", types[identity.businessType]],
+    ["Legal contracting name", identity.legalName],
+    ["Trading name", identity.tradingName ?? "Not supplied"],
+    ["Business address", identity.businessAddress],
+    ["Company registration number", identity.companyNumber ?? "Not applicable"],
+    ["Signer role", identity.signerRole],
+    [
+      testOnly
+        ? "Authority confirmation (supplied for test)"
+        : "Explicit authority confirmed",
+      "Yes - I am authorised to sign this agreement on behalf of the business.",
+    ],
+  ];
+}
+
 function drawSignaturePage(
   document: PDFDocument,
   font: PDFFont,
@@ -595,6 +634,11 @@ function drawSignaturePage(
     `Version: ${metadata.versionLabel}`,
     `Signer name: ${metadata.signerName}`,
     `Signer email: ${metadata.signerEmail}`,
+    ...(metadata.businessIdentity
+      ? businessIdentityFields(metadata.businessIdentity, testOnly).map(
+          ([label, value]) => `${label}: ${value}`
+        )
+      : []),
     `${testOnly ? "Test timestamp (supplied)" : "Signed at (recorded)"}: ${metadata.signedAt}`,
     testOnly
       ? "Consent: Test only; no terms acceptance was recorded"
@@ -605,15 +649,30 @@ function drawSignaturePage(
       ? "Additional supplied test metadata is provided in the separate TEST certificate."
       : "Additional recorded metadata is provided in the separate audit certificate.",
   ];
-  const lines = values.flatMap(value => linesFor(font, value));
-  if (lines.length > 30)
+  let size = 10;
+  let leading = 15;
+  let lines = values.flatMap(value => linesFor(font, value, size));
+  if (metadata.businessIdentity) {
+    // Keep the same 450pt metadata area as the historical 30-line layout.
+    // At 8pt/10pt leading this permits at most 45 complete lines, with no clipping.
+    for (const candidateSize of [10, 9.5, 9, 8.5, 8]) {
+      size = candidateSize;
+      leading = size + 2;
+      lines = values.flatMap(value => linesFor(font, value, size));
+      if (lines.length * leading <= 450) break;
+    }
+    if (lines.length * leading > 450)
+      failure(
+        "The business details cannot fit on a single separate signature page at a readable size. Use a shorter business address with fewer line breaks and shorter signing details; no agreement has been saved."
+      );
+  } else if (lines.length > 30)
     failure(
       "Signing metadata cannot fit on a single separate signature page; reduce multiline summary fields."
     );
   let y = HEIGHT - 115;
   for (const line of lines) {
-    page.drawText(line, { x: MARGIN, y, size: 10, font });
-    y -= 15;
+    page.drawText(line, { x: MARGIN, y, size, font });
+    y -= leading;
   }
   y -= 20;
   page.drawText("Drawn signature", { x: MARGIN, y, size: 11, font });
@@ -723,6 +782,15 @@ export async function buildSignedAgreementPdfs(
   evidenceSha256: string;
 }> {
   const testOnly = options?.testOnly === true;
+  // Capture/validate the nested snapshot synchronously, before any async PDF work.
+  if (metadata?.businessIdentity !== undefined) {
+    const checked = businessIdentitySchema.safeParse(metadata.businessIdentity);
+    if (!checked.success)
+      failure(
+        `Invalid signing metadata: businessIdentity - ${checked.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`).join("; ")}`
+      );
+    metadata = { ...metadata, businessIdentity: Object.freeze(checked.data) };
+  }
   const originalDocument = await loadAgreementPdf(original);
   await validateSignatureBytes(signature);
   const date = validateMetadata(metadata, original, signature, testOnly);
@@ -790,6 +858,12 @@ export async function buildSignedAgreementPdfs(
   writer.field("Signer name", metadata.signerName);
   writer.field("Signer email", metadata.signerEmail);
   writer.field("Signer address", metadata.signerAddress);
+  if (metadata.businessIdentity)
+    for (const [label, value] of businessIdentityFields(
+      metadata.businessIdentity,
+      testOnly
+    ))
+      writer.field(label, value);
   writer.field(
     testOnly
       ? "Test timestamp (supplied ISO timestamp)"
@@ -849,6 +923,9 @@ export async function buildSignedAgreementPdfs(
       signerName: metadata.signerName,
       signerEmail: metadata.signerEmail,
       signerAddress: metadata.signerAddress ?? null,
+      ...(metadata.businessIdentity
+        ? { businessIdentity: metadata.businessIdentity }
+        : {}),
       signedAt: metadata.signedAt,
       ipAddress: metadata.ipAddress,
       userAgent: metadata.userAgent,

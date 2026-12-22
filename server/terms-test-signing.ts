@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { businessIdentitySchema } from "../shared/agreement-business-identity";
 import type { TrpcContext } from "./_core/context";
 
 const MIB = 1024 * 1024;
@@ -26,6 +27,7 @@ export const testSigningInput = z
     versionLabel: z.string().trim().min(1).max(50),
     signedName: z.string().trim().min(3).max(200),
     signatureImage: z.string().min(1).max(350000),
+    businessIdentity: businessIdentitySchema,
     testConsent: z.literal(true),
   })
   .strict();
@@ -61,6 +63,8 @@ export async function generateTestSigning(
   ctx: TrpcContext,
   supplied: TestSigningInput
 ) {
+  // Detach submitted identity before asynchronous authority checks/rendering.
+  const checkedInput = testSigningInput.safeParse(supplied);
   const { assertAgreementAdmin } = await import("./signed-agreements");
   const verifyAdmin = async (user: { id: number }) => {
     try {
@@ -81,12 +85,11 @@ export async function generateTestSigning(
   if (!ctx.user) throw new TRPCError({ code: "UNAUTHORIZED" });
   const actor = await verifyAdmin(ctx.user);
   assertTestActor(actor);
-  const checkedInput = testSigningInput.safeParse(supplied);
   if (!checkedInput.success)
     throw new TRPCError({
       code: "BAD_REQUEST",
       message:
-        "Check the PDF, test name, version and test-only acknowledgement.",
+        "Check the PDF, test name, business details, version and test-only acknowledgement.",
     });
   const input = checkedInput.data;
   if (
@@ -141,10 +144,16 @@ export async function generateTestSigning(
         consentConfirmed: false,
         originalSha256: document.sha256,
         signatureSha256: signature.sha256,
+        businessIdentity: Object.freeze(input.businessIdentity),
       },
       { testOnly: true }
     );
-  } catch {
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message.startsWith("The business details cannot fit")
+    )
+      throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
     throw new TRPCError({
       code: "INTERNAL_SERVER_ERROR",
       message:

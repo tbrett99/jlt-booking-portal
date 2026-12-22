@@ -164,6 +164,14 @@ beforeAll(async () => {
     fileName: "synthetic-terms.pdf",
     versionLabel: "Private test v1",
     signedName: "Test Admin",
+    businessIdentity: {
+      businessType: "sole_trader" as const,
+      legalName: "Test Person",
+      tradingName: "Synthetic Travel",
+      businessAddress: "12 Test Street, Example Town, AB1 2CD",
+      signerRole: "Owner",
+      authorityConfirmed: true as const,
+    },
     signatureImage: `data:image/png;base64,${signature.toString("base64")}`,
     testConsent: true,
   };

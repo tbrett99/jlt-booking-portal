@@ -267,7 +267,16 @@ const click = (label: string) =>
     button(label).click();
   });
 const checkbox = () =>
-  container.querySelector<HTMLButtonElement>('[role="checkbox"]')!;
+  container.querySelector<HTMLButtonElement>(
+    "#agree-terms, #contract-consent, #agree"
+  )!;
+const businessIdentity = {
+  businessType: "sole_trader",
+  legalName: "Synthetic Legal Party",
+  businessAddress: "123 Synthetic Business Street",
+  signerRole: "Owner",
+  authorityConfirmed: true,
+};
 async function input(selector: string, value: string) {
   const node = container.querySelector<HTMLInputElement | HTMLTextAreaElement>(
     selector
@@ -290,6 +299,25 @@ async function draw() {
   });
 }
 async function consent() {
+  const prefix = container.querySelector("#terms-business-identity-legal-name")
+    ? "terms-business-identity"
+    : "business-identity";
+  if (
+    container.querySelector<HTMLInputElement>(`#${prefix}-legal-name`)
+      ?.value === ""
+  ) {
+    await input(`#${prefix}-legal-name`, businessIdentity.legalName);
+    await input(
+      `#${prefix}-business-address`,
+      businessIdentity.businessAddress
+    );
+    await input(`#${prefix}-signer-role`, businessIdentity.signerRole);
+    await act(async () => {
+      container
+        .querySelector<HTMLInputElement>(`#${prefix}-authority-confirmed`)!
+        .click();
+    });
+  }
   await act(async () => {
     checkbox().click();
   });
@@ -1010,6 +1038,7 @@ describe("mounted top-level JoinFlow resume and back navigation", () => {
       consentConfirmed: true,
       templateId: documentOne.templateId,
       documentSha256: hash,
+      businessIdentity,
     });
     expect(heading()).toBe("Payment");
     assertNoPaymentMutation();

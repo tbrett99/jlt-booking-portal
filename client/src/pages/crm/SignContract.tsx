@@ -9,6 +9,11 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { CheckCircle, ArrowRight, Loader2, CreditCard } from "lucide-react";
 import SignatureCanvas from "react-signature-canvas";
+import {
+  BusinessIdentityForm,
+  emptyBusinessIdentity,
+  readBusinessIdentity,
+} from "@/components/signed-agreements/BusinessIdentityForm";
 
 import {
   DrawnSignature,
@@ -25,6 +30,7 @@ export default function SignContract() {
   const [agreed, setAgreed] = useState(false);
   const [signerName, setSignerName] = useState("");
   const [signerAddress, setSignerAddress] = useState("");
+  const [businessDetails, setBusinessDetails] = useState(emptyBusinessIdentity);
   const [signed, setSigned] = useState(false);
   const [paymentUrl, setPaymentUrl] = useState<string | null>(null);
   const [redirecting, setRedirecting] = useState(false);
@@ -58,6 +64,7 @@ export default function SignContract() {
     setAgreed(false);
     setSignerName("");
     setSignerAddress("");
+    setBusinessDetails(emptyBusinessIdentity());
     setSigned(false);
     setPaymentUrl(null);
     setRedirecting(false);
@@ -89,12 +96,20 @@ export default function SignContract() {
       toast.error("Please confirm you have read and agree to the contract");
       return;
     }
+    const businessIdentity = readBusinessIdentity(businessDetails);
+    if (!businessIdentity) {
+      toast.error(
+        "Complete the business details and confirm your authority to sign."
+      );
+      return;
+    }
     const submittedOwner = owner;
     try {
       const data = await signMutation.mutateAsync({
         token: token ?? "",
         signerName: signerName.trim(),
         signerAddress: signerAddress.trim(),
+        businessIdentity,
         signatureDataUrl: sigRef.current.toDataURL("image/png"),
         origin: window.location.origin,
         signingUserAgent: navigator.userAgent,
@@ -264,6 +279,12 @@ export default function SignContract() {
                 </div>
               </div>
 
+              <BusinessIdentityForm
+                value={businessDetails}
+                onChange={setBusinessDetails}
+                disabled={actor.denied || signMutation.isPending || !pdfUrl}
+              />
+
               <DrawnSignature
                 signatureRef={sigRef}
                 onChange={setHasDrawn}
@@ -315,6 +336,10 @@ export default function SignContract() {
                 onClick={handleSign}
                 disabled={
                   signMutation.isPending ||
+                  actor.denied ||
+                  !pdfUrl ||
+                  !hasDrawn ||
+                  !readBusinessIdentity(businessDetails) ||
                   !signerName ||
                   !signerAddress ||
                   !agreed
