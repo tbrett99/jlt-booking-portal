@@ -33,13 +33,14 @@ const SUPPLIER_SUBCATEGORIES = [
 
 interface PostComposerProps {
   isAdmin: boolean;
+  contentOnly?: boolean;
   initialData?: any;
   defaultCategory?: string;
   onClose: () => void;
   onSuccess: () => void;
 }
 
-export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, onSuccess }: PostComposerProps) {
+export function PostComposer({ isAdmin, contentOnly = false, initialData, defaultCategory, onClose, onSuccess }: PostComposerProps) {
   const isEditing = !!initialData;
   const utils = trpc.useUtils();
 
@@ -81,6 +82,7 @@ export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, o
   });
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (contentOnly) return;
     const files = Array.from(e.target.files ?? []);
     if (!files.length) return;
     const maxImages = isAdmin ? 5 : 3;
@@ -107,6 +109,7 @@ export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, o
   };
 
   const handleAttachmentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (contentOnly) return;
     const files = Array.from(e.target.files ?? []);
     if (!files.length) return;
     setUploading(true);
@@ -140,9 +143,9 @@ export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, o
       title: title.trim(),
       bodyHtml,
       loomUrl: loomUrl || undefined,
-      isPinned: isAdmin ? (supplierPostType === "preferred_partner_spotlight" ? true : isPinned) : undefined,
+      isPinned: isAdmin && !contentOnly ? (supplierPostType === "preferred_partner_spotlight" ? true : isPinned) : undefined,
       isDraft: isAdmin ? isDraft : undefined,
-      requiresConfirmation: isAdmin ? requiresConfirmation : undefined,
+      requiresConfirmation: isAdmin && !contentOnly ? requiresConfirmation : undefined,
       supplierSubCategory: category === "supplier_news_deals" ? supplierSubCategory || undefined : undefined,
       supplierPostType: category === "supplier_news_deals" && supplierPostType ? supplierPostType : undefined,
       imageUrls: imageUrls.length > 0 ? imageUrls : undefined,
@@ -165,6 +168,7 @@ export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, o
           <DialogTitle>{isEditing ? "Edit Post" : "New Post"}</DialogTitle>
           <DialogDescription>Write your message and choose how it appears in Community.</DialogDescription>
         </DialogHeader>
+        {contentOnly && <p className="px-6 text-sm text-muted-foreground">You can publish your own posts or save drafts. Pinning, required confirmations and uploads are not available for this account.</p>}
 
         <div className="community-post-editor-body">
         <div className="portal-page grid community-post-editor-layout">
@@ -227,7 +231,7 @@ export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, o
               type="button"
               variant="outline"
               size="sm"
-              disabled={uploading || imageUrls.length >= (isAdmin ? 5 : 3)}
+              disabled={contentOnly || uploading || imageUrls.length >= (isAdmin ? 5 : 3)}
               onClick={() => imageInputRef.current?.click()}
             >
               <Upload className="w-4 h-4 mr-2" />
@@ -261,7 +265,7 @@ export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, o
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={uploading}
+                disabled={contentOnly || uploading}
                 onClick={() => attachInputRef.current?.click()}
               >
                 <Paperclip className="w-4 h-4 mr-2" />
@@ -322,14 +326,14 @@ export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, o
           {/* Admin options */}
           {isAdmin && (
             <div className="portal-panel border border-border rounded-lg p-4 space-y-3 bg-muted/30">
-              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Admin Options</p>
-              <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{contentOnly ? "Publication Options" : "Admin Options"}</p>
+              {!contentOnly && <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium">Pin post</p>
                   <p className="text-xs text-muted-foreground">Keeps this post at the top of the feed</p>
                 </div>
                 <Switch aria-label="Pin post" checked={isPinned} onCheckedChange={setIsPinned} />
-              </div>
+              </div>}
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium">Save as draft</p>
@@ -337,7 +341,7 @@ export function PostComposer({ isAdmin, initialData, defaultCategory, onClose, o
                 </div>
                 <Switch aria-label="Save as draft" checked={isDraft} onCheckedChange={setIsDraft} />
               </div>
-              {category === "business_update" && (
+              {!contentOnly && category === "business_update" && (
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm font-medium">Requires confirmation</p>

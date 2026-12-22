@@ -314,3 +314,47 @@ describe("Community annotated comment layout — real page composition", () => {
     expect(transport.calls["community.confirm"]).not.toHaveBeenCalled();
   });
 });
+
+describe("Community — Grok own-content controls", () => {
+  function grok() {
+    transport.user = { id: 7, role: "super_admin", isActive: true, portalStatus: "active", name: "Fictional Grok", readOnly: true };
+  }
+  it("retains new-post access but never offers other-author editing or moderation", async () => {
+    grok();
+    await mount();
+    expect(article().querySelector("button[data-slot='dropdown-menu-trigger']")).toBeNull();
+    await click(button("New Post"));
+    const panel = document.querySelector('[role="dialog"]')!;
+    expect(panel.textContent).toContain("publish your own posts or save drafts");
+    expect(panel.querySelector('[aria-label="Pin post"]')).toBeNull();
+    expect(panel.querySelector('[aria-label="Requires confirmation"]')).toBeNull();
+    expect(panel.querySelector('[aria-label="Save as draft"]')).toBeTruthy();
+    noPresentationMutations();
+  });
+  it("offers only Edit on its own post and routes it to the limited composer", async () => {
+    grok();
+    transport.data["community.get"] = { ...fictionalPost(), authorId: 7 };
+    await mount();
+    const trigger = article().querySelector<HTMLButtonElement>("button[data-slot='dropdown-menu-trigger']")!;
+    await act(async () => trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(Array.from(document.querySelectorAll('[role="menuitem"]')).map(node => node.textContent?.trim())).toEqual(["Edit"]);
+    await click(document.querySelector<HTMLElement>('[role="menuitem"]')!);
+    const panel = document.querySelector('[role="dialog"]')!;
+    expect(panel.textContent).toContain("Edit Post");
+    expect(panel.querySelector('[aria-label="Pin post"]')).toBeNull();
+    expect(panel.querySelector('[aria-label="Requires confirmation"]')).toBeNull();
+    await click(button("Save Changes", panel));
+    expect(transport.calls["community.update"]).toHaveBeenCalledWith(expect.objectContaining({ postId, isPinned: undefined, requiresConfirmation: undefined }));
+    noPresentationMutations();
+  });
+  it("opens existing hub posts without triggering a read-only view mutation", async () => {
+    grok();
+    window.history.replaceState(null, "", "/community");
+    await mount();
+    const group = container.querySelector("section[aria-labelledby='pending-business-updates']")!;
+    await click(group.querySelector<HTMLButtonElement>("button")!);
+    expect(article()).toBeTruthy();
+    expect(transport.calls["community.markViewed"]).not.toHaveBeenCalled();
+    noPresentationMutations();
+  });
+});

@@ -273,7 +273,16 @@ function operationalCalls(source: string, names: string[]) {
   visit(file);
   return found.sort();
 }
-function operationalAttributes(source: string) {
+function operationalAttributes(source: string, sourceName: string) {
+  // This later permission change adds exactly two bot-only upload gates.
+  // Compare the unchanged human controls, not the intentionally superseded
+  // source spelling. Real composer tests assert both human and bot behavior.
+  const botUploadGate = "disabled={contentOnly || ";
+  if (sourceName === "community/PostComposer.tsx" && source.includes(botUploadGate)) {
+    expect(source.match(/disabled=\{contentOnly \|\| /g)).toHaveLength(2);
+    expect(source).toContain("contentOnly = false");
+    source = source.replaceAll(botUploadGate, "disabled={");
+  }
   const file = ts.createSourceFile("page.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const printer = ts.createPrinter();
   const found: string[] = [];
@@ -297,7 +306,7 @@ describe("community-family scoped source safeguards", () => {
       expect(result.diagnostics).toEqual([]);
       if (file !== "Community.tsx") {
         expect(operationalCalls(candidate, ["useQuery"])).toEqual(operationalCalls(original, ["useQuery"]));
-        expect(operationalAttributes(candidate)).toEqual(operationalAttributes(original));
+        expect(operationalAttributes(candidate, file)).toEqual(operationalAttributes(original, file));
       }
     });
   }

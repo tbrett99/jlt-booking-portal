@@ -13,9 +13,10 @@ export function ReadOnlyAccountBanner({ readOnly }: { readOnly?: boolean }) {
       <Eye size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
       <p>
         <strong className="font-semibold text-foreground">
-          Read-only access.
+          Limited content access.
         </strong>{" "}
-        Browse, search and export data. Changes, payments, sending messages,
+        Browse, search and export data. You can write email drafts and publish
+        your own community posts. Campaign sends, payments, other changes,
         Orbit sign-in and impersonation are not permitted for this account.
       </p>
     </div>

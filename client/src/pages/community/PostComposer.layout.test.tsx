@@ -437,3 +437,70 @@ describe("PostComposer — real layout and preserved operations", () => {
     }]]);
   });
 });
+
+describe("PostComposer — Grok limited content access", () => {
+  it("publishes ordinary content while hiding moderation and retaining all staff categories", async () => {
+    await mount({ contentOnly: true });
+    expect(dialog().textContent).toContain("publish your own posts or save drafts");
+    expect(dialog().querySelector('[aria-label="Pin post"]')).toBeNull();
+    expect(dialog().querySelector('[aria-label="Requires confirmation"]')).toBeNull();
+    expect(optionSwitch("Save as draft")).toBeTruthy();
+    expect(button("Add Images").disabled).toBe(true);
+    expect(button("Add Attachment").disabled).toBe(true);
+    await openSelect(categoryTrigger());
+    expect(document.querySelectorAll('[role="option"]')).toHaveLength(9);
+    await click(Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(node => node.textContent === "Business Update")!);
+    await input(titleInput(), "  Fictional bot update  ");
+    await writeBody("A fictional ordinary update.");
+    await click(button("Publish"));
+    expect(transport.calls["community.create"].mock.calls).toEqual([[{
+      category: "business_update", title: "Fictional bot update", bodyHtml: "<p>A fictional ordinary update.</p>",
+      loomUrl: undefined, isPinned: undefined, isDraft: false, requiresConfirmation: undefined,
+      supplierSubCategory: undefined, supplierPostType: undefined, imageUrls: undefined, attachmentUrls: undefined,
+    }]]);
+    expect(transport.calls["community.update"]).not.toHaveBeenCalled();
+  });
+
+  it("saves a bot draft through the existing editor without pinning or mandatory confirmations", async () => {
+    await mount({ contentOnly: true });
+    await input(titleInput(), "Fictional bot draft");
+    await writeBody("An unsent fictional draft.");
+    await click(optionSwitch("Save as draft"));
+    await click(button("Save Draft"));
+    expect(transport.calls["community.create"]).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Fictional bot draft", bodyHtml: "<p>An unsent fictional draft.</p>", isDraft: true,
+      isPinned: undefined, requiresConfirmation: undefined,
+    }));
+  });
+
+  it("edits existing own content without copying saved moderation flags into the update", async () => {
+    const original = savedPost({ isPinned: true, requiresConfirmation: true });
+    await mount({ contentOnly: true, initialData: original });
+    await input(titleInput(), "Revised fictional own post");
+    await click(button("Save Changes"));
+    expect(transport.calls["community.update"]).toHaveBeenCalledWith(expect.objectContaining({
+      postId: original.id, title: "Revised fictional own post", bodyHtml: original.bodyHtml,
+      isPinned: undefined, requiresConfirmation: undefined,
+    }));
+    expect(transport.calls["community.create"]).not.toHaveBeenCalled();
+  });
+
+  it("does not auto-pin bot preferred-partner spotlight posts", async () => {
+    await mount({ contentOnly: true, defaultCategory: "supplier_news_deals" });
+    await choose(dialog().querySelectorAll<HTMLElement>('[role="combobox"]')[1], "⭐ Preferred Partner Spotlight");
+    await input(titleInput(), "Fictional bot spotlight");
+    await writeBody("A fictional supplier message.");
+    await click(button("Publish"));
+    expect(transport.calls["community.create"]).toHaveBeenCalledWith(expect.objectContaining({
+      supplierPostType: "preferred_partner_spotlight", isPinned: undefined, requiresConfirmation: undefined,
+    }));
+  });
+
+  it("blocks uploads even when a synthetic file-change event bypasses disabled buttons", async () => {
+    await mount({ contentOnly: true });
+    await selectFiles(imageInput(), [new File(["fictional"], "example.png", { type: "image/png" })]);
+    await selectFiles(attachmentInput(), [new File(["fictional"], "example.pdf", { type: "application/pdf" })]);
+    expect(transport.calls["community.uploadAttachment"]).not.toHaveBeenCalled();
+    noPostWrites();
+  });
+});

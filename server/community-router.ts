@@ -36,6 +36,7 @@ import { prepareCommunityDigestDelivery } from "./community-digest-delivery-util
 import { formatCommunityDigestIntro } from "./community-digest-intro";
 import { awardMomentum, getMomentumAgentOverview, getMyMomentum, reverseMomentumForCommunityPost, reverseMomentumForSource } from "./momentum";
 import { sendCommunityReplyNotifications } from "./community-reply-notifications";
+import { createCommunityBotContent, updateOwnCommunityContent } from "./grok-community-content";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -157,6 +158,9 @@ export const communityRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
+      if (isReadOnlyPortalAccount(ctx.user)) {
+        return { postId: await createCommunityBotContent(ctx, input) };
+      }
       const isAdmin =
         ctx.user.role === "admin" || ctx.user.role === "super_admin";
       // Agent-only categories
@@ -226,6 +230,10 @@ export const communityRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const { postId, ...data } = input;
+      if (isReadOnlyPortalAccount(ctx.user)) {
+        await updateOwnCommunityContent(ctx, postId, data);
+        return { success: true };
+      }
       const post = await getCommunityPost(postId);
       if (!post) throw new TRPCError({ code: "NOT_FOUND" });
       const isAdmin =

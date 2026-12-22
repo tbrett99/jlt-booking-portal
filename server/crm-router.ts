@@ -8,6 +8,8 @@ import { z } from "zod";
 import { nanoid } from "nanoid";
 import { isOnboardingEligible } from "./onboarding-eligibility";
 import { DEPARTURE_REASON_KEYS } from "../shared/departure-reasons";
+import { isReadOnlyPortalAccount } from "./read-only-identity";
+import { assertGrokCampaignDraftInput, createGrokCampaignDraft, updateGrokCampaignDraft } from "./grok-campaign-drafts";
 import { assertAgentNotMerged, getAgentMergeTarget } from "./agent-merge-identity";
 import { OFFBOARDING_SYSTEM_ITEMS, getOffboardingChecklist, readOffboardingChecklist } from "../shared/offboarding-checklist";
 import {
@@ -124,6 +126,15 @@ const superAdminProcedure = protectedProcedure.use(({ ctx, next }) => {
     throw new TRPCError({ code: "FORBIDDEN", message: "Super admin access required" });
   }
   return next({ ctx });
+});
+
+// Only create/update use this bot-specific raw-input check; human parsers and
+// every send/resend/worker path retain their existing behavior and boundaries.
+const campaignDraftProcedure = adminProcedure.use(async opts => {
+  if (isReadOnlyPortalAccount(opts.ctx.user)) {
+    assertGrokCampaignDraftInput(await opts.getRawInput(), opts.path.endsWith(".update"));
+  }
+  return opts.next();
 });
 
 // ─── Prospect stage enum ──────────────────────────────────────────────────────
@@ -3334,7 +3345,7 @@ export const crmRouter = router({
         return { ...c, stats };
       }),
 
-    create: adminProcedure
+    create: campaignDraftProcedure
       .input(z.object({
         name: z.string().min(1),
         subject: z.string().min(1),
@@ -3345,6 +3356,9 @@ export const crmRouter = router({
         templateId: z.number().int().optional(),
       }))
       .mutation(async ({ input, ctx }) => {
+        if (isReadOnlyPortalAccount(ctx.user)) {
+          return createGrokCampaignDraft(ctx, input);
+        }
         const id = await createCampaign({
           name: input.name,
           subject: input.subject,
@@ -3358,7 +3372,7 @@ export const crmRouter = router({
         return { id };
       }),
 
-    update: adminProcedure
+    update: campaignDraftProcedure
       .input(z.object({
         id: z.number().int(),
         name: z.string().min(1).optional(),
@@ -3369,7 +3383,10 @@ export const crmRouter = router({
         segmentFilters: z.string().optional(),
         templateId: z.number().int().optional().nullable(),
       }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        if (isReadOnlyPortalAccount(ctx.user)) {
+          return updateGrokCampaignDraft(ctx, input);
+        }
         const { id, ...data } = input;
         await updateCampaign(id, data);
         return { success: true };

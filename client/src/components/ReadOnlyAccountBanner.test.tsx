@@ -207,8 +207,11 @@ describe("ReadOnlyAccountBanner", () => {
     const banner = container.querySelector(
       '[role="status"][aria-label="Read-only access"]'
     );
-    expect(banner?.textContent).toContain("Read-only access.");
+    expect(banner?.textContent).toContain("Limited content access.");
     expect(banner?.textContent).toContain("Browse, search and export data.");
+    expect(banner?.textContent).toContain("write email drafts and publish");
+    expect(banner?.textContent).toContain("your own community posts");
+    expect(banner?.textContent).toContain("Campaign sends, payments, other changes");
     expect(banner?.textContent).toContain(
       "Orbit sign-in and impersonation are not permitted"
     );

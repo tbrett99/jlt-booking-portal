@@ -381,8 +381,17 @@ export const readonlyQueryPaths = new Set<string>([
 
 export const readOnlyQueryPaths = readonlyQueryPaths;
 
-/** Reviewed read/download/search operations; no business writes. */
+/** Owner-approved content writes; each resolver enforces the narrower own-content scope. */
+export const grokContentMutationPaths = new Set<string>([
+  "crm.campaigns.create",
+  "crm.campaigns.update",
+  "community.create",
+  "community.update",
+]);
+
+/** Reviewed reads plus the four explicitly scoped content-writing exceptions. */
 export const readOnlyMutationPaths = new Set<string>([
+  ...Array.from(grokContentMutationPaths),
   "bookings.ptsExportDownload",
   "join.validateDiscountCode",
   "recruitmentWorkflow.previewWorkflowEmail",

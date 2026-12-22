@@ -81,6 +81,7 @@ export default function Community() {
   const { data: myProfile } = trpc.crm.agentCrm.getMyProfile.useQuery(undefined, { enabled: !!user && user.role === "agent" });
   const [location] = useLocation();
   const isAdmin = user?.role === "admin" || user?.role === "super_admin";
+  const contentOnly = !!user && "readOnly" in user && user.readOnly === true;
 
   const targetPostId = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
@@ -147,7 +148,7 @@ export default function Community() {
   const markViewed = trpc.community.markViewed.useMutation({ onSuccess: () => { if (showHub) refetch(); } });
 
   function openHubPost(post: any) {
-    markViewed.mutate({ postId: post.id });
+    if (!contentOnly) markViewed.mutate({ postId: post.id });
     setSelectedCategory(post.category);
     setShowArchive(true);
     setOffset(0);
@@ -165,7 +166,7 @@ export default function Community() {
   const deleteMutation = trpc.community.delete.useMutation({ onSuccess: () => { refetch(); utils.momentum.mine.invalidate(); utils.community.unconfirmedUpdates.invalidate(); utils.community.get.invalidate(); toast.success("Post removed."); } });
   const hideMutation = trpc.community.delete.useMutation({ onSuccess: () => { refetch(); utils.momentum.mine.invalidate(); utils.community.unconfirmedUpdates.invalidate(); utils.community.get.invalidate(); toast.success("Post hidden."); } });
 
-  const renderPost = (post: any) => <PostCard key={post.id} post={post} isAdmin={isAdmin} currentUserId={user?.id} expanded={expandedPostId === post.id} highlighted={openedPostId === post.id} confirming={confirmMutation.isPending} onToggleExpand={() => setExpandedPostId(expandedPostId === post.id ? null : post.id)} onReact={(emoji) => reactMutation.mutate({ postId: post.id, emoji: emoji as any })} onConfirm={() => confirmMutation.mutate({ postId: post.id })} onEdit={() => { setEditingPost(post); setShowComposer(true); }} onHide={() => hideMutation.mutate({ postId: post.id, hide: true })} onDelete={() => { if (confirm("Delete this post permanently?")) deleteMutation.mutate({ postId: post.id, hide: false }); }} onViewCompliance={() => setCompliancePostId(post.id)} />;
+  const renderPost = (post: any) => <PostCard key={post.id} post={post} isAdmin={isAdmin && !contentOnly} currentUserId={user?.id} expanded={expandedPostId === post.id} highlighted={openedPostId === post.id} confirming={confirmMutation.isPending} onToggleExpand={() => setExpandedPostId(expandedPostId === post.id ? null : post.id)} onReact={(emoji) => reactMutation.mutate({ postId: post.id, emoji: emoji as any })} onConfirm={() => confirmMutation.mutate({ postId: post.id })} onEdit={() => { setEditingPost(post); setShowComposer(true); }} onHide={() => hideMutation.mutate({ postId: post.id, hide: true })} onDelete={() => { if (confirm("Delete this post permanently?")) deleteMutation.mutate({ postId: post.id, hide: false }); }} onViewCompliance={() => setCompliancePostId(post.id)} />;
 
   return <div className="portal-page portal-v2-page flex flex-col min-h-screen min-w-0 bg-background">
     <aside className="hidden lg:flex flex-row flex-wrap items-center shrink-0 border-b border-border bg-white px-4 py-3 gap-1">
@@ -193,7 +194,7 @@ export default function Community() {
         {exactPost && !posts.some((post) => post.id === exactPost.id) && renderPost(exactPost)}{isLoading ? <div className="rounded-2xl border bg-card px-5 py-6 text-center text-sm text-muted-foreground">Updating the Community feed…</div> : posts.length === 0 && !exactPost ? <div className="text-center py-16 text-muted-foreground"><p className="text-4xl mb-3">💬</p><p className="font-medium">No posts yet</p><p className="text-sm mt-1">Be the first to share something!</p></div> : posts.map(renderPost)}{total > LIMIT && <div className="portal-action-row flex-col sm:flex-row justify-center pt-4"><Button variant="outline" size="sm" disabled={offset === 0} onClick={() => { setOpenedPostId(null); setOffset(Math.max(0, offset - LIMIT)); }}>Previous</Button><span className="text-sm text-muted-foreground self-center">{offset + 1}–{Math.min(offset + LIMIT, total)} of {total}</span><Button variant="outline" size="sm" disabled={offset + LIMIT >= total} onClick={() => { setOpenedPostId(null); setOffset(offset + LIMIT); }}>Next</Button></div>}</div>}
     </main>
 
-    {showComposer && <PostComposer isAdmin={isAdmin} initialData={editingPost} defaultCategory={selectedCategory !== "all" ? selectedCategory : undefined} onClose={() => { setShowComposer(false); setEditingPost(null); }} onSuccess={() => { setShowComposer(false); setEditingPost(null); refetch(); utils.community.unconfirmedUpdates.invalidate(); utils.community.hub.invalidate(); }} />}
+    {showComposer && <PostComposer isAdmin={isAdmin} contentOnly={contentOnly} initialData={editingPost} defaultCategory={selectedCategory !== "all" ? selectedCategory : undefined} onClose={() => { setShowComposer(false); setEditingPost(null); }} onSuccess={() => { setShowComposer(false); setEditingPost(null); refetch(); utils.community.unconfirmedUpdates.invalidate(); utils.community.hub.invalidate(); }} />}
     {compliancePostId && <ComplianceLog postId={compliancePostId} onClose={() => setCompliancePostId(null)} />}
   </div>;
 }
