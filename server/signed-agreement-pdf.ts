@@ -396,9 +396,14 @@ function readBundledFont(): Promise<Buffer> {
 function validateMetadata(
   metadata: SigningMetadata,
   original: Buffer,
-  signature: Buffer
+  signature: Buffer,
+  testOnly = false
 ): Date {
-  if (!metadata || metadata.consentConfirmed !== true)
+  if (
+    !metadata ||
+    (metadata.consentConfirmed !== true &&
+      (!testOnly || metadata.consentConfirmed !== false))
+  )
     failure("Explicit signing consent is required.");
   const limits: Record<string, number> = {
     reference: 256,
@@ -543,11 +548,16 @@ function linesFor(font: PDFFont, text: string, size = 10): string[] {
 function setFactualPdfMetadata(
   document: PDFDocument,
   title: string,
-  date: Date
+  date: Date,
+  testOnly = false
 ): void {
   document.setTitle(title);
   document.setAuthor("JLT Booking Portal");
-  document.setSubject("Recorded agreement acceptance evidence");
+  document.setSubject(
+    testOnly
+      ? "TEST ONLY / NOT A SIGNED AGREEMENT - No terms acceptance was recorded"
+      : "Recorded agreement acceptance evidence"
+  );
   document.setProducer("JLT Booking Portal / pdf-lib");
   document.setCreator("JLT Booking Portal");
   document.setCreationDate(date);
@@ -556,19 +566,23 @@ function setFactualPdfMetadata(
 
 const DISCLAIMER =
   "This document records the supplied signing details and file hashes. It is not a qualified electronic signature, third-party certification, or a determination of legal validity.";
+const TEST_HEADING = "TEST SIGNING / NOT A SIGNED AGREEMENT";
+const TEST_NOTICE =
+  "TEST ONLY: No terms acceptance was recorded. This preview does not create a signing record or certify a signed agreement. The supplied details and drawn signature are for testing only.";
 
 function drawSignaturePage(
   document: PDFDocument,
   font: PDFFont,
   image: Awaited<ReturnType<PDFDocument["embedPng"]>>,
   metadata: SigningMetadata,
-  originalPages: number
+  originalPages: number,
+  testOnly = false
 ): void {
   const page = document.addPage([WIDTH, HEIGHT]);
-  page.drawText("Agreement signature page", {
+  page.drawText(testOnly ? TEST_HEADING : "Agreement signature page", {
     x: MARGIN,
     y: HEIGHT - 62,
-    size: 19,
+    size: testOnly ? 16 : 19,
     font,
     color: rgb(0.1, 0.2, 0.3),
   });
@@ -577,15 +591,19 @@ function drawSignaturePage(
     { x: MARGIN, y: HEIGHT - 87, size: 10, font }
   );
   const values = [
-    `Evidence reference: ${metadata.reference}`,
+    `${testOnly ? "Test reference" : "Evidence reference"}: ${metadata.reference}`,
     `Version: ${metadata.versionLabel}`,
     `Signer name: ${metadata.signerName}`,
     `Signer email: ${metadata.signerEmail}`,
-    `Signed at (recorded): ${metadata.signedAt}`,
-    "Explicit consent confirmed: Yes",
+    `${testOnly ? "Test timestamp (supplied)" : "Signed at (recorded)"}: ${metadata.signedAt}`,
+    testOnly
+      ? "Consent: Test only; no terms acceptance was recorded"
+      : "Explicit consent confirmed: Yes",
     `Original PDF SHA-256: ${metadata.originalSha256}`,
     `Signature PNG SHA-256: ${metadata.signatureSha256}`,
-    "Additional recorded metadata is provided in the separate audit certificate.",
+    testOnly
+      ? "Additional supplied test metadata is provided in the separate TEST certificate."
+      : "Additional recorded metadata is provided in the separate audit certificate.",
   ];
   const lines = values.flatMap(value => linesFor(font, value));
   if (lines.length > 30)
@@ -622,7 +640,7 @@ function drawSignaturePage(
     height: image.height * scale,
   });
   let footerY = 78;
-  for (const line of linesFor(font, DISCLAIMER, 8)) {
+  for (const line of linesFor(font, testOnly ? TEST_NOTICE : DISCLAIMER, 8)) {
     page.drawText(line, { x: MARGIN, y: footerY, size: 8, font });
     footerY -= 12;
   }
@@ -634,7 +652,8 @@ class CertificateWriter {
   private y = 0;
   constructor(
     private document: PDFDocument,
-    private font: PDFFont
+    private font: PDFFont,
+    private testOnly = false
   ) {
     this.nextPage();
   }
@@ -644,18 +663,29 @@ class CertificateWriter {
     this.page = this.document.addPage([WIDTH, HEIGHT]);
     this.pages.push(this.page);
     this.page.drawText(
-      this.pages.length === 1
-        ? "Agreement audit certificate"
-        : "Agreement audit certificate (continued)",
+      this.testOnly
+        ? TEST_HEADING
+        : this.pages.length === 1
+          ? "Agreement audit certificate"
+          : "Agreement audit certificate (continued)",
       {
         x: MARGIN,
         y: HEIGHT - 62,
-        size: 17,
+        size: this.testOnly ? 16 : 17,
         font: this.font,
         color: rgb(0.1, 0.2, 0.3),
       }
     );
     this.y = HEIGHT - 94;
+    if (this.testOnly) {
+      this.text(
+        this.pages.length === 1
+          ? "TEST audit certificate"
+          : "TEST audit certificate (continued)",
+        11
+      );
+      this.text(TEST_NOTICE, 9);
+    }
   }
   text(value: string, size = 10): void {
     for (const line of linesFor(this.font, value, size)) {
@@ -672,7 +702,7 @@ class CertificateWriter {
   finish(): void {
     this.pages.forEach((page, index) =>
       page.drawText(
-        `Audit certificate page ${index + 1} of ${this.pages.length}`,
+        `${this.testOnly ? "TEST audit" : "Audit"} certificate page ${index + 1} of ${this.pages.length}`,
         { x: MARGIN, y: 35, size: 8, font: this.font }
       )
     );
@@ -683,7 +713,8 @@ class CertificateWriter {
 export async function buildSignedAgreementPdfs(
   original: Buffer,
   signature: Buffer,
-  metadata: SigningMetadata
+  metadata: SigningMetadata,
+  options?: { testOnly?: boolean }
 ): Promise<{
   signedPdf: Buffer;
   certificatePdf: Buffer;
@@ -691,9 +722,10 @@ export async function buildSignedAgreementPdfs(
   certificateSha256: string;
   evidenceSha256: string;
 }> {
+  const testOnly = options?.testOnly === true;
   const originalDocument = await loadAgreementPdf(original);
   await validateSignatureBytes(signature);
-  const date = validateMetadata(metadata, original, signature);
+  const date = validateMetadata(metadata, original, signature, testOnly);
   const fontData = await readBundledFont();
   const signedDocument = await PDFDocument.create();
   signedDocument.registerFontkit(fontkit);
@@ -713,9 +745,17 @@ export async function buildSignedAgreementPdfs(
     signedFont,
     image,
     metadata,
-    originalPages.length
+    originalPages.length,
+    testOnly
   );
-  setFactualPdfMetadata(signedDocument, "Signed agreement", date);
+  setFactualPdfMetadata(
+    signedDocument,
+    testOnly
+      ? "TEST SIGNING / NOT A SIGNED AGREEMENT - Test copy"
+      : "Signed agreement",
+    date,
+    testOnly
+  );
   const signedPdf = Buffer.from(
     await signedDocument.save({
       addDefaultPage: false,
@@ -732,30 +772,63 @@ export async function buildSignedAgreementPdfs(
     subset: true,
     features: { liga: false },
   });
-  const writer = new CertificateWriter(certificateDocument, certificateFont);
-  writer.text("Factual record of the signing submission and generated files.");
-  writer.field("Evidence reference", metadata.reference);
+  const writer = new CertificateWriter(
+    certificateDocument,
+    certificateFont,
+    testOnly
+  );
+  writer.text(
+    testOnly
+      ? "Preview of supplied test details and generated TEST files; not a record of agreement acceptance."
+      : "Factual record of the signing submission and generated files."
+  );
+  writer.field(
+    testOnly ? "Test reference" : "Evidence reference",
+    metadata.reference
+  );
   writer.field("Agreement version", metadata.versionLabel);
   writer.field("Signer name", metadata.signerName);
   writer.field("Signer email", metadata.signerEmail);
   writer.field("Signer address", metadata.signerAddress);
-  writer.field("Signed at (recorded ISO timestamp)", metadata.signedAt);
-  writer.field("IP address (recorded)", metadata.ipAddress);
-  writer.field("User agent (recorded)", metadata.userAgent);
-  writer.field("Explicit consent confirmed", "Yes");
+  writer.field(
+    testOnly
+      ? "Test timestamp (supplied ISO timestamp)"
+      : "Signed at (recorded ISO timestamp)",
+    metadata.signedAt
+  );
+  writer.field(
+    testOnly ? "IP address (supplied for test)" : "IP address (recorded)",
+    metadata.ipAddress
+  );
+  writer.field(
+    testOnly ? "User agent (supplied for test)" : "User agent (recorded)",
+    metadata.userAgent
+  );
+  writer.field(
+    testOnly ? "Consent" : "Explicit consent confirmed",
+    testOnly ? "Test only; no terms acceptance was recorded" : "Yes"
+  );
   writer.field("Original agreement page count", String(originalPages.length));
   writer.field("Original PDF SHA-256", metadata.originalSha256);
   writer.field("Signature PNG SHA-256", metadata.signatureSha256);
-  writer.field("Signed PDF SHA-256", signedSha256);
-  writer.text(
-    "The original PDF and signature hashes identify the exact supplied bytes. The signed PDF hash identifies the complete generated PDF, including its separate signature page. The certificate's own SHA-256 is retained separately in the evidence record; it is not embedded in this certificate."
+  writer.field(
+    testOnly ? "TEST copy PDF SHA-256" : "Signed PDF SHA-256",
+    signedSha256
   );
-  writer.text(DISCLAIMER);
+  writer.text(
+    testOnly
+      ? "The original PDF and signature hashes identify the exact supplied bytes. The TEST copy PDF hash identifies the complete generated TEST PDF, including its separate TEST signature page. The TEST certificate's own SHA-256 is returned separately; it is not embedded in this certificate. No evidence record was saved."
+      : "The original PDF and signature hashes identify the exact supplied bytes. The signed PDF hash identifies the complete generated PDF, including its separate signature page. The certificate's own SHA-256 is retained separately in the evidence record; it is not embedded in this certificate."
+  );
+  writer.text(testOnly ? TEST_NOTICE : DISCLAIMER);
   writer.finish();
   setFactualPdfMetadata(
     certificateDocument,
-    "Agreement audit certificate",
-    date
+    testOnly
+      ? "TEST SIGNING / NOT A SIGNED AGREEMENT - Test audit certificate"
+      : "Agreement audit certificate",
+    date,
+    testOnly
   );
   const certificatePdf = Buffer.from(
     await certificateDocument.save({
@@ -770,6 +843,7 @@ export async function buildSignedAgreementPdfs(
   const evidenceSha256 = hash(
     JSON.stringify({
       schema: "agreement-evidence-v1",
+      ...(testOnly ? { mode: "test-only" } : {}),
       reference: metadata.reference,
       versionLabel: metadata.versionLabel,
       signerName: metadata.signerName,

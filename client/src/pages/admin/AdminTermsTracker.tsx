@@ -50,6 +50,7 @@ import {
   useAgreementEvidence,
   type UploadedAgreementPdf,
 } from "@/components/signed-agreements/AgreementUi";
+import { TestSigningDialog } from "@/components/signed-agreements/TestSigningDialog";
 
 type AgentRow = {
   termsVersionId?: number | null;
@@ -244,6 +245,7 @@ export default function AdminTermsTracker() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "signed" | "unsigned">("all");
   const [sendDialogOpen, setSendDialogOpen] = useState(false);
+  const [testDialogOpen, setTestDialogOpen] = useState(false);
   const [versionLabel, setVersionLabel] = useState("");
   const [description, setDescription] = useState("");
   const [deadline, setDeadline] = useState("");
@@ -262,6 +264,7 @@ export default function AdminTermsTracker() {
     setSelectedAgent(null);
     setLegacyAgent(null);
     setSendDialogOpen(false);
+    setTestDialogOpen(false);
     setUploadedPdf(null);
   }, [actor.key]);
   const closeSendDialog = (open: boolean) => {
@@ -397,6 +400,15 @@ export default function AdminTermsTracker() {
         <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex gap-2">
           <Button asChild variant="outline" size="sm">
             <Link href="/admin/terms-review">Terms revision review</Link>
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!actor.fullAdmin}
+            onClick={() => setTestDialogOpen(true)}
+          >
+            <FileSignature className="h-4 w-4 mr-1.5" />
+            Test signing
           </Button>
           {data?.activeVersion && (
             <Button
@@ -672,6 +684,13 @@ export default function AdminTermsTracker() {
           agent={legacyAgent}
           versionLabel={data.activeVersion.versionLabel}
           onClose={() => setLegacyAgent(null)}
+        />
+      )}
+
+      {testDialogOpen && actor.fullAdmin && (
+        <TestSigningDialog
+          key={actor.key}
+          onClose={() => setTestDialogOpen(false)}
         />
       )}
 

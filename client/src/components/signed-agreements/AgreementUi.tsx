@@ -310,9 +310,11 @@ export type UploadedAgreementPdf = { pdfBase64: string; fileName: string };
 export function AgreementPdfUpload({
   onChange,
   disabled = false,
+  mode = "publish",
 }: {
   onChange: (pdf: UploadedAgreementPdf | null) => void;
   disabled?: boolean;
+  mode?: "publish" | "test";
 }) {
   const generation = useRef(0);
   const callback = useRef(onChange);
@@ -359,7 +361,11 @@ export function AgreementPdfUpload({
               if (!encoded || !atob(encoded).startsWith("%PDF-"))
                 throw new Error();
               callback.current({ pdfBase64: encoded, fileName: file.name });
-              setMessage(`${file.name} ready to publish.`);
+              setMessage(
+                mode === "test"
+                  ? `${file.name} ready for private TEST signing.`
+                  : `${file.name} ready to publish.`
+              );
             } catch {
               setMessage("This file is not a readable PDF.");
             }
@@ -368,8 +374,14 @@ export function AgreementPdfUpload({
         }}
       />
       <p className="text-xs text-muted-foreground">
-        Upload the final PDF (maximum 10 MiB). These exact bytes will be frozen
-        for signing.
+        {mode === "test" ? (
+          "Upload the PDF to test (maximum 10 MiB). It will not be published or saved as a signing record."
+        ) : (
+          <>
+            Upload the final PDF (maximum 10 MiB). These exact bytes will be
+            frozen for signing.
+          </>
+        )}
       </p>
       {message && (
         <p role="status" className="text-sm">

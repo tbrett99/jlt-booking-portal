@@ -1,3 +1,4 @@
+import { testSigningInput } from "./terms-test-signing";
 import { parse as parseSupportCookies } from "cookie";
 import { assertMfaMutationOrigin } from "./mfa-login";
 import { clearImpersonationCookies, finishSupportFromCookie, newSupportClaim, supportImpersonationService, supportNoStore } from "./support-impersonation-service";
@@ -7361,6 +7362,14 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           if (prepared) await evidence.savePreparedEvidence(tx, prepared, signingId);
           return { success: true, alreadySigned: false };
         });
+      }),
+
+    // Private rendering only: does not activate terms or save an agreement.
+    testSigning: protectedProcedure
+      .input(testSigningInput)
+      .mutation(async ({ ctx, input }) => {
+        const { generateTestSigning } = await import('./terms-test-signing');
+        return generateTestSigning(ctx, input);
       }),
 
     // New publications require the original PDF; this does not republish old versions.

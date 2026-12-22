@@ -35,6 +35,7 @@ export default defineConfig({
       "client/src/pages/academy/AcademyCampaigns*.test.tsx",
       "client/src/pages/agent/OnboardingDashboard.direct-debit.test.tsx",
       "client/src/pages/**/AgentCrm.direct-debit.test.tsx",
+      "client/src/components/signed-agreements/TestSigningDialog.test.tsx",
     ],
     environmentMatchGlobs: [
       [
