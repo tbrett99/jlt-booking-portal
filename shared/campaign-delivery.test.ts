@@ -63,6 +63,16 @@ describe("campaign attempt delivery summary", () => {
     ], "sent")).toMatchObject({ total: 15, accepted: 13, delivered: 6, issues: 7, status: "partial_failure" });
   });
 
+  it("keeps a 399-attempt archive incident complete without claiming excluded rows were sent", () => {
+    expect(buildCampaignDeliverySummary([
+      { status: "sent", count: 397, acceptanceEvidenceCount: 397 },
+      { status: "queued", count: 2, excludedCount: 2 },
+    ], "sending")).toMatchObject({
+      total: 399, accepted: 397, delivered: 0, queued: 0, excluded: 2,
+      failed: 0, issues: 0, status: "complete",
+    });
+  });
+
   it.each([-1, 0.5, 3, "not a count", "", " ", Number.MAX_SAFE_INTEGER + 1, null, true])("rejects malformed acceptance evidence %s", acceptanceEvidenceCount => {
     expect(() => buildCampaignDeliverySummary([
       { status: "failed", count: 2, acceptanceEvidenceCount: acceptanceEvidenceCount as any },

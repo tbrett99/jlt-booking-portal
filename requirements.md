@@ -1,3 +1,9 @@
+# Email Marketing issue history and merged-recipient exclusions — 22 December 2026
+
+- [ ] Replace the large red list of historical campaign issues with a compact neutral/pale-teal summary, collapsed by default, with an explicit View issue history disclosure. Preserve genuine failure, bounce, complaint and unsubscribe evidence, recipient inspection, read-error states and notification health; remove red overload without hiding actual delivery counts or retry warnings.
+- [ ] Report confirmed skipped merged-agent archive attempts as Excluded, separately from actual queued, accepted, delivered and failed outcomes. Preserve all historical attempt rows, provider IDs, timestamps, addresses and reasons. Exclude only genuinely unsent queued archive records without provider/delivery evidence; never erase accepted or failed history after an agent merge. A 399-attempt campaign with 397 accepted and two such exclusions is processing complete, not 399 delivered.
+- [ ] Prevent permanently guarded archive rows from starving the normal eligible queue before its existing batch limit, while preserving null-recipient-ID and prospect-collision behavior, historical exact retry safeguards, unsubscribe/completed-signup protections and uncertainty handling. No schema, provider, schedule, credential, authentication or unrelated workflow changes; no test/manual email sends, retries, production record changes or historical backfill. Keep the new HTML editor unchanged and release only reviewed, offline-tested sources through the usual non-force GitHub channel.
+
 # Email Marketing HTML option — 22 December 2026
 
 - [ ] Add an HTML source option alongside Edit and Preview in the existing campaign, template and drip-step composers. Use the same saved email-body field and explicit Save actions; retain tables, inline styles and supported merge tags without passing source through the visual editor merely to preview or save it.

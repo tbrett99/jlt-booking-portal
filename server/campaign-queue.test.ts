@@ -13,7 +13,7 @@ vi.mock("./crm-db", async importOriginal => ({ ...await importOriginal<typeof im
 vi.mock("./recruitment-db", () => ({ encodeApplicationToken: vi.fn(), extractApplicationToken: vi.fn(), getRecruitmentProspectById: vi.fn(), updateRecruitmentProspect: vi.fn() }));
 vi.mock("./recruitment-signup-link-integration", () => ({ isRecruitmentSignupLinked: mocks.signupLinked }));
 vi.mock("./agent-correspondence", () => ({ resolveAgentCorrespondence: mocks.resolve }));
-vi.mock("./agent-merge-identity", () => ({ getAgentMergeTarget: mocks.mergeTarget }));
+vi.mock("./agent-merge-identity", () => ({ getAgentMergeTarget: mocks.mergeTarget, getArchivedAgentMergeIds: vi.fn(async () => []) }));
 import { EmailAcceptedPersistenceError, processCampaignQueue, sendMarketingEmail } from "./resend-email";
 import { getCampaignDeliverySummaries } from "./crm-db";
 

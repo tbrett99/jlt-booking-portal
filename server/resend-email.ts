@@ -21,7 +21,7 @@ import {
 import { normaliseMarketingEmailHtml } from "@shared/marketing-email-html";
 import { nanoid } from "nanoid";
 import { resolveAgentCorrespondence } from "./agent-correspondence";
-import { getAgentMergeTarget } from "./agent-merge-identity";
+import { getAgentMergeTarget, getArchivedAgentMergeIds } from "./agent-merge-identity";
 
 /**
  * Log a campaign email sent to an agent into the agent_emails audit table.
@@ -695,7 +695,7 @@ export async function processCampaignQueue(
   const db = await getDb();
   if (!db) return { sent: 0, failed: 0, skipped: 0 };
 
-  const { and, isNotNull, isNull, sql: sqlFn } = await import("drizzle-orm");
+  const { and, isNotNull, isNull, inArray: inArrayOp, sql: sqlFn } = await import("drizzle-orm");
   const { emailCampaigns } = await import("../drizzle/schema");
 
   // The scheduler picks queued rows. A controlled resend may provide exact
@@ -703,6 +703,11 @@ export async function processCampaignQueue(
   const queueOrRetryCondition = retrySendIds?.length
     ? inArray(emailSends.id, retrySendIds)
     : sqlFn`${emailSends.status} = 'queued'`;
+
+  // Normal scheduler reads exclude known archived-agent attempts before LIMIT,
+  // so old guarded rows cannot starve eligible campaign work. Exact retries
+  // intentionally remain broad and are guarded below without rewriting them.
+  const archivedAgentIds = retrySendIds?.length ? [] : await getArchivedAgentMergeIds();
 
   // Pick up to batchSize campaign rows (not drip)
   const rows = await db
@@ -712,7 +717,14 @@ export async function processCampaignQueue(
       and(
         queueOrRetryCondition,
         isNotNull(emailSends.campaignId),
-        isNull(emailSends.dripStepId)
+        isNull(emailSends.dripStepId),
+        ...(archivedAgentIds.length > 0 ? [sqlFn`not (
+          ${emailSends.recipientId} is not null
+          and ${inArrayOp(emailSends.recipientId, archivedAgentIds)}
+          and (${emailSends.recipientType} = 'agent' or exists (select 1 from ${emailCampaigns} as archive_campaign
+            where archive_campaign.id = ${emailSends.campaignId}
+              and archive_campaign.audienceType = 'agent'))
+        )`] : [])
       )
     )
     .limit(batchSize);

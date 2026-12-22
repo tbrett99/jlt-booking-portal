@@ -167,7 +167,10 @@ describe("campaign delivery visibility (offline real-page DOM)", () => {
     await render();
     const banner = container.querySelector('[role="alert"][aria-label="Campaign delivery failures"]');
     expect(banner).toBeTruthy();
-    expect(banner!.className).toContain("bg-red-50");
+    expect(banner!.className).toContain("bg-teal-50/50");
+    expect(banner!.textContent).toContain("1 campaign with recorded delivery issues");
+    expect(banner!.textContent).not.toContain("Email provider API key is not configured");
+    await click("View issue history");
     expect(banner!.textContent).toContain("399 failed");
     expect(banner!.textContent).toContain("Email provider API key is not configured (399)");
     expect(card().textContent).toContain("Failed");
@@ -244,6 +247,7 @@ describe("campaign delivery visibility (offline real-page DOM)", () => {
     await render();
     expect(text()).toContain("Could not refresh campaign delivery: Offline refresh failed");
     expect(text()).toContain("Showing last loaded counts; they may be out of date");
+    await click("View issue history");
     expect(text()).toContain("399 failed");
     await click("Refresh delivery");
     expect(state.refetch).toHaveBeenCalledTimes(1);
@@ -264,6 +268,7 @@ describe("campaign delivery visibility (offline real-page DOM)", () => {
   it("still banners known failed attempts when an overall summary is unavailable", async () => {
     state.campaigns = [campaign({ delivery: summary({ status: "unavailable" }) })];
     await render();
+    await click("View issue history");
     expect(container.querySelector('[aria-label="Campaign delivery failures"]')?.textContent).toContain("399 failed");
     expect(card().textContent).toContain("Delivery counts unavailable");
     expect(text()).not.toContain("Sent to");
@@ -275,6 +280,8 @@ describe("campaign delivery visibility (offline real-page DOM)", () => {
       failed: 0, bounced: 2, complained: 1, issues: 3, status: "partial_failure",
       failureReasons: [{ reason: "Mailbox rejected", count: 2 }, { reason: "Complaint", count: 1 }] }) })];
     await render();
+    await click("View issue history");
+    await click("Recipients");
     const banner = container.querySelector('[aria-label="Campaign delivery failures"]');
     expect(banner?.textContent).toContain("0 failed · 2 bounced · 1 complaints");
     expect(count("Bounced")).toBe("2");

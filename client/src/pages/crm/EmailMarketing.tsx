@@ -49,8 +49,8 @@ function statusBadge(status: string) {
     draft: "bg-muted text-muted-foreground",
     queued: "bg-yellow-100 text-yellow-800",
     sending: "bg-yellow-100 text-yellow-800",
-    failed: "bg-red-100 text-red-800",
-    partial_failure: "bg-red-100 text-red-800",
+    failed: "bg-slate-100 text-slate-700",
+    partial_failure: "bg-slate-100 text-slate-700",
     complete: "bg-blue-100 text-blue-800",
     unavailable: "bg-muted text-muted-foreground",
   };
@@ -66,7 +66,7 @@ function deliveryReasons(delivery: CampaignDeliverySummary) {
     + (delivery.failureReasons.length > 3 ? ` · +${delivery.failureReasons.length - 3} more reasons` : "");
 }
 
-function DeliveryCounts({ delivery }: { delivery?: CampaignDeliverySummary }) {
+function DeliveryCounts({ delivery, showReasons = false }: { delivery?: CampaignDeliverySummary; showReasons?: boolean }) {
   if (!delivery || delivery.status === "unavailable") {
     return <p className="mt-2 text-xs text-muted-foreground">Delivery counts unavailable. Refresh to check; no delivery outcome can be confirmed.</p>;
   }
@@ -77,15 +77,17 @@ function DeliveryCounts({ delivery }: { delivery?: CampaignDeliverySummary }) {
           ["Queued", delivery.queued], ["Accepted by email provider", delivery.accepted],
           ["Confirmed delivery", delivery.delivered], ["Failed", delivery.failed],
           ["Bounced", delivery.bounced], ["Complaints", delivery.complained],
+          ...((delivery.excluded ?? 0) > 0 ? [["Excluded", delivery.excluded]] : []),
         ].map(([label, count]) => (
           <div key={label}>
             <dt className="text-muted-foreground">{label}</dt>
-            <dd className={`font-semibold mt-0.5 ${["Failed", "Bounced", "Complaints"].includes(String(label)) && Number(count) > 0 ? "text-red-700" : ""}`}>{count}</dd>
+            <dd className="font-semibold mt-0.5 text-slate-700">{count}</dd>
           </div>
         ))}
       </dl>
       <p className="text-xs text-muted-foreground">Total attempts: {delivery.total} · Opened: {delivery.opened} · Clicked: {delivery.clicked}</p>
-      {delivery.failureReasons.length > 0 && <p className="text-xs text-red-700 break-words">Reasons: {deliveryReasons(delivery)}</p>}
+      {(delivery.excluded ?? 0) > 0 && <p className="text-xs text-muted-foreground">{delivery.excluded} merged agent record{delivery.excluded === 1 ? " was" : "s were"} excluded, not sent. Historical attempts are retained.</p>}
+      {showReasons && delivery.failureReasons.length > 0 && <p className="text-xs text-slate-600 break-words">Reasons: {deliveryReasons(delivery)}</p>}
     </div>
   );
 }
@@ -745,15 +747,13 @@ function CampaignRecipientsPanel({
                     <td className="px-3 py-2">
                       <span className={`px-2 py-0.5 rounded-full font-medium ${
                         opened ? "bg-green-100 text-green-800" :
-                        r.status === "bounced" ? "bg-red-100 text-red-800" :
-                        r.status === "failed" ? "bg-red-100 text-red-800" :
-                        r.status === "complained" ? "bg-red-100 text-red-800" :
+                        ["bounced", "failed", "complained"].includes(r.status) ? "bg-slate-100 text-slate-700" :
                         "bg-muted text-muted-foreground"
                       }`}>
                         {recipientStatus(r.status)}
                       </span>
                     </td>
-                    <td className="px-3 py-2 max-w-xs whitespace-normal break-words text-red-700">{r.failedReason || "—"}</td>
+                    <td className="px-3 py-2 max-w-xs whitespace-normal break-words text-slate-600">{r.failedReason || "—"}</td>
                     <td className="px-3 py-2 text-muted-foreground">
                       {r.openedAt
                         ? new Date(r.openedAt).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
@@ -796,6 +796,7 @@ export default function EmailMarketing() {
   const [sendConfirm, setSendConfirm] = useState<any>(null);
   const [previewCampaign, setPreviewCampaign] = useState<any>(null);
   const [expandedCampaignId, setExpandedCampaignId] = useState<number | null>(null);
+  const [issuesExpanded, setIssuesExpanded] = useState(false);
   const [resendDialog, setResendDialog] = useState(false);
 
   // Templates
@@ -965,23 +966,31 @@ export default function EmailMarketing() {
           {campaignsRefreshing && !campaignsLoading && <p role="status" className="text-xs text-muted-foreground mb-3">Refreshing campaign delivery…</p>}
           {!!dataUpdatedAt && <p className="text-xs text-muted-foreground mb-3">Last loaded: {new Date(dataUpdatedAt).toLocaleTimeString("en-GB")}</p>}
           {campaignsError && (
-            <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+            <div role="alert" className="mb-4 rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700">
               Could not refresh campaign delivery: {campaignsError.message}. {campaigns.length > 0 ? "Showing last loaded counts; they may be out of date." : "Delivery status is unavailable."} Use Refresh delivery to try again.
             </div>
           )}
           {campaignsWithIssues.length > 0 && (
-            <div role="alert" aria-label="Campaign delivery failures" aria-live="polite" className="mb-4 rounded-lg border border-red-300 bg-red-50 p-4 text-red-900">
-              <h2 className="font-semibold flex items-center gap-2"><AlertCircle className="h-5 w-5 shrink-0" /> Campaign delivery needs attention</h2>
-              <p className="mt-1 text-sm">Failures, bounces or complaints were recorded. {campaignsError ? "These are the last loaded results." : "Review the affected campaigns below."} Nothing will be retried automatically.</p>
-              <ul className="mt-3 space-y-2 text-sm">
-                {campaignsWithIssues.map((c: any) => (
-                  <li key={c.id} className="break-words">
-                    <strong>{c.name}</strong>: {c.delivery.failed} failed · {c.delivery.bounced} bounced · {c.delivery.complained} complaints · {c.delivery.total} total attempts
-                    {c.delivery.failureReasons.length > 0 && <p className="mt-0.5 text-xs">{deliveryReasons(c.delivery)}</p>}
-                    <button type="button" className="mt-1 text-xs underline font-medium" onClick={() => setExpandedCampaignId(c.id)}>Inspect recipients for {c.name}</button>
-                  </li>
-                ))}
-              </ul>
+            <div role="alert" aria-label="Campaign delivery failures" aria-live="polite" className="mb-4 rounded-lg border border-slate-200 bg-teal-50/50 p-3 text-slate-700">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <h2 className="text-sm font-medium flex items-center gap-2"><AlertCircle className="h-4 w-4 shrink-0 text-amber-600" /> {campaignsWithIssues.length} campaign{campaignsWithIssues.length !== 1 ? "s" : ""} with recorded delivery issues</h2>
+                <Button type="button" variant="ghost" size="sm" className="h-7 text-xs" aria-expanded={issuesExpanded} aria-controls="campaign-delivery-issue-history" onClick={() => setIssuesExpanded((expanded) => !expanded)}>
+                  {issuesExpanded ? "Hide issue history" : "View issue history"}
+                  {issuesExpanded ? <ChevronUp className="h-3 w-3 ml-1" /> : <ChevronDown className="h-3 w-3 ml-1" />}
+                </Button>
+              </div>
+              <p className="mt-1 text-xs text-slate-600">Failures, bounces or complaints were recorded. {campaignsError && "These are the last loaded results. "}Nothing will be retried automatically.</p>
+              <div id="campaign-delivery-issue-history" hidden={!issuesExpanded}>
+                {issuesExpanded && <ul className="mt-3 space-y-3 border-t border-slate-200 pt-3 text-sm">
+                  {campaignsWithIssues.map((c: any) => (
+                    <li key={c.id} className="break-words">
+                      <strong>{c.name}</strong>: {c.delivery.failed} failed · {c.delivery.bounced} bounced · {c.delivery.complained} complaints · {c.delivery.total} total attempts
+                      {c.delivery.failureReasons.length > 0 && <p className="mt-0.5 text-xs text-slate-600">{deliveryReasons(c.delivery)}</p>}
+                      <button type="button" className="mt-1 text-xs underline font-medium" onClick={() => setExpandedCampaignId(c.id)}>Inspect recipients for {c.name}</button>
+                    </li>
+                  ))}
+                </ul>}
+              </div>
             </div>
           )}
 
@@ -1076,7 +1085,7 @@ export default function EmailMarketing() {
                           )}
                         </div>
                       </div>
-                      <DeliveryCounts delivery={delivery} />
+                      <DeliveryCounts delivery={delivery} showReasons={isExpanded} />
                       {delivery && (delivery.issues > 0 || ["failed", "partial_failure"].includes(delivery.status)) && (
                         <FailureAlertHealth alert={c.failureAlert} unavailable={c.failureAlertUnavailable} />
                       )}
@@ -1435,7 +1444,7 @@ function EmailAnalyticsTab({ campaigns }: { campaigns: any[] }) {
               { label: "Total attempts", value: delivery.total, icon: Send, color: "text-blue-500" },
               { label: "Accepted by provider", value: delivery.accepted, icon: Mail, color: "text-blue-500" },
               { label: "Confirmed delivered", value: delivery.delivered, icon: CheckCircle, color: "text-green-500" },
-              { label: "Failed", value: delivery.failed, icon: AlertCircle, color: "text-red-500" },
+              { label: "Failed", value: delivery.failed, icon: AlertCircle, color: "text-amber-600" },
             ].map(({ label, value, icon: Icon, color }) => (
               <Card className="portal-panel" key={label}>
                 <CardContent className="pt-4 pb-3">
@@ -1452,7 +1461,8 @@ function EmailAnalyticsTab({ campaigns }: { campaigns: any[] }) {
             ))}
           </div>
           <p className="text-sm text-muted-foreground">Queued: {delivery.queued} · Opened: {delivery.opened} · Clicked: {delivery.clicked} · Bounced: {delivery.bounced} · Complaints: {delivery.complained}</p>
-          {delivery.failureReasons.length > 0 && <p className="text-sm text-red-700 break-words">Reasons: {deliveryReasons(delivery)}</p>}
+          {(delivery.excluded ?? 0) > 0 && <p className="text-sm text-muted-foreground">Excluded: {delivery.excluded} merged agent records, not sent. Historical attempts are retained.</p>}
+          {delivery.failureReasons.length > 0 && <p className="text-sm text-slate-600 break-words">Reasons: {deliveryReasons(delivery)}</p>}
         </>
       )}
 
@@ -1485,10 +1495,10 @@ function EmailAnalyticsTab({ campaigns }: { campaigns: any[] }) {
                             <Badge variant={
                               r.status === "opened" || r.status === "clicked" ? "default" :
                               r.status === "delivered" || r.status === "sent" ? "secondary" :
-                              ["failed", "bounced", "complained"].includes(r.status) ? "destructive" : "outline"
+                              ["failed", "bounced", "complained"].includes(r.status) ? "secondary" : "outline"
                             } className="text-xs">{recipientStatus(r.status)}</Badge>
                           </td>
-                          <td className="px-4 py-2 max-w-xs whitespace-normal break-words text-red-700">{r.failedReason || "—"}</td>
+                          <td className="px-4 py-2 max-w-xs whitespace-normal break-words text-slate-600">{r.failedReason || "—"}</td>
                           <td className="px-4 py-2">{r.sentAt ? new Date(r.sentAt).toLocaleString() : "—"}</td>
                           <td className="px-4 py-2">{r.openedAt ? new Date(r.openedAt).toLocaleString() : "—"}</td>
                         </tr>

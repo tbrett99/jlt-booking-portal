@@ -4,6 +4,7 @@ import { emailCampaigns, emailSends } from "../drizzle/schema";
 
 const mocks = vi.hoisted(() => ({ getDb: vi.fn(), select: vi.fn(), queries: [] as any[], results: [] as any[][] }));
 vi.mock("./db", () => ({ getDb: mocks.getDb }));
+vi.mock("./agent-merge-identity", () => ({ getArchivedAgentMergeIds: vi.fn(async () => []) }));
 vi.mock("./imap", () => ({ encryptPassword: vi.fn(), decryptPassword: vi.fn() }));
 import { getAllCampaigns, getCampaignDeliverySummaries, getCampaignStats } from "./crm-db";
 const dialect = new MySqlDialect();

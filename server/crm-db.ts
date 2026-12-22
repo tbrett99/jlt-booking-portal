@@ -28,6 +28,7 @@ import {
   type CampaignDeliveryGroup,
   type CampaignDeliverySummary,
 } from "../shared/campaign-delivery";
+import { getArchivedAgentMergeIds } from "./agent-merge-identity";
 
 // ─── Prospects ────────────────────────────────────────────────────────────────
 
@@ -358,11 +359,21 @@ export async function getCampaignDeliverySummaries(
     throw new Error("Campaign delivery read exceeds its safety limit; results would be incomplete");
   }
   const summaries = new Map<number, CampaignDeliverySummary>();
+  // One migration-safe identity snapshot per bounded summary operation. A
+  // missing legacy table returns [], while other read failures fail honestly.
+  const archivedAgentIds = await getArchivedAgentMergeIds();
+  if (archivedAgentIds.some(id => !Number.isSafeInteger(id) || id <= 0)) {
+    throw new Error("Invalid archived agent identity");
+  }
   for (let offset = 0; offset < ids.length; offset += DELIVERY_ID_CHUNK_SIZE) {
     const chunk = ids.slice(offset, offset + DELIVERY_ID_CHUNK_SIZE);
-    const campaigns: Array<{ id: number; status: string }> = await db
-      .select({ id: emailCampaigns.id, status: emailCampaigns.status })
+    const campaigns: Array<{ id: number; status: string; audienceType: string }> = await db
+      .select({ id: emailCampaigns.id, status: emailCampaigns.status, audienceType: emailCampaigns.audienceType })
       .from(emailCampaigns).where(inArray(emailCampaigns.id, chunk));
+    const agentCampaignIds = campaigns.filter(campaign => campaign.audienceType === "agent").map(campaign => campaign.id);
+    const agentRecipientCondition = agentCampaignIds.length > 0
+      ? sql`${emailSends.recipientType} = 'agent' or ${emailSends.campaignId} in (${sql.join(agentCampaignIds.map(id => sql`${id}`), sql`, `)})`
+      : sql`${emailSends.recipientType} = 'agent'`;
     const groups: Array<CampaignDeliveryGroup & { campaignId: number | null }> = await db
       .select({
         campaignId: emailSends.campaignId,
@@ -370,6 +381,16 @@ export async function getCampaignDeliverySummaries(
         failedReason: emailSends.failedReason,
         count: sql<number>`count(*)`,
         acceptanceEvidenceCount: sql<number>`sum(case when ${emailSends.resendMessageId} is not null and trim(${emailSends.resendMessageId}) <> '' then 1 else 0 end)`,
+        excludedCount: archivedAgentIds.length === 0
+          ? sql<number>`0`
+          : sql<number>`sum(case when ${emailSends.status} = 'queued'
+            and ${emailSends.recipientId} in (${sql.join(archivedAgentIds.map(id => sql`${id}`), sql`, `)})
+            and (${agentRecipientCondition})
+            and (${emailSends.resendMessageId} is null or trim(${emailSends.resendMessageId}) = '')
+            and (${emailSends.failedReason} is null or trim(${emailSends.failedReason}) = '')
+            and ${emailSends.sentAt} is null and ${emailSends.deliveredAt} is null
+            and ${emailSends.openedAt} is null and ${emailSends.clickedAt} is null and ${emailSends.bouncedAt} is null
+            then 1 else 0 end)`,
       })
       .from(emailSends).where(inArray(emailSends.campaignId, chunk))
       .groupBy(emailSends.campaignId, emailSends.status, emailSends.failedReason)
