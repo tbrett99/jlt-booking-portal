@@ -1,4 +1,5 @@
 import { registerSignedAgreementDownloadRoutes } from "../signed-agreement-download-routes";
+import { registerPublicBookingTermsRoutes } from "../public-booking-terms";
 import "dotenv/config";
 import express from "express";
 import compression from "compression";
@@ -164,6 +165,7 @@ async function startServer() {
   // Without this, SameSite=None cookies are set without Secure=true and
   // modern browsers silently drop them, breaking the OAuth flow.
   app.set("trust proxy", true);
+  registerPublicBookingTermsRoutes(app);
   const server = createServer(app);
 
   const isPublicConsumerHost = (host: string) => host === "www.thejltgroup.co.uk";

@@ -332,23 +332,23 @@ describe("optional frozen fee appendix in real agreement PDFs", () => {
         "£127.00",
         "£997.00",
         "£167.00",
-        "£1,347.00",
+        "£1,497.00",
         "£207.00",
       ])
         expect(text).toContain(fee);
-      expect(text).not.toMatch(/1497|1,497/);
+      expect(text).not.toContain("£1,347.00");
       expect(text).toContain(
         "Duo compared with Solo: additional joining fee £300.00; additional monthly fee £40.00 Business Class / £40.00 First Class."
       );
       expect(text).toContain(
-        "Trio compared with Solo: additional joining fee £650.00; additional monthly fee £80.00 Business Class / £80.00 First Class."
+        "Trio compared with Solo: additional joining fee £800.00; additional monthly fee £80.00 Business Class / £80.00 First Class."
       );
       expect(text).toContain("already included in the totals above");
       expect(text).toContain("not added again or charged twice");
     }
     expect(appendix).toMatch(/Solo £697\.00 £87\.00 £127\.00/);
     expect(appendix).toMatch(/Duo £997\.00 £127\.00 £167\.00/);
-    expect(appendix).toMatch(/Trio £1,347\.00 £167\.00 £207\.00/);
+    expect(appendix).toMatch(/Trio £1,497\.00 £167\.00 £207\.00/);
     expect(certificate).toContain("Fee Schedule VAT included: Yes");
     expect(certificate).toContain(result.signedSha256);
     expect(certificate).toContain(metadata.originalSha256);
@@ -363,6 +363,69 @@ describe("optional frozen fee appendix in real agreement PDFs", () => {
       })
     ).toEqual(result);
   });
+
+  it.each([false, true])(
+    "renders the archived v1 schedule unchanged at £1,347 with its recorded version (TEST=%s)",
+    async testOnly => {
+      const archived: AgreementFeeSchedule = {
+        version: "membership-fees-2026-12-22-v1",
+        currency: "GBP",
+        vatIncluded: true,
+        prices: [
+          {
+            membershipType: "solo",
+            joiningFeePence: 69_700,
+            businessClassMonthlyPence: 8_700,
+            firstClassMonthlyPence: 12_700,
+          },
+          {
+            membershipType: "duo",
+            joiningFeePence: 99_700,
+            businessClassMonthlyPence: 12_700,
+            firstClassMonthlyPence: 16_700,
+          },
+          {
+            membershipType: "trio",
+            joiningFeePence: 134_700,
+            businessClassMonthlyPence: 16_700,
+            firstClassMonthlyPence: 20_700,
+          },
+        ],
+      };
+      const before = JSON.stringify(archived);
+      const data = {
+        ...metadata,
+        feeSchedule: archived,
+        consentConfirmed: !testOnly,
+      };
+      const result = await buildSignedAgreementPdfs(original, signature, data, {
+        testOnly,
+      });
+      const signed = await textOf(result.signedPdf);
+      expect(signed.pages).toHaveLength(4);
+      for (const text of [
+        normalize(signed.pages[2].text),
+        normalize((await textOf(result.certificatePdf)).text),
+      ]) {
+        expect(text).toContain("membership-fees-2026-12-22-v1");
+        expect(text).toContain("£1,347.00");
+        expect(text).toContain(
+          "Trio compared with Solo: additional joining fee £650.00; additional monthly fee £80.00 Business Class / £80.00 First Class."
+        );
+        expect(text).not.toContain("membership-fees-2026-12-22-v2");
+        expect(text).not.toContain("£1,497.00");
+        expect(text).not.toContain("£800.00");
+      }
+      expect(normalize(signed.pages[2].text)).toMatch(
+        /Trio £1,347\.00 £167\.00 £207\.00/
+      );
+      expect(result.evidenceSha256).toBe(manifest(result, data, testOnly));
+      expect(JSON.stringify(archived)).toBe(before);
+      expect(
+        await buildSignedAgreementPdfs(original, signature, data, { testOnly })
+      ).toEqual(result);
+    }
+  );
 
   it("marks the TEST fee page and every certificate page, retaining false consent and original pages", async () => {
     const data = {
@@ -456,7 +519,7 @@ describe("optional frozen fee appendix in real agreement PDFs", () => {
     );
     expect(changedText).toContain(changed.version);
     expect(changedText).toContain("£1,300.00");
-    expect(changedText).not.toContain("£1,347.00");
+    expect(changedText).not.toContain("£1,497.00");
     expect(changedResult.evidenceSha256).toBe(
       manifest(changedResult, { ...data, feeSchedule: changed })
     );

@@ -247,6 +247,25 @@ export default function TermsAndPolicies() {
         </div>
 
         <OwnSignedAgreementDownloads />
+        <section
+          className="mb-6 rounded-xl border bg-[#D9EFEC]/20 p-4 space-y-2"
+          aria-label="Client booking terms"
+        >
+          <h3 className="font-semibold">Booking terms for your clients</h3>
+          <p className="text-sm text-muted-foreground">
+            Share this public page with clients. No Portal login is needed.
+            These booking terms are separate from your agent membership
+            agreement.
+          </p>
+          <a
+            href="/bookingterms"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-block text-sm font-medium underline underline-offset-2"
+          >
+            Open public booking terms
+          </a>
+        </section>
         <Tabs
           className="grid items-start gap-6 lg:grid-cols-[230px_minmax(0,1fr)]"
           value={activeTab}

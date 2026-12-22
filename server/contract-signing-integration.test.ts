@@ -1445,7 +1445,7 @@ describe("fixed fee schedule through actual new-joiner signing routes", () => {
       expect(mocks.buildPdf.mock.calls[0][2].feeSchedule).toEqual(schedule);
       expect(
         mocks.buildPdf.mock.calls[0][2].feeSchedule.prices[2].joiningFeePence
-      ).toBe(134700);
+      ).toBe(149700);
       expect(mocks.buildPdf.mock.calls[0][2].feeSchedule.vatIncluded).toBe(
         true
       );

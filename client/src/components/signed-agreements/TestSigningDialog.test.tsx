@@ -307,7 +307,7 @@ describe("Private TestSigningDialog (actual mounted React)", () => {
     expect(table).not.toBeNull();
     expect(table.textContent).toContain("£697.00");
     expect(table.textContent).toContain("£997.00");
-    expect(table.textContent).toContain("£1,347.00");
+    expect(table.textContent).toContain("£1,497.00");
     expect(table.textContent).toContain("£207.00");
     expect(table.querySelector("input, button, select")).toBeNull();
     expect(body()).toContain("All fees shown include VAT.");

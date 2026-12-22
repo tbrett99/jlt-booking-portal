@@ -4,6 +4,10 @@
       "path": "/"
     },
     {
+      "path": "/bookingterms",
+      "title": "Booking Terms & Conditions"
+    },
+    {
       "path": "/login"
     },
     {

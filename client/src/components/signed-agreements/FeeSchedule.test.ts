@@ -16,6 +16,16 @@ import {
 let root: Root;
 let container: HTMLDivElement;
 const render = (node: React.ReactNode) => act(async () => root.render(node));
+const archivedV1Schedule = () => {
+  const current = getCurrentAgreementFeeSchedule();
+  return {
+    ...current,
+    version: "membership-fees-2026-12-22-v1",
+    prices: current.prices.map(row =>
+      row.membershipType === "trio" ? { ...row, joiningFeePence: 134_700 } : row
+    ),
+  };
+};
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
@@ -41,7 +51,7 @@ describe("FeeSchedule (actual mounted read-only table)", () => {
     ).toEqual([
       ["solo", "£697.00", "£87.00", "£127.00"],
       ["duo", "£997.00", "£127.00", "£167.00"],
-      ["trio", "£1,347.00", "£167.00", "£207.00"],
+      ["trio", "£1,497.00", "£167.00", "£207.00"],
     ]);
     expect(container.textContent).toContain(AGREEMENT_FEE_SCHEDULE_VAT_NOTICE);
     expect(container.textContent).toContain(
@@ -51,7 +61,7 @@ describe("FeeSchedule (actual mounted read-only table)", () => {
       "Duo +£300.00 joining and +£40.00 monthly"
     );
     expect(container.textContent).toContain(
-      "Trio +£650.00 joining and +£80.00 monthly"
+      "Trio +£800.00 joining and +£80.00 monthly"
     );
     expect(container.textContent).toContain(
       "already included in the totals above, not additional charges"
@@ -102,10 +112,70 @@ describe("FeeSchedule (actual mounted read-only table)", () => {
     await render(React.createElement(FeeSchedule, { schedule: validated }));
     expect(container.querySelector("tbody td")!.textContent).toBe("£701.23");
   });
+  it("renders an archived v1 Trio fee and version exactly without substituting current v2 prices", async () => {
+    const archived = {
+      version: "membership-fees-2026-12-22-v1",
+      currency: "GBP",
+      vatIncluded: true,
+      prices: [
+        {
+          membershipType: "solo",
+          joiningFeePence: 69_700,
+          businessClassMonthlyPence: 8_700,
+          firstClassMonthlyPence: 12_700,
+        },
+        {
+          membershipType: "duo",
+          joiningFeePence: 99_700,
+          businessClassMonthlyPence: 12_700,
+          firstClassMonthlyPence: 16_700,
+        },
+        {
+          membershipType: "trio",
+          joiningFeePence: 134_700,
+          businessClassMonthlyPence: 16_700,
+          firstClassMonthlyPence: 20_700,
+        },
+      ],
+    };
+    const before = JSON.stringify(archived);
+    const schedule = readAgreementFeeSchedule(archived);
+    expect(schedule).toEqual(archived);
+    expect(isCurrentAgreementFeeSchedule(schedule)).toBe(false);
+    await render(React.createElement(FeeSchedule, { schedule }));
+    expect(
+      Array.from(container.querySelectorAll("tbody tr"), row =>
+        Array.from(row.children, cell => cell.textContent)
+      )
+    ).toEqual([
+      ["solo", "£697.00", "£87.00", "£127.00"],
+      ["duo", "£997.00", "£127.00", "£167.00"],
+      ["trio", "£1,347.00", "£167.00", "£207.00"],
+    ]);
+    expect(container.textContent).toContain(
+      "Fee schedule version: membership-fees-2026-12-22-v1"
+    );
+    expect(container.textContent).toContain(
+      "Trio +£650.00 joining and +£80.00 monthly"
+    );
+    expect(container.textContent).not.toContain("£1,497.00");
+    expect(container.textContent).not.toContain("£800.00");
+    expect(container.textContent).not.toContain(
+      "membership-fees-2026-12-22-v2"
+    );
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain(
+      "no longer current. Signing is disabled"
+    );
+    expect(JSON.stringify(archived)).toBe(before);
+    expect(JSON.stringify(schedule)).toBe(before);
+  });
   it.each([
     undefined,
     null,
     {},
+    { ...archivedV1Schedule(), vatIncluded: false },
+    { ...archivedV1Schedule(), currency: "USD" },
+    { ...archivedV1Schedule(), unexpected: true },
     { ...getCurrentAgreementFeeSchedule(), vatIncluded: false },
     { ...getCurrentAgreementFeeSchedule(), currency: "USD" },
     { ...getCurrentAgreementFeeSchedule(), unexpected: true },

@@ -38,6 +38,7 @@ import { businessIdentitySchema } from "../shared/agreement-business-identity";
 import {
   CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
   getCurrentAgreementFeeSchedule,
+  type AgreementFeeSchedule,
 } from "../shared/agreement-fee-schedule";
 import * as pdf from "./signed-agreement-pdf";
 import {
@@ -92,7 +93,7 @@ const expectedPrices = [
   },
   {
     membershipType: "trio",
-    joiningFeePence: 134_700,
+    joiningFeePence: 149_700,
     businessClassMonthlyPence: 16_700,
     firstClassMonthlyPence: 20_700,
   },
@@ -372,7 +373,7 @@ describe("server-owned immutable agreement fee evidence with real PDFs", () => {
           "£127.00",
           "£997.00",
           "£167.00",
-          "£1,347.00",
+          "£1,497.00",
           "£207.00",
         ])
           expect(text).toContain(amount);
@@ -414,10 +415,11 @@ describe("server-owned immutable agreement fee evidence with real PDFs", () => {
     expect(db.inserts).toBe(inserts);
   });
 
-  it.each(["old-fees", "", null, 123])(
+  it.each(["membership-fees-2026-12-22-v1", "old-fees", "", null, 123])(
     "rejects present noncurrent version %s before any DB, PDF or storage work",
     async feeScheduleVersion => {
       const inspect = vi.spyOn(pdf, "inspectAgreementPdf");
+      const build = vi.spyOn(pdf, "buildSignedAgreementPdfs");
       for (const [prepare, input] of [
         [prepareContractEvidence, contractInput()],
         [prepareTermsEvidence, termsInput()],
@@ -433,6 +435,7 @@ describe("server-owned immutable agreement fee evidence with real PDFs", () => {
       expect(external.get).not.toHaveBeenCalled();
       expect(external.put).not.toHaveBeenCalled();
       expect(inspect).not.toHaveBeenCalled();
+      expect(build).not.toHaveBeenCalled();
       expect(db.inserts).toBe(0);
     }
   );
@@ -491,6 +494,133 @@ describe("server-owned immutable agreement fee evidence with real PDFs", () => {
     expect(external.put).not.toHaveBeenCalled();
     expect(db.inserts).toBe(inserts);
   });
+
+  it.each(["join", "terms"] as const)(
+    "reads existing archived v1 %s evidence at £1,347 without rewriting its version, artifacts or record",
+    async source => {
+      // Seed an already-signed synthetic v1 record directly: new submissions
+      // must not be permitted to create it through today's signing helpers.
+      const archived: AgreementFeeSchedule = {
+        version: "membership-fees-2026-12-22-v1",
+        currency: "GBP",
+        vatIncluded: true,
+        prices: [
+          {
+            membershipType: "solo",
+            joiningFeePence: 69_700,
+            businessClassMonthlyPence: 8_700,
+            firstClassMonthlyPence: 12_700,
+          },
+          {
+            membershipType: "duo",
+            joiningFeePence: 99_700,
+            businessClassMonthlyPence: 12_700,
+            firstClassMonthlyPence: 16_700,
+          },
+          {
+            membershipType: "trio",
+            joiningFeePence: 134_700,
+            businessClassMonthlyPence: 16_700,
+            firstClassMonthlyPence: 20_700,
+          },
+        ],
+      };
+      const signature = Buffer.from(signatureImage.split(",")[1], "base64");
+      const metadata = {
+        reference: `JLT-ARCHIVED-${source}-V1`,
+        versionLabel: "Archived v1 agreement",
+        signerName: "Test Person",
+        signerEmail: "test@example.test",
+        signerAddress: null,
+        signedAt: "2026-12-22T12:00:00.000Z",
+        ipAddress: null,
+        userAgent: "Offline archived v1 fee fixture",
+        consentConfirmed: true as const,
+        originalSha256: hash(original),
+        signatureSha256: hash(signature),
+        feeSchedule: archived,
+      };
+      const built = await pdf.buildSignedAgreementPdfs(
+        original,
+        signature,
+        metadata
+      );
+      const root =
+        "private/signed-agreements/00000000-0000-4000-8000-000000000001";
+      const body = {
+        format: "agreement-evidence-v1",
+        source,
+        sourceId: source === "terms" ? 5 : 11,
+        userId: 22,
+        templateId: source === "terms" ? null : 7,
+        signingId: source === "terms" ? 41 : null,
+        templateDocumentKey: source === "terms" ? null : template.pdfKey,
+        metadata,
+        originalKey: `${root}/original.enc`,
+        signedKey: `${root}/signed.enc`,
+        certificateKey: `${root}/certificate.enc`,
+        originalSha256: hash(original),
+        signedSha256: built.signedSha256,
+        certificateSha256: built.certificateSha256,
+        evidenceSha256: built.evidenceSha256,
+        originalPageCount: 1,
+      };
+      const archivedState = { ...body, integrityMac: mac(body) };
+      const row = {
+        datasetId: `${AGREEMENT_EVIDENCE_NAMESPACE}${source === "terms" ? "terms-signing-41" : "join-11"}`,
+        mode: "live",
+        ownerUserId: 22,
+        stateVersion: 1,
+        state: JSON.stringify(archivedState),
+      };
+      db.rows(managementHqDatasets).push(row);
+      storage.set(body.originalKey, Buffer.from(original));
+      storage.set(body.signedKey, Buffer.from(built.signedPdf));
+      storage.set(body.certificateKey, Buffer.from(built.certificatePdf));
+      const before = JSON.stringify(row);
+      const storedBefore = new Map(
+        Array.from(storage, ([key, bytes]) => [key, Buffer.from(bytes)])
+      );
+      const build = vi.spyOn(pdf, "buildSignedAgreementPdfs");
+      const inspect = vi.spyOn(pdf, "inspectAgreementPdf");
+      const saved =
+        source === "terms"
+          ? await getPreparedTermsEvidence(41)
+          : await getPreparedEvidenceBySource("join", 11);
+      expect(saved).toEqual(archivedState);
+      expect(saved!.metadata.feeSchedule).toEqual(archived);
+      expect(saved!.metadata.feeSchedule!.version).toBe(
+        "membership-fees-2026-12-22-v1"
+      );
+      expect(saved!.metadata.feeSchedule!.prices[2].joiningFeePence).toBe(
+        134_700
+      );
+      expect(Object.isFrozen(saved!.metadata)).toBe(true);
+      expect(Object.isFrozen(saved!.metadata.feeSchedule)).toBe(true);
+      expect(Object.isFrozen(saved!.metadata.feeSchedule!.prices)).toBe(true);
+      expect(saved!.metadata.feeSchedule!.prices.every(Object.isFrozen)).toBe(
+        true
+      );
+      expect(JSON.stringify(row)).toBe(before);
+      expect(storage).toEqual(storedBefore);
+      expect(db.inserts).toBe(0);
+      expect(external.get).not.toHaveBeenCalled();
+      expect(external.put).not.toHaveBeenCalled();
+      expect(external.decrypt).not.toHaveBeenCalled();
+      expect(build).not.toHaveBeenCalled();
+      expect(inspect).not.toHaveBeenCalled();
+      for (const bytes of [
+        storage.get(body.signedKey)!,
+        storage.get(body.certificateKey)!,
+      ]) {
+        const text = (await textOf(bytes)).text;
+        expect(text).toContain("membership-fees-2026-12-22-v1");
+        expect(text).toContain("£1,347.00");
+        expect(text).not.toContain("£1,497.00");
+        expect(text).not.toContain("membership-fees-2026-12-22-v2");
+      }
+    }
+  );
 
   it("rejects valid-schema fee tampering before insertion and after persistence", async () => {
     const prepared = await prepareContractEvidence({

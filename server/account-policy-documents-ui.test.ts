@@ -212,6 +212,21 @@ describe("read-only account policy documents", () => {
 });
 
 describe("real Radix policy tabs and accordions", () => {
+  it("links to public client booking terms separately from membership policies without acceptance writes", async () => {
+    await render();
+    const section = container.querySelector('section[aria-label="Client booking terms"]')!;
+    expect(section).not.toBeNull();
+    const link = section.querySelector('a[href="/bookingterms"]')!;
+    expect(normalize(link.textContent)).toBe("Open public booking terms");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(normalize(section.textContent)).toContain("No Portal login is needed");
+    expect(normalize(section.textContent)).toContain("separate from your agent membership agreement");
+    expect(section.querySelector("input, form, canvas, button")).toBeNull();
+    expect(mocks.queries).toEqual([]);
+    expect(mocks.mutationHooks).toEqual([]);
+  });
+
   it("labels the November terms, code and appendices publication separately from unchanged May privacy", async () => {
     await render();
     expect(normalize(container.querySelector('[data-policy-revision="2026-11-12-agent-terms"]')?.textContent ?? null)).toBe("Full Terms & Conditions, Code of Conduct and Appendices published: 12 November 2026");

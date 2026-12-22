@@ -16,6 +16,9 @@ const mutableSchedule = () =>
 describe("agreement fee schedule snapshots", () => {
   it("uses exactly the approved GBP totals including VAT and the correct Trio joining fee", () => {
     const schedule = getCurrentAgreementFeeSchedule();
+    expect(CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION).toBe(
+      "membership-fees-2026-12-22-v2"
+    );
     expect(schedule).toEqual({
       version: CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
       currency: "GBP",
@@ -35,7 +38,7 @@ describe("agreement fee schedule snapshots", () => {
         },
         {
           membershipType: "trio",
-          joiningFeePence: 134_700,
+          joiningFeePence: 149_700,
           businessClassMonthlyPence: 16_700,
           firstClassMonthlyPence: 20_700,
         },
@@ -45,7 +48,7 @@ describe("agreement fee schedule snapshots", () => {
     expect([
       duo.joiningFeePence - solo.joiningFeePence,
       trio.joiningFeePence - solo.joiningFeePence,
-    ]).toEqual([30_000, 65_000]);
+    ]).toEqual([30_000, 80_000]);
     for (const field of [
       "businessClassMonthlyPence",
       "firstClassMonthlyPence",
@@ -111,6 +114,53 @@ describe("agreement fee schedule snapshots", () => {
         version: "x".repeat(64),
       }).success
     ).toBe(true);
+  });
+
+  it("parses and freezes the exact archived v1 schedule without migrating its Trio fee to v2", () => {
+    const archived = {
+      version: "membership-fees-2026-12-22-v1",
+      currency: "GBP",
+      vatIncluded: true,
+      prices: [
+        {
+          membershipType: "solo",
+          joiningFeePence: 69_700,
+          businessClassMonthlyPence: 8_700,
+          firstClassMonthlyPence: 12_700,
+        },
+        {
+          membershipType: "duo",
+          joiningFeePence: 99_700,
+          businessClassMonthlyPence: 12_700,
+          firstClassMonthlyPence: 16_700,
+        },
+        {
+          membershipType: "trio",
+          joiningFeePence: 134_700,
+          businessClassMonthlyPence: 16_700,
+          firstClassMonthlyPence: 20_700,
+        },
+      ],
+    };
+    const before = JSON.stringify(archived);
+    expect(agreementFeeScheduleSchema.parse(archived)).toEqual(archived);
+    const snapshot = snapshotAgreementFeeSchedule(archived);
+    expect(JSON.stringify(snapshot)).toBe(before);
+    expect(JSON.stringify(archived)).toBe(before);
+    expect(snapshot.version).toBe("membership-fees-2026-12-22-v1");
+    expect(snapshot.prices[2].joiningFeePence).toBe(134_700);
+    expect(Object.isFrozen(snapshot)).toBe(true);
+    expect(Object.isFrozen(snapshot.prices)).toBe(true);
+    expect(snapshot.prices.every(Object.isFrozen)).toBe(true);
+    archived.version = "changed-after-read";
+    archived.prices[2].joiningFeePence = 1;
+    expect(JSON.stringify(snapshot)).toBe(before);
+    expect(() => {
+      snapshot.prices[2].joiningFeePence = 149_700;
+    }).toThrow(TypeError);
+    expect(
+      agreementFeeScheduleEqual(snapshot, getCurrentAgreementFeeSchedule())
+    ).toBe(false);
   });
 
   it.each([
@@ -271,6 +321,7 @@ describe("agreement fee schedule snapshots", () => {
     [1, "£0.01"],
     [69_700, "£697.00"],
     [134_700, "£1,347.00"],
+    [149_700, "£1,497.00"],
     [99_999_999, "£999,999.99"],
   ])("formats %i pence as %s in fixed en-GB GBP format", (pence, expected) => {
     expect(formatAgreementFee(pence)).toBe(expected);

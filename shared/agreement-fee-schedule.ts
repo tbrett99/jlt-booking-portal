@@ -27,7 +27,7 @@ export const agreementFeeScheduleSchema = z
 export type AgreementFeeSchedule = z.infer<typeof agreementFeeScheduleSchema>;
 
 export const CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION =
-  "membership-fees-2026-12-22-v1";
+  "membership-fees-2026-12-22-v2";
 export const AGREEMENT_FEE_SCHEDULE_VAT_NOTICE = "All fees shown include VAT.";
 export const AGREEMENT_FEE_SCHEDULE_SCOPE_NOTICE =
   "Standard membership fees. Any individually agreed discount or legacy rate remains separate and is not replaced by this schedule.";
@@ -62,7 +62,7 @@ export function getCurrentAgreementFeeSchedule(): AgreementFeeSchedule {
       },
       {
         membershipType: "trio",
-        joiningFeePence: 134_700,
+        joiningFeePence: 149_700,
         businessClassMonthlyPence: 16_700,
         firstClassMonthlyPence: 20_700,
       },

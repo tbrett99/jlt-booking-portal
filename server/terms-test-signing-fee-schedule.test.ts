@@ -154,7 +154,11 @@ describe("required current fee schedule in real ephemeral TEST signing", () => {
     }
   );
 
-  it.each(["outdated-fee-schedule", "x".repeat(64)])(
+  it.each([
+    "membership-fees-2026-12-22-v1",
+    "outdated-fee-schedule",
+    "x".repeat(64),
+  ])(
     "rejects stale version %s before any asynchronous authority or PDF work",
     async feeScheduleVersion => {
       const inspect = vi.spyOn(pdf, "inspectAgreementPdf");
@@ -247,10 +251,12 @@ describe("required current fee schedule in real ephemeral TEST signing", () => {
         "£127.00",
         "£997.00",
         "£167.00",
-        "£1,347.00",
+        "£1,497.00",
         "£207.00",
       ])
         expect(text).toContain(amount);
+      expect(text).toContain("£800.00");
+      expect(text).not.toContain("£1,347.00");
       expect(text).not.toContain("Explicit consent confirmed: Yes");
       expect(text).toMatch(/[Nn]o terms acceptance was recorded/);
     }
