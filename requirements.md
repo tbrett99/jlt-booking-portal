@@ -1,3 +1,10 @@
+# Email Marketing HTML option — 22 December 2026
+
+- [ ] Add an HTML source option alongside Edit and Preview in the existing campaign, template and drip-step composers. Use the same saved email-body field and explicit Save actions; retain tables, inline styles and supported merge tags without passing source through the visual editor merely to preview or save it.
+- [ ] Warn before explicitly converting custom HTML into the visual editor's more limited format; cancelling must retain the original source. Explain that Portal branding and delivery settings remain unchanged and email-client rendering is approximate.
+- [ ] Isolate all email previews in a sandboxed, restrictive-CSP iframe without script or same-origin privileges. Raw HTML must not execute or apply styles in Portal. Preserve the current approximate branded preview and existing recipient filters, merge/link processing, delivery counts, failure alerts, unsubscribe rules and send confirmations.
+- [ ] No schema, dependency, provider, scheduler, authentication or unrelated workflow changes. Test real controls with synthetic data and no live email sends or database writes, then release through the usual non-force GitHub channel after review and the existing compiler/build checks.
+
 # Saved signed agreements — 22 December 2026
 
 - [ ] Preserve an exact uploaded PDF for each future terms publication before activation. Bind review and signature to its version ID and SHA-256; do not silently substitute today's terms or a browser-authored snapshot.

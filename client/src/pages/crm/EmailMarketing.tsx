@@ -15,11 +15,11 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { RichEmailEditor } from "@/components/RichEmailEditor";
+import { MarketingEmailBodyEditor, MarketingEmailPreviewFrame } from "@/components/MarketingEmailBodyEditor";
 import { toast } from "sonner";
 import { Plus, Send, Eye, Pencil, Trash2, Mail, Users, Zap,
   BarChart2, Clock, CheckCircle, AlertCircle, FileText, Paintbrush,
-  ChevronDown, ChevronUp, RefreshCw, MailOpen, MailX, Edit3, Copy,
+  ChevronDown, ChevronUp, RefreshCw, MailOpen, MailX, Copy,
 } from "lucide-react";
 import EmailBrandingEditor from "./EmailBrandingEditor";
 
@@ -177,18 +177,6 @@ function EmailPreviewPanel({ bodyHtml }: { bodyHtml: string }) {
   const logoUrl = branding?.logoUrl ?? null;
   const companyName = branding?.companyName ?? "JLT Group";
 
-  // Inject paragraph/list spacing into the preview body
-  const styledBody = `<style>
-    .email-body p { margin: 0 0 14px 0; }
-    .email-body ul, .email-body ol { margin: 0 0 14px 0; padding-left: 24px; }
-    .email-body li { margin-bottom: 6px; }
-    .email-body h1 { font-size: 22px; font-weight: 700; margin: 0 0 12px 0; }
-    .email-body h2 { font-size: 18px; font-weight: 700; margin: 0 0 10px 0; }
-    .email-body h3 { font-size: 15px; font-weight: 700; margin: 0 0 8px 0; }
-    .email-body a { color: #02E6D2; }
-    .email-body strong { font-weight: 700; }
-  </style><div class="email-body">${normaliseMarketingEmailHtml(bodyHtml)}</div>`;
-
   return (
     <div className="border rounded-lg overflow-hidden">
       <div className="bg-muted/30 px-3 py-2 text-xs text-muted-foreground border-b">Email preview (approximate rendering)</div>
@@ -207,10 +195,7 @@ function EmailPreviewPanel({ bodyHtml }: { bodyHtml: string }) {
             )}
           </div>
           {/* Body */}
-          <div
-            style={{ padding: '24px', color: '#1a1a2e', fontSize: 15, lineHeight: 1.7 }}
-            dangerouslySetInnerHTML={{ __html: styledBody }}
-          />
+          <MarketingEmailPreviewFrame bodyHtml={normaliseMarketingEmailHtml(bodyHtml)} />
           {/* Footer */}
           <div style={{ padding: '0 24px 24px' }}>
             <p style={{ marginTop: 20, color: '#888', fontSize: 11, borderTop: '1px solid #eee', paddingTop: 14 }}>This email was sent from the JLT Group Booking Portal.</p>
@@ -232,7 +217,6 @@ function CampaignFormDialog({
   title: string;
 }) {
   const [form, setForm] = useState<CampaignFormData>(initial ?? { ...defaultCampaignForm, ...(initial ?? {}) });
-  const [previewMode, setPreviewMode] = useState(false);
   const agentTagsQuery = trpc.crm.agentCrm.listTags.useQuery(undefined, { enabled: form.audienceType === "agent" });
   const agentTagOptions = agentTagsQuery.data ?? [];
 
@@ -430,39 +414,12 @@ function CampaignFormDialog({
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-2 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
-              <Label>Email Body</Label>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setPreviewMode(false)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                    !previewMode ? "text-[#0d1a26] bg-[#D9EFEC]" : "text-muted-foreground hover:bg-muted"
-                  }`}
-                >
-                  <Edit3 size={12} /> Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewMode(true)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                    previewMode ? "text-[#0d1a26] bg-[#D9EFEC]" : "text-muted-foreground hover:bg-muted"
-                  }`}
-                >
-                  <Eye size={12} /> Preview
-                </button>
-              </div>
-            </div>
-            {previewMode ? (
-              <EmailPreviewPanel bodyHtml={form.bodyHtml} />
-            ) : (
-              <RichEmailEditor
-                value={form.bodyHtml}
-                onChange={(html) => setForm((f) => ({ ...f, bodyHtml: html }))}
-                className="mt-1"
-                showProspectLinks={form.audienceType === "prospect"}
-              />
-            )}
+            <MarketingEmailBodyEditor
+              value={form.bodyHtml}
+              onChange={(html) => setForm((f) => ({ ...f, bodyHtml: html }))}
+              renderPreview={(html) => <EmailPreviewPanel bodyHtml={html} />}
+              showProspectLinks={form.audienceType === "prospect"}
+            />
             {form.audienceType === "prospect" && (
               <p className="mt-2 text-xs text-muted-foreground">
                 Use the person icon or the CTA button tool to add a <strong>secure application link</strong> or a <strong>discovery-call booking link</strong>. Application links are personalised for each prospect only when the campaign is sent; add the campaign’s booking URL above before using the discovery-call link.
@@ -501,7 +458,6 @@ function TemplateFormDialog({
   title: string;
 }) {
   const [form, setForm] = useState<TemplateFormData>(initial ?? defaultTemplateForm);
-  const [previewMode, setPreviewMode] = useState(false);
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
@@ -529,39 +485,12 @@ function TemplateFormDialog({
             <Input value={form.subject} onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))} placeholder="Your email subject…" />
           </div>
           <div>
-            <div className="flex items-center justify-between mb-2 portal-action-row flex-wrap max-sm:flex-col max-sm:items-stretch">
-              <Label>Email Body</Label>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setPreviewMode(false)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                    !previewMode ? "text-[#0d1a26] bg-[#D9EFEC]" : "text-muted-foreground hover:bg-muted"
-                  }`}
-                >
-                  <Edit3 size={12} /> Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewMode(true)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                    previewMode ? "text-[#0d1a26] bg-[#D9EFEC]" : "text-muted-foreground hover:bg-muted"
-                  }`}
-                >
-                  <Eye size={12} /> Preview
-                </button>
-              </div>
-            </div>
-            {previewMode ? (
-              <EmailPreviewPanel bodyHtml={form.bodyHtml} />
-            ) : (
-              <RichEmailEditor
-                value={form.bodyHtml}
-                onChange={(html) => setForm((f) => ({ ...f, bodyHtml: html }))}
-                className="mt-1"
-                showProspectLinks={form.audienceType === "prospect"}
-              />
-            )}
+            <MarketingEmailBodyEditor
+              value={form.bodyHtml}
+              onChange={(html) => setForm((f) => ({ ...f, bodyHtml: html }))}
+              renderPreview={(html) => <EmailPreviewPanel bodyHtml={html} />}
+              showProspectLinks={form.audienceType === "prospect"}
+            />
           </div>
         </div>
         <DialogFooter>
@@ -653,8 +582,11 @@ function DripWorkflowDetail({ workflowId, onBack }: { workflowId: number; onBack
                     </div>
                   </div>
                   <div>
-                    <Label className="text-xs">Email Body</Label>
-                    <RichEmailEditor value={stepForm.bodyHtml} onChange={(html) => setStepForm((f) => ({ ...f, bodyHtml: html }))} className="mt-1" />
+                    <MarketingEmailBodyEditor
+                      value={stepForm.bodyHtml}
+                      onChange={(html) => setStepForm((f) => ({ ...f, bodyHtml: html }))}
+                      renderPreview={(html) => <EmailPreviewPanel bodyHtml={html} />}
+                    />
                   </div>
                   <div className="flex gap-2">
                     <Button size="sm" onClick={saveStep} disabled={!stepForm.subject || !stepForm.bodyHtml}>Save Step</Button>

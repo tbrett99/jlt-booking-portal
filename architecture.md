@@ -1,3 +1,9 @@
+# Email Marketing HTML option — 22 December 2026
+
+A shared MarketingEmailBodyEditor provides Edit, HTML and Preview for the existing campaign, template and drip-step forms. Source edits remain in the existing controlled bodyHtml state and existing save payloads, rather than a separate content format, database field or sending path. Viewing source or preview never round-trips it through TipTap; conversion to the visual schema requires an explicit warning and confirmation. Existing recipient selection, merged-account safeguards, branding, merge tags, queue delivery, unsubscribe processing, alerts and schedules remain authoritative and unchanged.
+
+The approximate branded preview is rendered as iframe srcDoc with a restrictive CSP and sandbox lacking script and same-origin privileges. Custom markup and styles are confined to that frame and never injected into Portal's DOM; previewing is read-only and never triggers a campaign/provider operation. This adds email-body HTML editing, not a separate standalone full-document email transport. Synthetic mounted regressions, source preservation, full nonincremental TypeScript and the unchanged production build precede the usual non-force GitHub release.
+
 # Saved signed agreements — 22 December 2026
 
 `server/signed-agreement-pdf.ts` validates bounded original PDF bytes and actual drawn PNG signatures, copies every original page without overlay and appends a clearly separate signature page. It produces a separate factual audit certificate linking the original and signed PDF SHA-256 values. A bundled licensed Unicode font is used for new evidence metadata; existing original pages/fonts are preserved. This is not a third-party qualified digital signature.
