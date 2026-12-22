@@ -2,6 +2,7 @@
 
 - [ ] Update `/terms` to reproduce the attached approved December 2026 V5 PDF in full: front matter, all 49 sections and Appendices A–L, including the complete Code of Conduct. Preserve wording; provide the exact original 33-page PDF for download.
 - [ ] Keep the existing policy tabs and pale-teal layout. Label V5 and its publication date clearly, retain pinned May and November historical sources/links and leave the separate Privacy Policy unchanged. Keep personal signed copies separate from current published reference terms.
+- [ ] Keep **V5 — December 2026** and the original PDF download visible in a compact header; retain the complete company details and Electronic Agreement Record wording inside a keyboard-accessible **Document details** disclosure, collapsed by default. This is presentation only, not removal or revision of approved wording.
 - [ ] This is publication of the reference page only: no Terms Tracker activation, notification, new acceptance/signing record, forced re-signing, template replacement, billing or operational workflow change. Preserve the new public client booking terms page and the £1,497 Trio schedule/billing. Test source fidelity and existing navigation and release through the usual non-force GitHub channel.
 
 # Public client booking terms — 22 December 2026

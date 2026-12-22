@@ -280,17 +280,25 @@ export default function TermsAndPolicies() {
             className="mb-6 rounded-xl border bg-card p-4 sm:p-5 space-y-4"
             aria-label="Approved V5 full agent terms"
           >
-            <div
-              className={PROSE_CLASS}
-              dangerouslySetInnerHTML={{ __html: V5_FRONT_MATTER_HTML }}
-            />
-            <a
-              href={V5_SOURCE_PDF_URL}
-              download
-              className="inline-block text-sm font-semibold underline underline-offset-2"
-            >
-              Download approved V5 PDF ({V5_SOURCE_PDF_PAGES} pages)
-            </a>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="font-semibold">V5 — December 2026</h3>
+              <a
+                href={V5_SOURCE_PDF_URL}
+                download
+                className="inline-block text-sm font-semibold underline underline-offset-2"
+              >
+                Download approved V5 PDF ({V5_SOURCE_PDF_PAGES} pages)
+              </a>
+            </div>
+            <details className="border-t pt-3">
+              <summary className="cursor-pointer text-sm font-semibold">
+                Document details
+              </summary>
+              <div
+                className={`${PROSE_CLASS} mt-4`}
+                dangerouslySetInnerHTML={{ __html: V5_FRONT_MATTER_HTML }}
+              />
+            </details>
           </section>
         )}
 

@@ -231,6 +231,23 @@ describe("real Radix policy tabs and accordions", () => {
     expect(mocks.mutationHooks).toEqual([]);
   });
 
+  it("keeps V5 document details collapsed by default with the version and original download outside the disclosure", async () => {
+    await render();
+    const section = container.querySelector('section[aria-label="Approved V5 full agent terms"]')!;
+    const details = section.querySelector("details")!;
+    expect(details).not.toBeNull();
+    expect(details.open).toBe(false);
+    expect(details.hasAttribute("open")).toBe(false);
+    expect(normalize(details.querySelector("summary")?.textContent ?? null)).toBe("Document details");
+    expect(normalize(section.querySelector("h3")?.textContent ?? null)).toBe("V5 — December 2026");
+    expect(section.querySelector("h3")?.closest("details")).toBeNull();
+    expect(section.querySelector(`a[href="${V5_SOURCE_PDF_URL}"]`)?.closest("details")).toBeNull();
+    expect(normalize(details.querySelector(".prose")?.textContent ?? null)).toBe(sourceText(V5_FRONT_MATTER_HTML));
+    expect(normalize(details.textContent)).toContain("Electronic Agreement Record:");
+    expect(mocks.queries).toEqual([]);
+    expect(mocks.mutationHooks).toEqual([]);
+  });
+
   it("links to public client booking terms separately from membership policies without acceptance writes", async () => {
     await render();
     const section = container.querySelector('section[aria-label="Client booking terms"]')!;
