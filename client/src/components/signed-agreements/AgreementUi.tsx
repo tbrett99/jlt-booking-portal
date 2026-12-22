@@ -269,20 +269,30 @@ export function DrawnSignature({
   onChange: (drawn: boolean) => void;
   disabled?: boolean;
 }) {
+  const callback = useRef(onChange);
+  callback.current = onChange;
+  useEffect(() => {
+    const resized = () => callback.current(false);
+    window.addEventListener("resize", resized);
+    return () => window.removeEventListener("resize", resized);
+  }, []);
   return (
     <div className="space-y-2">
       <Label>Draw your signature *</Label>
       <div
         className={`rounded-lg border-2 bg-white ${disabled ? "pointer-events-none opacity-50" : ""}`}
+        style={{ maxWidth: 600 }}
       >
         <SignatureCanvas
           ref={signatureRef}
           penColor="#24343D"
           onEnd={() => onChange(!signatureRef.current?.isEmpty())}
+          clearOnResize
           canvasProps={{
-            width: 600,
-            height: 160,
-            className: "w-full max-w-full touch-none",
+            // Let the library size the bitmap to CSS dimensions * pixel ratio.
+            // Fixed bitmap dimensions stretch ink away from pointer coordinates.
+            style: { height: 160 },
+            className: "block w-full max-w-full touch-none",
             "aria-label": "Draw your signature",
           }}
         />
