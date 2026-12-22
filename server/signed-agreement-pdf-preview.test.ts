@@ -366,7 +366,15 @@ describe("private TEST signing PDF preview with the real generator", () => {
     expect(certificate.text).toContain("END-OF-TEST-ADDRESS");
     expect(certificate.text).toContain("END-OF-TEST-AGENT");
     expect(certificate.text).toContain(result.signedSha256);
-    expect((await PDFDocument.load(result.signedPdf)).getPageCount()).toBe(3);
+    const signed = await textOf(result.signedPdf);
+    expect(signed.pages.length).toBeGreaterThan(3);
+    expect(signed.text).toContain("END-OF-TEST-ADDRESS");
+    expect(signed.text).toContain("END-OF-TEST-AGENT");
+    expect(signed.pages.at(-1)!.text).toContain("Drawn signature");
+    for (const page of signed.pages.slice(2)) {
+      expect(page.text.replace(/\s+/g, " ")).toContain(TEST_HEADING);
+      expect(page.text.replace(/\s+/g, " ")).toContain(TEST_NOTICE);
+    }
     expect(result.evidenceSha256).toBe(
       manifestHash(result, longMetadata, true)
     );
