@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { getTableName } from "drizzle-orm";
+import {
+  CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
+  getCurrentAgreementFeeSchedule,
+} from "../shared/agreement-fee-schedule";
 import { MySqlDialect } from "drizzle-orm/mysql-core";
 import { TRPCError } from "@trpc/server";
 import { ForbiddenError } from "../shared/_core/errors";
@@ -281,6 +285,7 @@ const input = {
   templateId: 7,
   documentSha256: sha,
   consentConfirmed: true as const,
+  feeScheduleVersion: CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
   contractTextSnapshot: "UNTRUSTED CLIENT PDF URL OR TEXT",
 };
 const caller = (user: any = null, cookie?: string) =>
@@ -437,6 +442,7 @@ describe("exact frozen PDF API and submitted bindings through real handlers", ()
       versionLabel: template.name,
       documentSha256: sha,
       pdfBase64: originalPdf.toString("base64"),
+      feeSchedule: getCurrentAgreementFeeSchedule(),
     });
     expect(mocks.load).toHaveBeenCalledWith(template);
   });
@@ -1397,6 +1403,65 @@ describe("approved business identity through all new-joiner signing routes", () 
     ).rejects.toMatchObject({ code: "CONFLICT" });
     expect(db.state).toEqual(before);
     expect(mocks.prepare).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+});
+
+describe("fixed fee schedule through actual new-joiner signing routes", () => {
+  it.each([joinSign, inviteSign, crmSign])(
+    "requires a reviewed schedule version before signing",
+    async sign => {
+      await expect(
+        sign({ feeScheduleVersion: undefined })
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      expect(mocks.prepare).not.toHaveBeenCalled();
+      expect(mocks.storagePut).not.toHaveBeenCalled();
+      expect(db.writes).toEqual([]);
+      expect(mocks.provider).not.toHaveBeenCalled();
+    }
+  );
+  it.each([joinSign, inviteSign, crmSign])(
+    "rejects a stale schedule before rendering or storing any agreement",
+    async sign => {
+      await expect(
+        sign({ feeScheduleVersion: "membership-fees-old-v1" })
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(mocks.buildPdf).not.toHaveBeenCalled();
+      expect(mocks.storagePut).not.toHaveBeenCalled();
+      expect(db.writes).toEqual([]);
+      expect(mocks.email).not.toHaveBeenCalled();
+      expect(mocks.provider).not.toHaveBeenCalled();
+    }
+  );
+  it.each([joinSign, inviteSign, crmSign])(
+    "stores the exact approved server schedule rather than injected caller prices",
+    async sign => {
+      await sign({ feeSchedule: { joiningFeePence: 1, vatIncluded: false } });
+      const schedule = getCurrentAgreementFeeSchedule();
+      expect(db.state.evidence![0].metadata.feeSchedule).toEqual(schedule);
+      expect(
+        db.rows(managementHqDatasets)[0].state.metadata.feeSchedule
+      ).toEqual(schedule);
+      expect(mocks.buildPdf.mock.calls[0][2].feeSchedule).toEqual(schedule);
+      expect(
+        mocks.buildPdf.mock.calls[0][2].feeSchedule.prices[2].joiningFeePence
+      ).toBe(134700);
+      expect(mocks.buildPdf.mock.calls[0][2].feeSchedule.vatIncluded).toBe(
+        true
+      );
+      expect(mocks.provider).not.toHaveBeenCalled();
+    }
+  );
+  it("rejects an altered fee version on a saved personal contract replay without writes", async () => {
+    await joinSign();
+    const before = structuredClone(db.state);
+    vi.clearAllMocks();
+    await expect(
+      joinSign({ feeScheduleVersion: "membership-fees-old-v1" })
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(db.state).toEqual(before);
+    expect(mocks.prepare).not.toHaveBeenCalled();
+    expect(mocks.storagePut).not.toHaveBeenCalled();
     expect(mocks.save).not.toHaveBeenCalled();
   });
 });

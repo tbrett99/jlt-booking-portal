@@ -32,6 +32,11 @@ import {
   useSigningPdf,
   useAgreementActor,
 } from "@/components/signed-agreements/AgreementUi";
+import {
+  FeeSchedule,
+  isCurrentAgreementFeeSchedule,
+  readAgreementFeeSchedule,
+} from "@/components/signed-agreements/FeeSchedule";
 
 export default function JoinAccept() {
   const search = useSearch();
@@ -64,7 +69,9 @@ export default function JoinAccept() {
   });
 
   const pdfUrl = useSigningPdf(template, `${actor.key}:${token}`);
-  const owner = `${actor.key}:${token}:${template?.templateId}:${template?.documentSha256}`;
+  const feeSchedule = readAgreementFeeSchedule(template?.feeSchedule);
+  const feeReady = isCurrentAgreementFeeSchedule(feeSchedule);
+  const owner = `${actor.key}:${token}:${template?.templateId}:${template?.documentSha256}:${JSON.stringify(feeSchedule)}`;
   const current = useRef(owner);
   current.current = owner;
   const mounted = useRef(true);
@@ -84,7 +91,7 @@ export default function JoinAccept() {
     setErrors({});
     setDone(false);
   }, [owner]);
-  const acceptMutation = trpc.join.acceptInvite.useMutation();
+  const acceptMutation = trpc.join.acceptInvite.useMutation({ retry: false });
 
   const handleAccept = async () => {
     if (
@@ -92,11 +99,15 @@ export default function JoinAccept() {
       acceptMutation.isPending ||
       !pdfUrl ||
       !template?.templateId ||
-      !template.documentSha256
+      !template.documentSha256 ||
+      !feeReady ||
+      !feeSchedule
     )
       return;
     if (!consent) {
-      toast.error("Please confirm you have read and agree to the exact PDF.");
+      toast.error(
+        "Please confirm you have read and agree to the exact PDF and membership fee schedule."
+      );
       return;
     }
     const businessIdentity = readBusinessIdentity(businessDetails);
@@ -140,6 +151,7 @@ export default function JoinAccept() {
         consentConfirmed: true,
         templateId: template.templateId,
         documentSha256: template.documentSha256,
+        feeScheduleVersion: feeSchedule.version,
       });
       if (mounted.current && current.current === submittedOwner) setDone(true);
     } catch (err: any) {
@@ -359,16 +371,23 @@ export default function JoinAccept() {
               disabled={actor.denied || acceptMutation.isPending || !pdfUrl}
             />
 
+            <FeeSchedule schedule={feeSchedule} />
             <div className="flex items-start gap-3 rounded-xl border bg-[#D9EFEC]/20 p-4">
               <Checkbox
                 id="contract-consent"
                 checked={consent}
                 onCheckedChange={value => setConsent(value === true)}
-                disabled={actor.denied || acceptMutation.isPending || !pdfUrl}
+                disabled={
+                  actor.denied ||
+                  acceptMutation.isPending ||
+                  !pdfUrl ||
+                  !feeReady
+                }
               />
               <Label htmlFor="contract-consent" className="text-sm font-normal">
                 I confirm that I have read and understood the exact contract PDF
-                shown above, and I agree to its terms and conditions.
+                and membership fee schedule shown above, and I agree to its
+                terms and conditions.
               </Label>
             </div>
             {actor.denied && (
@@ -383,6 +402,7 @@ export default function JoinAccept() {
                 acceptMutation.isPending ||
                 actor.denied ||
                 !pdfUrl ||
+                !feeReady ||
                 !consent ||
                 !readBusinessIdentity(businessDetails) ||
                 !hasDrawn ||

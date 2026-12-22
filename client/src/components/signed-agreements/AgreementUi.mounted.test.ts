@@ -2,6 +2,10 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  getCurrentAgreementFeeSchedule,
+  CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
+} from "@shared/agreement-fee-schedule";
 
 const mock = vi.hoisted(() => ({
   user: null as any,
@@ -229,6 +233,7 @@ const documentOne = {
   documentSha256: hash,
   pdfBase64: btoa("%PDF-1.7\nexact original bytes"),
   name: "December contract",
+  feeSchedule: getCurrentAgreementFeeSchedule(),
 };
 const evidence = (source = "terms", sourceId = 18) => ({
   id: `${source}-${sourceId}`,
@@ -430,6 +435,7 @@ beforeEach(() => {
       versionLabel: "December agreement",
       documentSha256: hash,
       documentUrl: "/api/agreement-versions/terms/18/original",
+      feeSchedule: getCurrentAgreementFeeSchedule(),
     },
   });
   mock.evidence.mockResolvedValue([evidence()]);
@@ -664,6 +670,7 @@ describe("mounted exact agreement UI", () => {
         documentSha256: hash,
         consentConfirmed: true,
         signedName: "Synthetic Agent",
+        feeScheduleVersion: CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
         signatureImage: "data:image/png;base64,c2lnbmF0dXJl",
       })
     );
@@ -685,6 +692,10 @@ describe("mounted exact agreement UI", () => {
       "termsVersionId"
     );
     expect(mock.signTerms.mock.calls[0][0].signatureImage).toBeUndefined();
+    expect(container.querySelector("table")).toBeNull();
+    expect(mock.signTerms.mock.calls[0][0]).not.toHaveProperty(
+      "feeScheduleVersion"
+    );
   });
   it.each(["join", "invite", "crm"])(
     "%s signs exact server bytes with binding and explicit consent but no client contract snapshot",
@@ -731,6 +742,7 @@ describe("mounted exact agreement UI", () => {
           documentSha256: hash,
           consentConfirmed: true,
           signerName: "Synthetic Agent",
+          feeScheduleVersion: CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
         })
       );
       expect(mutation.mock.calls[0][0]).not.toHaveProperty(
@@ -860,6 +872,204 @@ describe("mounted exact agreement UI", () => {
     expect(mock.signJoin).not.toHaveBeenCalled();
     expect(revoked).toHaveBeenCalledWith("blob:synthetic-1");
   });
+});
+
+const signingPage = (kind: string) =>
+  kind === "join"
+    ? h(ContractStep, {
+        sessionToken: mock.token,
+        onNext: next,
+        onBack: vi.fn(),
+      })
+    : kind === "invite"
+      ? h(JoinAccept)
+      : kind === "crm"
+        ? h(SignContract)
+        : h(TermsSigningBanner);
+const signingLabel = (kind: string) =>
+  kind === "join"
+    ? "Sign & Continue to Payment"
+    : kind === "invite"
+      ? "Sign & Accept Invitation"
+      : kind === "crm"
+        ? "Sign & Proceed to Payment"
+        : "Confirm & Sign";
+const signingMutation = (kind: string) =>
+  kind === "join"
+    ? mock.signJoin
+    : kind === "invite"
+      ? mock.signInvite
+      : kind === "crm"
+        ? mock.signCrm
+        : mock.signTerms;
+async function completeSigningInputs(kind: string) {
+  await input(
+    kind === "terms" ? "#signedName" : kind === "crm" ? "input" : "#signerName",
+    "Synthetic Agent"
+  );
+  if (kind !== "terms")
+    await input(
+      kind === "crm" ? "textarea" : "#signerAddress",
+      "123 Synthetic Street"
+    );
+  await draw();
+  await consent();
+}
+describe("mounted membership fee review and signing", () => {
+  it.each(["terms", "join", "invite", "crm"])(
+    "%s shows the full read-only fee disclosure before consent and submits its reviewed version",
+    async kind => {
+      await render(signingPage(kind));
+      if (kind === "terms") await click("Review & Sign");
+      const table = container.querySelector("table")!;
+      expect(table).not.toBeNull();
+      expect(table.textContent).toContain("£697.00");
+      expect(table.textContent).toContain("£997.00");
+      expect(table.textContent).toContain("£1,347.00");
+      expect(table.textContent).toContain("£207.00");
+      expect(table.querySelector("input, button, select")).toBeNull();
+      expect(
+        table.compareDocumentPosition(checkbox()) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(container.textContent).toContain("All fees shown include VAT.");
+      expect(container.textContent).toContain(
+        "individually agreed discount or legacy rate"
+      );
+      expect(checkbox().parentElement!.textContent).toContain(
+        "membership fee schedule"
+      );
+      await completeSigningInputs(kind);
+      await click(signingLabel(kind));
+      expect(signingMutation(kind)).toHaveBeenCalledTimes(1);
+      expect(signingMutation(kind).mock.calls[0][0].feeScheduleVersion).toBe(
+        CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION
+      );
+      expect(signingMutation(kind).mock.calls[0][0]).not.toHaveProperty(
+        "feeSchedule"
+      );
+    }
+  );
+  it.each(["join", "invite", "crm"])(
+    "%s displays the actual server snapshot rather than a current client default",
+    async kind => {
+      const schedule = getCurrentAgreementFeeSchedule();
+      const serverSchedule = {
+        ...schedule,
+        prices: [
+          { ...schedule.prices[0], joiningFeePence: 70123 },
+          schedule.prices[1],
+          schedule.prices[2],
+        ],
+      };
+      mock.template = { ...documentOne, feeSchedule: serverSchedule };
+      mock.contract = { ...mock.contract, feeSchedule: serverSchedule };
+      await render(signingPage(kind));
+      expect(container.querySelector("tbody td")!.textContent).toBe("£701.23");
+      await completeSigningInputs(kind);
+      await click(signingLabel(kind));
+      expect(signingMutation(kind).mock.calls[0][0].feeScheduleVersion).toBe(
+        serverSchedule.version
+      );
+    }
+  );
+  it.each(
+    ["terms", "join", "invite", "crm"].flatMap(kind =>
+      ["missing", "invalid", "stale"].map(state => [kind, state])
+    )
+  )(
+    "%s cannot sign with %s fee data despite an available exact PDF",
+    async (kind, state) => {
+      const feeSchedule =
+        state === "missing"
+          ? undefined
+          : state === "invalid"
+            ? { ...getCurrentAgreementFeeSchedule(), vatIncluded: false }
+            : {
+                ...getCurrentAgreementFeeSchedule(),
+                version: "older-fee-schedule",
+              };
+      mock.template = { ...documentOne, feeSchedule };
+      mock.contract = { ...mock.contract, feeSchedule };
+      mock.status.mockResolvedValue({
+        hasActiveTerm: true,
+        hasSigned: false,
+        activeVersion: {
+          id: 18,
+          versionLabel: "December agreement",
+          documentSha256: hash,
+          documentUrl: "/api/agreement-versions/terms/18/original",
+          feeSchedule,
+        },
+      });
+      await render(signingPage(kind));
+      if (kind === "terms") await click("Review & Sign");
+      expect(container.querySelector("iframe")).not.toBeNull();
+      expect(container.textContent).toContain(
+        state === "stale"
+          ? "no longer current. Signing is disabled"
+          : "unavailable. Signing is disabled"
+      );
+      await completeSigningInputs(kind);
+      expect(checkbox().disabled).toBe(true);
+      expect(button(signingLabel(kind)).disabled).toBe(true);
+      await click(signingLabel(kind));
+      expect(signingMutation(kind)).not.toHaveBeenCalled();
+      expect(next).not.toHaveBeenCalled();
+    }
+  );
+  it.each(["join", "invite", "crm"])(
+    "%s resets consent authority and drawing when only the server fee snapshot changes",
+    async kind => {
+      await render(signingPage(kind));
+      await completeSigningInputs(kind);
+      expect(button(signingLabel(kind)).disabled).toBe(false);
+      const schedule = getCurrentAgreementFeeSchedule();
+      const changed = {
+        ...schedule,
+        prices: [
+          { ...schedule.prices[0], joiningFeePence: 70123 },
+          schedule.prices[1],
+          schedule.prices[2],
+        ],
+      };
+      mock.template = { ...mock.template, feeSchedule: changed };
+      mock.contract = { ...mock.contract, feeSchedule: changed };
+      await render(signingPage(kind));
+      expect(container.querySelector("tbody td")!.textContent).toBe("£701.23");
+      expect(checkbox().getAttribute("data-state")).toBe("unchecked");
+      expect(
+        container.querySelector<HTMLInputElement>(
+          "#business-identity-authority-confirmed"
+        )!.checked
+      ).toBe(false);
+      expect(button(signingLabel(kind)).disabled).toBe(true);
+      expect(signingMutation(kind)).not.toHaveBeenCalled();
+    }
+  );
+  it.each(["terms", "join", "invite", "crm"])(
+    "%s reports a stale-fee conflict without automatically retrying or advancing",
+    async kind => {
+      signingMutation(kind).mockRejectedValue(
+        new Error(
+          "Membership fees have changed. Reload and review before signing again."
+        )
+      );
+      await render(signingPage(kind));
+      if (kind === "terms") await click("Review & Sign");
+      await completeSigningInputs(kind);
+      await click(signingLabel(kind));
+      await act(async () => {
+        await new Promise(resolve => setTimeout(resolve, 30));
+      });
+      expect(signingMutation(kind)).toHaveBeenCalledTimes(1);
+      expect(mock.error).toHaveBeenCalledWith(
+        "Membership fees have changed. Reload and review before signing again."
+      );
+      expect(mock.success).not.toHaveBeenCalled();
+      expect(next).not.toHaveBeenCalled();
+    }
+  );
 });
 
 // These mount the actual default JoinFlow and its real auth, actor, PDF and
@@ -1039,6 +1249,7 @@ describe("mounted top-level JoinFlow resume and back navigation", () => {
       templateId: documentOne.templateId,
       documentSha256: hash,
       businessIdentity,
+      feeScheduleVersion: CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
     });
     expect(heading()).toBe("Payment");
     assertNoPaymentMutation();

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import { PDFParse } from "pdf-parse";
+import { CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION } from "../shared/agreement-fee-schedule";
 import sharp from "sharp";
 import {
   afterEach,
@@ -116,13 +117,11 @@ async function textOf(bytes: Buffer) {
 }
 beforeAll(async () => {
   const doc = await PDFDocument.create();
-  doc
-    .addPage([420, 595])
-    .drawText("Frozen original test clause. Unchanged.", {
-      x: 30,
-      y: 550,
-      size: 12,
-    });
+  doc.addPage([420, 595]).drawText("Frozen original test clause. Unchanged.", {
+    x: 30,
+    y: 550,
+    size: 12,
+  });
   original = Buffer.from(await doc.save());
   const signature = await sharp(
     Buffer.from(
@@ -138,6 +137,7 @@ beforeAll(async () => {
     signedName: "Test Admin",
     signatureImage: `data:image/png;base64,${signature.toString("base64")}`,
     businessIdentity: identity,
+    feeScheduleVersion: CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
     testConsent: true,
   };
 });
@@ -221,12 +221,12 @@ describe("required contracting identity in actual TEST route and service", () =>
     expect(build.mock.calls[0][3]).toEqual({ testOnly: true });
     const signing = await textOf(signed),
       audit = await textOf(certificate);
-    expect(signing.pages).toHaveLength(2);
+    expect(signing.pages).toHaveLength(3);
     expect(signing.pages[0].text).toContain(
       "Frozen original test clause. Unchanged."
     );
     expect(signing.pages[0].text).not.toContain("TEST");
-    for (const text of [signing.pages[1].text, audit.text]) {
+    for (const text of [signing.pages[2].text, audit.text]) {
       const normalized = text.replace(/\s+/g, " ");
       expect(normalized).toContain(identity.legalName);
       expect(normalized).toContain(identity.tradingName!);
@@ -271,15 +271,13 @@ describe("required contracting identity in actual TEST route and service", () =>
 
   it("rejects address overfit with useful advice and no persistence", async () => {
     await expect(
-      appRouter
-        .createCaller(context())
-        .terms.testSigning({
-          ...input,
-          businessIdentity: {
-            ...identity,
-            businessAddress: `${"x\n".repeat(200)}END-OF-ADDRESS`,
-          },
-        })
+      appRouter.createCaller(context()).terms.testSigning({
+        ...input,
+        businessIdentity: {
+          ...identity,
+          businessAddress: `${"x\n".repeat(200)}END-OF-ADDRESS`,
+        },
+      })
     ).rejects.toMatchObject({
       code: "BAD_REQUEST",
       message: expect.stringMatching(/shorter business address/),

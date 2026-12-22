@@ -21,6 +21,11 @@ import {
   useSigningPdf,
   useAgreementActor,
 } from "@/components/signed-agreements/AgreementUi";
+import {
+  FeeSchedule,
+  isCurrentAgreementFeeSchedule,
+  readAgreementFeeSchedule,
+} from "@/components/signed-agreements/FeeSchedule";
 
 export default function SignContract() {
   const { token } = useParams<{ token: string }>();
@@ -45,7 +50,9 @@ export default function SignContract() {
   );
 
   const pdfUrl = useSigningPdf(contract, `${actor.key}:${token}`);
-  const owner = `${actor.key}:${token}:${contract?.templateId}:${contract?.documentSha256}`;
+  const feeSchedule = readAgreementFeeSchedule(contract?.feeSchedule);
+  const feeReady = isCurrentAgreementFeeSchedule(feeSchedule);
+  const owner = `${actor.key}:${token}:${contract?.templateId}:${contract?.documentSha256}:${JSON.stringify(feeSchedule)}`;
   const current = useRef(owner);
   current.current = owner;
   const mounted = useRef(true);
@@ -69,14 +76,16 @@ export default function SignContract() {
     setPaymentUrl(null);
     setRedirecting(false);
   }, [owner]);
-  const signMutation = trpc.crm.contracts.sign.useMutation();
+  const signMutation = trpc.crm.contracts.sign.useMutation({ retry: false });
   const handleSign = async () => {
     if (
       actor.denied ||
       signMutation.isPending ||
       !pdfUrl ||
       !contract?.templateId ||
-      !contract.documentSha256
+      !contract.documentSha256 ||
+      !feeReady ||
+      !feeSchedule
     )
       return;
     if (!sigRef.current || sigRef.current.isEmpty()) {
@@ -93,7 +102,9 @@ export default function SignContract() {
       return;
     }
     if (!agreed) {
-      toast.error("Please confirm you have read and agree to the contract");
+      toast.error(
+        "Please confirm you have read and agree to the contract and membership fee schedule"
+      );
       return;
     }
     const businessIdentity = readBusinessIdentity(businessDetails);
@@ -116,6 +127,7 @@ export default function SignContract() {
         consentConfirmed: true,
         templateId: contract.templateId,
         documentSha256: contract.documentSha256,
+        feeScheduleVersion: feeSchedule.version,
       });
       if (!mounted.current || current.current !== submittedOwner) return;
       setSigned(true);
@@ -297,10 +309,16 @@ export default function SignContract() {
                 </p>
               )}
 
+              <FeeSchedule schedule={feeSchedule} />
               {/* Agreement */}
               <div className="flex items-start gap-2.5 border rounded-lg p-4 bg-muted/30">
                 <Checkbox
-                  disabled={actor.denied || signMutation.isPending || !pdfUrl}
+                  disabled={
+                    actor.denied ||
+                    signMutation.isPending ||
+                    !pdfUrl ||
+                    !feeReady
+                  }
                   id="agree"
                   checked={agreed}
                   onCheckedChange={v => setAgreed(v === true)}
@@ -311,9 +329,9 @@ export default function SignContract() {
                   className="text-sm font-normal cursor-pointer"
                 >
                   I confirm that I have read and understood the JLT Group Agent
-                  Contract in full, and I agree to be bound by its terms and
-                  conditions. I confirm that the name and address I have
-                  provided are accurate.
+                  Contract and membership fee schedule shown above in full, and
+                  I agree to be bound by its terms and conditions. I confirm
+                  that the name and address I have provided are accurate.
                 </Label>
               </div>
 
@@ -338,6 +356,7 @@ export default function SignContract() {
                   signMutation.isPending ||
                   actor.denied ||
                   !pdfUrl ||
+                  !feeReady ||
                   !hasDrawn ||
                   !readBusinessIdentity(businessDetails) ||
                   !signerName ||

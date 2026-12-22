@@ -2,6 +2,7 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { readFileSync } from "node:fs";
+import { CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION } from "@shared/agreement-fee-schedule";
 import {
   afterEach,
   beforeEach,
@@ -300,6 +301,53 @@ afterEach(async () => {
 });
 
 describe("Private TestSigningDialog (actual mounted React)", () => {
+  it("shows read-only fees before TEST consent without accepting an agreement", async () => {
+    await show();
+    const table = document.querySelector("table")!;
+    expect(table).not.toBeNull();
+    expect(table.textContent).toContain("£697.00");
+    expect(table.textContent).toContain("£997.00");
+    expect(table.textContent).toContain("£1,347.00");
+    expect(table.textContent).toContain("£207.00");
+    expect(table.querySelector("input, button, select")).toBeNull();
+    expect(body()).toContain("All fees shown include VAT.");
+    expect(body()).toContain(
+      "already included in the totals above, not additional charges"
+    );
+    expect(body()).toContain("individually agreed discount or legacy rate");
+    const consent = document.querySelector("#test-signing-consent")!;
+    expect(
+      table.compareDocumentPosition(consent) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(consent.parentElement!.textContent).toContain(
+      "reviewed the membership fee schedule for this TEST only"
+    );
+    expect(consent.parentElement!.textContent).toContain(
+      "not agreement to the fees or a membership agreement"
+    );
+    expect(button(generateLabel).disabled).toBe(true);
+    expect(mock.testSigning).not.toHaveBeenCalled();
+  });
+  it("does not retry a stale fee conflict and asks for a manual current fee review", async () => {
+    await ready();
+    mock.testSigning.mockRejectedValue(
+      new Error("CONFLICT: membership fees have changed")
+    );
+    await click(generateLabel);
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 30));
+    });
+    expect(mock.testSigning).toHaveBeenCalledTimes(1);
+    expect(downloads()).toHaveLength(0);
+    expect(body()).toContain(
+      "Reload to review the current membership fee schedule"
+    );
+    expect(body()).toContain("No terms acceptance was recorded");
+    expect(mock.mutationOptions).toHaveBeenCalledWith({
+      retry: false,
+      gcTime: 0,
+    });
+  });
   it("Terms Tracker opens the actual test dialog without publication, sends, signing records or refresh", async () => {
     await render(<AdminTermsTracker />);
     expect(
@@ -473,6 +521,7 @@ describe("Private TestSigningDialog (actual mounted React)", () => {
       signatureImage: "data:image/png;base64,c2lnbmF0dXJl",
       testConsent: true,
       businessIdentity,
+      feeScheduleVersion: CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
     });
     expect(mock.mutationOptions).toHaveBeenCalledWith({
       retry: false,

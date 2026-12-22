@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import { PDFParse } from "pdf-parse";
+import { CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION } from "../shared/agreement-fee-schedule";
 import sharp from "sharp";
 import { getTableName } from "drizzle-orm";
 import {
@@ -173,6 +174,7 @@ beforeAll(async () => {
       authorityConfirmed: true as const,
     },
     signatureImage: `data:image/png;base64,${signature.toString("base64")}`,
+    feeScheduleVersion: CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
     testConsent: true,
   };
 });
@@ -199,7 +201,7 @@ describe("private terms.testSigning actual route and renderer", () => {
     expect(result.certificateSha256).toBe(hash(certificate));
     expect(result.originalPageCount).toBe(1);
     const signedDoc = await PDFDocument.load(signed);
-    expect(signedDoc.getPageCount()).toBe(2);
+    expect(signedDoc.getPageCount()).toBe(3);
     expect(signedDoc.getTitle()).toContain("TEST");
     const signedText = await text(signed),
       certificateText = await text(certificate);

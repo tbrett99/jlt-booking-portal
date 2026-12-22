@@ -2,6 +2,10 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  getCurrentAgreementFeeSchedule,
+  CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
+} from "@shared/agreement-fee-schedule";
 
 const mock = vi.hoisted(() => ({
   user: null as any,
@@ -232,6 +236,7 @@ beforeEach(() => {
       versionLabel: "December terms",
       documentSha256: hash,
       documentUrl: "/api/agreement-versions/terms/18/original",
+      feeSchedule: getCurrentAgreementFeeSchedule(),
     },
   });
   document.cookie =
@@ -315,6 +320,7 @@ describe("Private TEST business identity (actual mounted controller)", () => {
       signatureImage: "data:image/png;base64,c2lnbmF0dXJl",
       testConsent: true,
       businessIdentity: company,
+      feeScheduleVersion: CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
     });
     expect(downloads()).toHaveLength(2);
     for (const link of downloads()) expect(link.href).toMatch(/^blob:/);
@@ -511,6 +517,7 @@ describe("Frozen terms business identity (actual mounted controller)", () => {
       documentSha256: hash,
       consentConfirmed: true,
       businessIdentity: company,
+      feeScheduleVersion: CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
     });
     expect(mock.success).toHaveBeenCalledTimes(1);
     expect(mock.testSigning).not.toHaveBeenCalled();

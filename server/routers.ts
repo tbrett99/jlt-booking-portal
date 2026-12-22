@@ -1,5 +1,6 @@
 import { testSigningInput } from "./terms-test-signing";
 import { businessIdentitySchema, businessIdentityEqual } from "../shared/agreement-business-identity";
+import { getCurrentAgreementFeeSchedule } from "../shared/agreement-fee-schedule";
 import { parse as parseSupportCookies } from "cookie";
 import { assertMfaMutationOrigin } from "./mfa-login";
 import { clearImpersonationCookies, finishSupportFromCookie, newSupportClaim, supportImpersonationService, supportNoStore } from "./support-impersonation-service";
@@ -7305,6 +7306,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           sentAt: active.sentAt,
           documentSha256: frozen?.documentSha256 ?? null,
           documentUrl: frozen ? termsOriginalUrl(active.id) : null,
+          ...(frozen ? { feeSchedule: getCurrentAgreementFeeSchedule() } : {}),
         },
       };
     }),
@@ -7319,6 +7321,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         documentSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
         consentConfirmed: z.boolean().optional(),
         businessIdentity: businessIdentitySchema.optional(),
+        feeScheduleVersion: z.string().min(1).max(64).regex(/^[A-Za-z0-9._-]+$/).optional(),
       }))
       .mutation(async ({ ctx, input }) => {
         const evidence = await import('./signed-agreements');
@@ -7336,13 +7339,17 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           throw new TRPCError({ code: 'CONFLICT', message: 'The terms changed. Review the refreshed document before signing.' });
         }
         if (frozen && !input.businessIdentity) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Complete the business details and confirm your authority to sign.' });
-        if (!frozen && input.businessIdentity) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'This older terms version does not support new signed-document details. Its original acceptance is unchanged.' });
+        if (frozen && !input.feeScheduleVersion) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Review the fee schedule before signing this agreement.' });
+        if (!frozen && (input.businessIdentity || input.feeScheduleVersion)) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'This older terms version does not support new signed-document details. Its original acceptance is unchanged.' });
         const replay = async (signing: { id: number }, writer: any = db) => {
           if (frozen) {
             const saved = await evidence.getPreparedTermsEvidence(signing.id, writer);
             if (saved && saved.userId !== actor.id) throw new TRPCError({ code: 'FORBIDDEN' });
             if (saved?.metadata.businessIdentity && !businessIdentityEqual(saved.metadata.businessIdentity, input.businessIdentity)) {
               throw new TRPCError({ code: 'CONFLICT', message: 'This agreement was already signed with different business details. The saved agreement has not changed.' });
+            }
+            if (saved?.metadata.feeSchedule && saved.metadata.feeSchedule.version !== input.feeScheduleVersion) {
+              throw new TRPCError({ code: 'CONFLICT', message: 'This agreement was already signed with a different fee schedule. The saved agreement has not changed.' });
             }
           }
           return { success: true, alreadySigned: true };
@@ -7356,6 +7363,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           termsVersionId: active.id, documentSha256: input.documentSha256!, userId: actor.id,
           signerName: input.signedName, signerEmail: actor.email ?? '', signatureImage: input.signatureImage ?? '',
           consentConfirmed: input.consentConfirmed === true, businessIdentity: input.businessIdentity, signedAt, ipAddress,
+          feeScheduleVersion: input.feeScheduleVersion,
           userAgent: ctx.req.headers['user-agent']?.slice(0, 500) ?? input.signingUserAgent ?? null,
         }) : null;
         await evidence.assertAgreementReader(ctx.req, actor);

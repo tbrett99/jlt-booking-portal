@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getTableName } from "drizzle-orm";
+import {
+  CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
+  getCurrentAgreementFeeSchedule,
+} from "../shared/agreement-fee-schedule";
 import { MySqlDialect } from "drizzle-orm/mysql-core";
 
 const external = vi.hoisted(() => ({
@@ -113,6 +117,7 @@ const binding = {
   },
   documentSha256: hash(original),
   consentConfirmed: true,
+  feeScheduleVersion: CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
   signatureImage: "synthetic drawn PNG boundary",
 };
 const dialect = new MySqlDialect();
@@ -618,6 +623,60 @@ describe("frozen terms business details replay", () => {
           ...binding.businessIdentity,
           tradingName: "Changed brand",
         },
+      })
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(db.state).toEqual(before);
+    expect(external.build).not.toHaveBeenCalled();
+    expect(external.put).not.toHaveBeenCalled();
+  });
+});
+
+describe("fixed fee schedule in actual frozen terms acceptance", () => {
+  it("returns the exact fee schedule with frozen review and no schedule for legacy typed terms", async () => {
+    db.rows(users).find(row => row.id === actor.id)!.createdAt = new Date(
+      "2026-12-01T00:00:00.000Z"
+    );
+    const legacy = await caller().terms.getStatus();
+    expect(legacy.activeVersion).not.toHaveProperty("feeSchedule");
+    await freeze();
+    const frozen = await caller().terms.getStatus();
+    expect(frozen.activeVersion!.feeSchedule).toEqual(
+      getCurrentAgreementFeeSchedule()
+    );
+    expect(db.rows(termsSignings)).toEqual([]);
+  });
+  it("requires fee review and rejects a stale version before rendering or storage", async () => {
+    await freeze();
+    for (const feeScheduleVersion of [undefined, "membership-fees-old-v1"]) {
+      await expect(
+        caller().terms.sign({ ...binding, feeScheduleVersion } as any)
+      ).rejects.toMatchObject({
+        code: feeScheduleVersion ? "CONFLICT" : "BAD_REQUEST",
+      });
+    }
+    expect(db.rows(termsSignings)).toEqual([]);
+    expect(external.build).not.toHaveBeenCalled();
+    expect(external.put).not.toHaveBeenCalled();
+  });
+  it("freezes approved VAT-inclusive fees in evidence and rejects changed-fee replays", async () => {
+    await freeze();
+    await caller().terms.sign(binding);
+    const row = db
+      .rows(managementHqDatasets)
+      .find(r => r.datasetId.startsWith("agreement-evidence-v1:"))!;
+    expect(row.state.metadata.feeSchedule).toEqual(
+      getCurrentAgreementFeeSchedule()
+    );
+    expect(external.build.mock.calls[0][2].feeSchedule).toEqual(
+      getCurrentAgreementFeeSchedule()
+    );
+    const before = structuredClone(db.state);
+    external.build.mockClear();
+    external.put.mockClear();
+    await expect(
+      caller().terms.sign({
+        ...binding,
+        feeScheduleVersion: "membership-fees-old-v1",
       })
     ).rejects.toMatchObject({ code: "CONFLICT" });
     expect(db.state).toEqual(before);

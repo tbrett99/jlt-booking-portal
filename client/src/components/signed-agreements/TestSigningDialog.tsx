@@ -24,6 +24,8 @@ import {
   emptyBusinessIdentity,
   readBusinessIdentity,
 } from "./BusinessIdentityForm";
+import { getCurrentAgreementFeeSchedule } from "@shared/agreement-fee-schedule";
+import { FeeSchedule, isCurrentAgreementFeeSchedule } from "./FeeSchedule";
 
 const MIB = 1024 * 1024;
 
@@ -122,6 +124,8 @@ function OwnedTestSigningDialog({
   const [businessIdentityDraft, setBusinessIdentityDraft] = useState(
     emptyBusinessIdentity
   );
+  const [feeSchedule] = useState(getCurrentAgreementFeeSchedule);
+  const feeReady = isCurrentAgreementFeeSchedule(feeSchedule);
   const [hasDrawn, setHasDrawn] = useState(false);
   const [revision, setRevision] = useState(0);
   const [uploadKey, setUploadKey] = useState(0);
@@ -229,6 +233,7 @@ function OwnedTestSigningDialog({
     versionLabel.length <= 50 &&
     hasDrawn &&
     testConsent &&
+    feeReady &&
     !!businessIdentity;
 
   const generate = async () => {
@@ -269,6 +274,7 @@ function OwnedTestSigningDialog({
         signedName: signedName.trim(),
         signatureImage: signatureRef.current.toDataURL("image/png"),
         testConsent: true,
+        feeScheduleVersion: feeSchedule.version,
         businessIdentity,
       });
       if (!isCurrent()) return;
@@ -298,7 +304,7 @@ function OwnedTestSigningDialog({
         setPreview(null);
         setResult(null);
         setError(
-          "TEST copies could not be generated. No terms acceptance was recorded. Review your inputs and try again manually."
+          "TEST copies could not be generated. No terms acceptance was recorded. Reload to review the current membership fee schedule, check your inputs and try again manually."
         );
       }
     } finally {
@@ -412,11 +418,12 @@ function OwnedTestSigningDialog({
               setHasDrawn(drawn);
             }}
           />
+          <FeeSchedule schedule={feeSchedule} />
           <div className="flex items-start gap-3 rounded-lg border p-3">
             <Checkbox
               id="test-signing-consent"
               checked={testConsent}
-              disabled={busy}
+              disabled={busy || !feeReady}
               onCheckedChange={checked => {
                 invalidate();
                 setTestConsent(checked === true);
@@ -427,7 +434,9 @@ function OwnedTestSigningDialog({
               htmlFor="test-signing-consent"
               className="text-sm font-normal leading-relaxed"
             >
-              I understand this is a test; no terms acceptance will be recorded
+              I understand this is a test; no terms acceptance will be recorded.
+              I have reviewed the membership fee schedule for this TEST only;
+              this is not agreement to the fees or a membership agreement.
             </Label>
           </div>
           {error && (

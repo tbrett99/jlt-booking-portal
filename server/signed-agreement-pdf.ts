@@ -26,6 +26,13 @@ import {
   businessIdentitySchema,
   type AgreementBusinessIdentity,
 } from "../shared/agreement-business-identity";
+import {
+  AGREEMENT_FEE_SCHEDULE_SCOPE_NOTICE,
+  AGREEMENT_FEE_SCHEDULE_VAT_NOTICE,
+  formatAgreementFee,
+  snapshotAgreementFeeSchedule,
+  type AgreementFeeSchedule,
+} from "../shared/agreement-fee-schedule";
 
 const MAX_ORIGINAL_BYTES = 10 * 1024 * 1024;
 const MAX_ORIGINAL_PAGES = 150;
@@ -609,6 +616,93 @@ function businessIdentityFields(
   ];
 }
 
+function feeScheduleAdditionalFees(schedule: AgreementFeeSchedule): string[] {
+  const [solo, duo, trio] = schedule.prices;
+  return [duo, trio].map(row => {
+    const name = row.membershipType === "duo" ? "Duo" : "Trio";
+    return `${name} compared with Solo: additional joining fee ${formatAgreementFee(row.joiningFeePence - solo.joiningFeePence)}; additional monthly fee ${formatAgreementFee(row.businessClassMonthlyPence - solo.businessClassMonthlyPence)} Business Class / ${formatAgreementFee(row.firstClassMonthlyPence - solo.firstClassMonthlyPence)} First Class.`;
+  });
+}
+
+const FEE_SCHEDULE_TOTALS_NOTICE =
+  "The additional amounts compared with Solo are already included in the totals above. They are not added again or charged twice.";
+
+function drawFeeSchedulePage(
+  document: PDFDocument,
+  font: PDFFont,
+  schedule: AgreementFeeSchedule,
+  originalPages: number,
+  testOnly: boolean
+): void {
+  const page = document.addPage([WIDTH, HEIGHT]);
+  page.drawText(
+    testOnly ? "TEST Fee Schedule appendix" : "Fee Schedule appendix",
+    {
+      x: MARGIN,
+      y: HEIGHT - 62,
+      size: 19,
+      font,
+      color: rgb(0.1, 0.2, 0.3),
+    }
+  );
+  let y = HEIGHT - 94;
+  const text = (value: string, size = 10): void => {
+    for (const line of linesFor(font, value, size)) {
+      if (y < 65) failure("Fee Schedule cannot fit on a single appendix page.");
+      page.drawText(line, { x: MARGIN, y, size, font });
+      y -= 15;
+    }
+    y -= 8;
+  };
+  if (testOnly) {
+    text("TEST ONLY / NOT A SIGNED AGREEMENT", 12);
+    text(TEST_NOTICE, 9);
+  }
+  text(`Schedule version: ${schedule.version}`);
+  text(
+    `Currency: ${schedule.currency} (pounds sterling). ${AGREEMENT_FEE_SCHEDULE_VAT_NOTICE}`
+  );
+  text(
+    `Separate appendix; original agreement pages 1-${originalPages} are unchanged.`
+  );
+  const columns = [MARGIN, MARGIN + 100, MARGIN + 226, MARGIN + 366];
+  const widths = [100, 126, 140, TEXT_WIDTH - 366];
+  const row = (values: string[], size: number): void => {
+    values.forEach((value, index) => {
+      if (font.widthOfTextAtSize(value, size) > widths[index] - 8)
+        failure("Fee Schedule table text exceeds its column width.");
+      page.drawText(value, { x: columns[index], y, size, font });
+    });
+    y -= 26;
+  };
+  row(["Membership", "Joining fee", "Business Class", "First Class"], 10);
+  row(["", "Total / one-off", "Total / monthly", "Total / monthly"], 9);
+  for (const price of schedule.prices) {
+    row(
+      [
+        price.membershipType === "solo"
+          ? "Solo"
+          : price.membershipType === "duo"
+            ? "Duo"
+            : "Trio",
+        formatAgreementFee(price.joiningFeePence),
+        formatAgreementFee(price.businessClassMonthlyPence),
+        formatAgreementFee(price.firstClassMonthlyPence),
+      ],
+      11
+    );
+  }
+  y -= 10;
+  for (const value of feeScheduleAdditionalFees(schedule)) text(value);
+  text(FEE_SCHEDULE_TOTALS_NOTICE);
+  text(AGREEMENT_FEE_SCHEDULE_SCOPE_NOTICE);
+  text(
+    testOnly
+      ? "The separate TEST signing page follows this TEST appendix."
+      : "The separate agreement signature page follows this included appendix."
+  );
+}
+
 function drawSignaturePage(
   document: PDFDocument,
   font: PDFFont,
@@ -645,9 +739,13 @@ function drawSignaturePage(
       : "Explicit consent confirmed: Yes",
     `Original PDF SHA-256: ${metadata.originalSha256}`,
     `Signature PNG SHA-256: ${metadata.signatureSha256}`,
-    testOnly
-      ? "Additional supplied test metadata is provided in the separate TEST certificate."
-      : "Additional recorded metadata is provided in the separate audit certificate.",
+    metadata.feeSchedule
+      ? testOnly
+        ? `TEST Fee Schedule appendix: page ${originalPages + 1}; full metadata in TEST certificate.`
+        : `Included Fee Schedule appendix: page ${originalPages + 1}; full metadata in audit certificate.`
+      : testOnly
+        ? "Additional supplied test metadata is provided in the separate TEST certificate."
+        : "Additional recorded metadata is provided in the separate audit certificate.",
   ];
   let size = 10;
   let leading = 15;
@@ -768,7 +866,7 @@ class CertificateWriter {
   }
 }
 
-/** Copy the original pages without drawing on them, then append exactly one signing page. */
+/** Preserve originals, optionally append a fee appendix, then exactly one last signing page. */
 export async function buildSignedAgreementPdfs(
   original: Buffer,
   signature: Buffer,
@@ -783,6 +881,7 @@ export async function buildSignedAgreementPdfs(
 }> {
   const testOnly = options?.testOnly === true;
   // Capture/validate the nested snapshot synchronously, before any async PDF work.
+  if (metadata) metadata = { ...metadata };
   if (metadata?.businessIdentity !== undefined) {
     const checked = businessIdentitySchema.safeParse(metadata.businessIdentity);
     if (!checked.success)
@@ -790,6 +889,18 @@ export async function buildSignedAgreementPdfs(
         `Invalid signing metadata: businessIdentity - ${checked.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`).join("; ")}`
       );
     metadata = { ...metadata, businessIdentity: Object.freeze(checked.data) };
+  }
+  if (metadata?.feeSchedule !== undefined) {
+    try {
+      metadata = {
+        ...metadata,
+        feeSchedule: snapshotAgreementFeeSchedule(metadata.feeSchedule),
+      };
+    } catch (error) {
+      failure(
+        `Invalid signing metadata: feeSchedule - ${error instanceof Error ? error.message : "invalid fee schedule"}`
+      );
+    }
   }
   const originalDocument = await loadAgreementPdf(original);
   await validateSignatureBytes(signature);
@@ -808,6 +919,14 @@ export async function buildSignedAgreementPdfs(
   );
   originalPages.forEach(page => signedDocument.addPage(page));
   const image = await signedDocument.embedPng(signature);
+  if (metadata.feeSchedule)
+    drawFeeSchedulePage(
+      signedDocument,
+      signedFont,
+      metadata.feeSchedule,
+      originalPages.length,
+      testOnly
+    );
   drawSignaturePage(
     signedDocument,
     signedFont,
@@ -864,6 +983,27 @@ export async function buildSignedAgreementPdfs(
       testOnly
     ))
       writer.field(label, value);
+  if (metadata.feeSchedule) {
+    const schedule = metadata.feeSchedule;
+    writer.field(
+      testOnly
+        ? "Included TEST Fee Schedule appendix page"
+        : "Included Fee Schedule appendix page",
+      String(originalPages.length + 1)
+    );
+    writer.field("Fee Schedule version", schedule.version);
+    writer.field("Fee Schedule currency", schedule.currency);
+    writer.field("Fee Schedule VAT included", "Yes");
+    writer.text(AGREEMENT_FEE_SCHEDULE_VAT_NOTICE);
+    for (const row of schedule.prices)
+      writer.field(
+        `Fee Schedule ${row.membershipType === "solo" ? "Solo" : row.membershipType === "duo" ? "Duo" : "Trio"} totals`,
+        `Joining fee (one-off): ${formatAgreementFee(row.joiningFeePence)}; Business Class monthly: ${formatAgreementFee(row.businessClassMonthlyPence)}; First Class monthly: ${formatAgreementFee(row.firstClassMonthlyPence)}.`
+      );
+    for (const value of feeScheduleAdditionalFees(schedule)) writer.text(value);
+    writer.text(FEE_SCHEDULE_TOTALS_NOTICE);
+    writer.text(AGREEMENT_FEE_SCHEDULE_SCOPE_NOTICE);
+  }
   writer.field(
     testOnly
       ? "Test timestamp (supplied ISO timestamp)"
@@ -926,6 +1066,7 @@ export async function buildSignedAgreementPdfs(
       ...(metadata.businessIdentity
         ? { businessIdentity: metadata.businessIdentity }
         : {}),
+      ...(metadata.feeSchedule ? { feeSchedule: metadata.feeSchedule } : {}),
       signedAt: metadata.signedAt,
       ipAddress: metadata.ipAddress,
       userAgent: metadata.userAgent,

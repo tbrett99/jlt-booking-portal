@@ -808,6 +808,7 @@ export const crmRouter = router({
           documentSha256: z.string().regex(/^[a-f0-9]{64}$/),
           consentConfirmed: z.literal(true),
           businessIdentity: businessIdentitySchema,
+          feeScheduleVersion: z.string().min(1).max(64).regex(/^[A-Za-z0-9._-]+$/),
           signingUserAgent: z.string().optional(),
           contractTextSnapshot: z.string().optional(), // compatibility only; never authoritative
         })
@@ -845,6 +846,7 @@ export const crmRouter = router({
           templateId: input.templateId, documentSha256: input.documentSha256,
           signerName: input.signerName, signerEmail: prospect.email, signerAddress: input.signerAddress,
           signatureImage: input.signatureDataUrl, consentConfirmed: input.consentConfirmed, businessIdentity: input.businessIdentity,
+          feeScheduleVersion: input.feeScheduleVersion,
           signedAt, ipAddress: signingIp, userAgent: signingUserAgent,
         });
         const { createHash } = await import("crypto");

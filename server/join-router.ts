@@ -252,6 +252,7 @@ export const joinRouter = router({
         documentSha256: z.string().regex(/^[a-f0-9]{64}$/),
         consentConfirmed: z.literal(true),
         businessIdentity: businessIdentitySchema,
+        feeScheduleVersion: z.string().min(1).max(64).regex(/^[A-Za-z0-9._-]+$/),
         signingUserAgent: z.string().optional(),
         contractTextSnapshot: z.string().optional(),
       })
@@ -283,7 +284,8 @@ export const joinRouter = router({
             saved.metadata.signerEmail !== current.email || saved.metadata.signerAddress !== input.signerAddress ||
             saved.metadata.ipAddress !== current.ipAddress || saved.metadata.userAgent !== current.signingUserAgent ||
             saved.metadata.signedAt !== current.contractSignedAt.toISOString() || saved.metadata.consentConfirmed !== true ||
-            !businessIdentityEqual(saved.metadata.businessIdentity, input.businessIdentity)) {
+            !businessIdentityEqual(saved.metadata.businessIdentity, input.businessIdentity) ||
+            (saved.metadata.feeSchedule && saved.metadata.feeSchedule.version !== input.feeScheduleVersion)) {
             throw new TRPCError({ code: "CONFLICT", message: "Saved contract evidence could not be verified. Please contact JLT." });
           }
         }
@@ -314,6 +316,7 @@ export const joinRouter = router({
         templateId: input.templateId, documentSha256: input.documentSha256,
         signerName: input.signerName, signerEmail: session.email, signerAddress: input.signerAddress,
         signatureImage: input.signatureDataUrl, consentConfirmed: input.consentConfirmed, businessIdentity: input.businessIdentity,
+        feeScheduleVersion: input.feeScheduleVersion,
         signedAt, ipAddress: signingIp, userAgent: signingUserAgent,
       });
       const contractHash = await contractRecordHash(input.documentSha256, input.signatureDataUrl, signedAt, input.signerName, signingIp);
@@ -760,6 +763,7 @@ export const joinRouter = router({
         documentSha256: z.string().regex(/^[a-f0-9]{64}$/),
         consentConfirmed: z.literal(true),
         businessIdentity: businessIdentitySchema,
+        feeScheduleVersion: z.string().min(1).max(64).regex(/^[A-Za-z0-9._-]+$/),
         contractTextSnapshot: z.string().optional(),
       })
     )
@@ -809,6 +813,7 @@ export const joinRouter = router({
         templateId: input.templateId, documentSha256: input.documentSha256,
         signerName: input.signerName, signerEmail: invite.invitedEmail, signerAddress: input.signerAddress,
         signatureImage: input.signatureDataUrl, consentConfirmed: input.consentConfirmed, businessIdentity: input.businessIdentity,
+        feeScheduleVersion: input.feeScheduleVersion,
         signedAt, ipAddress: signingIp, userAgent: signingUserAgent,
       });
       const contractHash = await contractRecordHash(input.documentSha256, input.signatureDataUrl, signedAt, input.signerName, signingIp);

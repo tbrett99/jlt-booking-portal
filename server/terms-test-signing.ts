@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { businessIdentitySchema } from "../shared/agreement-business-identity";
+import {
+  CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
+  getCurrentAgreementFeeSchedule,
+} from "../shared/agreement-fee-schedule";
 import type { TrpcContext } from "./_core/context";
 
 const MIB = 1024 * 1024;
@@ -28,6 +32,7 @@ export const testSigningInput = z
     signedName: z.string().trim().min(3).max(200),
     signatureImage: z.string().min(1).max(350000),
     businessIdentity: businessIdentitySchema,
+    feeScheduleVersion: z.string().min(1).max(64),
     testConsent: z.literal(true),
   })
   .strict();
@@ -65,6 +70,20 @@ export async function generateTestSigning(
 ) {
   // Detach submitted identity before asynchronous authority checks/rendering.
   const checkedInput = testSigningInput.safeParse(supplied);
+  if (
+    checkedInput.success &&
+    checkedInput.data.feeScheduleVersion !==
+      CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION
+  )
+    throw new TRPCError({
+      code: "CONFLICT",
+      message:
+        "The membership fee schedule changed. Refresh and review the agreement before signing.",
+    });
+  const feeSchedule = checkedInput.success
+    ? getCurrentAgreementFeeSchedule()
+    : undefined;
+  if (checkedInput.success) Object.freeze(checkedInput.data.businessIdentity);
   const { assertAgreementAdmin } = await import("./signed-agreements");
   const verifyAdmin = async (user: { id: number }) => {
     try {
@@ -131,7 +150,7 @@ export async function generateTestSigning(
     generated = await pdf.buildSignedAgreementPdfs(
       original,
       signature.bytes,
-      {
+      Object.freeze({
         reference: `JLT-TEST-${randomUUID()}`,
         versionLabel: input.versionLabel,
         signerName: input.signedName,
@@ -144,8 +163,9 @@ export async function generateTestSigning(
         consentConfirmed: false,
         originalSha256: document.sha256,
         signatureSha256: signature.sha256,
-        businessIdentity: Object.freeze(input.businessIdentity),
-      },
+        businessIdentity: input.businessIdentity,
+        feeSchedule,
+      }),
       { testOnly: true }
     );
   } catch (error) {

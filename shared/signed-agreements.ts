@@ -1,4 +1,5 @@
 import type { AgreementBusinessIdentity } from "./agreement-business-identity";
+import type { AgreementFeeSchedule } from "./agreement-fee-schedule";
 
 /** Factual metadata captured for a newly signed frozen agreement. */
 export type SigningMetadata = {
@@ -15,4 +16,6 @@ export type SigningMetadata = {
   signatureSha256: string;
   /** Absent on historical evidence; never synthesized from a current profile. */
   businessIdentity?: AgreementBusinessIdentity;
+  /** Exact reviewed standard fee appendix; never injected into old evidence. */
+  feeSchedule?: AgreementFeeSchedule;
 };

@@ -38,6 +38,13 @@ import {
   businessIdentitySchema,
   type AgreementBusinessIdentity,
 } from "../shared/agreement-business-identity";
+import {
+  agreementFeeScheduleSchema,
+  CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
+  getCurrentAgreementFeeSchedule,
+  snapshotAgreementFeeSchedule,
+  type AgreementFeeSchedule,
+} from "../shared/agreement-fee-schedule";
 
 export const AGREEMENT_EVIDENCE_NAMESPACE = "agreement-evidence-v1:";
 export const AGREEMENT_VERSION_NAMESPACE = "agreement-version-v1:";
@@ -67,8 +74,15 @@ const metadataSchema = z
     originalSha256: shaSchema,
     signatureSha256: shaSchema,
     businessIdentity: businessIdentitySchema.optional(),
+    feeSchedule: agreementFeeScheduleSchema.optional(),
   })
-  .strict();
+  .strict()
+  .transform(metadata => {
+    if (metadata.businessIdentity) Object.freeze(metadata.businessIdentity);
+    if (metadata.feeSchedule)
+      metadata.feeSchedule = snapshotAgreementFeeSchedule(metadata.feeSchedule);
+    return Object.freeze(metadata);
+  });
 const evidenceSchema = z
   .object({
     format: z.literal("agreement-evidence-v1"),
@@ -351,6 +365,7 @@ export async function loadContractSigningDocument(template: {
   pdfKey: string;
   pdfUrl?: string;
 }) {
+  const feeSchedule = getCurrentAgreementFeeSchedule();
   const bytes = await storageGetRawBounded(
     registeredKey(template.pdfKey),
     MAX_PDF_BYTES
@@ -361,6 +376,7 @@ export async function loadContractSigningDocument(template: {
     versionLabel: template.name,
     documentSha256: checked.sha256,
     pdfBase64: bytes.toString("base64"),
+    feeSchedule,
   };
 }
 export async function getFrozenTermsVersion(
@@ -434,6 +450,32 @@ function snapshotBusinessIdentity<
   return { ...input, businessIdentity: Object.freeze(checked.data) };
 }
 
+function snapshotSigningInput<
+  T extends {
+    businessIdentity?: AgreementBusinessIdentity;
+    feeScheduleVersion?: string;
+  },
+>(input: T): T & { feeSchedule?: AgreementFeeSchedule } {
+  if (
+    input.feeScheduleVersion !== undefined &&
+    input.feeScheduleVersion !== CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION
+  )
+    throw new TRPCError({
+      code: "CONFLICT",
+      message:
+        "The membership fee schedule changed. Refresh and review the agreement before signing.",
+    });
+  // Only a reviewed server version can opt in. Ignore any caller-supplied price table,
+  // including when a historical helper call omits the version entirely.
+  return {
+    ...snapshotBusinessIdentity(input),
+    feeSchedule:
+      input.feeScheduleVersion === undefined
+        ? undefined
+        : getCurrentAgreementFeeSchedule(),
+  };
+}
+
 async function prepareEvidence(
   input: {
     source: z.infer<typeof sourceSchema>;
@@ -445,6 +487,7 @@ async function prepareEvidence(
     signerEmail: string;
     signerAddress?: string | null;
     businessIdentity?: AgreementBusinessIdentity;
+    feeSchedule?: AgreementFeeSchedule;
     signatureImage: string;
     consentConfirmed: boolean;
     signedAt: Date;
@@ -475,8 +518,10 @@ async function prepareEvidence(
     ...(input.businessIdentity === undefined
       ? {}
       : { businessIdentity: input.businessIdentity }),
+    ...(input.feeSchedule === undefined
+      ? {}
+      : { feeSchedule: input.feeSchedule }),
   });
-  if (metadata.businessIdentity) Object.freeze(metadata.businessIdentity);
   const built = await buildSignedAgreementPdfs(
     original,
     signature.bytes,
@@ -524,8 +569,6 @@ async function prepareEvidence(
     originalPageCount: checked.pageCount,
   };
   const state = evidenceSchema.parse({ ...body, integrityMac: mac(body) });
-  if (state.metadata.businessIdentity)
-    Object.freeze(state.metadata.businessIdentity);
   const item = publicEvidence(state);
   return {
     ...state,
@@ -544,6 +587,7 @@ export async function prepareContractEvidence(input: {
   signerEmail: string;
   signerAddress?: string | null;
   businessIdentity?: AgreementBusinessIdentity;
+  feeScheduleVersion?: string;
   signatureImage: string;
   consentConfirmed: boolean;
   signedAt: Date;
@@ -551,7 +595,8 @@ export async function prepareContractEvidence(input: {
   userAgent: string | null;
 }): Promise<PreparedEvidence> {
   // Snapshot before any asynchronous reads; later caller mutation cannot alter evidence.
-  input = snapshotBusinessIdentity(input);
+  const captured = snapshotSigningInput(input);
+  input = captured;
   const db = await database();
   let template: any;
   if (input.source === "crm") {
@@ -598,7 +643,7 @@ export async function prepareContractEvidence(input: {
         "The contract changed. Review the refreshed document before signing.",
     });
   const prepared = await prepareEvidence(
-    { ...input, versionLabel: template.name },
+    { ...captured, versionLabel: template.name },
     original
   );
   const {
@@ -624,13 +669,15 @@ export async function prepareTermsEvidence(input: {
   signerName: string;
   signerEmail: string;
   businessIdentity?: AgreementBusinessIdentity;
+  feeScheduleVersion?: string;
   signatureImage: string;
   consentConfirmed: boolean;
   signedAt: Date;
   ipAddress: string | null;
   userAgent: string | null;
 }): Promise<PreparedEvidence> {
-  input = snapshotBusinessIdentity(input);
+  const captured = snapshotSigningInput(input);
+  input = captured;
   const frozen = await getFrozenTermsVersion(input.termsVersionId);
   if (!frozen || frozen.documentSha256 !== input.documentSha256)
     throw new TRPCError({
@@ -642,7 +689,7 @@ export async function prepareTermsEvidence(input: {
   // A version is shared by many agents; the signing evidence uses the signing row ID, set at commit.
   return prepareEvidence(
     {
-      ...input,
+      ...captured,
       source: "terms",
       sourceId: input.termsVersionId,
       templateId: null,

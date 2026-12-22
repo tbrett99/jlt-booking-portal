@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getTableName } from "drizzle-orm";
+import { getCurrentAgreementFeeSchedule } from "../shared/agreement-fee-schedule";
 import { MySqlDialect } from "drizzle-orm/mysql-core";
 
 const external = vi.hoisted(() => ({
@@ -277,6 +278,7 @@ describe("signed agreement service: exact binding and immutable persistence", ()
       versionLabel: template.name,
       documentSha256: digest(original),
       pdfBase64: original.toString("base64"),
+      feeSchedule: getCurrentAgreementFeeSchedule(),
     });
     expect(external.get).toHaveBeenCalledWith(
       template.pdfKey,

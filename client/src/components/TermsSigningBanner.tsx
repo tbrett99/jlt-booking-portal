@@ -25,6 +25,11 @@ import {
   readBusinessIdentity,
 } from "@/components/signed-agreements/BusinessIdentityForm";
 import { useOwnedCallQuery } from "@/components/staff-calls/useOwnedCallQuery";
+import {
+  FeeSchedule,
+  isCurrentAgreementFeeSchedule,
+  readAgreementFeeSchedule,
+} from "@/components/signed-agreements/FeeSchedule";
 
 const TERMS_SUMMARY = `By signing below, you confirm that you have read and understood the updated JLT Group Membership Agreement (including all Appendices) in full, and you agree to be bound by its terms and conditions, effective 30 days from the date of verbal notice (12 May 2026).
 
@@ -54,7 +59,11 @@ export function TermsSigningBanner() {
   );
   const version = status?.activeVersion;
   const frozen = !!(version?.documentSha256 || version?.documentUrl);
-  const owner = `${actor.key}:${version?.id}:${version?.documentSha256 ?? "legacy"}`;
+  const feeSchedule = frozen
+    ? readAgreementFeeSchedule(version?.feeSchedule)
+    : null;
+  const feeReady = isCurrentAgreementFeeSchedule(feeSchedule);
+  const owner = `${actor.key}:${version?.id}:${version?.documentSha256 ?? "legacy"}${frozen ? `:${JSON.stringify(feeSchedule)}` : ""}`;
   const current = useRef(owner);
   current.current = owner;
   const mounted = useRef(true);
@@ -72,7 +81,7 @@ export function TermsSigningBanner() {
     setBusinessIdentityDraft(emptyBusinessIdentity());
     signatureRef.current?.clear();
   }, [owner]);
-  const signMutation = trpc.terms.sign.useMutation();
+  const signMutation = trpc.terms.sign.useMutation({ retry: false });
   if (
     !actor.user ||
     actor.user.role !== "agent" ||
@@ -99,9 +108,13 @@ export function TermsSigningBanner() {
     actor.ownAgent &&
     signedName.trim().length >= 2 &&
     agreed &&
-    (!frozen || (frozenReady && hasDrawn && !!businessIdentity));
+    (!frozen || (frozenReady && feeReady && hasDrawn && !!businessIdentity));
   const handleSign = async () => {
-    if (!canSign || signMutation.isPending || (frozen && !businessIdentity))
+    if (
+      !canSign ||
+      signMutation.isPending ||
+      (frozen && (!businessIdentity || !feeSchedule))
+    )
       return;
     if (frozen && (!signatureRef.current || signatureRef.current.isEmpty())) {
       setHasDrawn(false);
@@ -116,10 +129,11 @@ export function TermsSigningBanner() {
           ? signatureRef.current!.toDataURL("image/png")
           : undefined,
         signingUserAgent: navigator.userAgent,
-        ...(frozen && businessIdentity
+        ...(frozen && businessIdentity && feeSchedule
           ? {
               termsVersionId: version!.id,
               documentSha256: version!.documentSha256!,
+              feeScheduleVersion: feeSchedule.version,
               consentConfirmed: true,
               businessIdentity,
             }
@@ -236,12 +250,17 @@ export function TermsSigningBanner() {
                 disabled={actor.denied || signMutation.isPending}
               />
             )}
+            {frozen && <FeeSchedule schedule={feeSchedule} />}
             <div className="flex items-start gap-3 border rounded-lg p-4 bg-[#D9EFEC]/20">
               <Checkbox
                 id="agree-terms"
                 checked={agreed}
                 onCheckedChange={value => setAgreed(value === true)}
-                disabled={actor.denied || signMutation.isPending}
+                disabled={
+                  actor.denied ||
+                  signMutation.isPending ||
+                  (frozen && !feeReady)
+                }
                 className="mt-0.5 shrink-0"
               />
               <Label
@@ -252,6 +271,7 @@ export function TermsSigningBanner() {
                 {frozen
                   ? `the exact PDF for ${version?.versionLabel}`
                   : "the updated JLT Group Membership Agreement"}{" "}
+                {frozen && "and the membership fee schedule shown above "}
                 in full, and I agree to be bound by its terms and conditions.
               </Label>
             </div>
