@@ -176,8 +176,8 @@ describe("real Grok draft service with real MySqlDialect SQL on isolated SQLite"
     expect(campaign(id).subject).toBe(input.subject);
   });
   it.each([
-    ["isActive", 0], ["role", "admin"], ["role", "agent"], ["portalStatus", "paused"],
-    ["portalStatus", "suspended"], ["portalStatus", "cancelled"], ["portalStatus", "onboarding"],
+    ["isActive", 0], ["role", "agent"], ["portalStatus", "paused"],
+    ["portalStatus", "suspended"], ["portalStatus", "cancelled"], ["portalStatus", "unknown"],
     ["email", "other@mail.grokbot.com"], ["email", "prefix1t0pbsh3@mail.grokbot.com"],
     ["openId", "changed-identity"], ["suspensionReason", "merged_into:42"],
   ])("fresh stored %s=%j overrides stale active super-admin context", async (key, value) => {
@@ -187,6 +187,41 @@ describe("real Grok draft service with real MySqlDialect SQL on isolated SQLite"
     await expect(updateGrokCampaignDraft(await context(), { id, subject: "changed" })).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(campaign(id).subject).toBe(input.subject);
     expect(sqlite.prepare("SELECT count(*) n FROM email_campaigns").get()).toMatchObject({ n: 1 });
+  });
+  it.each(["admin", "super_admin"])("permits the existing %s role through real router, signed session and final SQL", async role => {
+    sqlite.prepare("UPDATE users SET role = ? WHERE id = ?").run(role, bot.id);
+    const api = await caller({ ...bot, role });
+    const { id } = await api.create(input);
+    await expect(api.update({ id, subject: "Own permitted draft" })).resolves.toEqual({ success: true });
+    expect(campaign(id)).toMatchObject({ createdById: bot.id, status: "draft", subject: "Own permitted draft", bodyHtml: body });
+    expect(queries.find(q => /INSERT INTO email_campaigns/i.test(q))).toMatch(/u.role IN \('admin', 'super_admin'\)/);
+    expect(queries.find(q => /UPDATE email_campaigns AS c/i.test(q))).toMatch(/u.role IN \('admin', 'super_admin'\)/);
+    await expect(api.send({ campaignId: id, baseUrl: "https://example.test" })).rejects.toMatchObject({ code: "FORBIDDEN", message: "This account is read-only." });
+    const foreign = seedDraft({ createdById: human.id });
+    await expect(api.update({ id: foreign, name: "Not mine" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    ledger(id);
+    await expect(api.update({ id, name: "Already attempted" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+  it("uses a fresh eligible admin role instead of requiring a stale super-admin context", async () => {
+    sqlite.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(bot.id);
+    const { id } = await createGrokCampaignDraft(await context(), input);
+    await expect(updateGrokCampaignDraft(await context(), { id, subject: "Fresh role" })).resolves.toEqual({ success: true });
+    expect(campaign(id).subject).toBe("Fresh role");
+  });
+  it.each(["admin", "super_admin"])("allows the existing onboarding %s bot to create and edit only its own untouched draft", async role => {
+    sqlite.prepare("UPDATE users SET role = ?, portalStatus = 'onboarding' WHERE id = ?").run(role, bot.id);
+    const api = await caller({ ...bot, name: "JLT Grok Bot", role, portalStatus: "onboarding", crmAccess: false });
+    const { id } = await api.create(input);
+    await expect(api.update({ id, subject: "Onboarding content author" })).resolves.toEqual({ success: true });
+    expect(campaign(id)).toMatchObject({ createdById: bot.id, status: "draft", subject: "Onboarding content author", totalRecipients: 0 });
+    expect(queries.find(q => /INSERT INTO email_campaigns/i.test(q))).toMatch(/u.portalStatus IN \('active', 'onboarding'\)/);
+    expect(queries.find(q => /UPDATE email_campaigns AS c/i.test(q))).toMatch(/u.portalStatus IN \('active', 'onboarding'\)/);
+    expect(sqlite.prepare("SELECT portalStatus FROM users WHERE id = ?").get(bot.id)).toMatchObject({ portalStatus: "onboarding" });
+    const foreign = seedDraft({ createdById: human.id });
+    await expect(api.update({ id: foreign, name: "Other author" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(api.send({ campaignId: id, baseUrl: "https://example.test" })).rejects.toMatchObject({ code: "FORBIDDEN", message: "This account is read-only." });
+    ledger(id, "failed");
+    await expect(api.update({ id, subject: "Attempted" })).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
   it("rejects a deleted actor and merged mapping without silently transferring ownership", async () => {
     const id = seedDraft();

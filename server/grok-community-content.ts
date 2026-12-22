@@ -1,4 +1,3 @@
-import { TRPCError } from "@trpc/server";
 import { and, eq } from "drizzle-orm";
 import { parse } from "cookie";
 import sanitizeHtml from "sanitize-html";
@@ -8,6 +7,7 @@ import { getDb } from "./db";
 import { isReadOnlyPortalAccount } from "./read-only-identity";
 import { AGENT_WRITABLE_CATEGORIES, type createCommunityPost, type updateCommunityPost } from "./community-db";
 import type { TrpcContext } from "./_core/context";
+import { grokContentError } from "./grok-content-errors";
 
 type Actor = Pick<User, "id" | "openId" | "email">;
 type ContentUpdate = Omit<Parameters<typeof updateCommunityPost>[1], "loomUrl"> & { loomUrl?: string | null };
@@ -17,12 +17,12 @@ async function ownSession(ctx: TrpcContext): Promise<Actor> {
   const actor = ctx.user as (User & { impersonatedBy?: unknown; supportImpersonation?: unknown }) | null;
   if (!actor || !isReadOnlyPortalAccount(actor) || !Number.isSafeInteger(actor.id) || actor.id <= 0
     || !actor.openId || actor.impersonatedBy !== undefined || actor.supportImpersonation !== undefined) {
-    throw new TRPCError({ code: "FORBIDDEN" });
+    throw grokContentError("session");
   }
   const { sdk } = await import("./_core/sdk");
   const session = await sdk.verifySession(parse(ctx.req.headers.cookie ?? "")[COOKIE_NAME]);
   if (!session || session.openId !== actor.openId || session.impersonatedBy !== undefined || session.supportImpersonation !== undefined) {
-    throw new TRPCError({ code: "FORBIDDEN" });
+    throw grokContentError("session");
   }
   return actor;
 }
@@ -46,7 +46,7 @@ export function sanitizeCommunityBotContent<T extends {
 }>(data: T): T {
   const hostedUrls = [data.loomUrl, ...(data.imageUrls ?? []), ...(data.attachmentUrls ?? []).map(file => file.url)];
   if (hostedUrls.some(url => url != null && !isHostedUrl(url))) {
-    throw new TRPCError({ code: "BAD_REQUEST", message: "Community links must use HTTP or HTTPS." });
+    throw grokContentError("urls");
   }
   if (data.bodyHtml === undefined) return data;
   return {
@@ -73,19 +73,19 @@ export function sanitizeCommunityBotContent<T extends {
 /** This exception is only for the existing exact account, never a synthetic actor
  * or a session's stale name/role. Missing storage or merge history fails closed. */
 async function getCommunityContentBot(actor: Actor, db: any): Promise<User> {
-  if (!isReadOnlyPortalAccount(actor)) throw new TRPCError({ code: "FORBIDDEN" });
+  if (!isReadOnlyPortalAccount(actor)) throw grokContentError("account");
   if (!Number.isSafeInteger(actor.id) || actor.id <= 0 || !actor.openId) {
-    throw new TRPCError({ code: "FORBIDDEN" });
+    throw grokContentError("account");
   }
   const [bot] = await db.select().from(users).where(and(eq(users.id, actor.id), eq(users.openId, actor.openId))).limit(1).for("update");
-  if (!bot || !isReadOnlyPortalAccount(bot) || bot.isActive !== true || bot.portalStatus !== "active"
+  if (!bot || !isReadOnlyPortalAccount(bot) || bot.isActive !== true || !["active", "onboarding"].includes(bot.portalStatus)
     || !["super_admin", "admin", "agent"].includes(bot.role)
     || (typeof bot.suspensionReason === "string" && bot.suspensionReason.trim().toLowerCase().startsWith("merged_into:"))) {
-    throw new TRPCError({ code: "FORBIDDEN" });
+    throw grokContentError("account");
   }
   const merges = await db.select({ id: agentRecordMerges.id }).from(agentRecordMerges)
     .where(eq(agentRecordMerges.sourceUserId, bot.id)).limit(1).for("update");
-  if (merges.length) throw new TRPCError({ code: "FORBIDDEN" });
+  if (merges.length) throw grokContentError("account");
   return bot;
 }
 
@@ -94,13 +94,15 @@ async function getCommunityContentBot(actor: Actor, db: any): Promise<User> {
 export async function createCommunityBotContent(ctx: TrpcContext, input: ContentCreate): Promise<number> {
   const actor = await ownSession(ctx);
   const db = await getDb();
-  if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+  if (!db) throw grokContentError("storage");
   return db.transaction(async (tx: any) => {
     const bot = await getCommunityContentBot(actor, tx);
     const isAdmin = bot.role === "admin" || bot.role === "super_admin";
-    if ((!isAdmin && !(AGENT_WRITABLE_CATEGORIES as readonly string[]).includes(input.category))
-      || input.isPinned || input.requiresConfirmation) {
-      throw new TRPCError({ code: "FORBIDDEN" });
+    if (!isAdmin && !(AGENT_WRITABLE_CATEGORIES as readonly string[]).includes(input.category)) {
+      throw grokContentError("category");
+    }
+    if (input.isPinned || input.requiresConfirmation) {
+      throw grokContentError("moderation");
     }
     const data = sanitizeCommunityBotContent(input);
     const [result] = await tx.insert(communityPosts).values({
@@ -113,7 +115,7 @@ export async function createCommunityBotContent(ctx: TrpcContext, input: Content
       requiresConfirmation: false,
     });
     if (!Number.isSafeInteger(result?.insertId) || result.insertId <= 0) {
-      throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+      throw grokContentError("storage");
     }
     return result.insertId as number;
   });
@@ -125,14 +127,14 @@ export async function createCommunityBotContent(ctx: TrpcContext, input: Content
 export async function updateOwnCommunityContent(ctx: TrpcContext, postId: number, data: ContentUpdate) {
   const actor = await ownSession(ctx);
   const db = await getDb();
-  if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+  if (!db) throw grokContentError("storage");
   await db.transaction(async (tx: any) => {
     const bot = await getCommunityContentBot(actor, tx);
     const [post] = await tx.select().from(communityPosts).where(eq(communityPosts.id, postId)).limit(1).for("update");
-    if (!post) throw new TRPCError({ code: "NOT_FOUND" });
-    if (post.authorId !== bot.id) throw new TRPCError({ code: "FORBIDDEN" });
+    if (!post) throw grokContentError("not_found");
+    if (post.authorId !== bot.id) throw grokContentError("moderation");
     const { isPinned, isHidden, requiresConfirmation, ...content } = data;
-    if (isPinned || isHidden || requiresConfirmation) throw new TRPCError({ code: "FORBIDDEN" });
+    if (isPinned || isHidden || requiresConfirmation) throw grokContentError("moderation");
     const safeContent = sanitizeCommunityBotContent(content);
     // Match the existing persistence helper's JSON handling without an unlocked
     // second getDb()/UPDATE that would escape this ownership check.

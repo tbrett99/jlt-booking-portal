@@ -6,6 +6,7 @@ import { COOKIE_NAME } from "../shared/const";
 import { getDb } from "./db";
 import type { TrpcContext } from "./_core/context";
 import { READ_ONLY_PORTAL_EMAIL, isReadOnlyPortalAccount } from "./read-only-identity";
+import { grokContentError, type GrokContentErrorReason } from "./grok-content-errors";
 
 // These are the existing campaign/editor fields, never provider or delivery state.
 const editableFields = {
@@ -37,11 +38,11 @@ type CreateInput = z.infer<typeof createInput>;
 type UpdateInput = z.infer<typeof updateInput>;
 type Writer = { execute(query: SQL): Promise<any> };
 
-const denied = (): never => {
-  throw new TRPCError({ code: "FORBIDDEN", message: "Only your own unattempted email drafts can be saved." });
+const denied = (reason: GrokContentErrorReason = "draft"): never => {
+  throw grokContentError(reason);
 };
 const unavailable = (): never => {
-  throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "The email draft could not be saved. Please retry." });
+  throw grokContentError("storage");
 };
 
 /** Preserve the editor's raw HTML and JSON strings, but reject malformed metadata. */
@@ -50,7 +51,7 @@ function validateMetadata(value: string | undefined): void {
   try {
     filtersInput.parse(JSON.parse(value));
   } catch {
-    throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid campaign segment filters." });
+    throw grokContentError("filters");
   }
 }
 
@@ -65,7 +66,7 @@ export function assertGrokCampaignDraftInput(raw: unknown, updating: boolean): v
   ]);
   if (!raw || typeof raw !== "object" || Array.isArray(raw) ||
       Object.keys(raw).some(key => !allowed.has(key))) {
-    throw new TRPCError({ code: "BAD_REQUEST", message: "Only email draft content fields may be saved." });
+    throw grokContentError("input");
   }
 }
 
@@ -74,13 +75,14 @@ async function ownSession(ctx: TrpcContext): Promise<string> {
     impersonatedBy?: unknown; supportImpersonation?: unknown;
   }) | null;
   if (!actor || !Number.isSafeInteger(actor.id) || actor.id <= 0 ||
-      !isReadOnlyPortalAccount(actor) || actor.role !== "super_admin" ||
-      actor.isActive !== true || actor.portalStatus !== "active" ||
-      actor.impersonatedBy !== undefined || actor.supportImpersonation !== undefined) denied();
+      !isReadOnlyPortalAccount(actor) ||
+      actor.impersonatedBy !== undefined || actor.supportImpersonation !== undefined) denied("session");
+  if (actor!.role !== "admin" && actor!.role !== "super_admin") denied("role");
+  if (actor!.isActive !== true || !["active", "onboarding"].includes(actor!.portalStatus)) denied("account");
   const { sdk } = await import("./_core/sdk");
   const session = await sdk.verifySession(parse(ctx.req.headers.cookie ?? "")[COOKIE_NAME]);
   if (!session || session.openId !== actor!.openId ||
-      session.impersonatedBy !== undefined || session.supportImpersonation !== undefined) denied();
+      session.impersonatedBy !== undefined || session.supportImpersonation !== undefined) denied("session");
   return session!.openId;
 }
 
@@ -94,7 +96,7 @@ async function rows(writer: Writer, query: SQL): Promise<any[]> {
 const authority = (id: number, openId: string) => sql`
   u.id = ${id} AND u.openId = ${openId}
   AND LOWER(TRIM(u.email)) = ${READ_ONLY_PORTAL_EMAIL}
-  AND u.role = 'super_admin' AND u.isActive = 1 AND u.portalStatus = 'active'
+  AND u.role IN ('admin', 'super_admin') AND u.isActive = 1 AND u.portalStatus IN ('active', 'onboarding')
   AND (u.suspensionReason IS NULL OR LOWER(TRIM(u.suspensionReason)) NOT LIKE 'merged_into:%')
   AND NOT EXISTS (SELECT 1 FROM agent_record_merges m WHERE m.sourceUserId = u.id)`;
 const unsentDraft = (id: number, actorId: number) => sql`
@@ -116,11 +118,12 @@ async function save(ctx: TrpcContext, input: CreateInput | UpdateInput, updating
         SELECT u.id, u.openId, u.email, u.role, u.isActive, u.portalStatus, u.suspensionReason
         FROM users u WHERE u.id = ${actorId} FOR UPDATE`);
       if (!actor || actor.id !== actorId || actor.openId !== openId ||
-          !isReadOnlyPortalAccount(actor) || actor.role !== "super_admin" ||
-          ![true, 1].includes(actor.isActive) || actor.portalStatus !== "active" ||
-          (typeof actor.suspensionReason === "string" && actor.suspensionReason.trim().toLowerCase().startsWith("merged_into:"))) denied();
+          !isReadOnlyPortalAccount(actor) ||
+          ![true, 1].includes(actor.isActive) || !["active", "onboarding"].includes(actor.portalStatus) ||
+          (typeof actor.suspensionReason === "string" && actor.suspensionReason.trim().toLowerCase().startsWith("merged_into:"))) denied("account");
+      if (actor.role !== "admin" && actor.role !== "super_admin") denied("role");
       const [eligible] = await rows(tx, sql`SELECT u.id FROM users u WHERE ${authority(actorId, openId)} FOR UPDATE`);
-      if (!eligible) denied();
+      if (!eligible) denied("account");
 
       if (!updating) {
         const data = input as CreateInput;
@@ -162,12 +165,12 @@ async function save(ctx: TrpcContext, input: CreateInput | UpdateInput, updating
 
 export async function createGrokCampaignDraft(ctx: TrpcContext, raw: unknown) {
   const parsed = createInput.safeParse(raw);
-  if (!parsed.success) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid email draft content." });
+  if (!parsed.success) throw grokContentError("input");
   return await save(ctx, parsed.data, false) as { id: number };
 }
 
 export async function updateGrokCampaignDraft(ctx: TrpcContext, raw: unknown) {
   const parsed = updateInput.safeParse(raw);
-  if (!parsed.success) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid email draft content." });
+  if (!parsed.success) throw grokContentError("input");
   return await save(ctx, parsed.data, true) as { success: true };
 }

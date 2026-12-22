@@ -238,9 +238,9 @@ describe("Grok community content exception (real router and persistence)", () =>
   });
   it.each(["javascript:alert(1)", "data:text/html,active", "file:///tmp/private", "//example.test/path"])("rejects unsafe bot hosted URL %s without writing", async url => {
     for (const field of [{ loomUrl: url }, { imageUrls: [url] }, { attachmentUrls: [{ name: "file", url, key: "existing" }] }]) {
-      // The unchanged read-only response middleware masks validation errors.
-      await expect(caller().create(content(field))).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
-      await expect(caller().update({ postId: 55, ...field })).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+      // Scoped content errors expose only a reviewed fixed validation message.
+      await expect(caller().create(content(field))).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      await expect(caller().update({ postId: 55, ...field })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     }
     expect(state.fixture.writes).toEqual([]); noProviderEffects();
   });
@@ -267,7 +267,7 @@ describe("Grok community content exception (real router and persistence)", () =>
     expect(state.fixture.tables.community_posts).toEqual(before); noProviderEffects();
   });
   it("does not create a post when updating a missing own post", async () => {
-    await expect(caller().update({ postId: 999, title: "Missing" })).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+    await expect(caller().update({ postId: 999, title: "Missing" })).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(state.fixture.writes).toEqual([]); noProviderEffects();
   });
   it.each(["isPinned", "requiresConfirmation"])("rejects bot create %s=true without a write", async flag => {
@@ -286,8 +286,23 @@ describe("Grok community content exception (real router and persistence)", () =>
     await caller().update({ postId: 55, isPinned: false, isHidden: false, requiresConfirmation: false });
     expect(state.fixture.writes).toHaveLength(1); noProviderEffects();
   });
+  it.each(["admin", "super_admin"])("allows the existing onboarding %s bot to publish and edit only its own posts", async role => {
+    Object.assign(state.fixture.tables.users[0], { role, portalStatus: "onboarding", crmAccess: false });
+    const api = caller({ role, portalStatus: "onboarding", crmAccess: false });
+    const { postId } = await api.create(content());
+    await expect(api.update({ postId, title: "Onboarding author" })).resolves.toEqual({ success: true });
+    expect(state.fixture.tables.community_posts.at(-1)).toMatchObject({ id: postId, authorId: BOT, title: "Onboarding author", isPinned: false, requiresConfirmation: false });
+    expect(state.fixture.tables.users[0].portalStatus).toBe("onboarding");
+    await expect(api.create(content({ isPinned: true }))).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(api.update({ postId, requiresConfirmation: true })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    state.fixture.tables.community_posts[0].authorId = HUMAN;
+    await expect(api.update({ postId: 55, title: "Other author" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    noProviderEffects();
+  });
   it.each([
     ["inactive", { isActive: false }], ["paused", { portalStatus: "paused" }],
+    ["suspended", { portalStatus: "suspended" }], ["cancelled", { portalStatus: "cancelled" }],
+    ["unknown status", { portalStatus: "unknown" }],
     ["wrong role", { role: "owner" }], ["changed email", { email: "human@example.test" }],
     ["lookalike email", { email: `${READ_ONLY_PORTAL_EMAIL}.evil` }],
     ["changed open ID", { openId: "replacement_identity" }],

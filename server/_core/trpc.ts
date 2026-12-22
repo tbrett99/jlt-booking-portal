@@ -9,6 +9,7 @@ import {
   sanitizeReadOnlyResult,
 } from "../read-only-account";
 import { projectReadOnlyResponse } from "../read-only-response";
+import { safeGrokContentResponseError } from "../grok-content-errors";
 
 const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
@@ -50,7 +51,7 @@ const readOnlyBoundary = t.middleware(async opts => {
   const result = await opts.next();
   if (isReadOnlyPortalAccount(opts.ctx.user)) {
     if (!result.ok)
-      return { ...result, error: readonlySafeResponseError(result.error.code) };
+      return { ...result, error: safeGrokContentResponseError(opts.path, result.error) ?? readonlySafeResponseError(result.error.code) };
     return {
       ...result,
       data: projectReadOnlyResponse(
