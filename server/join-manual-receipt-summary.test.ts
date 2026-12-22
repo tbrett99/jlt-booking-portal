@@ -86,10 +86,11 @@ describe("join router manual-receipt guards", () => {
   it("blocks contract signing when the session is complete or has any manual receipt", () => {
     const source = procedure("signContract", "initiatePayment");
     const guard = source.indexOf(
-      'session.step === "complete" || session.joiningFeeManualReceipt != null'
+      'current.step !== "contract" || current.joiningFeeManualReceipt != null'
     );
-    const hash = source.indexOf("createHash");
+    const preparation = source.indexOf("await prepareContractEvidence(");
     expect(guard).toBeGreaterThan(-1);
-    expect(hash).toBeGreaterThan(guard);
+    expect(source).toContain("current.joiningFeePaidAt");
+    expect(preparation).toBeGreaterThan(guard);
   });
 });

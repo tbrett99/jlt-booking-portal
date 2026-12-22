@@ -1,3 +1,4 @@
+import { registerSignedAgreementDownloadRoutes } from "../signed-agreement-download-routes";
 import "dotenv/config";
 import express from "express";
 import compression from "compression";
@@ -267,6 +268,7 @@ async function startServer() {
   // Encrypted Academy assessment templates and learner submissions must pass
   // through a role- and ownership-checked download route.
   registerAcademyDocumentDownloadRoutes(app);
+  registerSignedAgreementDownloadRoutes(app);
   registerMembershipPaymentRoutes(app);
   registerPaymentFollowupDigestRoutes(app);
   registerStaffCallsSyncRoute(app);

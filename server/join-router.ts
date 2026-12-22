@@ -48,6 +48,14 @@ import { getSessionCookieOptions } from "./_core/cookies";
 import { COOKIE_NAME } from "@shared/const";
 import { completeJoinPassword } from "./mfa-join-password";
 import { beginPortalLogin } from "./mfa-login";
+import {
+  assertContractTemplateUnchanged,
+  assertGenuineAgreementSigner,
+  getPreparedEvidenceBySource,
+  loadContractSigningDocument,
+  prepareContractEvidence,
+  savePreparedEvidence,
+} from "./signed-agreements";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -71,6 +79,38 @@ async function getSessionByToken(token: string) {
     .limit(1);
   if (rows[0]?.userId) await assertAgentNotMerged(rows[0].userId);
   return rows[0] ?? null;
+}
+
+function assertJoinSigner(session: typeof joinSessions.$inferSelect, user: { id: number; email: string | null } | null) {
+  // The opaque token is the authority for anonymous applications. An authenticated
+  // caller must additionally be the session's owner, never another logged-in agent.
+  if (user && (session.userId != null ? session.userId !== user.id :
+    user.email?.trim().toLowerCase() !== session.email.trim().toLowerCase())) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "This sign-up belongs to a different person." });
+  }
+}
+
+function contractSnapshot(templateId: number, documentSha256: string) {
+  return JSON.stringify({ kind: "frozen-contract-pdf-v1", templateId, documentSha256,
+    description: "The exact original PDF is retained in private agreement evidence; this is its binding metadata, not a full-text copy." });
+}
+
+async function contractRecordHash(documentSha256: string, signature: string, signedAt: Date, signerName: string, ip: string | null) {
+  const { createHash } = await import("crypto");
+  return createHash("sha256").update([documentSha256, signature, signedAt.toISOString(), signerName, ip ?? ""].join("|")).digest("hex");
+}
+
+function assertJoinReplay(session: typeof joinSessions.$inferSelect, input: {
+  templateId: number; documentSha256: string; signatureDataUrl: string; signerName: string;
+}) {
+  let snapshot: { kind?: string; templateId?: number; documentSha256?: string } = {};
+  try { snapshot = JSON.parse(session.contractTextSnapshot ?? "null") ?? {}; } catch { /* Legacy text remains untouched. */ }
+  if (snapshot.kind === "frozen-contract-pdf-v1" && (
+    snapshot.templateId !== input.templateId || snapshot.documentSha256 !== input.documentSha256 ||
+    session.signatureDataUrl !== input.signatureDataUrl || session.signerName !== input.signerName || !session.consentConfirmed
+  )) {
+    throw new TRPCError({ code: "CONFLICT", message: "This contract has already been signed with different evidence." });
+  }
 }
 
 // ─── Join Router ──────────────────────────────────────────────────────────────
@@ -109,9 +149,10 @@ export const joinRouter = router({
       if (existing[0]?.userId) await assertAgentNotMerged(existing[0].userId);
       // If an active (non-expired, non-complete) session exists, return it
       if (existing[0] && existing[0].step !== "complete" && existing[0].expiresAt > new Date()) {
-        // If the session is stuck at "payment" (billing request was never fulfilled),
-        // reset it back to "contract" so the user can re-sign and try again.
-        const resumeStep = existing[0].step === "payment" ? "contract" : existing[0].step;
+        // Preserve an existing signature and its payment continuation on resume.
+        // Only an unsigned abandoned payment step may return to contract.
+        const resetUnsignedPayment = existing[0].step === "payment" && !existing[0].contractSignedAt && !existing[0].signatureDataUrl;
+        const resumeStep = resetUnsignedPayment ? "contract" : existing[0].step;
         // Update tier/type in case they changed their mind, and reset step if needed
         await db
           .update(joinSessions)
@@ -120,7 +161,7 @@ export const joinRouter = router({
             membershipType: input.membershipType,
             step: resumeStep,
             // Clear any stale billing request data so a fresh one is created
-            ...(existing[0].step === "payment" ? {
+            ...(resetUnsignedPayment ? {
               billingRequestId: null,
               billingRequestFlowUrl: null,
             } : {}),
@@ -191,6 +232,7 @@ export const joinRouter = router({
       id: template.id,
       name: template.name,
       pdfUrl: template.pdfUrl,
+      ...await loadContractSigningDocument(template),
     };
   }),
 
@@ -203,56 +245,106 @@ export const joinRouter = router({
       z.object({
         sessionToken: z.string(),
         signatureDataUrl: z.string().min(1, "Signature is required"),
-        signerName: z.string().min(2, "Please enter your full name"),
+        signerName: z.string().trim().min(2, "Please enter your full name"),
         signerAddress: z.string().min(5, "Please enter your address"),
-        consentConfirmed: z.boolean().optional(),
+        templateId: z.number().int().positive(),
+        documentSha256: z.string().regex(/^[a-f0-9]{64}$/),
+        consentConfirmed: z.literal(true),
         signingUserAgent: z.string().optional(),
         contractTextSnapshot: z.string().optional(),
       })
     )
     .mutation(async ({ input, ctx }) => {
+      const signer = await assertGenuineAgreementSigner(ctx);
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
 
       const session = await getSessionByToken(input.sessionToken);
       if (!session) throw new TRPCError({ code: "NOT_FOUND", message: "Session not found" });
       if (session.expiresAt < new Date()) throw new TRPCError({ code: "FORBIDDEN", message: "Session expired" });
-      if (session.step === "complete" || session.joiningFeeManualReceipt != null) throw new TRPCError({ code: "BAD_REQUEST", message: "Sign-up already complete" });
+      assertJoinSigner(session, signer);
+      const replay = async (current: typeof session, writer: any = db) => {
+        assertJoinReplay(current, input);
+        const saved = await getPreparedEvidenceBySource("join", current.id, writer);
+        const frozen = current.contractTextSnapshot?.includes('"kind":"frozen-contract-pdf-v1"');
+        if (saved || frozen) {
+          if (!current.contractSignedAt) throw new TRPCError({ code: "CONFLICT", message: "Stored contract evidence is incomplete. Please contact JLT." });
+          const expectedHash = await contractRecordHash(input.documentSha256, input.signatureDataUrl, current.contractSignedAt!, input.signerName, current.ipAddress);
+          if (expectedHash !== current.contractHash) throw new TRPCError({ code: "CONFLICT", message: "Stored contract evidence does not match this signature." });
+          const { createHash } = await import("crypto");
+          const signatureSha256 = createHash("sha256").update(Buffer.from(input.signatureDataUrl.replace(/^data:image\/png;base64,/, ""), "base64")).digest("hex");
+          if (!saved || saved.source !== "join" || saved.sourceId !== current.id || saved.templateId !== input.templateId ||
+            (saved.userId != null && saved.userId !== current.userId) || saved.originalSha256 !== input.documentSha256 ||
+            current.signatureDataUrl !== input.signatureDataUrl || current.signerName !== input.signerName ||
+            current.signerAddress !== input.signerAddress || current.consentConfirmed !== true ||
+            saved.metadata.signatureSha256 !== signatureSha256 || saved.metadata.signerName !== input.signerName ||
+            saved.metadata.signerEmail !== current.email || saved.metadata.signerAddress !== input.signerAddress ||
+            saved.metadata.ipAddress !== current.ipAddress || saved.metadata.userAgent !== current.signingUserAgent ||
+            saved.metadata.signedAt !== current.contractSignedAt.toISOString() || saved.metadata.consentConfirmed !== true) {
+            throw new TRPCError({ code: "CONFLICT", message: "Saved contract evidence could not be verified. Please contact JLT." });
+          }
+        }
+        return { success: true, alreadySigned: true, step: current.step };
+      };
+      if (session.contractSignedAt || session.signatureDataUrl) return replay(session);
+      const assertSignable = (current: typeof session) => {
+        if (current.step !== "contract" || current.joiningFeeManualReceipt != null || current.joiningFeePaidAt) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "This sign-up is no longer at the contract step. Please continue onboarding or contact JLT." });
+        }
+      };
+      assertSignable(session);
+      try { await assertNoManuallyRecoveredJoinForEmail(db, session.email); } catch (error) {
+        if (error instanceof ManualJoiningFeeReceiptError) throw new TRPCError({ code: "BAD_REQUEST", message: "Your joining fee has already been recorded. Please sign in or contact JLT; do not pay again." });
+        throw error;
+      }
 
       // Capture IP address
       const signingIp = (ctx.req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim()
         ?? ctx.req.socket?.remoteAddress
         ?? null;
 
-      // Generate tamper-detection hash
-      const { createHash } = await import("crypto");
-      const signedAtIso = new Date().toISOString();
-      const hashInput = [
-        input.contractTextSnapshot ?? "",
-        input.signatureDataUrl,
-        signedAtIso,
-        input.signerName,
-        signingIp ?? "",
-      ].join("|");
-      const contractHash = createHash("sha256").update(hashInput).digest("hex");
-
-      await db
-        .update(joinSessions)
-        .set({
+      const signedAt = new Date();
+      signedAt.setMilliseconds(0); // Existing MySQL timestamp columns retain whole seconds.
+      const signingUserAgent = (ctx.req.headers["user-agent"] as string | undefined) ?? input.signingUserAgent ?? null;
+      const prepared = await prepareContractEvidence({
+        source: "join", sourceId: session.id, userId: session.userId,
+        templateId: input.templateId, documentSha256: input.documentSha256,
+        signerName: input.signerName, signerEmail: session.email, signerAddress: input.signerAddress,
+        signatureImage: input.signatureDataUrl, consentConfirmed: input.consentConfirmed,
+        signedAt, ipAddress: signingIp, userAgent: signingUserAgent,
+      });
+      const contractHash = await contractRecordHash(input.documentSha256, input.signatureDataUrl, signedAt, input.signerName, signingIp);
+      const currentSigner = await assertGenuineAgreementSigner(ctx);
+      return db.transaction(async tx => {
+        const [current] = await tx.select().from(joinSessions).where(eq(joinSessions.id, session.id)).limit(1).for("update");
+        if (!current || current.sessionToken !== input.sessionToken) throw new TRPCError({ code: "NOT_FOUND", message: "Session not found" });
+        if (current.expiresAt < new Date()) throw new TRPCError({ code: "FORBIDDEN", message: "Session expired" });
+        assertJoinSigner(current, currentSigner);
+        if (current.userId !== session.userId || current.email !== session.email) throw new TRPCError({ code: "CONFLICT", message: "Sign-up identity changed. Please refresh." });
+        if (current.contractSignedAt || current.signatureDataUrl) return replay(current, tx);
+        assertSignable(current);
+        // This existing helper uses only select(); its older annotation requires
+        // a full DB (including $client), although a transaction exposes that reader.
+        try { await assertNoManuallyRecoveredJoinForEmail(tx as unknown as Parameters<typeof assertNoManuallyRecoveredJoinForEmail>[0], current.email); } catch (error) {
+          if (error instanceof ManualJoiningFeeReceiptError) throw new TRPCError({ code: "BAD_REQUEST", message: "Your joining fee has already been recorded. Please contact JLT; do not pay again." });
+          throw error;
+        }
+        await assertContractTemplateUnchanged(tx, prepared);
+        await tx.update(joinSessions).set({
           signatureDataUrl: input.signatureDataUrl,
           signerName: input.signerName,
           signerAddress: input.signerAddress,
-          contractSignedAt: new Date(),
+          contractSignedAt: signedAt,
           step: "payment",
           ipAddress: signingIp,
-          signingUserAgent: input.signingUserAgent ?? null,
-          consentConfirmed: input.consentConfirmed ?? false,
-          contractTextSnapshot: input.contractTextSnapshot ?? null,
+          signingUserAgent,
+          consentConfirmed: true,
+          contractTextSnapshot: contractSnapshot(input.templateId, input.documentSha256),
           contractHash,
-        })
-        .where(eq(joinSessions.id, session.id));
-
-      return { success: true, step: "payment" };
+        }).where(eq(joinSessions.id, current.id));
+        await savePreparedEvidence(tx, prepared);
+        return { success: true, alreadySigned: false, step: "payment" };
+      });
     }),
 
   /**
@@ -658,14 +750,18 @@ export const joinRouter = router({
       z.object({
         token: z.string(),
         signatureDataUrl: z.string().min(1),
-        signerName: z.string().min(2),
+        signerName: z.string().trim().min(2),
         signerAddress: z.string().min(5),
         signingUserAgent: z.string().optional(),
-        consentConfirmed: z.boolean().optional(),
+        templateId: z.number().int().positive(),
+        documentSha256: z.string().regex(/^[a-f0-9]{64}$/),
+        consentConfirmed: z.literal(true),
         contractTextSnapshot: z.string().optional(),
       })
     )
      .mutation(async ({ input, ctx }) => {
+      const signer = await assertGenuineAgreementSigner(ctx);
+      if (!signer) throw new TRPCError({ code: "UNAUTHORIZED" });
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
       // Validate invite
@@ -677,8 +773,9 @@ export const joinRouter = router({
       const invite = rows[0];
       if (!invite) throw new TRPCError({ code: "NOT_FOUND", message: "Invite not found" });
       if (invite.status === "accepted") throw new TRPCError({ code: "BAD_REQUEST", message: "Already accepted" });
+      if (invite.status !== "pending") throw new TRPCError({ code: "BAD_REQUEST", message: "This invitation is no longer pending." });
       if (invite.expiresAt < new Date()) throw new TRPCError({ code: "FORBIDDEN", message: "Invite expired" });
-      const signedInEmail = ctx.user.email?.trim().toLowerCase();
+      const signedInEmail = signer.email?.trim().toLowerCase();
       if (!signedInEmail || signedInEmail !== invite.invitedEmail.trim().toLowerCase()) {
         throw new TRPCError({
           code: "FORBIDDEN",
@@ -701,91 +798,109 @@ export const joinRouter = router({
         ?? ctx.req.socket?.remoteAddress
         ?? null;
       const signedAt = new Date();
-      const { createHash } = await import("crypto");
-      const hashInput = [
-        input.contractTextSnapshot ?? "",
-        input.signatureDataUrl,
-        signedAt.toISOString(),
-        input.signerName,
-        signingIp ?? "",
-      ].join("|");
-      const contractHash = createHash("sha256").update(hashInput).digest("hex");
-
-      // Retire every outstanding link for this email and team before accepting
-      // the one that was actually signed. This preserves the invite audit trail.
-      await db
-        .update(teamInvites)
-        .set({ status: "expired" })
-        .where(and(
-          eq(teamInvites.teamId, invite.teamId),
-          eq(teamInvites.status, "pending"),
-          sql`LOWER(${teamInvites.invitedEmail}) = LOWER(${invite.invitedEmail})`,
-        ));
-      await db
-        .update(teamInvites)
-        .set({
-          status: "accepted",
-          acceptedAt: signedAt,
-          acceptedByUserId: ctx.user.id,
-        })
-        .where(eq(teamInvites.id, invite.id));
-
-      // Store a dedicated record for the contract actually signed for this team.
-      // An abandoned personal application must not become the CRM's legal evidence.
-      await db.insert(joinSessions).values({
-        sessionToken: generateSessionToken(),
-        email: ctx.user.email ?? invite.invitedEmail,
-        expiresAt: sessionExpiresAt(),
-        membershipTier: team?.membershipTier ?? null,
-        membershipType: "team_member",
-        step: "complete",
-        contractSignedAt: signedAt,
-        signatureDataUrl: input.signatureDataUrl,
-        signerName: input.signerName,
-        signerAddress: input.signerAddress,
-        userId: ctx.user.id,
-        ipAddress: signingIp,
-        signingUserAgent: input.signingUserAgent ?? null,
-        consentConfirmed: input.consentConfirmed ?? false,
-        contractTextSnapshot: input.contractTextSnapshot ?? null,
-        contractHash,
+      signedAt.setMilliseconds(0); // Match the original timestamp and certificate exactly.
+      const signingUserAgent = (ctx.req.headers["user-agent"] as string | undefined) ?? input.signingUserAgent ?? null;
+      const prepared = await prepareContractEvidence({
+        source: "invite", sourceId: invite.id, userId: signer.id,
+        templateId: input.templateId, documentSha256: input.documentSha256,
+        signerName: input.signerName, signerEmail: invite.invitedEmail, signerAddress: input.signerAddress,
+        signatureImage: input.signatureDataUrl, consentConfirmed: input.consentConfirmed,
+        signedAt, ipAddress: signingIp, userAgent: signingUserAgent,
       });
+      const contractHash = await contractRecordHash(input.documentSha256, input.signatureDataUrl, signedAt, input.signerName, signingIp);
 
-      // Link the signed team member and document their payment exemption. Portal
-      // access remains under staff control in the onboarding checklist.
-      const paymentExemptReason = `Team member — covered by ${leaderRows[0]?.name ?? "team leader"}`;
-      const existingProfile = await db
-        .select()
-        .from(agentCrmProfiles)
-        .where(eq(agentCrmProfiles.userId, ctx.user.id))
-        .limit(1);
+      const currentSigner = await assertGenuineAgreementSigner(ctx);
+      if (!currentSigner || currentSigner.id !== ctx.user.id || currentSigner.email?.trim().toLowerCase() !== signedInEmail) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Your invitation signing identity changed. Please refresh." });
+      }
+      return db.transaction(async tx => {
+        const [currentInvite] = await tx.select().from(teamInvites).where(eq(teamInvites.id, invite.id)).limit(1).for("update");
+        if (!currentInvite || currentInvite.token !== input.token) throw new TRPCError({ code: "NOT_FOUND", message: "Invite not found" });
+        if (currentInvite.status !== "pending") throw new TRPCError({ code: "BAD_REQUEST", message: "This invitation is no longer pending." });
+        if (currentInvite.expiresAt < new Date()) throw new TRPCError({ code: "FORBIDDEN", message: "Invite expired" });
+        if (currentInvite.invitedEmail.trim().toLowerCase() !== signedInEmail || currentInvite.teamId !== invite.teamId ||
+          currentInvite.invitedEmail !== invite.invitedEmail || currentInvite.leaderId !== invite.leaderId) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "This invitation belongs to a different person or team." });
+        }
+        await assertContractTemplateUnchanged(tx, prepared);
 
-      if (existingProfile[0]) {
-        await db
-          .update(agentCrmProfiles)
+        // Retire every outstanding link for this email and team before accepting
+        // the one that was actually signed. This preserves the invite audit trail.
+        await tx
+          .update(teamInvites)
+          .set({ status: "expired" })
+          .where(and(
+            eq(teamInvites.teamId, invite.teamId),
+            eq(teamInvites.status, "pending"),
+            sql`LOWER(${teamInvites.invitedEmail}) = LOWER(${invite.invitedEmail})`,
+          ));
+        await tx
+          .update(teamInvites)
           .set({
+            status: "accepted",
+            acceptedAt: signedAt,
+            acceptedByUserId: currentSigner.id,
+          })
+          .where(eq(teamInvites.id, invite.id));
+
+        // Store a dedicated record for the contract actually signed for this team.
+        // An abandoned personal application must not become the CRM's legal evidence.
+        await tx.insert(joinSessions).values({
+          sessionToken: generateSessionToken(),
+          email: currentSigner.email ?? invite.invitedEmail,
+          expiresAt: sessionExpiresAt(),
+          membershipTier: team?.membershipTier ?? null,
+          membershipType: "team_member",
+          step: "complete",
+          contractSignedAt: signedAt,
+          signatureDataUrl: input.signatureDataUrl,
+          signerName: input.signerName,
+          signerAddress: input.signerAddress,
+          userId: currentSigner.id,
+          ipAddress: signingIp,
+          signingUserAgent,
+          consentConfirmed: true,
+          contractTextSnapshot: contractSnapshot(input.templateId, input.documentSha256),
+          contractHash,
+        });
+        await savePreparedEvidence(tx, prepared);
+
+        // Link the signed team member and document their payment exemption. Portal
+        // access remains under staff control in the onboarding checklist.
+        const paymentExemptReason = `Team member — covered by ${leaderRows[0]?.name ?? "team leader"}`;
+        const existingProfile = await tx
+          .select()
+          .from(agentCrmProfiles)
+          .where(eq(agentCrmProfiles.userId, currentSigner.id))
+          .limit(1);
+
+        if (existingProfile[0]) {
+          await tx
+            .update(agentCrmProfiles)
+            .set({
+              teamId: invite.teamId,
+              membershipTier: team?.membershipTier ?? existingProfile[0].membershipTier,
+              monthlySub: team?.monthlySub ?? existingProfile[0].monthlySub,
+              paymentExempt: true,
+              paymentExemptReason,
+            })
+            .where(eq(agentCrmProfiles.userId, currentSigner.id));
+        } else {
+          // Auto-assign a unique Agent ID (JLT-XXXX) for team members who join via invite (no payment path)
+          const uniqueAgentId = await generateUniqueAgentIdForUser();
+          await tx.insert(agentCrmProfiles).values({
+            userId: currentSigner.id,
             teamId: invite.teamId,
-            membershipTier: team?.membershipTier ?? existingProfile[0].membershipTier,
-            monthlySub: team?.monthlySub ?? existingProfile[0].monthlySub,
+            uniqueAgentId,
+            membershipTier: team?.membershipTier ?? null,
+            monthlySub: team?.monthlySub ?? null,
             paymentExempt: true,
             paymentExemptReason,
-          })
-          .where(eq(agentCrmProfiles.userId, ctx.user.id));
-      } else {
-        // Auto-assign a unique Agent ID (JLT-XXXX) for team members who join via invite (no payment path)
-        const uniqueAgentId = await generateUniqueAgentIdForUser();
-        await db.insert(agentCrmProfiles).values({
-          userId: ctx.user.id,
-          teamId: invite.teamId,
-          uniqueAgentId,
-          membershipTier: team?.membershipTier ?? null,
-          monthlySub: team?.monthlySub ?? null,
-          paymentExempt: true,
-          paymentExemptReason,
-        } as any);
-      }
+          } as any);
+        }
 
-      return { success: true };
+        return { success: true };
+      });
     }),
 
   // ─── Admin: list join sessions ─────────────────────────────────────────────

@@ -33,8 +33,14 @@ vi.mock("@/lib/trpc", () => {
       {},
       {
         get: (_target, key: string) => {
+          if (key === "useUtils" && path === "")
+            return () => ({ client: { terms: { getAgreementEvidence: { query: () => { throw new Error("Unexpected evidence query: no agent is selected in this regression suite"); } } } } });
           if (key === "useQuery")
             return (input: unknown, options: unknown) => {
+              // App's pre-existing authorization read is not a draft/tracker
+              // read. Keep it outside the domain query log asserted below.
+              if (path === "businessStaff.mine")
+                return { data: { managed: false, active: false, orbitReady: false, orbitNotice: "Synthetic no-delegate fixture", owner: null, membership: null }, isLoading: false, isFetching: false, error: null };
               mocks.queries.push({ path, input, options });
               if (path === "termsReview.draft")
                 return { ...mocks.result, refetch: mocks.refetch };

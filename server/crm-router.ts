@@ -43,7 +43,6 @@ import {
   createProspectContract,
   getContractByToken,
   getContractsByProspect,
-  signContract,
   markContractSent,
   getAllCampaigns,
   getCampaignById,
@@ -109,6 +108,7 @@ import {
   decryptSupplierPassword,
   generateUniqueAgentIdForUser,
 } from "./agent-crm-db";
+import { assertContractTemplateUnchanged, assertGenuineAgreementSigner, loadContractSigningDocument, prepareContractEvidence, savePreparedEvidence } from "./signed-agreements";
 
 // ─── Role guards ──────────────────────────────────────────────────────────────
 
@@ -773,11 +773,13 @@ export const crmRouter = router({
         const { getAllContractTemplates } = await import("./crm-db");
         const templates = await getAllContractTemplates();
         const template = templates.find((t) => t.id === contract.templateId);
+        if (!template) throw new TRPCError({ code: "NOT_FOUND", message: "The registered contract template is unavailable. Please contact JLT Group." });
         return {
           contractId: contract.id,
           prospectId: contract.prospectId,
           templatePdfUrl: template?.pdfUrl ?? null,
           alreadySigned: !!contract.signedAt,
+          ...await loadContractSigningDocument(template),
         };
       }),
 
@@ -786,21 +788,32 @@ export const crmRouter = router({
       .input(
         z.object({
           token: z.string(),
-          signerName: z.string().min(1),
-          signerAddress: z.string().min(1),
+          signerName: z.string().trim().min(2),
+          signerAddress: z.string().min(5),
           signatureDataUrl: z.string().min(1), // base64 canvas image
           origin: z.string().url(),
-          consentConfirmed: z.boolean().optional(),
+          templateId: z.number().int().positive(),
+          documentSha256: z.string().regex(/^[a-f0-9]{64}$/),
+          consentConfirmed: z.literal(true),
           signingUserAgent: z.string().optional(),
-          contractTextSnapshot: z.string().optional(), // full HTML of contract at time of signing
+          contractTextSnapshot: z.string().optional(), // compatibility only; never authoritative
         })
       )
       .mutation(async ({ input, ctx }) => {
+        const signer = await assertGenuineAgreementSigner(ctx);
         const contract = await getContractByToken(input.token);
         if (!contract) throw new TRPCError({ code: "NOT_FOUND", message: "Contract not found" });
-        if (contract.signedAt) throw new TRPCError({ code: "BAD_REQUEST", message: "Already signed" });
+        if (contract.signedAt || contract.signatureDataUrl) throw new TRPCError({ code: "BAD_REQUEST", message: "Already signed" });
         if (contract.signingTokenExpiresAt && contract.signingTokenExpiresAt < new Date()) {
           throw new TRPCError({ code: "BAD_REQUEST", message: "Signing link expired" });
+        }
+        if (contract.signingToken !== input.token || contract.templateId !== input.templateId) {
+          throw new TRPCError({ code: "CONFLICT", message: "This signing link does not match the displayed contract. Please refresh." });
+        }
+        const prospect = await getProspectById(contract.prospectId);
+        if (!prospect) throw new TRPCError({ code: "NOT_FOUND", message: "Prospect not found" });
+        if (signer && signer.email?.trim().toLowerCase() !== prospect.email.trim().toLowerCase()) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "This contract belongs to a different person." });
         }
 
         // Capture IP address from request
@@ -808,39 +821,69 @@ export const crmRouter = router({
           ?? ctx.req.socket?.remoteAddress
           ?? null;
 
-        // Store signature image to S3
-        const sigBuf = Buffer.from(input.signatureDataUrl.replace(/^data:image\/\w+;base64,/, ""), "base64");
-        const sigKey = `crm/contracts/signatures/${contract.id}-${nanoid(8)}.png`;
-        const { url: sigUrl } = await storagePut(sigKey, sigBuf, "image/png");
-
-        // Generate tamper-detection hash: SHA-256 of (contractText + signatureDataUrl + signedAt ISO)
+        const signedAt = new Date();
+        signedAt.setMilliseconds(0); // Existing MySQL timestamp and certificate use the same instant.
+        const signingUserAgent = (ctx.req.headers["user-agent"] as string | undefined) ?? input.signingUserAgent ?? null;
+        // Retain the source prospect's known owner, including null for future linkage.
+        // Never infer ownership from the visitor's account or an email match.
+        const evidenceOwnerId = prospect.linkedUserId ?? null;
+        const prepared = await prepareContractEvidence({
+          source: "crm", sourceId: contract.id, userId: evidenceOwnerId,
+          templateId: input.templateId, documentSha256: input.documentSha256,
+          signerName: input.signerName, signerEmail: prospect.email, signerAddress: input.signerAddress,
+          signatureImage: input.signatureDataUrl, consentConfirmed: input.consentConfirmed,
+          signedAt, ipAddress: signingIp, userAgent: signingUserAgent,
+        });
         const { createHash } = await import("crypto");
-        const signedAtIso = new Date().toISOString();
         const hashInput = [
-          input.contractTextSnapshot ?? "",
+          input.documentSha256,
           input.signatureDataUrl,
-          signedAtIso,
+          signedAt.toISOString(),
           input.signerName,
           signingIp ?? "",
         ].join("|");
         const contractHash = createHash("sha256").update(hashInput).digest("hex");
 
-        // For now store the signature URL as the "signed PDF" — a proper PDF overlay can be added later
-        await signContract(contract.id, {
-          signerName: input.signerName,
-          signerAddress: input.signerAddress,
-          signatureDataUrl: sigUrl,
-          signedPdfUrl: sigUrl, // placeholder until PDF generation is added
-          signedPdfKey: sigKey,
-          signingIp,
-          signingUserAgent: input.signingUserAgent ?? null,
-          consentConfirmed: input.consentConfirmed ?? false,
-          contractTextSnapshot: input.contractTextSnapshot ?? null,
-          contractHash,
+        const { getDb } = await import("./db");
+        const db = await getDb();
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+        const { prospectContracts, prospects } = await import("../drizzle/schema");
+        const { eq } = await import("drizzle-orm");
+        const currentSigner = await assertGenuineAgreementSigner(ctx);
+        if (currentSigner && currentSigner.email?.trim().toLowerCase() !== prospect.email.trim().toLowerCase()) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Your contract signing identity changed. Please refresh." });
+        }
+        await db.transaction(async tx => {
+          const [current] = await tx.select().from(prospectContracts).where(eq(prospectContracts.id, contract.id)).limit(1).for("update");
+          if (!current || current.signingToken !== input.token || current.prospectId !== contract.prospectId || current.templateId !== input.templateId) {
+            throw new TRPCError({ code: "CONFLICT", message: "Contract identity changed. Please refresh." });
+          }
+          if (current.signedAt || current.signatureDataUrl) throw new TRPCError({ code: "BAD_REQUEST", message: "Already signed" });
+          if (current.signingTokenExpiresAt && current.signingTokenExpiresAt < new Date()) throw new TRPCError({ code: "BAD_REQUEST", message: "Signing link expired" });
+          const [currentProspect] = await tx.select().from(prospects).where(eq(prospects.id, current.prospectId)).limit(1).for("update");
+          if (!currentProspect || currentProspect.email !== prospect.email || (currentProspect.linkedUserId ?? null) !== evidenceOwnerId) {
+            throw new TRPCError({ code: "CONFLICT", message: "Contract signer identity changed. Please refresh." });
+          }
+          await assertContractTemplateUnchanged(tx, prepared);
+          await tx.update(prospectContracts).set({
+            signerName: input.signerName,
+            signerAddress: input.signerAddress,
+            signatureDataUrl: input.signatureDataUrl,
+            signedPdfUrl: prepared.signedTermsUrl,
+            signedPdfKey: prepared.signedKey,
+            signedAt,
+            signingIp,
+            signingUserAgent,
+            consentConfirmed: true,
+            contractTextSnapshot: JSON.stringify({ kind: "frozen-contract-pdf-v1", templateId: input.templateId,
+              documentSha256: input.documentSha256,
+              description: "The exact original PDF is retained in private agreement evidence; this is its binding metadata, not a full-text copy." }),
+            contractHash,
+          }).where(eq(prospectContracts.id, current.id));
+          await savePreparedEvidence(tx, prepared);
         });
 
         // Move prospect to Approved stage
-        const prospect = await getProspectById(contract.prospectId);
         if (prospect && prospect.stage !== "Approved" && prospect.stage !== "Won") {
           await moveProspectStage(contract.prospectId, "Approved", null, "Contract signed by prospect");
         }

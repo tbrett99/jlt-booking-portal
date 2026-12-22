@@ -46,6 +46,8 @@ import {
   matchesCrmListFilters, type CrmMembershipFilter, type CrmStatusFilter,
 } from "@shared/crm-list-filters";
 
+import { AgreementEvidenceList, AgreementEvidenceLinks, useAgreementActor, useAgreementEvidence } from "@/components/signed-agreements/AgreementUi";
+
 const UK_REGIONS = [
   "North West", "North East", "Yorkshire and the Humber", "East Midlands",
   "West Midlands", "East of England", "London", "South East", "South West",
@@ -983,7 +985,7 @@ export function AgentCrmSheet({ agent, open, onClose, onRefresh, onMerged, initi
                 <RecordDetailGroup title="Record & history" description="Editable profile data, legal evidence and operational activity history." defaultValue={["profile"]}>
                   <RecordDetailPanel value="profile" label="Contact, membership & profile" description="Edit the CRM record and agent status."><ProfileTab userId={agent.id} profile={profile} supplierLogins={crmData?.supplierLogins ?? []} onRefresh={refresh} /></RecordDetailPanel>
                   <RecordDetailPanel value="activity" label="Bookings & operational activity" description="Bookings, commissions, refunds and reimbursements."><ActivityTab userId={agent.id} /></RecordDetailPanel>
-                  <RecordDetailPanel value="documents" label="Documents & contract evidence" description="Uploaded identity documents and contract signing evidence."><DocsTab userId={agent.id} profile={profile} contractData={crmData?.contractData ?? null} onRefresh={refresh} /></RecordDetailPanel>
+                  <RecordDetailPanel value="documents" label="Documents & contract evidence" description="Uploaded identity documents and contract signing evidence."><DocsTab key={agent.id} userId={agent.id} profile={profile} contractData={crmData?.contractData ?? null} onRefresh={refresh} /></RecordDetailPanel>
                   <RecordDetailPanel value="status-history" label="Status history" description="Agent-status changes and recorded reasons."><StatusHistoryTab userId={agent.id} /></RecordDetailPanel>
                   {isAdmin && <RecordDetailPanel value="merge-history" label="Merged duplicates" description="Immutable merge audit and original read-only CRM, Academy and Actions history."><AgentMergeHistory userId={agent.id} /></RecordDetailPanel>}
                 </RecordDetailGroup>
@@ -1965,7 +1967,7 @@ function BankDetailsTab({ userId, profile, onRefresh }: { userId: number; profil
 
 type ContractData = { signatureDataUrl?: string | null; signerName?: string | null; signerAddress?: string | null; contractSignedAt?: Date | null; } | null;
 
-type TermsRecord = { id: number; versionLabel: string; signedName: string | null; signedAt: Date | null; ipAddress: string | null; userAgent: string | null; signatureImage: string | null; description: string | null; };
+type TermsRecord = { termsVersionId?: number; id: number; versionLabel: string; signedName: string | null; signedAt: Date | null; ipAddress: string | null; userAgent: string | null; signatureImage: string | null; description: string | null; };
 
 function TermsCertificateModal({ record, agentEmail, agentUserId, onClose }: { record: TermsRecord; agentEmail: string | null; agentUserId: number; onClose: () => void; }) {
   const certRef = useRef<HTMLDivElement>(null);
@@ -1991,7 +1993,7 @@ function TermsCertificateModal({ record, agentEmail, agentUserId, onClose }: { r
     <Dialog open onOpenChange={onClose}>
       <DialogContent className="max-w-2xl overflow-y-auto max-h-[calc(100dvh-2rem)] min-w-0">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><ScrollText className="h-5 w-5" />Signing Certificate</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><ScrollText className="h-5 w-5" />Legacy Signing Certificate</DialogTitle>
         </DialogHeader>
         <div ref={certRef} className="font-serif text-sm text-foreground">
           <div className="text-center border-b-2 border-foreground pb-5 mb-6">
@@ -2000,7 +2002,7 @@ function TermsCertificateModal({ record, agentEmail, agentUserId, onClose }: { r
           </div>
           <div className="bg-muted border rounded px-4 py-2 font-mono text-sm mb-5">Reference: <strong>{refNumber}</strong></div>
           <div className="border-l-4 border-foreground pl-4 py-2 bg-muted/30 italic text-sm mb-5">
-            This certificate confirms that the individual named below has reviewed and electronically accepted the JLT Group Agent Agreement and Terms &amp; Conditions in the version stated. This record constitutes a legally binding electronic signature under the Electronic Communications Act 2000.
+            This legacy certificate displays the acceptance details held in the portal. It is not a saved signed agreement PDF or the separate factual certificate created for new frozen PDFs.
           </div>
           <div className="grid gap-x-6 gap-y-4 mb-5 grid-cols-1 sm:grid-cols-2 min-w-0 portal-form-grid">
             <div><label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">Full Name (as signed)</label><span className="text-base font-medium">{record.signedName}</span></div>
@@ -2012,7 +2014,7 @@ function TermsCertificateModal({ record, agentEmail, agentUserId, onClose }: { r
           </div>
           {record.userAgent && <div className="mb-5"><label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">Browser / Device</label><span className="text-xs font-mono text-muted-foreground break-all">{record.userAgent}</span></div>}
           <div className="border-t pt-4 mt-4 text-xs text-muted-foreground">
-            <p>This certificate was generated by the JLT Group Booking Portal. The signing record is stored securely in the JLT Group database and includes a cryptographic audit trail. This document may be used as evidence of the agent's acceptance of the terms in any dispute resolution process.</p>
+            <p>This legacy certificate was generated from the portal signing record. No historical signed PDF has been recreated. This is a factual record, not a legal-validity assurance.</p>
             <p className="mt-2"><strong>Issued by:</strong> Janine Loves Ltd t/a JLT Group (Company No. 12178075) &nbsp;·&nbsp; <strong>Certificate generated:</strong> {format(new Date(), "d MMMM yyyy 'at' HH:mm 'UTC'")}</p>
           </div>
         </div>
@@ -2025,21 +2027,34 @@ function TermsCertificateModal({ record, agentEmail, agentUserId, onClose }: { r
   );
 }
 
-function DocsTab({ userId, profile, contractData, onRefresh }: { userId: number; profile: CrmProfile | null; contractData: ContractData; onRefresh: () => void; }) {
+export function DocsTab({ userId, profile, contractData, onRefresh }: { userId: number; profile: CrmProfile | null; contractData: ContractData; onRefresh: () => void; }) {
+  const actor = useAgreementActor();
+  const evidence = useAgreementEvidence(userId, actor.fullAdmin, actor.key);
   const idRef = useRef<HTMLInputElement>(null);
   const poaRef = useRef<HTMLInputElement>(null);
   const [showSignature, setShowSignature] = useState(false);
   const [showTermsSig, setShowTermsSig] = useState<Record<number, boolean>>({});
   const [selectedTermsRecord, setSelectedTermsRecord] = useState<TermsRecord | null>(null);
-  const { data: termsHistory, isLoading: termsLoading } = trpc.terms.getAgentSigningHistory.useQuery({ userId });
+  const utils = trpc.useUtils();
+  const { data: termsHistory, isLoading: termsLoading, error: termsError } = useOwnedCallQuery(`${actor.key}:${userId}`, () => utils.client.terms.getAgentSigningHistory.query({ userId }), actor.fullAdmin);
+  const owner = `${actor.key}:${userId}`;
+  const currentOwner = useRef(owner); currentOwner.current = owner;
+  const mounted = useRef(true);
+  const fileSequence = useRef({ id: 0, proof_of_address: 0 });
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => { setShowSignature(false); setShowTermsSig({}); setSelectedTermsRecord(null); fileSequence.current.id++; fileSequence.current.proof_of_address++; }, [owner]);
   const uploadDoc = trpc.crm.agentCrm.uploadIdDoc.useMutation({
-    onSuccess: () => { toast.success("Document uploaded"); onRefresh(); },
-    onError: (e) => toast.error(e.message),
+    onSuccess: (_data, variables) => { if (mounted.current && variables.userId === userId && currentOwner.current === owner) { toast.success("Document uploaded"); onRefresh(); } },
+    onError: (e, variables) => { if (mounted.current && variables.userId === userId && currentOwner.current === owner) toast.error(e.message); },
   });
 
   async function handleUpload(type: "id" | "proof_of_address", file: File) {
+    if (!actor.fullAdmin || uploadDoc.isPending) return;
+    const submittedOwner = owner;
+    const sequence = ++fileSequence.current[type];
     const reader = new FileReader();
     reader.onload = () => {
+      if (!mounted.current || currentOwner.current !== submittedOwner || sequence !== fileSequence.current[type]) return;
       const base64 = (reader.result as string).split(",")[1];
       uploadDoc.mutate({ userId, docType: type, fileBase64: base64, fileName: file.name, mimeType: file.type });
     };
@@ -2048,6 +2063,10 @@ function DocsTab({ userId, profile, contractData, onRefresh }: { userId: number;
 
   return (
     <div className="space-y-6">
+      <section className="space-y-3" aria-label="Saved contract PDFs">
+        <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Saved signed contracts</h3>
+        <AgreementEvidenceList {...evidence} items={evidence.items.filter(item => item.source !== "terms")} />
+      </section>
       {/* Contract documents section */}
       <div className="space-y-3">
         <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Signed Contract</h3>
@@ -2137,7 +2156,7 @@ function DocsTab({ userId, profile, contractData, onRefresh }: { userId: number;
         <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Terms &amp; Conditions Signings</h3>
         {termsLoading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
-        ) : !termsHistory?.length ? (
+        ) : termsError ? <p role="alert" className="text-sm text-muted-foreground">Signing history could not be loaded. This does not mean there is no signed record.</p> : !termsHistory?.length ? (
           <div className="rounded-lg border border-dashed p-4 text-center">
             <FileSignature className="h-6 w-6 mx-auto mb-1.5 text-muted-foreground opacity-40" />
             <p className="text-sm text-muted-foreground">No terms signed yet</p>
@@ -2180,10 +2199,12 @@ function DocsTab({ userId, profile, contractData, onRefresh }: { userId: number;
                       onClick={() => setSelectedTermsRecord(record as TermsRecord)}
                     >
                       <ScrollText className="h-3.5 w-3.5" />
-                      Certificate
+                      Legacy certificate
                     </Button>
                   </div>
                 </div>
+                {evidence.items.filter(item => item.source === "terms" && item.sourceId === (record as TermsRecord).termsVersionId).map(item => <AgreementEvidenceLinks key={item.id} item={item} />)}
+                {!evidence.loading && !evidence.error && ((record as TermsRecord).termsVersionId != null || !evidence.items.some(item => item.source === "terms")) && !evidence.items.some(item => item.source === "terms" && item.sourceId === (record as TermsRecord).termsVersionId) && <p className="text-xs text-muted-foreground">No saved signed PDF is available for this older signing record.</p>}
                 {showTermsSig[record.id] && record.signatureImage && (
                   <div className="border rounded-md p-3 bg-white">
                     <p className="text-xs text-muted-foreground mb-2">Drawn signature:</p>
@@ -2206,6 +2227,8 @@ function DocsTab({ userId, profile, contractData, onRefresh }: { userId: number;
         )}
       </div>
 
+      {evidence.error && <p role="alert" className="text-sm text-muted-foreground">{evidence.error}</p>}
+      {evidence.items.filter(item => item.source === "terms" && !termsHistory?.some(record => (record as TermsRecord).termsVersionId === item.sourceId)).length > 0 && <AgreementEvidenceList items={evidence.items.filter(item => item.source === "terms" && !termsHistory?.some(record => (record as TermsRecord).termsVersionId === item.sourceId))} loading={false} />}
       {/* Terms Certificate Modal */}
       {selectedTermsRecord && (
         <TermsCertificateModal

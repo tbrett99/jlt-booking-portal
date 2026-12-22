@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useSearch } from "wouter";
-import { policyTabFromSearch, policyVersionFromSearch, type PolicyTab } from "@shared/policy-navigation";
+import {
+  policyTabFromSearch,
+  policyVersionFromSearch,
+  type PolicyTab,
+} from "@shared/policy-navigation";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Accordion,
@@ -8,9 +12,46 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import { FULL_TERMS_SECTIONS as CURRENT_TERMS, CODE_OF_CONDUCT_SECTIONS as CURRENT_CONDUCT, APPENDIX_SECTIONS as CURRENT_APPENDICES } from "./policyData";
-import { FULL_TERMS_SECTIONS as MAY_TERMS, CODE_OF_CONDUCT_SECTIONS as MAY_CONDUCT, APPENDIX_SECTIONS as MAY_APPENDICES } from "@shared/policyDataMay2026";
-import { CURRENT_POLICY_REVISION, MAY_2026_POLICY_BASELINE, PRIVACY_POLICY_LAST_UPDATED } from "@shared/policy-revision";
+import {
+  FULL_TERMS_SECTIONS as CURRENT_TERMS,
+  CODE_OF_CONDUCT_SECTIONS as CURRENT_CONDUCT,
+  APPENDIX_SECTIONS as CURRENT_APPENDICES,
+} from "./policyData";
+import {
+  FULL_TERMS_SECTIONS as MAY_TERMS,
+  CODE_OF_CONDUCT_SECTIONS as MAY_CONDUCT,
+  APPENDIX_SECTIONS as MAY_APPENDICES,
+} from "@shared/policyDataMay2026";
+import {
+  CURRENT_POLICY_REVISION,
+  MAY_2026_POLICY_BASELINE,
+  PRIVACY_POLICY_LAST_UPDATED,
+} from "@shared/policy-revision";
+
+import {
+  AgreementEvidenceList,
+  useAgreementActor,
+  useAgreementEvidence,
+} from "@/components/signed-agreements/AgreementUi";
+
+export function OwnSignedAgreementDownloads() {
+  const actor = useAgreementActor();
+  const evidence = useAgreementEvidence(undefined, actor.ownAgent, actor.key);
+  if (!actor.ownAgent) return null;
+  return (
+    <section
+      className="mb-6 rounded-xl border bg-[#D9EFEC]/20 p-4 space-y-3"
+      aria-label="My signed agreement downloads"
+    >
+      <h3 className="font-semibold">My signed agreements</h3>
+      <p className="text-sm text-muted-foreground">
+        Your personal saved signed terms and factual signing certificates are
+        separate from the general policies below.
+      </p>
+      <AgreementEvidenceList {...evidence} />
+    </section>
+  );
+}
 
 // ─── Privacy Policy content (drafted for JLT Group) ──────────────────────────
 // Exported so the server-only support assistant can reference the exact policy
@@ -128,7 +169,9 @@ export default function TermsAndPolicies() {
   const FULL_TERMS_SECTIONS = isMayArchive ? MAY_TERMS : CURRENT_TERMS;
   const CODE_OF_CONDUCT_SECTIONS = isMayArchive ? MAY_CONDUCT : CURRENT_CONDUCT;
   const APPENDIX_SECTIONS = isMayArchive ? MAY_APPENDICES : CURRENT_APPENDICES;
-  const [activeTab, setActiveTab] = useState<PolicyTab>(() => policyTabFromSearch(search));
+  const [activeTab, setActiveTab] = useState<PolicyTab>(() =>
+    policyTabFromSearch(search)
+  );
   useEffect(() => setActiveTab(policyTabFromSearch(search)), [search]);
   const [openTermsItems, setOpenTermsItems] = useState<string[]>([]);
   const [openCocItems, setOpenCocItems] = useState<string[]>([]);
@@ -146,8 +189,12 @@ export default function TermsAndPolicies() {
             JLT
           </div>
           <div className="portal-page-header flex-col items-start">
-            <h1 className="font-semibold text-base leading-tight">The JLT Group</h1>
-            <p className="text-xs text-muted-foreground">Agent Terms &amp; Policies</p>
+            <h1 className="font-semibold text-base leading-tight">
+              The JLT Group
+            </h1>
+            <p className="text-xs text-muted-foreground">
+              Agent Terms &amp; Policies
+            </p>
           </div>
         </div>
       </header>
@@ -155,297 +202,356 @@ export default function TermsAndPolicies() {
       {/* ── Main ── */}
       <main className="max-w-5xl mx-auto px-4 py-8">
         <div className="portal-page-header flex-col items-start mb-6">
-          <Link href="/my-agreements" className="mb-4 inline-block text-sm font-medium underline underline-offset-2">Back to Agreements &amp; Policies</Link>
+          <Link
+            href="/my-agreements"
+            className="mb-4 inline-block text-sm font-medium underline underline-offset-2"
+          >
+            Back to Agreements &amp; Policies
+          </Link>
           <h2 className="text-2xl font-bold">Agent Terms &amp; Policies</h2>
           <p className="text-muted-foreground text-sm mt-1">
-            Read these policy documents carefully. Publication does not automatically replace
-            an existing signed or accepted agreement. Reading this page does not record acceptance.
+            Read these policy documents carefully. Publication does not
+            automatically replace an existing signed or accepted agreement.
+            Reading this page does not record acceptance.
           </p>
           {isMayArchive ? (
-            <p className="text-xs text-muted-foreground mt-1" data-policy-revision={MAY_2026_POLICY_BASELINE.id}>
-              Archived Full Terms &amp; Conditions, Code of Conduct and Appendices:
-              {" "}<strong>{MAY_2026_POLICY_BASELINE.publicationLabel}</strong>.
-              {" "}<Link href={CURRENT_POLICY_REVISION.url} className="underline">Read current policy documents</Link>
+            <p
+              className="text-xs text-muted-foreground mt-1"
+              data-policy-revision={MAY_2026_POLICY_BASELINE.id}
+            >
+              Archived Full Terms &amp; Conditions, Code of Conduct and
+              Appendices:{" "}
+              <strong>{MAY_2026_POLICY_BASELINE.publicationLabel}</strong>.{" "}
+              <Link href={CURRENT_POLICY_REVISION.url} className="underline">
+                Read current policy documents
+              </Link>
             </p>
           ) : (
-            <p className="text-xs text-muted-foreground mt-1" data-policy-revision={CURRENT_POLICY_REVISION.id}>
-              Full Terms &amp; Conditions, Code of Conduct and Appendices published:
-              {" "}<strong><time dateTime={CURRENT_POLICY_REVISION.publicationDate}>{CURRENT_POLICY_REVISION.publicationLabel}</time></strong>
+            <p
+              className="text-xs text-muted-foreground mt-1"
+              data-policy-revision={CURRENT_POLICY_REVISION.id}
+            >
+              Full Terms &amp; Conditions, Code of Conduct and Appendices
+              published:{" "}
+              <strong>
+                <time dateTime={CURRENT_POLICY_REVISION.publicationDate}>
+                  {CURRENT_POLICY_REVISION.publicationLabel}
+                </time>
+              </strong>
             </p>
           )}
           <p className="text-xs text-muted-foreground mt-1">
-            Privacy Policy last updated: <strong>{PRIVACY_POLICY_LAST_UPDATED}</strong>
+            Privacy Policy last updated:{" "}
+            <strong>{PRIVACY_POLICY_LAST_UPDATED}</strong>
           </p>
         </div>
 
-        <Tabs className="grid items-start gap-6 lg:grid-cols-[230px_minmax(0,1fr)]" value={activeTab} onValueChange={value => setActiveTab(policyTabFromSearch(`section=${encodeURIComponent(value)}`))}>
+        <OwnSignedAgreementDownloads />
+        <Tabs
+          className="grid items-start gap-6 lg:grid-cols-[230px_minmax(0,1fr)]"
+          value={activeTab}
+          onValueChange={value =>
+            setActiveTab(
+              policyTabFromSearch(`section=${encodeURIComponent(value)}`)
+            )
+          }
+        >
           <div className="min-w-0 rounded-xl border bg-card p-4 lg:sticky lg:top-24">
-          <p className="portal-v2-eyebrow mb-3">Policy library</p>
-          <TabsList aria-label="Policy documents" className="h-auto w-full flex-col items-stretch gap-2 bg-transparent">
-            <TabsTrigger value="terms" className="text-sm">
-              Full Terms &amp; Conditions
-            </TabsTrigger>
-            <TabsTrigger value="conduct" className="text-sm">
-              Code of Conduct
-            </TabsTrigger>
-            <TabsTrigger value="privacy" className="text-sm">
-              Privacy Policy
-            </TabsTrigger>
-            <TabsTrigger value="appendices" className="text-sm">
-              Appendices
-            </TabsTrigger>
-          </TabsList>
+            <p className="portal-v2-eyebrow mb-3">Policy library</p>
+            <TabsList
+              aria-label="Policy documents"
+              className="h-auto w-full flex-col items-stretch gap-2 bg-transparent"
+            >
+              <TabsTrigger value="terms" className="text-sm">
+                Full Terms &amp; Conditions
+              </TabsTrigger>
+              <TabsTrigger value="conduct" className="text-sm">
+                Code of Conduct
+              </TabsTrigger>
+              <TabsTrigger value="privacy" className="text-sm">
+                Privacy Policy
+              </TabsTrigger>
+              <TabsTrigger value="appendices" className="text-sm">
+                Appendices
+              </TabsTrigger>
+            </TabsList>
           </div>
           <div className="min-w-0 rounded-xl border bg-card p-4 sm:p-5">
-
-          {/* ── Full Terms Tab ── */}
-          <TabsContent value="terms">
-            <div className="portal-action-row mb-4 flex flex-col items-start sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-sm text-muted-foreground">
-                {FULL_TERMS_SECTIONS.length} sections — click a section to expand it.
-              </p>
-              <div className="flex gap-2">
-                <button
-                  className="text-xs text-primary underline"
-                  onClick={() =>
-                    setOpenTermsItems(FULL_TERMS_SECTIONS.map((_, i) => `terms-${i}`))
-                  }
-                >
-                  Expand all
-                </button>
-                <span className="text-xs text-muted-foreground">·</span>
-                <button
-                  className="text-xs text-primary underline"
-                  onClick={() => setOpenTermsItems([])}
-                >
-                  Collapse all
-                </button>
+            {/* ── Full Terms Tab ── */}
+            <TabsContent value="terms">
+              <div className="portal-action-row mb-4 flex flex-col items-start sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm text-muted-foreground">
+                  {FULL_TERMS_SECTIONS.length} sections — click a section to
+                  expand it.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    className="text-xs text-primary underline"
+                    onClick={() =>
+                      setOpenTermsItems(
+                        FULL_TERMS_SECTIONS.map((_, i) => `terms-${i}`)
+                      )
+                    }
+                  >
+                    Expand all
+                  </button>
+                  <span className="text-xs text-muted-foreground">·</span>
+                  <button
+                    className="text-xs text-primary underline"
+                    onClick={() => setOpenTermsItems([])}
+                  >
+                    Collapse all
+                  </button>
+                </div>
               </div>
-            </div>
 
-            {/* Two-column grid for the accordion on wider screens */}
-            <div className="portal-form-grid grid grid-cols-1 lg:grid-cols-2 gap-x-6">
-              {/* Left column: sections 0–24 */}
-              <Accordion
-                type="multiple"
-                value={openTermsItems}
-                onValueChange={setOpenTermsItems}
-              >
-                {FULL_TERMS_SECTIONS.slice(0, 25).map((section, i) => (
-                  <AccordionItem key={`terms-${i}`} value={`terms-${i}`}>
-                    <AccordionTrigger className="text-sm font-medium text-left py-3 hover:no-underline">
-                      {section.title}
-                    </AccordionTrigger>
-                    <AccordionContent>
-                      <div
-                        className={PROSE_CLASS}
-                        dangerouslySetInnerHTML={{ __html: section.content }}
-                      />
-                    </AccordionContent>
-                  </AccordionItem>
-                ))}
-              </Accordion>
-
-              {/* Right column: sections 25–48 */}
-              <Accordion
-                type="multiple"
-                value={openTermsItems}
-                onValueChange={setOpenTermsItems}
-              >
-                {FULL_TERMS_SECTIONS.slice(25).map((section, i) => (
-                  <AccordionItem key={`terms-${i + 25}`} value={`terms-${i + 25}`}>
-                    <AccordionTrigger className="text-sm font-medium text-left py-3 hover:no-underline">
-                      {section.title}
-                    </AccordionTrigger>
-                    <AccordionContent>
-                      <div
-                        className={PROSE_CLASS}
-                        dangerouslySetInnerHTML={{ __html: section.content }}
-                      />
-                    </AccordionContent>
-                  </AccordionItem>
-                ))}
-              </Accordion>
-            </div>
-
-            <p className="text-xs text-muted-foreground mt-6 border-t border-border pt-4">
-              The JLT Group — Company No. 12178075 — Registered in England and Wales.
-              Registered office: 20-22 Wenlock Road, London, UK.
-            </p>
-          </TabsContent>
-
-          {/* ── Code of Conduct Tab ── */}
-          <TabsContent value="conduct">
-            <div className="mb-4 flex items-center justify-between">
-              <p className="text-sm text-muted-foreground">
-                {CODE_OF_CONDUCT_SECTIONS.length} sections — click a section to expand it.
-              </p>
-              <div className="flex gap-2">
-                <button
-                  className="text-xs text-primary underline"
-                  onClick={() =>
-                    setOpenCocItems(CODE_OF_CONDUCT_SECTIONS.map((_, i) => `coc-${i}`))
-                  }
+              {/* Two-column grid for the accordion on wider screens */}
+              <div className="portal-form-grid grid grid-cols-1 lg:grid-cols-2 gap-x-6">
+                {/* Left column: sections 0–24 */}
+                <Accordion
+                  type="multiple"
+                  value={openTermsItems}
+                  onValueChange={setOpenTermsItems}
                 >
-                  Expand all
-                </button>
-                <span className="text-xs text-muted-foreground">·</span>
-                <button
-                  className="text-xs text-primary underline"
-                  onClick={() => setOpenCocItems([])}
+                  {FULL_TERMS_SECTIONS.slice(0, 25).map((section, i) => (
+                    <AccordionItem key={`terms-${i}`} value={`terms-${i}`}>
+                      <AccordionTrigger className="text-sm font-medium text-left py-3 hover:no-underline">
+                        {section.title}
+                      </AccordionTrigger>
+                      <AccordionContent>
+                        <div
+                          className={PROSE_CLASS}
+                          dangerouslySetInnerHTML={{ __html: section.content }}
+                        />
+                      </AccordionContent>
+                    </AccordionItem>
+                  ))}
+                </Accordion>
+
+                {/* Right column: sections 25–48 */}
+                <Accordion
+                  type="multiple"
+                  value={openTermsItems}
+                  onValueChange={setOpenTermsItems}
                 >
-                  Collapse all
-                </button>
+                  {FULL_TERMS_SECTIONS.slice(25).map((section, i) => (
+                    <AccordionItem
+                      key={`terms-${i + 25}`}
+                      value={`terms-${i + 25}`}
+                    >
+                      <AccordionTrigger className="text-sm font-medium text-left py-3 hover:no-underline">
+                        {section.title}
+                      </AccordionTrigger>
+                      <AccordionContent>
+                        <div
+                          className={PROSE_CLASS}
+                          dangerouslySetInnerHTML={{ __html: section.content }}
+                        />
+                      </AccordionContent>
+                    </AccordionItem>
+                  ))}
+                </Accordion>
               </div>
-            </div>
 
-            <div className="portal-form-grid grid grid-cols-1 lg:grid-cols-2 gap-x-6">
-              <Accordion
-                type="multiple"
-                value={openCocItems}
-                onValueChange={setOpenCocItems}
-              >
-                {CODE_OF_CONDUCT_SECTIONS.slice(0, 12).map((section, i) => (
-                  <AccordionItem key={`coc-${i}`} value={`coc-${i}`}>
-                    <AccordionTrigger className="text-sm font-medium text-left py-3 hover:no-underline">
-                      {section.title}
-                    </AccordionTrigger>
-                    <AccordionContent>
-                      <div
-                        className={PROSE_CLASS}
-                        dangerouslySetInnerHTML={{ __html: section.content }}
-                      />
-                    </AccordionContent>
-                  </AccordionItem>
-                ))}
-              </Accordion>
-
-              <Accordion
-                type="multiple"
-                value={openCocItems}
-                onValueChange={setOpenCocItems}
-              >
-                {CODE_OF_CONDUCT_SECTIONS.slice(12).map((section, i) => (
-                  <AccordionItem key={`coc-${i + 12}`} value={`coc-${i + 12}`}>
-                    <AccordionTrigger className="text-sm font-medium text-left py-3 hover:no-underline">
-                      {section.title}
-                    </AccordionTrigger>
-                    <AccordionContent>
-                      <div
-                        className={PROSE_CLASS}
-                        dangerouslySetInnerHTML={{ __html: section.content }}
-                      />
-                    </AccordionContent>
-                  </AccordionItem>
-                ))}
-              </Accordion>
-            </div>
-
-            <p className="text-xs text-muted-foreground mt-6 border-t border-border pt-4">
-              This Code of Conduct forms Appendix L of the JLT Group Membership Agreement.
-              For queries contact <strong>support@thejltgroup.co.uk</strong>.
-            </p>
-          </TabsContent>
-
-          {/* ── Privacy Policy Tab ── */}
-          <TabsContent value="privacy">
-            <div className="mb-4 flex items-center justify-between">
-              <p className="text-sm text-muted-foreground">
-                {PRIVACY_SECTIONS.length} sections — click a section to expand it.
+              <p className="text-xs text-muted-foreground mt-6 border-t border-border pt-4">
+                The JLT Group — Company No. 12178075 — Registered in England and
+                Wales. Registered office: 20-22 Wenlock Road, London, UK.
               </p>
-              <div className="flex gap-2">
-                <button
-                  className="text-xs text-primary underline"
-                  onClick={() =>
-                    setOpenPrivacyItems(PRIVACY_SECTIONS.map((_, i) => `priv-${i}`))
-                  }
-                >
-                  Expand all
-                </button>
-                <span className="text-xs text-muted-foreground">·</span>
-                <button
-                  className="text-xs text-primary underline"
-                  onClick={() => setOpenPrivacyItems([])}
-                >
-                  Collapse all
-                </button>
+            </TabsContent>
+
+            {/* ── Code of Conduct Tab ── */}
+            <TabsContent value="conduct">
+              <div className="mb-4 flex items-center justify-between">
+                <p className="text-sm text-muted-foreground">
+                  {CODE_OF_CONDUCT_SECTIONS.length} sections — click a section
+                  to expand it.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    className="text-xs text-primary underline"
+                    onClick={() =>
+                      setOpenCocItems(
+                        CODE_OF_CONDUCT_SECTIONS.map((_, i) => `coc-${i}`)
+                      )
+                    }
+                  >
+                    Expand all
+                  </button>
+                  <span className="text-xs text-muted-foreground">·</span>
+                  <button
+                    className="text-xs text-primary underline"
+                    onClick={() => setOpenCocItems([])}
+                  >
+                    Collapse all
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <div className="portal-form-grid grid grid-cols-1 lg:grid-cols-2 gap-x-6">
-              <Accordion
-                type="multiple"
-                value={openPrivacyItems}
-                onValueChange={setOpenPrivacyItems}
-              >
-                {PRIVACY_SECTIONS.slice(0, 6).map((section, i) => (
-                  <AccordionItem key={`priv-${i}`} value={`priv-${i}`}>
-                    <AccordionTrigger className="text-sm font-medium text-left py-3 hover:no-underline">
-                      {section.title}
-                    </AccordionTrigger>
-                    <AccordionContent>
-                      <div
-                        className={PROSE_CLASS}
-                        dangerouslySetInnerHTML={{ __html: section.content }}
-                      />
-                    </AccordionContent>
-                  </AccordionItem>
-                ))}
-              </Accordion>
+              <div className="portal-form-grid grid grid-cols-1 lg:grid-cols-2 gap-x-6">
+                <Accordion
+                  type="multiple"
+                  value={openCocItems}
+                  onValueChange={setOpenCocItems}
+                >
+                  {CODE_OF_CONDUCT_SECTIONS.slice(0, 12).map((section, i) => (
+                    <AccordionItem key={`coc-${i}`} value={`coc-${i}`}>
+                      <AccordionTrigger className="text-sm font-medium text-left py-3 hover:no-underline">
+                        {section.title}
+                      </AccordionTrigger>
+                      <AccordionContent>
+                        <div
+                          className={PROSE_CLASS}
+                          dangerouslySetInnerHTML={{ __html: section.content }}
+                        />
+                      </AccordionContent>
+                    </AccordionItem>
+                  ))}
+                </Accordion>
 
-              <Accordion
-                type="multiple"
-                value={openPrivacyItems}
-                onValueChange={setOpenPrivacyItems}
-              >
-                {PRIVACY_SECTIONS.slice(6).map((section, i) => (
-                  <AccordionItem key={`priv-${i + 6}`} value={`priv-${i + 6}`}>
-                    <AccordionTrigger className="text-sm font-medium text-left py-3 hover:no-underline">
-                      {section.title}
-                    </AccordionTrigger>
-                    <AccordionContent>
-                      <div
-                        className={PROSE_CLASS}
-                        dangerouslySetInnerHTML={{ __html: section.content }}
-                      />
-                    </AccordionContent>
-                  </AccordionItem>
-                ))}
-              </Accordion>
-            </div>
+                <Accordion
+                  type="multiple"
+                  value={openCocItems}
+                  onValueChange={setOpenCocItems}
+                >
+                  {CODE_OF_CONDUCT_SECTIONS.slice(12).map((section, i) => (
+                    <AccordionItem
+                      key={`coc-${i + 12}`}
+                      value={`coc-${i + 12}`}
+                    >
+                      <AccordionTrigger className="text-sm font-medium text-left py-3 hover:no-underline">
+                        {section.title}
+                      </AccordionTrigger>
+                      <AccordionContent>
+                        <div
+                          className={PROSE_CLASS}
+                          dangerouslySetInnerHTML={{ __html: section.content }}
+                        />
+                      </AccordionContent>
+                    </AccordionItem>
+                  ))}
+                </Accordion>
+              </div>
 
-            <p className="text-xs text-muted-foreground mt-6 border-t border-border pt-4">
-              The JLT Group is registered with the Information Commissioner's Office (ICO).
-              For data queries contact <strong>support@thejltgroup.co.uk</strong>.
-            </p>
-          </TabsContent>
-
-          {/* ── Appendices Tab ── */}
-          <TabsContent value="appendices">
-            <div className="mb-4 flex items-center justify-between">
-              <p className="text-sm text-muted-foreground">
-                {APPENDIX_SECTIONS.length} appendices — click an appendix to expand it.
+              <p className="text-xs text-muted-foreground mt-6 border-t border-border pt-4">
+                This Code of Conduct forms Appendix L of the JLT Group
+                Membership Agreement. For queries contact{" "}
+                <strong>support@thejltgroup.co.uk</strong>.
               </p>
-            </div>
-            <Accordion type="multiple" className="space-y-2">
-              {APPENDIX_SECTIONS.map((section, i) => (
-                <AccordionItem key={i} value={`appendix-${i}`} className="border border-border rounded-lg px-4">
-                  <AccordionTrigger className="text-sm font-medium hover:no-underline py-3">
-                    {section.title}
-                  </AccordionTrigger>
-                  <AccordionContent>
-                    <div
-                      className={PROSE_CLASS}
-                      dangerouslySetInnerHTML={{ __html: section.content }}
-                    />
-                  </AccordionContent>
-                </AccordionItem>
-              ))}
-            </Accordion>
-            <p className="text-xs text-muted-foreground mt-6 border-t border-border pt-4">
-              These appendices form part of the JLT Group Membership Agreement. Appendix L (Code of Conduct) is available in full under the Code of Conduct tab.
-            </p>
-          </TabsContent>
+            </TabsContent>
+
+            {/* ── Privacy Policy Tab ── */}
+            <TabsContent value="privacy">
+              <div className="mb-4 flex items-center justify-between">
+                <p className="text-sm text-muted-foreground">
+                  {PRIVACY_SECTIONS.length} sections — click a section to expand
+                  it.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    className="text-xs text-primary underline"
+                    onClick={() =>
+                      setOpenPrivacyItems(
+                        PRIVACY_SECTIONS.map((_, i) => `priv-${i}`)
+                      )
+                    }
+                  >
+                    Expand all
+                  </button>
+                  <span className="text-xs text-muted-foreground">·</span>
+                  <button
+                    className="text-xs text-primary underline"
+                    onClick={() => setOpenPrivacyItems([])}
+                  >
+                    Collapse all
+                  </button>
+                </div>
+              </div>
+
+              <div className="portal-form-grid grid grid-cols-1 lg:grid-cols-2 gap-x-6">
+                <Accordion
+                  type="multiple"
+                  value={openPrivacyItems}
+                  onValueChange={setOpenPrivacyItems}
+                >
+                  {PRIVACY_SECTIONS.slice(0, 6).map((section, i) => (
+                    <AccordionItem key={`priv-${i}`} value={`priv-${i}`}>
+                      <AccordionTrigger className="text-sm font-medium text-left py-3 hover:no-underline">
+                        {section.title}
+                      </AccordionTrigger>
+                      <AccordionContent>
+                        <div
+                          className={PROSE_CLASS}
+                          dangerouslySetInnerHTML={{ __html: section.content }}
+                        />
+                      </AccordionContent>
+                    </AccordionItem>
+                  ))}
+                </Accordion>
+
+                <Accordion
+                  type="multiple"
+                  value={openPrivacyItems}
+                  onValueChange={setOpenPrivacyItems}
+                >
+                  {PRIVACY_SECTIONS.slice(6).map((section, i) => (
+                    <AccordionItem
+                      key={`priv-${i + 6}`}
+                      value={`priv-${i + 6}`}
+                    >
+                      <AccordionTrigger className="text-sm font-medium text-left py-3 hover:no-underline">
+                        {section.title}
+                      </AccordionTrigger>
+                      <AccordionContent>
+                        <div
+                          className={PROSE_CLASS}
+                          dangerouslySetInnerHTML={{ __html: section.content }}
+                        />
+                      </AccordionContent>
+                    </AccordionItem>
+                  ))}
+                </Accordion>
+              </div>
+
+              <p className="text-xs text-muted-foreground mt-6 border-t border-border pt-4">
+                The JLT Group is registered with the Information Commissioner's
+                Office (ICO). For data queries contact{" "}
+                <strong>support@thejltgroup.co.uk</strong>.
+              </p>
+            </TabsContent>
+
+            {/* ── Appendices Tab ── */}
+            <TabsContent value="appendices">
+              <div className="mb-4 flex items-center justify-between">
+                <p className="text-sm text-muted-foreground">
+                  {APPENDIX_SECTIONS.length} appendices — click an appendix to
+                  expand it.
+                </p>
+              </div>
+              <Accordion type="multiple" className="space-y-2">
+                {APPENDIX_SECTIONS.map((section, i) => (
+                  <AccordionItem
+                    key={i}
+                    value={`appendix-${i}`}
+                    className="border border-border rounded-lg px-4"
+                  >
+                    <AccordionTrigger className="text-sm font-medium hover:no-underline py-3">
+                      {section.title}
+                    </AccordionTrigger>
+                    <AccordionContent>
+                      <div
+                        className={PROSE_CLASS}
+                        dangerouslySetInnerHTML={{ __html: section.content }}
+                      />
+                    </AccordionContent>
+                  </AccordionItem>
+                ))}
+              </Accordion>
+              <p className="text-xs text-muted-foreground mt-6 border-t border-border pt-4">
+                These appendices form part of the JLT Group Membership
+                Agreement. Appendix L (Code of Conduct) is available in full
+                under the Code of Conduct tab.
+              </p>
+            </TabsContent>
           </div>
         </Tabs>
       </main>

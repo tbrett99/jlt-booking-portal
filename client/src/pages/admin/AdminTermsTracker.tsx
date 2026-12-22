@@ -1,23 +1,58 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+} from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from "@/components/ui/table";
 import {
-  CheckCircle2, Clock, Send, XCircle, Download, FileSignature, Search, AlertTriangle, ScrollText, Printer,
+  CheckCircle2,
+  Clock,
+  Send,
+  XCircle,
+  Download,
+  FileSignature,
+  Search,
+  AlertTriangle,
+  ScrollText,
+  Printer,
 } from "lucide-react";
 import { Link } from "wouter";
 import { toast } from "sonner";
 import { format } from "date-fns";
 
+import {
+  AgreementEvidenceList,
+  AgreementPdfUpload,
+  useAgreementActor,
+  useAgreementEvidence,
+  type UploadedAgreementPdf,
+} from "@/components/signed-agreements/AgreementUi";
+
 type AgentRow = {
+  termsVersionId?: number | null;
   id: number;
   name: string | null;
   email: string | null;
@@ -82,7 +117,7 @@ function SigningCertificate({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ScrollText className="h-5 w-5" />
-            Signing Certificate
+            Legacy Signing Certificate
           </DialogTitle>
         </DialogHeader>
 
@@ -90,8 +125,12 @@ function SigningCertificate({
         <div ref={certRef} className="font-serif text-sm text-foreground">
           {/* Header */}
           <div className="portal-page-header flex-col items-center cert-header text-center border-b-2 border-foreground pb-5 mb-6">
-            <h1 className="text-xl font-bold tracking-tight">ELECTRONIC SIGNING CERTIFICATE</h1>
-            <p className="text-muted-foreground text-xs mt-1">JLT Group — Agent Agreement & Terms and Conditions</p>
+            <h1 className="text-xl font-bold tracking-tight">
+              ELECTRONIC SIGNING CERTIFICATE
+            </h1>
+            <p className="text-muted-foreground text-xs mt-1">
+              JLT Group — Agent Agreement & Terms and Conditions
+            </p>
           </div>
 
           {/* Reference */}
@@ -101,39 +140,56 @@ function SigningCertificate({
 
           {/* Statement */}
           <div className="border-l-4 border-foreground pl-4 py-2 bg-muted/30 italic text-sm mb-5 cert-statement">
-            This certificate confirms that the individual named below has reviewed and electronically accepted the
-            JLT Group Agent Agreement and Terms &amp; Conditions in the version stated. This record constitutes
-            a legally binding electronic signature under the Electronic Communications Act 2000.
+            This legacy certificate displays the acceptance details held in the
+            portal. It is not a saved signed agreement PDF or the separate
+            signing certificate created for new frozen PDFs.
           </div>
 
           {/* Fields */}
           <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 mb-5 cert-grid">
             <div className="cert-field">
-              <label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">Full Name (as signed)</label>
+              <label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">
+                Full Name (as signed)
+              </label>
               <span className="text-base font-medium">{agent.signedName}</span>
             </div>
             <div className="cert-field">
-              <label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">Account Email</label>
+              <label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">
+                Account Email
+              </label>
               <span className="text-base">{agent.email}</span>
             </div>
             <div className="cert-field">
-              <label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">Terms Version</label>
+              <label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">
+                Terms Version
+              </label>
               <span className="text-base font-medium">{versionLabel}</span>
             </div>
             <div className="cert-field">
-              <label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">Date &amp; Time of Signing</label>
+              <label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">
+                Date &amp; Time of Signing
+              </label>
               <span className="text-base">
                 {agent.signedAt
-                  ? format(new Date(agent.signedAt), "d MMMM yyyy 'at' HH:mm:ss 'UTC'")
+                  ? format(
+                      new Date(agent.signedAt),
+                      "d MMMM yyyy 'at' HH:mm:ss 'UTC'"
+                    )
                   : "—"}
               </span>
             </div>
             <div className="cert-field">
-              <label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">IP Address</label>
-              <span className="text-base font-mono">{agent.ipAddress ?? "Not recorded"}</span>
+              <label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">
+                IP Address
+              </label>
+              <span className="text-base font-mono">
+                {agent.ipAddress ?? "Not recorded"}
+              </span>
             </div>
             <div className="cert-field">
-              <label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">User ID</label>
+              <label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">
+                User ID
+              </label>
               <span className="text-base font-mono">#{agent.id}</span>
             </div>
           </div>
@@ -141,28 +197,40 @@ function SigningCertificate({
           {/* User agent */}
           {agent.userAgent && (
             <div className="cert-field mb-5">
-              <label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">Browser / Device</label>
-              <span className="text-xs font-mono text-muted-foreground break-all">{agent.userAgent}</span>
+              <label className="text-xs uppercase tracking-wider font-semibold text-muted-foreground block mb-0.5">
+                Browser / Device
+              </label>
+              <span className="text-xs font-mono text-muted-foreground break-all">
+                {agent.userAgent}
+              </span>
             </div>
           )}
 
           {/* Footer */}
           <div className="border-t pt-4 mt-4 text-xs text-muted-foreground cert-footer">
             <p>
-              This certificate was generated by the JLT Group Booking Portal. The signing record is stored securely
-              in the JLT Group database and includes a cryptographic audit trail. This document may be used as
-              evidence of the agent's acceptance of the terms in any dispute resolution process.
+              This legacy certificate was generated from the signing record held
+              by the JLT Group Booking Portal. No historical signed PDF has been
+              recreated. This is a factual record, not a legal-validity
+              assurance.
             </p>
             <p className="mt-2">
-              <strong>Issued by:</strong> Janine Loves Ltd t/a JLT Group (Company No. 12178075) &nbsp;·&nbsp;
-              <strong>Certificate generated:</strong> {format(new Date(), "d MMMM yyyy 'at' HH:mm 'UTC'")}
+              <strong>Issued by:</strong> Janine Loves Ltd t/a JLT Group
+              (Company No. 12178075) &nbsp;·&nbsp;
+              <strong>Certificate generated:</strong>{" "}
+              {format(new Date(), "d MMMM yyyy 'at' HH:mm 'UTC'")}
             </p>
           </div>
         </div>
 
         <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end [&>button]:w-full sm:[&>button]:w-auto flex gap-2 mt-4">
-          <Button variant="outline" onClick={onClose}>Close</Button>
-          <Button onClick={handlePrint} className="gap-2 max-w-full whitespace-normal">
+          <Button variant="outline" onClick={onClose}>
+            Close
+          </Button>
+          <Button
+            onClick={handlePrint}
+            className="gap-2 max-w-full whitespace-normal"
+          >
             <Printer className="h-4 w-4" />
             Print / Save as PDF
           </Button>
@@ -176,49 +244,110 @@ export default function AdminTermsTracker() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "signed" | "unsigned">("all");
   const [sendDialogOpen, setSendDialogOpen] = useState(false);
-  const [versionLabel, setVersionLabel] = useState("v3 — May 2026");
-  const [description, setDescription] = useState(
-    "Updated terms including 6% minimum margin, Family & Friends vouchers, ICO registration clause, and revised liability cap."
-  );
-  const [deadline, setDeadline] = useState("2026-06-13");
+  const [versionLabel, setVersionLabel] = useState("");
+  const [description, setDescription] = useState("");
+  const [deadline, setDeadline] = useState("");
   const [selectedAgent, setSelectedAgent] = useState<AgentRow | null>(null);
+  const [legacyAgent, setLegacyAgent] = useState<AgentRow | null>(null);
+  const [uploadedPdf, setUploadedPdf] = useState<UploadedAgreementPdf | null>(
+    null
+  );
+  const actor = useAgreementActor();
+  const evidence = useAgreementEvidence(
+    selectedAgent?.id,
+    !!selectedAgent && actor.fullAdmin,
+    actor.key
+  );
+  useEffect(() => {
+    setSelectedAgent(null);
+    setLegacyAgent(null);
+    setSendDialogOpen(false);
+    setUploadedPdf(null);
+  }, [actor.key]);
+  const closeSendDialog = (open: boolean) => {
+    if (!sendVersionMutation.isPending) {
+      setSendDialogOpen(open);
+      if (!open) setUploadedPdf(null);
+    }
+  };
 
-  const { data, isLoading, refetch } = trpc.terms.getSigningTracker.useQuery();
+  const { data, isLoading, refetch } = trpc.terms.getSigningTracker.useQuery(
+    undefined,
+    { enabled: actor.fullAdmin, retry: false }
+  );
+  useEffect(() => {
+    setSelectedAgent(null);
+    setLegacyAgent(null);
+  }, [data?.activeVersion?.id]);
+  const currentActor = useRef(actor.key);
+  currentActor.current = actor.key;
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
-  const sendVersionMutation = trpc.terms.sendVersion.useMutation({
-    onSuccess: () => {
-      toast.success("Terms version activated — agents will now see the signing banner.");
-      setSendDialogOpen(false);
-      refetch();
-    },
-    onError: (err) => toast.error(err.message || "Failed to activate terms version."),
-  });
-
-  const deactivateMutation = trpc.terms.deactivateVersion.useMutation({
-    onSuccess: () => {
+  const sendVersionMutation = trpc.terms.sendVersion.useMutation();
+  const deactivateMutation = trpc.terms.deactivateVersion.useMutation();
+  const handleDeactivate = async () => {
+    if (!actor.fullAdmin || deactivateMutation.isPending) return;
+    const submittedActor = actor.key;
+    try {
+      await deactivateMutation.mutateAsync();
+      if (!mounted.current || currentActor.current !== submittedActor) return;
       toast.success("Terms version deactivated — banner hidden from agents.");
-      refetch();
-    },
-    onError: (err) => toast.error(err.message || "Failed to deactivate."),
-  });
-
-  const handleSend = () => {
+      void refetch();
+    } catch (error: any) {
+      if (mounted.current && currentActor.current === submittedActor)
+        toast.error(error.message || "Failed to deactivate.");
+    }
+  };
+  const handleSend = async () => {
+    if (!actor.fullAdmin || sendVersionMutation.isPending) return;
+    if (!uploadedPdf) {
+      toast.error("Please upload the exact terms PDF (maximum 10 MiB).");
+      return;
+    }
     if (!versionLabel.trim()) {
       toast.error("Please enter a version label.");
       return;
     }
-    sendVersionMutation.mutate({
-      versionLabel: versionLabel.trim(),
-      description: description.trim() || undefined,
-      deadline: deadline ? new Date(deadline) : undefined,
-    });
+    const submittedActor = actor.key;
+    try {
+      await sendVersionMutation.mutateAsync({
+        ...uploadedPdf,
+        versionLabel: versionLabel.trim(),
+        description: description.trim() || undefined,
+        deadline: deadline ? new Date(deadline) : undefined,
+      });
+      if (!mounted.current || currentActor.current !== submittedActor) return;
+      toast.success(
+        "Terms version activated — agents will now see the signing banner."
+      );
+      setSendDialogOpen(false);
+      setUploadedPdf(null);
+      void refetch();
+    } catch (error: any) {
+      if (mounted.current && currentActor.current === submittedActor)
+        toast.error(error.message || "Failed to activate terms version.");
+    }
   };
 
   const handleExportCsv = () => {
     if (!data?.agents?.length) return;
     const rows = [
-      ["Name", "Email", "Signed", "Signed At", "Signed Name", "IP Address", "User Agent"],
-      ...data.agents.map((a) => [
+      [
+        "Name",
+        "Email",
+        "Signed",
+        "Signed At",
+        "Signed Name",
+        "IP Address",
+        "User Agent",
+      ],
+      ...data.agents.map(a => [
         a.name ?? "",
         a.email ?? "",
         a.hasSigned ? "Yes" : "No",
@@ -228,7 +357,9 @@ export default function AdminTermsTracker() {
         (a as AgentRow).userAgent ?? "",
       ]),
     ];
-    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const csv = rows
+      .map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(","))
+      .join("\n");
     const blob = new Blob([csv], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
@@ -238,7 +369,7 @@ export default function AdminTermsTracker() {
     URL.revokeObjectURL(url);
   };
 
-  const filteredAgents = (data?.agents ?? []).filter((a) => {
+  const filteredAgents = (data?.agents ?? []).filter(a => {
     const matchesSearch =
       !search ||
       (a.name ?? "").toLowerCase().includes(search.toLowerCase()) ||
@@ -271,197 +402,302 @@ export default function AdminTermsTracker() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => deactivateMutation.mutate()}
-              disabled={deactivateMutation.isPending}
+              onClick={handleDeactivate}
+              disabled={!actor.fullAdmin || deactivateMutation.isPending}
             >
               <XCircle className="h-4 w-4 mr-1.5" />
               Deactivate Banner
             </Button>
           )}
-          <Button size="sm" onClick={() => setSendDialogOpen(true)}>
+          <Button
+            size="sm"
+            disabled={!actor.fullAdmin}
+            onClick={() => setSendDialogOpen(true)}
+          >
             <Send className="h-4 w-4 mr-1.5" />
-            {data?.activeVersion ? "Send New Version" : "Activate Terms for Signing"}
+            {data?.activeVersion
+              ? "Send New Version"
+              : "Activate Terms for Signing"}
           </Button>
         </div>
       </div>
 
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_310px]" data-account-workspace>
-      <main className="min-w-0 space-y-4" aria-label="Agent signing queue">
-        <h2 className="text-base font-semibold">Agent signing records</h2>
-      {/* Tracker table */}
-      {data?.activeVersion && (
-        <Card className="portal-panel">
-          <CardHeader className="pb-3">
-            <div className="portal-filters flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex gap-2">
-                {(["all", "signed", "unsigned"] as const).map((f) => (
-                  <Button
-                    key={f}
-                    variant={filter === f ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => setFilter(f)}
-                    className="capitalize max-w-full whitespace-normal"
-                  >
-                    {f === "all" ? `All (${data.totalCount})` : f === "signed" ? `Signed (${data.signedCount})` : `Unsigned (${data.totalCount - data.signedCount})`}
-                  </Button>
-                ))}
-              </div>
-              <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex gap-2">
-                <div className="relative">
-                  <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-                  <Input
-                    aria-label="Search agents"
-                    placeholder="Search agents…"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    className="pl-8 h-10 w-full sm:w-48 text-sm"
-                  />
+      <div
+        className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_310px]"
+        data-account-workspace
+      >
+        <main className="min-w-0 space-y-4" aria-label="Agent signing queue">
+          <h2 className="text-base font-semibold">Agent signing records</h2>
+          {/* Tracker table */}
+          {data?.activeVersion && (
+            <Card className="portal-panel">
+              <CardHeader className="pb-3">
+                <div className="portal-filters flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex gap-2">
+                    {(["all", "signed", "unsigned"] as const).map(f => (
+                      <Button
+                        key={f}
+                        variant={filter === f ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => setFilter(f)}
+                        className="capitalize max-w-full whitespace-normal"
+                      >
+                        {f === "all"
+                          ? `All (${data.totalCount})`
+                          : f === "signed"
+                            ? `Signed (${data.signedCount})`
+                            : `Unsigned (${data.totalCount - data.signedCount})`}
+                      </Button>
+                    ))}
+                  </div>
+                  <div className="portal-action-row flex-col items-stretch sm:flex-row sm:items-center [&>button]:w-full sm:[&>button]:w-auto flex gap-2">
+                    <div className="relative">
+                      <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                      <Input
+                        aria-label="Search agents"
+                        placeholder="Search agents…"
+                        value={search}
+                        onChange={e => setSearch(e.target.value)}
+                        className="pl-8 h-10 w-full sm:w-48 text-sm"
+                      />
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleExportCsv}
+                    >
+                      <Download className="h-3.5 w-3.5 mr-1.5" />
+                      Export CSV
+                    </Button>
+                  </div>
                 </div>
-                <Button variant="outline" size="sm" onClick={handleExportCsv}>
-                  <Download className="h-3.5 w-3.5 mr-1.5" />
-                  Export CSV
-                </Button>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="portal-table-scroll p-0">
-            <Table className="min-w-[640px]">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Agent</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Signed At</TableHead>
-                  <TableHead>Signed Name</TableHead>
-                  <TableHead>IP Address</TableHead>
-                  <TableHead className="w-[100px]"></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {isLoading ? (
-                  <TableRow>
-                    <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
-                      Loading…
-                    </TableCell>
-                  </TableRow>
-                ) : filteredAgents.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
-                      No agents match your filter.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredAgents.map((agent) => (
-                    <TableRow key={agent.id}>
-                      <TableCell className="font-medium">{agent.name}</TableCell>
-                      <TableCell className="text-muted-foreground text-sm">{agent.email}</TableCell>
-                      <TableCell>
-                        {agent.hasSigned ? (
-                          <Badge variant="default" className="gap-1">
-                            <CheckCircle2 className="h-3 w-3" /> Signed
-                          </Badge>
-                        ) : (
-                          <Badge variant="outline" className="gap-1 text-amber-600 border-amber-300">
-                            <Clock className="h-3 w-3" /> Pending
-                          </Badge>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {agent.signedAt
-                          ? format(new Date(agent.signedAt), "dd/MM/yyyy HH:mm")
-                          : "—"}
-                      </TableCell>
-                      <TableCell className="text-sm">{agent.signedName ?? "—"}</TableCell>
-                      <TableCell className="text-sm font-mono text-muted-foreground">
-                        {agent.ipAddress ?? "—"}
-                      </TableCell>
-                      <TableCell>
-                        {agent.hasSigned && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 text-xs gap-1 max-w-full whitespace-normal"
-                            onClick={() => setSelectedAgent(agent)}
-                          >
-                            <ScrollText className="h-3.5 w-3.5" />
-                            Certificate
-                          </Button>
-                        )}
-                      </TableCell>
+              </CardHeader>
+              <CardContent className="portal-table-scroll p-0">
+                <Table className="min-w-[640px]">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Agent</TableHead>
+                      <TableHead>Email</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Signed At</TableHead>
+                      <TableHead>Signed Name</TableHead>
+                      <TableHead>IP Address</TableHead>
+                      <TableHead className="w-[100px]"></TableHead>
                     </TableRow>
-                  ))
+                  </TableHeader>
+                  <TableBody>
+                    {isLoading ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={7}
+                          className="text-center py-8 text-muted-foreground"
+                        >
+                          Loading…
+                        </TableCell>
+                      </TableRow>
+                    ) : filteredAgents.length === 0 ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={7}
+                          className="text-center py-8 text-muted-foreground"
+                        >
+                          No agents match your filter.
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      filteredAgents.map(agent => (
+                        <TableRow key={agent.id}>
+                          <TableCell className="font-medium">
+                            {agent.name}
+                          </TableCell>
+                          <TableCell className="text-muted-foreground text-sm">
+                            {agent.email}
+                          </TableCell>
+                          <TableCell>
+                            {agent.hasSigned ? (
+                              <Badge variant="default" className="gap-1">
+                                <CheckCircle2 className="h-3 w-3" /> Signed
+                              </Badge>
+                            ) : (
+                              <Badge
+                                variant="outline"
+                                className="gap-1 text-amber-600 border-amber-300"
+                              >
+                                <Clock className="h-3 w-3" /> Pending
+                              </Badge>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-sm text-muted-foreground">
+                            {agent.signedAt
+                              ? format(
+                                  new Date(agent.signedAt),
+                                  "dd/MM/yyyy HH:mm"
+                                )
+                              : "—"}
+                          </TableCell>
+                          <TableCell className="text-sm">
+                            {agent.signedName ?? "—"}
+                          </TableCell>
+                          <TableCell className="text-sm font-mono text-muted-foreground">
+                            {agent.ipAddress ?? "—"}
+                          </TableCell>
+                          <TableCell>
+                            {
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 text-xs gap-1 max-w-full whitespace-normal"
+                                onClick={() => setSelectedAgent(agent)}
+                              >
+                                <ScrollText className="h-3.5 w-3.5" />
+                                Signed agreements
+                              </Button>
+                            }
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          )}
+        </main>
+        <aside className="min-w-0 space-y-4" aria-label="Active terms version">
+          {/* Active version summary */}
+          {data?.activeVersion ? (
+            <Card className="portal-panel">
+              <CardHeader className="pb-3">
+                <div className="flex flex-col items-start gap-3">
+                  <div>
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <FileSignature className="h-4 w-4 text-primary" />
+                      Active: {data.activeVersion.versionLabel}
+                    </CardTitle>
+                    <CardDescription className="mt-1">
+                      Sent{" "}
+                      {data.activeVersion.sentAt
+                        ? format(
+                            new Date(data.activeVersion.sentAt),
+                            "d MMMM yyyy 'at' HH:mm"
+                          )
+                        : "—"}
+                      {data.activeVersion.deadline && (
+                        <>
+                          {" "}
+                          · Deadline:{" "}
+                          <strong>
+                            {format(
+                              new Date(data.activeVersion.deadline),
+                              "d MMMM yyyy"
+                            )}
+                          </strong>
+                        </>
+                      )}
+                    </CardDescription>
+                  </div>
+                  <Badge variant={signedPct === 100 ? "default" : "secondary"}>
+                    {data.signedCount} / {data.totalCount} signed
+                  </Badge>
+                </div>
+              </CardHeader>
+              <CardContent>
+                {data.activeVersion.documentUrl && (
+                  <a
+                    href={data.activeVersion.documentUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-sm underline block mb-3"
+                  >
+                    Review exact active terms PDF
+                  </a>
                 )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      )}
-
-      </main>
-      <aside className="min-w-0 space-y-4" aria-label="Active terms version">
-      {/* Active version summary */}
-      {data?.activeVersion ? (
-        <Card className="portal-panel">
-          <CardHeader className="pb-3">
-            <div className="flex flex-col items-start gap-3">
-              <div>
-                <CardTitle className="text-base flex items-center gap-2">
-                  <FileSignature className="h-4 w-4 text-primary" />
-                  Active: {data.activeVersion.versionLabel}
-                </CardTitle>
-                <CardDescription className="mt-1">
-                  Sent {data.activeVersion.sentAt
-                    ? format(new Date(data.activeVersion.sentAt), "d MMMM yyyy 'at' HH:mm")
-                    : "—"}
-                  {data.activeVersion.deadline && (
-                    <> · Deadline: <strong>{format(new Date(data.activeVersion.deadline), "d MMMM yyyy")}</strong></>
-                  )}
-                </CardDescription>
-              </div>
-              <Badge variant={signedPct === 100 ? "default" : "secondary"}>
-                {data.signedCount} / {data.totalCount} signed
-              </Badge>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <Progress value={signedPct} className="h-2" />
-            <p className="text-xs text-muted-foreground mt-1.5">{signedPct}% of active agents have signed</p>
-          </CardContent>
-        </Card>
-      ) : (
-        <Card className="portal-panel border-dashed">
-          <CardContent className="py-8 text-center text-muted-foreground">
-            <AlertTriangle className="h-8 w-8 mx-auto mb-2 opacity-40" />
-            <p className="text-sm">No active terms version. Click "Activate Terms for Signing" to push terms to agents.</p>
-          </CardContent>
-        </Card>
-      )}
-
-      </aside>
+                <Progress value={signedPct} className="h-2" />
+                <p className="text-xs text-muted-foreground mt-1.5">
+                  {signedPct}% of active agents have signed
+                </p>
+              </CardContent>
+            </Card>
+          ) : (
+            <Card className="portal-panel border-dashed">
+              <CardContent className="py-8 text-center text-muted-foreground">
+                <AlertTriangle className="h-8 w-8 mx-auto mb-2 opacity-40" />
+                <p className="text-sm">
+                  No active terms version. Click "Activate Terms for Signing" to
+                  push terms to agents.
+                </p>
+              </CardContent>
+            </Card>
+          )}
+        </aside>
       </div>
-      {/* Signing Certificate Modal */}
-      {selectedAgent && data?.activeVersion && (
+      {selectedAgent && (
+        <Dialog open onOpenChange={() => setSelectedAgent(null)}>
+          <DialogContent className="portal-panel max-w-2xl max-h-[90dvh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>
+                Signed agreements — {selectedAgent.name}
+              </DialogTitle>
+            </DialogHeader>
+            <AgreementEvidenceList {...evidence} />
+            {selectedAgent.hasSigned &&
+              !evidence.loading &&
+              !evidence.error &&
+              !evidence.items.some(
+                item =>
+                  item.source === "terms" &&
+                  item.sourceId === selectedAgent.termsVersionId
+              ) && (
+                <p className="text-sm text-muted-foreground">
+                  No saved signed PDF is available for this older terms signing
+                  record.
+                </p>
+              )}
+            {selectedAgent.hasSigned && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setLegacyAgent(selectedAgent);
+                  setSelectedAgent(null);
+                }}
+              >
+                Legacy signing certificate (record only)
+              </Button>
+            )}
+          </DialogContent>
+        </Dialog>
+      )}
+      {legacyAgent && data?.activeVersion && (
         <SigningCertificate
-          agent={selectedAgent}
+          agent={legacyAgent}
           versionLabel={data.activeVersion.versionLabel}
-          onClose={() => setSelectedAgent(null)}
+          onClose={() => setLegacyAgent(null)}
         />
       )}
 
       {/* Send/Activate dialog */}
-      <Dialog open={sendDialogOpen} onOpenChange={setSendDialogOpen}>
+      <Dialog open={sendDialogOpen} onOpenChange={closeSendDialog}>
         <DialogContent className="portal-panel max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain max-w-md">
           <DialogHeader>
             <DialogTitle>Activate Terms for Signing</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-2">
+            {sendDialogOpen && (
+              <AgreementPdfUpload
+                key={actor.key}
+                onChange={setUploadedPdf}
+                disabled={!actor.fullAdmin || sendVersionMutation.isPending}
+              />
+            )}
             <div className="space-y-1.5">
-              <Label htmlFor="versionLabel">Version label <span className="text-red-500">*</span></Label>
+              <Label htmlFor="versionLabel">
+                Version label <span className="text-red-500">*</span>
+              </Label>
               <Input
                 id="versionLabel"
                 value={versionLabel}
-                onChange={(e) => setVersionLabel(e.target.value)}
-                placeholder="e.g. v3 — May 2026"
+                onChange={e => setVersionLabel(e.target.value)}
+                placeholder="Enter the exact version label"
               />
             </div>
             <div className="space-y-1.5">
@@ -469,7 +705,7 @@ export default function AdminTermsTracker() {
               <Input
                 id="description"
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                onChange={e => setDescription(e.target.value)}
                 placeholder="Brief summary of changes"
               />
             </div>
@@ -479,20 +715,38 @@ export default function AdminTermsTracker() {
                 id="deadline"
                 type="date"
                 value={deadline}
-                onChange={(e) => setDeadline(e.target.value)}
+                onChange={e => setDeadline(e.target.value)}
               />
               <p className="text-xs text-muted-foreground">
-                Shown to agents in the banner. Does not auto-close the signing period.
+                Shown to agents in the banner. Does not auto-close the signing
+                period.
               </p>
             </div>
             <div className="bg-amber-50 border border-amber-200 rounded-md p-3 text-sm text-amber-800">
-              <strong>Note:</strong> Activating will immediately show the signing banner to all active agents. Any previously active version will be deactivated.
+              <strong>Note:</strong> Activating will immediately show the
+              signing banner to all active agents. Any previously active version
+              will be deactivated.
             </div>
           </div>
           <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end [&>button]:w-full sm:[&>button]:w-auto">
-            <Button variant="ghost" onClick={() => setSendDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleSend} disabled={sendVersionMutation.isPending}>
-              {sendVersionMutation.isPending ? "Activating…" : "Activate & Send"}
+            <Button
+              variant="ghost"
+              disabled={sendVersionMutation.isPending}
+              onClick={() => closeSendDialog(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSend}
+              disabled={
+                !actor.fullAdmin ||
+                !uploadedPdf ||
+                sendVersionMutation.isPending
+              }
+            >
+              {sendVersionMutation.isPending
+                ? "Activating…"
+                : "Activate & Send"}
             </Button>
           </DialogFooter>
         </DialogContent>

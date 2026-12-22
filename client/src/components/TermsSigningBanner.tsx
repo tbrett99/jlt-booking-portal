@@ -1,13 +1,25 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import SignatureCanvas from "react-signature-canvas";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { AlertTriangle, FileSignature, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
-import { useAuth } from "@/_core/hooks/useAuth";
+import {
+  DrawnSignature,
+  SigningPdfViewer,
+  useAgreementActor,
+} from "@/components/signed-agreements/AgreementUi";
+
+import { useOwnedCallQuery } from "@/components/staff-calls/useOwnedCallQuery";
 
 const TERMS_SUMMARY = `By signing below, you confirm that you have read and understood the updated JLT Group Membership Agreement (including all Appendices) in full, and you agree to be bound by its terms and conditions, effective 30 days from the date of verbal notice (12 May 2026).
 
@@ -19,69 +31,111 @@ Key updates in this version include:
 The full updated terms are available in the Terms & Policies section of the portal.`;
 
 export function TermsSigningBanner() {
-  const { user } = useAuth();
+  const actor = useAgreementActor();
   const [modalOpen, setModalOpen] = useState(false);
   const [signedName, setSignedName] = useState("");
   const [agreed, setAgreed] = useState(false);
-  const [signed, setSigned] = useState(false);
-
-  const { data: status, isLoading } = trpc.terms.getStatus.useQuery(undefined, {
-    enabled: !!user && user.role === "agent",
-  });
-
-  const signMutation = trpc.terms.sign.useMutation({
-    onSuccess: (data) => {
-      if (data.success) {
-        setSigned(true);
-        setModalOpen(false);
-        toast.success("Thank you — your signature has been recorded.");
-      }
-    },
-    onError: (err) => {
-      toast.error(err.message || "Failed to record signature. Please try again.");
-    },
-  });
-
-  // Only show for agents
-  if (!user || user.role !== "agent") return null;
-  if (isLoading) return null;
-  if (!status?.hasActiveTerm) return null;
-  if (status.hasSigned || signed) return null;
-
-  const deadline = status.activeVersion?.deadline
-    ? new Date(status.activeVersion.deadline).toLocaleDateString("en-GB", {
+  const [hasDrawn, setHasDrawn] = useState(false);
+  const [signedOwner, setSignedOwner] = useState<string | null>(null);
+  const signatureRef = useRef<SignatureCanvas>(null);
+  const utils = trpc.useUtils();
+  const { data: status, isLoading } = useOwnedCallQuery(
+    actor.key,
+    () => utils.client.terms.getStatus.query(),
+    actor.ownAgent
+  );
+  const version = status?.activeVersion;
+  const frozen = !!(version?.documentSha256 || version?.documentUrl);
+  const owner = `${actor.key}:${version?.id}:${version?.documentSha256 ?? "legacy"}`;
+  const current = useRef(owner);
+  current.current = owner;
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    setModalOpen(false);
+    setSignedName("");
+    setAgreed(false);
+    setHasDrawn(false);
+    signatureRef.current?.clear();
+  }, [owner]);
+  const signMutation = trpc.terms.sign.useMutation();
+  if (
+    !actor.user ||
+    actor.user.role !== "agent" ||
+    isLoading ||
+    !status?.hasActiveTerm ||
+    status.hasSigned ||
+    signedOwner === owner
+  )
+    return null;
+  const deadline = version?.deadline
+    ? new Date(version.deadline).toLocaleDateString("en-GB", {
         day: "numeric",
         month: "long",
         year: "numeric",
       })
     : null;
-
-  const canSign = signedName.trim().length >= 2 && agreed;
-
-  const handleSign = () => {
-    if (!signedName.trim() || signedName.trim().length < 2) {
-      toast.error("Please type your full name.");
+  const frozenReady =
+    !!version?.id &&
+    !!version?.documentUrl &&
+    !!version?.documentSha256 &&
+    /^[a-f0-9]{64}$/i.test(version.documentSha256);
+  const canSign =
+    actor.ownAgent &&
+    signedName.trim().length >= 2 &&
+    agreed &&
+    (!frozen || (frozenReady && hasDrawn));
+  const handleSign = async () => {
+    if (!canSign || signMutation.isPending) return;
+    if (frozen && (!signatureRef.current || signatureRef.current.isEmpty())) {
+      setHasDrawn(false);
+      toast.error("Please draw your signature.");
       return;
     }
-    if (!agreed) {
-      toast.error("Please tick the confirmation checkbox.");
-      return;
+    const submittedOwner = owner;
+    try {
+      const result = await signMutation.mutateAsync({
+        signedName: signedName.trim(),
+        signatureImage: frozen
+          ? signatureRef.current!.toDataURL("image/png")
+          : undefined,
+        signingUserAgent: navigator.userAgent,
+        ...(frozen
+          ? {
+              termsVersionId: version!.id,
+              documentSha256: version!.documentSha256!,
+              consentConfirmed: true,
+            }
+          : {}),
+      });
+      if (!mounted.current || current.current !== submittedOwner) return;
+      if (result.success) {
+        setSignedOwner(submittedOwner);
+        setModalOpen(false);
+        toast.success("Thank you — your signature has been recorded.");
+      }
+    } catch (error: any) {
+      if (mounted.current && current.current === submittedOwner)
+        toast.error(
+          error.message ||
+            "Signature could not be recorded. Review the current document before trying again."
+        );
     }
-    signMutation.mutate({
-      signedName: signedName.trim(),
-      signatureImage: undefined,
-      signingUserAgent: navigator.userAgent,
-    });
   };
-
   return (
     <>
-      {/* Persistent banner */}
       <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 flex items-center gap-3">
         <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
         <p className="text-sm text-amber-800 flex-1">
-          <strong>Action Required: Updated Terms & Conditions</strong> — Our membership agreement has been updated
-          {deadline ? ` and must be acknowledged by ${deadline}` : ""}. Please review and sign.
+          <strong>Action Required: Updated Terms &amp; Conditions</strong> — Our
+          membership agreement has been updated
+          {deadline ? ` and must be acknowledged by ${deadline}` : ""}. Please
+          review and sign.
         </p>
         <Button
           size="sm"
@@ -90,80 +144,108 @@ export function TermsSigningBanner() {
           onClick={() => setModalOpen(true)}
         >
           <FileSignature className="h-3.5 w-3.5 mr-1.5" />
-          Review & Sign
+          Review &amp; Sign
         </Button>
       </div>
-
-      {/* Signing modal */}
-      <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="max-w-2xl w-full">
+      <Dialog
+        open={modalOpen}
+        onOpenChange={open => {
+          if (!signMutation.isPending) setModalOpen(open);
+        }}
+      >
+        <DialogContent className="max-w-3xl w-full max-h-[90dvh] overflow-y-auto">
           <DialogHeader className="border-b pb-4">
             <DialogTitle className="flex items-center gap-2 text-lg">
               <FileSignature className="h-5 w-5 text-primary" />
-              Updated Membership Agreement — {status.activeVersion?.versionLabel}
+              Updated Membership Agreement — {version?.versionLabel}
             </DialogTitle>
             {deadline && (
-              <p className="text-sm text-muted-foreground mt-1">
+              <p className="text-sm text-muted-foreground">
                 Please sign by <strong>{deadline}</strong>
               </p>
             )}
           </DialogHeader>
-
-          <div className="space-y-5 py-2 max-h-[70vh] overflow-y-auto pr-1">
-            {/* Terms summary */}
-            <div className="bg-muted/50 rounded-lg p-4 text-sm leading-relaxed whitespace-pre-line">
-              {TERMS_SUMMARY}
-            </div>
-
-            <p className="text-sm text-muted-foreground">
-              You can read the full updated terms in the{" "}
-              <a href="/terms?version=2026-05" className="underline text-primary" target="_blank" rel="noopener noreferrer">
-                Terms &amp; Policies
-              </a>{" "}
-              section of the portal.
-            </p>
-
-            {/* Full name */}
+          <div className="space-y-5 py-2">
+            {frozen ? (
+              <SigningPdfViewer
+                url={version?.documentUrl ?? null}
+                label={`Exact terms PDF — ${version?.versionLabel}`}
+                hash={version?.documentSha256 ?? undefined}
+              />
+            ) : (
+              <>
+                <div className="bg-muted/50 rounded-lg p-4 text-sm leading-relaxed whitespace-pre-line">
+                  {TERMS_SUMMARY}
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  You can read the full updated terms in the{" "}
+                  <a
+                    href="/terms?version=2026-05"
+                    className="underline text-primary"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Terms &amp; Policies
+                  </a>{" "}
+                  section of the portal.
+                </p>
+              </>
+            )}
+            {actor.denied && (
+              <p role="alert" className="text-sm text-muted-foreground">
+                Signing is read-only for this session. Sign in to your own agent
+                account to accept.
+              </p>
+            )}
             <div className="space-y-1.5">
-              <Label htmlFor="signedName" className="text-sm font-medium">
-                Full name <span className="text-red-500">*</span>
-              </Label>
+              <Label htmlFor="signedName">Full name *</Label>
               <Input
                 id="signedName"
                 placeholder="Type your full legal name"
                 value={signedName}
-                onChange={(e) => setSignedName(e.target.value)}
-                className="max-w-sm"
+                onChange={event => setSignedName(event.target.value)}
+                disabled={actor.denied || signMutation.isPending}
                 autoComplete="name"
+                className="max-w-sm"
               />
-              {signedName.length > 0 && signedName.trim().length < 2 && (
-                <p className="text-xs text-red-500">Please enter your full name</p>
-              )}
             </div>
-
-            {/* Agreement checkbox */}
-            <div className="flex items-start gap-3 border rounded-lg p-4 bg-muted/30">
+            {frozen && (
+              <DrawnSignature
+                signatureRef={signatureRef}
+                onChange={setHasDrawn}
+                disabled={actor.denied || signMutation.isPending}
+              />
+            )}
+            <div className="flex items-start gap-3 border rounded-lg p-4 bg-[#D9EFEC]/20">
               <Checkbox
                 id="agree-terms"
                 checked={agreed}
-                onCheckedChange={(v) => setAgreed(!!v)}
+                onCheckedChange={value => setAgreed(value === true)}
+                disabled={actor.denied || signMutation.isPending}
                 className="mt-0.5 shrink-0"
               />
-              <Label htmlFor="agree-terms" className="text-sm font-normal cursor-pointer leading-relaxed">
-                I confirm that I have read and understood the updated JLT Group Membership Agreement in full,
-                and I agree to be bound by its terms and conditions.
+              <Label
+                htmlFor="agree-terms"
+                className="text-sm font-normal cursor-pointer leading-relaxed"
+              >
+                I confirm that I have read and understood{" "}
+                {frozen
+                  ? `the exact PDF for ${version?.versionLabel}`
+                  : "the updated JLT Group Membership Agreement"}{" "}
+                in full, and I agree to be bound by its terms and conditions.
               </Label>
             </div>
-
-            {/* Sign button — inside the scroll area so it's always visible */}
             <div className="flex justify-end gap-3 pt-2 border-t">
-              <Button variant="ghost" onClick={() => setModalOpen(false)}>
+              <Button
+                variant="ghost"
+                disabled={signMutation.isPending}
+                onClick={() => setModalOpen(false)}
+              >
                 Remind me later
               </Button>
               <Button
                 onClick={handleSign}
                 disabled={signMutation.isPending || !canSign}
-                className="min-w-[140px]"
               >
                 {signMutation.isPending ? (
                   "Signing…"

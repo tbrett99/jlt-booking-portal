@@ -7273,13 +7273,15 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         .limit(1);
 
       if (!active) return { hasActiveTerm: false, hasSigned: false, activeVersion: null, signedAt: null };
+      const { getFrozenTermsVersion, termsOriginalUrl } = await import('./signed-agreements');
+      const frozen = await getFrozenTermsVersion(active.id);
 
       // Agents who joined on or after the terms were sent don't need to sign —
       // they agreed to current terms as part of their onboarding.
       const { users } = await import('../drizzle/schema');
       const [agentRow] = await db.select({ createdAt: users.createdAt }).from(users).where(eq(users.id, ctx.user.id)).limit(1);
       const sentAt = active.sentAt ? new Date(active.sentAt) : null;
-      if (agentRow?.createdAt && sentAt && new Date(agentRow.createdAt) >= sentAt) {
+      if (!frozen && agentRow?.createdAt && sentAt && new Date(agentRow.createdAt) >= sentAt) {
         return { hasActiveTerm: false, hasSigned: true, activeVersion: null, signedAt: null };
       }
 
@@ -7299,90 +7301,111 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           description: active.description,
           deadline: active.deadline,
           sentAt: active.sentAt,
+          documentSha256: frozen?.documentSha256 ?? null,
+          documentUrl: frozen ? termsOriginalUrl(active.id) : null,
         },
       };
     }),
 
-    // Agent signs the active terms
+    // Acceptance is bound to the exact PDF reviewed, never just the active label.
     sign: protectedProcedure
       .input(z.object({
-        signedName: z.string().min(2).max(200),
-        signatureImage: z.string().optional(), // base64 data URL of drawn signature
-        signingUserAgent: z.string().optional(),
+        signedName: z.string().trim().min(2).max(200),
+        signatureImage: z.string().max(350000).optional(),
+        signingUserAgent: z.string().max(500).optional(),
+        termsVersionId: z.number().int().positive().optional(),
+        documentSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+        consentConfirmed: z.boolean().optional(),
       }))
       .mutation(async ({ ctx, input }) => {
+        const evidence = await import('./signed-agreements');
+        const actor = await evidence.assertAgreementReader(ctx.req, ctx.user);
+        if (actor.role !== 'agent') throw new TRPCError({ code: 'FORBIDDEN' });
         const { getDb } = await import('./db');
         const db = await getDb();
         if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'DB unavailable' });
-        const { termsVersions, termsSignings } = await import('../drizzle/schema');
+        const { termsVersions, termsSignings, users } = await import('../drizzle/schema');
         const { eq, and } = await import('drizzle-orm');
-
-        const [active] = await db
-          .select()
-          .from(termsVersions)
-          .where(eq(termsVersions.isActive, true))
-          .limit(1);
-
+        const [active] = await db.select().from(termsVersions).where(eq(termsVersions.isActive, true)).limit(1);
         if (!active) throw new TRPCError({ code: 'NOT_FOUND', message: 'No active terms version found' });
-
-        const [existing] = await db
-          .select()
-          .from(termsSignings)
-          .where(and(eq(termsSignings.termsVersionId, active.id), eq(termsSignings.userId, ctx.user.id)))
-          .limit(1);
-
+        const frozen = await evidence.getFrozenTermsVersion(active.id);
+        if (frozen && (input.termsVersionId !== active.id || input.documentSha256 !== frozen.documentSha256)) {
+          throw new TRPCError({ code: 'CONFLICT', message: 'The terms changed. Review the refreshed document before signing.' });
+        }
+        const [existing] = await db.select().from(termsSignings).where(and(eq(termsSignings.termsVersionId, active.id), eq(termsSignings.userId, actor.id))).limit(1);
         if (existing) return { success: true, alreadySigned: true };
-
-        // Capture IP from request (trust proxy is enabled so x-forwarded-for is reliable)
-        const ip = (ctx.req as any)?.ip ||
-          ((ctx.req as any)?.headers?.['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
-          (ctx.req as any)?.socket?.remoteAddress ||
-          null;
-
-        await db.insert(termsSignings).values({
-          termsVersionId: active.id,
-          userId: ctx.user.id,
-          signedName: input.signedName,
-          signatureImage: input.signatureImage ?? null,
-          ipAddress: ip,
-          userAgent: input.signingUserAgent ?? null,
-          signedAt: new Date(),
+        const signedAt = new Date();
+        signedAt.setMilliseconds(0);
+        const ipAddress = ctx.req.ip ?? ctx.req.socket?.remoteAddress ?? null;
+        const prepared = frozen ? await evidence.prepareTermsEvidence({
+          termsVersionId: active.id, documentSha256: input.documentSha256!, userId: actor.id,
+          signerName: input.signedName, signerEmail: actor.email ?? '', signatureImage: input.signatureImage ?? '',
+          consentConfirmed: input.consentConfirmed === true, signedAt, ipAddress,
+          userAgent: ctx.req.headers['user-agent']?.slice(0, 500) ?? input.signingUserAgent ?? null,
+        }) : null;
+        await evidence.assertAgreementReader(ctx.req, actor);
+        return db.transaction(async tx => {
+          const [current] = await tx.select().from(termsVersions).where(eq(termsVersions.id, active.id)).limit(1).for('update');
+          const [currentActor] = await tx.select().from(users).where(eq(users.id, actor.id)).limit(1).for('update');
+          if (!currentActor || currentActor.role !== 'agent' || currentActor.isActive !== true || ['cancelled','paused','suspended'].includes(String(currentActor.portalStatus))) throw new TRPCError({ code: 'FORBIDDEN' });
+          if (!current || current.isActive !== true) throw new TRPCError({ code: 'CONFLICT', message: 'The terms changed. Review the refreshed document before signing.' });
+          const currentFrozen = await evidence.getFrozenTermsVersion(active.id, tx);
+          if ((frozen?.documentSha256 ?? null) !== (currentFrozen?.documentSha256 ?? null)) throw new TRPCError({ code: 'CONFLICT', message: 'The terms changed. Review the refreshed document before signing.' });
+          const [winner] = await tx.select().from(termsSignings).where(and(eq(termsSignings.termsVersionId, active.id), eq(termsSignings.userId, actor.id))).limit(1);
+          if (winner) return { success: true, alreadySigned: true };
+          const [result] = await tx.insert(termsSignings).values({ termsVersionId: active.id, userId: actor.id,
+            signedName: input.signedName, signatureImage: input.signatureImage ?? null, ipAddress,
+            userAgent: ctx.req.headers['user-agent']?.slice(0, 500) ?? input.signingUserAgent ?? null, signedAt });
+          const signingId = Number(result.insertId);
+          if (!Number.isSafeInteger(signingId) || signingId < 1) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
+          if (prepared) await evidence.savePreparedEvidence(tx, prepared, signingId);
+          return { success: true, alreadySigned: false };
         });
-
-        return { success: true, alreadySigned: false };
       }),
 
-    // Admin: send/activate a terms version (makes it live and records sentAt)
+    // New publications require the original PDF; this does not republish old versions.
     sendVersion: protectedProcedure
       .input(z.object({
-        versionLabel: z.string().min(1).max(50),
-        description: z.string().optional(),
-        deadline: z.date().optional(),
-        documentUrl: z.string().optional(),
-        documentKey: z.string().optional(),
+        versionLabel: z.string().trim().min(1).max(50), description: z.string().max(2000).optional(),
+        deadline: z.date().optional(), documentUrl: z.string().optional(), documentKey: z.string().optional(),
+        pdfBase64: z.string().max(14000000).optional(), fileName: z.string().max(200).optional(),
       }))
       .mutation(async ({ ctx, input }) => {
-        if (!['admin', 'super_admin'].includes(ctx.user.role)) {
-          throw new TRPCError({ code: 'FORBIDDEN' });
-        }
-         const { getDb } = await import('./db');
+        const evidence = await import('./signed-agreements');
+        const actor = await evidence.assertAgreementAdmin(ctx);
+        if (!input.pdfBase64 || !input.fileName?.toLowerCase().endsWith('.pdf')) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Upload the exact PDF agents will sign before activating a new version.' });
+        const prepared = await evidence.prepareTermsVersion(input.pdfBase64);
+        const { getDb } = await import('./db');
         const db = await getDb();
         if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'DB unavailable' });
-        const { termsVersions } = await import('../drizzle/schema');
+        const { termsVersions, users } = await import('../drizzle/schema');
         const { eq } = await import('drizzle-orm');
-        await db.update(termsVersions).set({ isActive: false }).where(eq(termsVersions.isActive, true));
-        const [result] = await db.insert(termsVersions).values({
-          versionLabel: input.versionLabel,
-          description: input.description ?? null,
-          isActive: true,
-          sentAt: new Date(),
-          sentById: ctx.user.id,
-          deadline: input.deadline ?? null,
-          documentUrl: input.documentUrl ?? null,
-          documentKey: input.documentKey ?? null,
-        }).$returningId();
+        await evidence.assertAgreementAdmin(ctx);
+        return db.transaction(async tx => {
+          const [currentActor] = await tx.select().from(users).where(eq(users.id, actor.id)).limit(1).for('update');
+          if (!currentActor || !['admin','super_admin'].includes(currentActor.role) || currentActor.isActive !== true || ['cancelled','paused','suspended'].includes(String(currentActor.portalStatus))) throw new TRPCError({ code: 'FORBIDDEN' });
+          await tx.update(termsVersions).set({ isActive: false }).where(eq(termsVersions.isActive, true));
+          const [result] = await tx.insert(termsVersions).values({ versionLabel: input.versionLabel,
+            description: input.description ?? null, isActive: true, sentAt: new Date(), sentById: actor.id,
+            deadline: input.deadline ?? null, documentUrl: null, documentKey: null });
+          const versionId = Number(result.insertId);
+          if (!Number.isSafeInteger(versionId) || versionId < 1) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
+          await evidence.saveFrozenTermsVersion(tx, { termsVersionId: versionId, versionLabel: input.versionLabel, publishedById: actor.id, ...prepared });
+          return { success: true, versionId };
+        });
+      }),
 
-        return { success: true, versionId: result.id };
+    getAgreementEvidence: protectedProcedure
+      .input(z.object({ userId: z.number().int().positive().optional() }).optional())
+      .query(async ({ ctx, input }) => {
+        const evidence = await import('./signed-agreements');
+        const actor = await evidence.assertAgreementReader(ctx.req, ctx.user);
+        const userId = input?.userId ?? actor.id;
+        if (userId !== actor.id && !['admin','super_admin'].includes(actor.role)) throw new TRPCError({ code: 'FORBIDDEN' });
+        const records = await evidence.getAgreementEvidenceList(userId);
+        const fresh = await evidence.assertAgreementReader(ctx.req, actor);
+        if (fresh.role !== actor.role) throw new TRPCError({ code: 'FORBIDDEN' });
+        return records;
       }),
 
     // Admin: deactivate the current active terms version (hides banner for all agents)
@@ -7418,6 +7441,8 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
 
       if (!active) return { activeVersion: null, agents: [], signedCount: 0, totalCount: 0 };
 
+      const { getFrozenTermsVersion, termsOriginalUrl } = await import('./signed-agreements');
+      const frozen = await getFrozenTermsVersion(active.id);
       const agents = await db
         .select({ id: users.id, name: users.name, email: users.email })
         .from(users)
@@ -7442,6 +7467,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           ipAddress: signing?.ipAddress ?? null,
           userAgent: signing?.userAgent ?? null,
           signingId: signing?.id ?? null,
+          termsVersionId: active.id,
         };
       });
 
@@ -7451,6 +7477,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           versionLabel: active.versionLabel,
           sentAt: active.sentAt,
           deadline: active.deadline,
+          documentUrl: frozen ? termsOriginalUrl(active.id) : null,
         },
         agents: agentRows,
         signedCount: agentRows.filter((a) => a.hasSigned).length,
@@ -7474,6 +7501,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         const signings = await db
           .select({
             id: termsSignings.id,
+            termsVersionId: termsVersions.id,
             signedName: termsSignings.signedName,
             signatureImage: termsSignings.signatureImage,
             ipAddress: termsSignings.ipAddress,
