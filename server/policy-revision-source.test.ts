@@ -12,13 +12,13 @@ import {
   FULL_TERMS_SECTIONS,
   CODE_OF_CONDUCT_SECTIONS,
   APPENDIX_SECTIONS,
-} from "../client/src/pages/policyData";
+} from "../client/src/pages/policyDataNovember2026";
 import {
   FULL_TERMS_SECTIONS as MAY_TERMS,
   CODE_OF_CONDUCT_SECTIONS as MAY_CONDUCT,
   APPENDIX_SECTIONS as MAY_APPENDICES,
 } from "../shared/policyDataMay2026";
-import { CURRENT_POLICY_REVISION } from "../shared/policy-revision";
+import { CURRENT_POLICY_REVISION, NOVEMBER_2026_POLICY_REVISION } from "../shared/policy-revision";
 import { makeTermsReviewDraft } from "./terms-review-draft";
 import { termsReviewRouter } from "./terms-review-router";
 
@@ -42,8 +42,8 @@ describe("prepared November policy source and immutable May provenance", () => {
     expect(current()).toEqual({ terms: approved.terms, conduct: approved.conduct, appendices: approved.appendices });
     expect(hash(current())).toBe("ebb021f685dfbe6bcfb16841806c645a48f9912f7cc663a97b06dba96e4ccfa0");
     expect(hash(current())).toBe(approved.draftSha256);
-    expect(CURRENT_POLICY_REVISION.sourceSha256).toBe(approved.draftSha256);
-    expect(CURRENT_POLICY_REVISION.sourceReviewId).toBe(approved.id);
+    expect(NOVEMBER_2026_POLICY_REVISION.sourceSha256).toBe(approved.draftSha256);
+    expect(NOVEMBER_2026_POLICY_REVISION.sourceReviewId).toBe(approved.id);
   });
   it("preserves the full original May source bytes and baseline arrays", () => {
     const bytes = readFileSync(resolve(process.cwd(), "shared/policyDataMay2026.ts"));
@@ -71,8 +71,9 @@ describe("prepared November policy source and immutable May provenance", () => {
     }
   });
   it("records a static publication revision without imposing an all-agent effective date", () => {
-    expect(CURRENT_POLICY_REVISION.id).toBe("2026-11-12-agent-terms");
-    expect(CURRENT_POLICY_REVISION.publicationDate).toBe("2026-11-12");
+    expect(NOVEMBER_2026_POLICY_REVISION.id).toBe("2026-11-12-agent-terms");
+    expect(NOVEMBER_2026_POLICY_REVISION.publicationDate).toBe("2026-11-12");
+    expect(NOVEMBER_2026_POLICY_REVISION).not.toHaveProperty("effectiveDate");
     expect(CURRENT_POLICY_REVISION).not.toHaveProperty("effectiveDate");
     const draft = makeTermsReviewDraft();
     expect(draft.publicationDate).toBeNull();

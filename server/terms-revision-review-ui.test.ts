@@ -325,7 +325,7 @@ describe("read-only terms revision review", () => {
     expect(metadata).toEqual([
       ["Proposal prepared", "12 November 2026"],
       ["Archived baseline", "May 2026"],
-      ["Current revision publication", "12 November 2026"],
+      ["Current revision publication", "22 December 2026"],
       ["Existing-agent effective date", "Not set by publication — agreement-specific"],
     ]);
     expect(normalize(container.textContent)).not.toMatch(
@@ -602,7 +602,7 @@ describe("read-only terms revision review", () => {
     ).toBe("Back to terms tracker");
     expect(
       normalize(container.querySelector('a[href="/terms"]')?.textContent)
-    ).toBe("Current terms — 12 November 2026");
+    ).toBe("Current terms — 22 December 2026");
     expect(normalize(container.querySelector('a[href="/terms?version=2026-05"]')?.textContent)).toBe("Archived baseline — May 2026");
     const bookingTerms = container.querySelector(
       'a[href="https://hub.thejltgroup.co.uk/bookingterms"]'

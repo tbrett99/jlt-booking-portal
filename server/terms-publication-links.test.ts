@@ -40,9 +40,9 @@ describe("Terms publication does not silently change personal acceptance", () =>
     expect(appendices).toHaveLength(12);
     expect(privacy.length).toBeGreaterThan(0);
     for (const source of [...terms, ...conduct, ...appendices]) {
-      expect(source.title).toContain("12 November 2026");
+      expect(source.title).toContain("22 December 2026");
       expect(policyVersionFromSearch(source.href.split("?")[1])).toBe(
-        "2026-11"
+        "2026-12"
       );
       expect(policyTabFromSearch(source.href.split("?")[1])).not.toBe(
         "privacy"

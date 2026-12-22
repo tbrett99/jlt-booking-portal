@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POLICY_TABS, policyTabFromSearch, policyTabLink, policyVersionFromSearch } from "../shared/policy-navigation";
 import { FULL_TERMS_SECTIONS, CODE_OF_CONDUCT_SECTIONS, APPENDIX_SECTIONS } from "../client/src/pages/policyData";
 import { FULL_TERMS_SECTIONS as MAY_TERMS, CODE_OF_CONDUCT_SECTIONS as MAY_CONDUCT, APPENDIX_SECTIONS as MAY_APPENDICES } from "../shared/policyDataMay2026";
+import { FULL_TERMS_SECTIONS as NOVEMBER_TERMS, CODE_OF_CONDUCT_SECTIONS as NOVEMBER_CONDUCT, APPENDIX_SECTIONS as NOVEMBER_APPENDICES } from "../client/src/pages/policyDataNovember2026";
+import { V5_FRONT_MATTER_HTML, V5_SOURCE_PDF_URL } from "../shared/policyDataDecember2026";
 
 const mocks = vi.hoisted(() => ({
   search: "",
@@ -212,6 +214,23 @@ describe("read-only account policy documents", () => {
 });
 
 describe("real Radix policy tabs and accordions", () => {
+  it("publishes approved V5 front matter and the original 33-page PDF without acceptance controls or requests", async () => {
+    await render();
+    expect(normalize(container.querySelector('[data-policy-revision="2026-12-22-agent-terms-v5"]')?.textContent ?? null)).toBe("Full Terms & Conditions, Code of Conduct and Appendices published: 22 December 2026");
+    expect(container.querySelector("time")?.getAttribute("datetime")).toBe("2026-12-22");
+    const section = container.querySelector('section[aria-label="Approved V5 full agent terms"]')!;
+    expect(normalize(section.querySelector(".prose")?.textContent ?? null)).toBe(sourceText(V5_FRONT_MATTER_HTML));
+    const download = section.querySelector("a")!;
+    expect(download.getAttribute("href")).toBe(V5_SOURCE_PDF_URL);
+    expect(download.hasAttribute("download")).toBe(true);
+    expect(normalize(download.textContent)).toBe("Download approved V5 PDF (33 pages)");
+    expect(section.querySelector("input, button, form, canvas")).toBeNull();
+    expect(normalize(container.textContent)).toContain("Reading this page does not record acceptance.");
+    expect(normalize(container.textContent)).toContain("Privacy Policy last updated: May 2026");
+    expect(mocks.queries).toEqual([]);
+    expect(mocks.mutationHooks).toEqual([]);
+  });
+
   it("links to public client booking terms separately from membership policies without acceptance writes", async () => {
     await render();
     const section = container.querySelector('section[aria-label="Client booking terms"]')!;
@@ -228,9 +247,10 @@ describe("real Radix policy tabs and accordions", () => {
   });
 
   it("labels the November terms, code and appendices publication separately from unchanged May privacy", async () => {
+    mocks.search = "version=2026-11";
     await render();
-    expect(normalize(container.querySelector('[data-policy-revision="2026-11-12-agent-terms"]')?.textContent ?? null)).toBe("Full Terms & Conditions, Code of Conduct and Appendices published: 12 November 2026");
-    expect(container.querySelector("time")?.getAttribute("datetime")).toBe("2026-11-12");
+    expect(normalize(container.querySelector('[data-policy-revision="2026-11-12-agent-terms"]')?.textContent ?? null)).toBe("Archived Full Terms & Conditions, Code of Conduct and Appendices: 12 November 2026. Read current policy documents");
+    expect(container.querySelector("time")).toBeNull();
     expect(normalize(container.textContent)).toContain("Privacy Policy last updated: May 2026");
     expect(normalize(container.textContent)).toContain("Publication does not automatically replace an existing signed or accepted agreement");
     expect(normalize(container.textContent)).not.toMatch(/These documents govern your membership|effective (?:on|from)/i);
@@ -249,21 +269,43 @@ describe("real Radix policy tabs and accordions", () => {
     assertSourceSections(panel, sections);
     expect(normalize(container.querySelector('[data-policy-revision="2026-05"]')?.textContent ?? null)).toContain("Archived Full Terms & Conditions, Code of Conduct and Appendices: May 2026");
     expect(container.querySelector('[data-policy-revision="2026-11-12-agent-terms"]')).toBeNull();
-    expect(container.querySelector('a[href="/terms?version=2026-11"]')).toBeTruthy();
+    expect(container.querySelector('a[href="/terms?version=2026-12"]')).toBeTruthy();
     expect(normalize(container.textContent)).toContain("Privacy Policy last updated: May 2026");
+    expect(mocks.queries).toEqual([]);
+    expect(mocks.mutationHooks).toEqual([]);
+  });
+  it.each([["terms", NOVEMBER_TERMS], ["conduct", NOVEMBER_CONDUCT], ["appendices", NOVEMBER_APPENDICES], ["privacy", PRIVACY_SECTIONS]] as const)("preserves exact November %s content at its historical URL without offering it as V5", async (tab, sections) => {
+    mocks.search = `version=2026-11&section=${tab}`;
+    await render();
+    const panel = activePanel(tab);
+    if (tab === "appendices") {
+      for (const trigger of accordionTriggers(panel)) await act(async () => trigger.click());
+    } else {
+      await clickControl(panel, "Expand all");
+    }
+    assertSourceSections(panel, sections);
+    expect(normalize(container.querySelector('[data-policy-revision="2026-11-12-agent-terms"]')?.textContent ?? null)).toContain("Archived Full Terms & Conditions, Code of Conduct and Appendices: 12 November 2026");
+    expect(container.querySelector(`a[href="${V5_SOURCE_PDF_URL}"]`)).toBeNull();
+    expect(container.querySelector('section[aria-label="Approved V5 full agent terms"]')).toBeNull();
+    expect(container.querySelector('a[href="/terms?version=2026-12"]')).toBeTruthy();
     expect(mocks.queries).toEqual([]);
     expect(mocks.mutationHooks).toEqual([]);
   });
   it("uses only allowlisted archive versions and switches same-mounted content on version changes", async () => {
     expect(policyVersionFromSearch("version=2026-05")).toBe("2026-05");
-    for (const search of ["", "version=2026-11", "version=unknown", "version=%2F2026-05", "version=2026-05-extra"]) {
-      expect(policyVersionFromSearch(search)).toBe("2026-11");
+    expect(policyVersionFromSearch("version=2026-11")).toBe("2026-11");
+    for (const search of ["", "version=2026-12", "version=unknown", "version=%2F2026-05", "version=2026-05-extra"]) {
+      expect(policyVersionFromSearch(search)).toBe("2026-12");
     }
     mocks.search = "version=2026-05&section=terms";
     await render();
     await clickControl(activePanel("terms"), "Expand all");
     assertSourceSections(activePanel("terms"), MAY_TERMS);
+    expect(container.querySelector(`a[href="${V5_SOURCE_PDF_URL}"]`)).toBeNull();
     mocks.search = "version=2026-11&section=terms";
+    await render();
+    assertSourceSections(activePanel("terms"), NOVEMBER_TERMS);
+    mocks.search = "version=2026-12&section=terms";
     await render();
     assertSourceSections(activePanel("terms"), FULL_TERMS_SECTIONS);
     expect(mocks.queries).toEqual([]);

@@ -23,8 +23,19 @@ import {
   APPENDIX_SECTIONS as MAY_APPENDICES,
 } from "@shared/policyDataMay2026";
 import {
+  FULL_TERMS_SECTIONS as NOVEMBER_TERMS,
+  CODE_OF_CONDUCT_SECTIONS as NOVEMBER_CONDUCT,
+  APPENDIX_SECTIONS as NOVEMBER_APPENDICES,
+} from "./policyDataNovember2026";
+import {
+  V5_FRONT_MATTER_HTML,
+  V5_SOURCE_PDF_URL,
+  V5_SOURCE_PDF_PAGES,
+} from "@shared/policyDataDecember2026";
+import {
   CURRENT_POLICY_REVISION,
   MAY_2026_POLICY_BASELINE,
+  NOVEMBER_2026_POLICY_REVISION,
   PRIVACY_POLICY_LAST_UPDATED,
 } from "@shared/policy-revision";
 
@@ -165,10 +176,29 @@ const PROSE_CLASS =
 
 export default function TermsAndPolicies() {
   const search = useSearch();
-  const isMayArchive = policyVersionFromSearch(search) === "2026-05";
-  const FULL_TERMS_SECTIONS = isMayArchive ? MAY_TERMS : CURRENT_TERMS;
-  const CODE_OF_CONDUCT_SECTIONS = isMayArchive ? MAY_CONDUCT : CURRENT_CONDUCT;
-  const APPENDIX_SECTIONS = isMayArchive ? MAY_APPENDICES : CURRENT_APPENDICES;
+  const version = policyVersionFromSearch(search);
+  const isMayArchive = version === "2026-05";
+  const isNovemberArchive = version === "2026-11";
+  const archiveRevision = isMayArchive
+    ? MAY_2026_POLICY_BASELINE
+    : isNovemberArchive
+      ? NOVEMBER_2026_POLICY_REVISION
+      : null;
+  const FULL_TERMS_SECTIONS = isMayArchive
+    ? MAY_TERMS
+    : isNovemberArchive
+      ? NOVEMBER_TERMS
+      : CURRENT_TERMS;
+  const CODE_OF_CONDUCT_SECTIONS = isMayArchive
+    ? MAY_CONDUCT
+    : isNovemberArchive
+      ? NOVEMBER_CONDUCT
+      : CURRENT_CONDUCT;
+  const APPENDIX_SECTIONS = isMayArchive
+    ? MAY_APPENDICES
+    : isNovemberArchive
+      ? NOVEMBER_APPENDICES
+      : CURRENT_APPENDICES;
   const [activeTab, setActiveTab] = useState<PolicyTab>(() =>
     policyTabFromSearch(search)
   );
@@ -214,14 +244,13 @@ export default function TermsAndPolicies() {
             automatically replace an existing signed or accepted agreement.
             Reading this page does not record acceptance.
           </p>
-          {isMayArchive ? (
+          {archiveRevision ? (
             <p
               className="text-xs text-muted-foreground mt-1"
-              data-policy-revision={MAY_2026_POLICY_BASELINE.id}
+              data-policy-revision={archiveRevision.id}
             >
               Archived Full Terms &amp; Conditions, Code of Conduct and
-              Appendices:{" "}
-              <strong>{MAY_2026_POLICY_BASELINE.publicationLabel}</strong>.{" "}
+              Appendices: <strong>{archiveRevision.publicationLabel}</strong>.{" "}
               <Link href={CURRENT_POLICY_REVISION.url} className="underline">
                 Read current policy documents
               </Link>
@@ -245,6 +274,25 @@ export default function TermsAndPolicies() {
             <strong>{PRIVACY_POLICY_LAST_UPDATED}</strong>
           </p>
         </div>
+
+        {!archiveRevision && (
+          <section
+            className="mb-6 rounded-xl border bg-card p-4 sm:p-5 space-y-4"
+            aria-label="Approved V5 full agent terms"
+          >
+            <div
+              className={PROSE_CLASS}
+              dangerouslySetInnerHTML={{ __html: V5_FRONT_MATTER_HTML }}
+            />
+            <a
+              href={V5_SOURCE_PDF_URL}
+              download
+              className="inline-block text-sm font-semibold underline underline-offset-2"
+            >
+              Download approved V5 PDF ({V5_SOURCE_PDF_PAGES} pages)
+            </a>
+          </section>
+        )}
 
         <OwnSignedAgreementDownloads />
         <section

@@ -1,3 +1,9 @@
+# Approved Full Agent Terms V5 reference page — 22 December 2026
+
+- [ ] Update `/terms` to reproduce the attached approved December 2026 V5 PDF in full: front matter, all 49 sections and Appendices A–L, including the complete Code of Conduct. Preserve wording; provide the exact original 33-page PDF for download.
+- [ ] Keep the existing policy tabs and pale-teal layout. Label V5 and its publication date clearly, retain pinned May and November historical sources/links and leave the separate Privacy Policy unchanged. Keep personal signed copies separate from current published reference terms.
+- [ ] This is publication of the reference page only: no Terms Tracker activation, notification, new acceptance/signing record, forced re-signing, template replacement, billing or operational workflow change. Preserve the new public client booking terms page and the £1,497 Trio schedule/billing. Test source fidelity and existing navigation and release through the usual non-force GitHub channel.
+
 # Public client booking terms — 22 December 2026
 
 - [ ] Publish a login-free, shareable Portal page at `/bookingterms` reproducing all 22 numbered sections, tables, links, business identity and March 2026 update label from `https://hub.thejltgroup.co.uk/bookingterms`. Preserve the supplied legal wording without adding or revising clauses. Keep client booking terms separate from agent membership terms and the membership fee schedule.

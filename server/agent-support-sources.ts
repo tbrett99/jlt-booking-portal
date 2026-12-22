@@ -32,17 +32,17 @@ export function policySources(): AgentSupportSource[] {
     ...FULL_TERMS_SECTIONS.map(section => ({
       title: `Terms & Conditions (${CURRENT_POLICY_REVISION.publicationLabel}) — ${section.title}`,
       content: section.content,
-      href: "/terms?version=2026-11&section=terms",
+      href: `${CURRENT_POLICY_REVISION.url}&section=terms`,
     })),
     ...CODE_OF_CONDUCT_SECTIONS.map(section => ({
       title: `Code of Conduct (${CURRENT_POLICY_REVISION.publicationLabel}) — ${section.title}`,
       content: section.content,
-      href: "/terms?version=2026-11&section=conduct",
+      href: `${CURRENT_POLICY_REVISION.url}&section=conduct`,
     })),
     ...APPENDIX_SECTIONS.map(section => ({
       title: `Terms appendix (${CURRENT_POLICY_REVISION.publicationLabel}) — ${section.title}`,
       content: section.content,
-      href: "/terms?version=2026-11&section=appendices",
+      href: `${CURRENT_POLICY_REVISION.url}&section=appendices`,
     })),
     ...PRIVACY_SECTIONS.map(section => ({
       title: `Privacy Policy (May 2026) — ${section.title}`,
