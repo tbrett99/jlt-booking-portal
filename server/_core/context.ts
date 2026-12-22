@@ -2,11 +2,15 @@ import type { CreateExpressContextOptions } from "@trpc/server/adapters/express"
 import type { User } from "../../drizzle/schema";
 import { sdk } from "./sdk";
 import type { BusinessStaffAuthority } from "../business-staff-access";
+import { HttpError } from "@shared/_core/errors";
+import { TRPCError } from "@trpc/server";
 
 export type TrpcContext = {
   req: CreateExpressContextOptions["req"];
   res: CreateExpressContextOptions["res"];
   user: User | null;
+  /** True only when authentication failed for an unknown/infrastructure reason. */
+  authenticationUnavailable?: boolean;
   /** Set only by server middleware, never from procedure input or session roles. */
   businessStaffAuthority?: BusinessStaffAuthority | null;
 };
@@ -18,6 +22,7 @@ export async function createContext(
   opts: CreateExpressContextOptions
 ): Promise<TrpcContext> {
   let user: User | null = null;
+  let authenticationUnavailable = false;
 
   try {
     user = await sdk.authenticateRequest(opts.req);
@@ -30,11 +35,17 @@ export async function createContext(
   } catch (error) {
     // Authentication is optional for public procedures.
     user = null;
+    const isExplicitAuthDenial =
+      (error instanceof HttpError && [401, 403].includes(error.statusCode)) ||
+      (error instanceof TRPCError &&
+        ["UNAUTHORIZED", "FORBIDDEN"].includes(error.code));
+    authenticationUnavailable = !isExplicitAuthDenial;
   }
 
   return {
     req: opts.req,
     res: opts.res,
     user,
+    ...(authenticationUnavailable ? { authenticationUnavailable: true } : {}),
   };
 }

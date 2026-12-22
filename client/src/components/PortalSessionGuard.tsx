@@ -1,6 +1,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -20,6 +21,10 @@ import MfaLoginChallenge from "@/components/MfaLoginChallenge";
 import { requiresMfa } from "@/lib/safeReturnPath";
 import { LockKeyhole, ShieldCheck } from "lucide-react";
 import { passwordSignInErrorText } from "@/lib/passwordSignInError";
+import {
+  isTemporaryPortalSessionVerificationError,
+  retryPortalSessionVerification,
+} from "@/lib/portal-session-verification";
 import {
   ImpersonationBanner,
   hasImpersonationHint,
@@ -115,6 +120,7 @@ export default function PortalSessionGuard({
     () => !me.data && discoveryHint
   );
   const operationPending = useRef(false);
+  const handledAuthError = useRef<unknown>(null);
   const content = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
@@ -141,11 +147,24 @@ export default function PortalSessionGuard({
     (session.owner && me.data && me.data.id !== session.owner.id) ||
       supportActorChanged
   );
+  // Only a failed refresh with a retained identity and known-live server status
+  // gets brief verification. A successful null auth result remains definitive.
+  const temporaryAuthError = Boolean(
+    me.data &&
+      session.owner &&
+      session.status?.controlsEnabled &&
+      session.status.authenticated &&
+      !session.locked &&
+      !accountChanged &&
+      isTemporaryPortalSessionVerificationError(me.error) &&
+      nearestSessionDeadline(session.status) !== null &&
+      Date.now() + session.offset < nearestSessionDeadline(session.status)!
+  );
   const authLost = Boolean(
     session.owner &&
       session.status?.controlsEnabled &&
       !me.isLoading &&
-      (!me.data || me.error)
+      (!me.data || (me.error && !temporaryAuthError))
   );
   const deadline = session.status
     ? nearestSessionDeadline(session.status)
@@ -163,7 +182,9 @@ export default function PortalSessionGuard({
       authLost ||
       expired ||
       accountChanged ||
-      (support && !me.isLoading && (!me.data || Boolean(me.error))));
+      (support &&
+        !me.isLoading &&
+        (!me.data || (Boolean(me.error) && !temporaryAuthError))));
   const warning =
     !locked &&
     !bot &&
@@ -176,6 +197,38 @@ export default function PortalSessionGuard({
   };
   const owns = (epoch: number) =>
     alive.current && !state.current.discarded && state.current.epoch === epoch;
+
+  function verificationIsCurrent(epoch: number, sequence: number) {
+    return owns(epoch) && sequence === state.current.statusSequence;
+  }
+
+  function retryDeadlineIsLive() {
+    const current = state.current;
+    const limit = current.status && nearestSessionDeadline(current.status);
+    if (
+      !current.status?.controlsEnabled ||
+      !current.status.authenticated ||
+      limit == null
+    )
+      return false;
+    if (Date.now() + current.offset >= limit) {
+      lock();
+      return false;
+    }
+    return true;
+  }
+
+  function verifyRead<T>(
+    operation: () => Promise<T>,
+    epoch: number,
+    sequence: number
+  ) {
+    return retryPortalSessionVerification(
+      operation,
+      () => verificationIsCurrent(epoch, sequence),
+      retryDeadlineIsLive
+    );
+  }
 
   function lock(
     text = "Your session has ended. Sign in to the same account to continue."
@@ -248,8 +301,21 @@ export default function PortalSessionGuard({
     const epoch = state.current.epoch;
     const sequence = ++state.current.statusSequence;
     try {
-      const status = await utils.client.portalSession.status.query();
+      const result = await verifyRead(
+        () => utils.client.portalSession.status.query(),
+        epoch,
+        sequence
+      );
+      if (!result) return;
+      const status = result.value;
       if (!owns(epoch) || sequence !== state.current.statusSequence) return;
+      // An in-flight response cannot revive the previously known expired session.
+      if (
+        !state.current.locked &&
+        state.current.status?.controlsEnabled &&
+        !retryDeadlineIsLive()
+      )
+        return;
       setStatusUnavailable(false);
       applyStatus(status, Date.now());
       // Polling may confirm expiry, but must NEVER unlock or silently log back in.
@@ -294,11 +360,20 @@ export default function PortalSessionGuard({
     // Invalidate any older read; a stale status must not overwrite this renewal.
     const sequence = ++current.statusSequence;
     try {
-      const status = await utils.client.portalSession.activity.mutate();
-      if (owns(epoch) && sequence === state.current.statusSequence)
-        applyStatus(status, Date.now());
+      // This is the existing CAS heartbeat only, not a general mutation retry.
+      const result = await verifyRead(
+        () => utils.client.portalSession.activity.mutate(),
+        epoch,
+        sequence
+      );
+      if (
+        result &&
+        verificationIsCurrent(epoch, sequence) &&
+        retryDeadlineIsLive()
+      )
+        applyStatus(result.value, Date.now());
     } catch {
-      if (owns(epoch))
+      if (verificationIsCurrent(epoch, sequence))
         lock(
           "We could not confirm activity. Check your session before continuing."
         );
@@ -346,6 +421,22 @@ export default function PortalSessionGuard({
     }
     if (authLost || expired) lock();
   }, [accountChanged, authLost, expired]);
+
+  useLayoutEffect(() => {
+    if (!me.error) handledAuthError.current = null;
+    if (
+      !temporaryAuthError ||
+      locked ||
+      operationPending.current ||
+      handledAuthError.current === me.error
+    )
+      return;
+    handledAuthError.current = me.error;
+    operationPending.current = true;
+    const epoch = state.current.epoch;
+    const sequence = ++state.current.statusSequence;
+    void recoverAuthRefresh(epoch, sequence);
+  }, [me.error, temporaryAuthError, locked]);
 
   useEffect(() => {
     if ((!ownerId && !support) || bot || session.discarded) return;
@@ -406,15 +497,109 @@ export default function PortalSessionGuard({
     };
   }, [locked]);
 
+  async function recoverAuthRefresh(epoch: number, sequence: number) {
+    try {
+      const authResult = await verifyRead(
+        () => utils.client.auth.me.query(),
+        epoch,
+        sequence
+      );
+      if (
+        !authResult ||
+        !verificationIsCurrent(epoch, sequence) ||
+        !retryDeadlineIsLive()
+      )
+        return;
+      const fresh = authResult.value;
+      if (!fresh) {
+        lock();
+        return;
+      }
+      const freshSupport = supportMetadata(fresh);
+      const retainedSupport = state.current.supportMetadata;
+      if (
+        fresh.id !== state.current.owner?.id ||
+        Boolean(freshSupport) !== Boolean(retainedSupport) ||
+        (freshSupport &&
+          retainedSupport &&
+          (freshSupport.actorId !== retainedSupport.actorId ||
+            freshSupport.targetId !== retainedSupport.targetId))
+      ) {
+        discardAndReload();
+        return;
+      }
+      const result = await verifyRead(
+        () => utils.client.portalSession.status.query(),
+        epoch,
+        sequence
+      );
+      if (
+        !result ||
+        !verificationIsCurrent(epoch, sequence) ||
+        !retryDeadlineIsLive()
+      )
+        return;
+      const status = result.value;
+      const limit = nearestSessionDeadline(status);
+      if (
+        !status.authenticated ||
+        !status.controlsEnabled ||
+        limit === null ||
+        new Date(status.serverNow).getTime() >= limit ||
+        (state.current.support && status.supportImpersonation !== true)
+      ) {
+        lock();
+        return;
+      }
+      // Cached identity is never sufficient: publish only after both fresh checks.
+      await utils.auth.me.cancel();
+      if (!verificationIsCurrent(epoch, sequence) || !retryDeadlineIsLive())
+        return;
+      utils.auth.me.setData(undefined, fresh);
+      state.current.owner = fresh;
+      setStatusUnavailable(false);
+      applyStatus(status, Date.now());
+      // No unlock, login or protected-data mutation occurs here.
+    } catch {
+      if (verificationIsCurrent(epoch, sequence))
+        lock(
+          "We could not confirm your session. Your page is locked until its status can be checked."
+        );
+    } finally {
+      if (alive.current) operationPending.current = false;
+    }
+  }
+
   async function verifyAndUnlock(epoch: number) {
     // Direct reads bypass potentially stale auth.me cache and never use login response identity.
-    const fresh = await utils.client.auth.me.query();
+    const sequence = ++state.current.statusSequence;
+    const authResult = await verifyRead(
+      () => utils.client.auth.me.query(),
+      epoch,
+      sequence
+    );
+    if (!authResult) return;
+    const fresh = authResult.value;
     if (!owns(epoch)) return;
+    if (!fresh) {
+      setMessage(
+        state.current.support
+          ? SUPPORT_EXIT_GUIDANCE
+          : "Sign in to the same account to continue. Your session is not yet confirmed."
+      );
+      return;
+    }
     if (fresh && fresh.id !== state.current.owner?.id) {
       discardAndReload();
       return;
     }
-    const status = await utils.client.portalSession.status.query();
+    const result = await verifyRead(
+      () => utils.client.portalSession.status.query(),
+      epoch,
+      sequence
+    );
+    if (!result) return;
+    const status = result.value;
     if (!owns(epoch)) return;
     if (
       state.current.support &&
@@ -692,14 +877,15 @@ export default function PortalSessionGuard({
     }
   }
 
+  const retainedUser = locked ? session.owner : null;
+  // The clock/status UI may redraw without changing anything consumed by pages.
+  const contextValue = useMemo(
+    () => ({ locked, retainedUser, managesImpersonationBanner: true }),
+    [locked, retainedUser]
+  );
+
   return (
-    <PortalSessionContext.Provider
-      value={{
-        locked,
-        retainedUser: locked ? session.owner : null,
-        managesImpersonationBanner: true,
-      }}
-    >
+    <PortalSessionContext.Provider value={contextValue}>
       {!locked && !session.discarded && !accountChanged && (
         <ImpersonationBanner
           metadata={session.supportMetadata}

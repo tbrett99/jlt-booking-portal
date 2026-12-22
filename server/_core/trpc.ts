@@ -14,6 +14,21 @@ const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
 });
 
+const AUTHENTICATION_UNAVAILABLE_MESSAGE =
+  "Authentication temporarily unavailable. Please retry.";
+const AUTHENTICATION_AVAILABILITY_PATHS = new Set([
+  "auth.me",
+  "portalSession.status",
+  "portalSession.activity",
+]);
+
+const throwAuthenticationUnavailable = () => {
+  throw new TRPCError({
+    code: "INTERNAL_SERVER_ERROR",
+    message: AUTHENTICATION_UNAVAILABLE_MESSAGE,
+  });
+};
+
 export const router = t.router;
 // Business employees never inherit the independent-agent or JLT-staff APIs.
 // The registry is rechecked per request; revoked links remain restrictive.
@@ -45,6 +60,16 @@ const readOnlyBoundary = t.middleware(async opts => {
     };
   }
   return result;
+});
+
+const authenticationAvailabilityBoundary = t.middleware(async opts => {
+  if (
+    opts.ctx.authenticationUnavailable &&
+    AUTHENTICATION_AVAILABILITY_PATHS.has(opts.path)
+  ) {
+    throwAuthenticationUnavailable();
+  }
+  return opts.next();
 });
 
 // Credential/session replacement is blocked by the signed cookie even after context expiry.
@@ -87,12 +112,14 @@ const supportSecurityBoundary = t.middleware(async opts => {
 export const publicProcedure = t.procedure
   .use(supportSecurityBoundary)
   .use(businessStaffBoundary)
+  .use(authenticationAvailabilityBoundary)
   .use(readOnlyBoundary);
 
 const requireUser = t.middleware(async opts => {
   const { ctx, next } = opts;
 
   if (!ctx.user) {
+    if (ctx.authenticationUnavailable) throwAuthenticationUnavailable();
     throw new TRPCError({ code: "UNAUTHORIZED", message: UNAUTHED_ERR_MSG });
   }
 
@@ -116,6 +143,7 @@ export const adminProcedure = t.procedure
     t.middleware(async opts => {
       const { ctx, next } = opts;
 
+      if (ctx.authenticationUnavailable) throwAuthenticationUnavailable();
       if (
         !ctx.user ||
         (ctx.user.role !== "admin" && ctx.user.role !== "super_admin")

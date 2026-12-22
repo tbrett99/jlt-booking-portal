@@ -1,6 +1,7 @@
 import { trpc } from "@/lib/trpc";
 import { hqReadIsolationLink } from "@/lib/hq-read-transport";
 import { paymentReadIsolationLink } from "@/lib/payment-read-transport";
+import { portalSessionIsolationLink } from "@/lib/portal-session-transport";
 import { lockPortalSessionOnUnauthorized } from "@/contexts/PortalSessionContext";
 import { UNAUTHED_ERR_MSG } from '@shared/const';
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -81,7 +82,7 @@ queryClient.getMutationCache().subscribe(event => {
 
 const trpcClient = trpc.createClient({
   links: [
-    paymentReadIsolationLink(hqReadIsolationLink(httpBatchLink({
+    portalSessionIsolationLink(paymentReadIsolationLink(hqReadIsolationLink(httpBatchLink({
       url: "/api/trpc",
       transformer: superjson,
       async fetch(input, init) {
@@ -105,7 +106,7 @@ const trpcClient = trpc.createClient({
         }
         return response;
       },
-    }), { url: "/api/trpc" }), { url: "/api/trpc" }),
+    }), { url: "/api/trpc" }), { url: "/api/trpc" }), { url: "/api/trpc" }),
   ],
 });
 
