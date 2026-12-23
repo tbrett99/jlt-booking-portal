@@ -183,7 +183,9 @@ let host: HTMLDivElement;
 let root: Root;
 const text = () => document.body.textContent ?? "";
 const preview = () =>
-  document.querySelector<HTMLElement>('[aria-label^="Current offers for "]')!;
+  document.querySelector<HTMLElement>(
+    '[aria-label^="Offers & incentives for "]'
+  )!;
 function button(label: string, scope: ParentNode = document) {
   const node = Array.from(
     scope.querySelectorAll<HTMLButtonElement>("button")
@@ -193,6 +195,17 @@ function button(label: string, scope: ParentNode = document) {
 }
 async function click(node: HTMLElement) {
   await act(async () => node.click());
+}
+async function selectTab(label: string) {
+  const tab = button(label);
+  expect(tab.getAttribute("role")).toBe("tab");
+  await act(async () => {
+    tab.dispatchEvent(
+      new MouseEvent("mousedown", { bubbles: true, button: 0 })
+    );
+    tab.click();
+  });
+  expect(tab.getAttribute("aria-selected")).toBe("true");
 }
 async function choose(value: string) {
   const select = document.getElementById("offer-supplier") as HTMLSelectElement;
@@ -293,11 +306,14 @@ describe("actual selected supplier detail current offers", () => {
     expect(modal.classList.contains("translate-y-0")).toBe(false);
     expect(modal.className).toContain("translate-x-[-50%]");
     expect(modal.className).toContain("translate-y-[-50%]");
+    expect(remote.list).not.toHaveBeenCalled();
+    expect(preview()).toBeNull();
+    await selectTab("Offers & incentives");
     expect(preview().textContent).toContain("USAirtours current offer 1");
     expect(remote.list).toHaveBeenCalledWith({
       supplierId: SELECTED_ID,
       page: 1,
-      pageSize: 3,
+      pageSize: 12,
     });
   });
 
@@ -310,19 +326,26 @@ describe("actual selected supplier detail current offers", () => {
     expect(preview()).toBeNull();
     remote.supplierLoading = false;
     await render(<SupplierDirectory />);
+    expect(remote.list).not.toHaveBeenCalled();
+    expect(preview()).toBeNull();
+    expect(
+      document.querySelector('[role="tabpanel"][data-state="active"]')
+        ?.textContent
+    ).toContain("Existing supplier overview");
+    await selectTab("Offers & incentives");
     expect(remote.list).toHaveBeenCalledTimes(1);
     expect(remote.list).toHaveBeenCalledWith({
       supplierId: SELECTED_ID,
       page: 1,
-      pageSize: 3,
+      pageSize: 12,
     });
     expect(preview().textContent).toContain("USAirtours current offer 1");
     expect(
       preview().closest('[role="tabpanel"]')?.getAttribute("data-state")
     ).toBe("active");
-    expect(document.querySelector('[role="tabpanel"]')?.textContent).toContain(
-      "Existing supplier overview"
-    );
+    expect(
+      preview().closest('[role="tabpanel"]')?.getAttribute("data-state")
+    ).toBe("active");
     expect(
       remote.supplierReads.filter(item => item.path === "suppliers.get").at(-1)
         ?.input
@@ -351,6 +374,7 @@ describe("actual selected supplier detail current offers", () => {
     remote.list.mockImplementation(async input => listOf(offers, input));
     await render(<SupplierDirectory />);
     await openSupplier();
+    await selectTab("Offers & incentives");
     const section = preview();
     for (const label of [
       "Incentive",
@@ -358,19 +382,22 @@ describe("actual selected supplier detail current offers", () => {
       "Customer promotion",
       "1 Dec 2026",
       "31 Dec 2026",
-      "4 current offers",
-      "Showing the first 3",
+      "5 published offers",
+      "Upcoming — starts 28 Dec 2026",
+      "Booking / registration has not yet started",
+      "Live booking window",
+      "Scheduled future benefit",
+      "USAirtours current offer 4",
     ])
       expect(section.textContent).toContain(label);
     for (const hidden of [
       "Other supplier benefit",
-      "Scheduled future benefit",
       "Unpublished draft benefit",
       "Expired benefit",
-      "USAirtours current offer 4",
     ])
       expect(section.textContent).not.toContain(hidden);
-    for (const item of offers.slice(0, 3))
+    expect(section.textContent).not.toContain("Showing the first");
+    for (const item of [offers[0], offers[1], offers[2], offers[3], offers[5]])
       expect(
         section.querySelector(`a[href="/incentives?offerId=${item.id}"]`)
           ?.textContent
@@ -378,18 +405,109 @@ describe("actual selected supplier detail current offers", () => {
     expect(
       section.querySelector(`a[href="/incentives?supplierId=${SELECTED_ID}"]`)
         ?.textContent
-    ).toContain("View all current offers for USAirtours Fixture");
+    ).toContain("View all offers for USAirtours Fixture");
     expectNoPreviewSecrets();
     await click(button("Close", document.querySelector('[role="dialog"]')!));
     expect(preview()).toBeNull();
     await openSupplier("First Fixture Supplier");
+    expect(preview()).toBeNull();
+    await selectTab("Offers & incentives");
     expect(remote.list).toHaveBeenLastCalledWith({
       supplierId: FIRST_ID,
       page: 1,
-      pageSize: 3,
+      pageSize: 12,
     });
     expect(preview().textContent).toContain("Other supplier benefit");
     expect(preview().textContent).not.toContain("USAirtours current offer");
+  });
+
+  it("reads only while the actual offers tab is selected and rejects a response after leaving it", async () => {
+    const pending = deferred<any>();
+    remote.list.mockReturnValueOnce(pending.promise);
+    await render(<SupplierDirectory />);
+    await openSupplier();
+    for (const label of [
+      "Booking & access",
+      "Contacts",
+      "Training & resources",
+      "Overview",
+    ]) {
+      await selectTab(label);
+      expect(remote.list).not.toHaveBeenCalled();
+      expect(preview()).toBeNull();
+    }
+    await selectTab("Offers & incentives");
+    expect(remote.list).toHaveBeenCalledTimes(1);
+    await selectTab("Overview");
+    await act(async () =>
+      pending.resolve(listOf([offer(1, { title: "LATE-UNSELECTED-OFFER" })]))
+    );
+    expect(preview()).toBeNull();
+    expect(text()).not.toContain("LATE-UNSELECTED-OFFER");
+    expect(text()).toContain("Existing supplier overview");
+    remote.list.mockImplementation(async input =>
+      listOf([offer(2, { bookingFrom: "2026-12-28" })], input)
+    );
+    await selectTab("Offers & incentives");
+    expect(remote.list).toHaveBeenCalledTimes(2);
+    expect(preview().textContent).toContain("Upcoming — starts 28 Dec 2026");
+    expectNoPreviewSecrets();
+  });
+
+  it("paginates every matching live and upcoming supplier offer in twelve-item pages", async () => {
+    const matching = Array.from({ length: 27 }, (_, index) =>
+      offer(index + 1, {
+        title: `Matching benefit ${String(index + 1).padStart(2, "0")}`,
+        ...(index >= 24 ? { bookingFrom: "2026-12-28" } : {}),
+      })
+    );
+    const catalogue = [
+      ...matching,
+      offer(28, { supplierId: FIRST_ID, title: "Other supplier only" }),
+      offer(29, { status: "draft", title: "Draft private" }),
+      offer(30, { status: "archived", title: "Archived private" }),
+      offer(31, { bookingUntil: "2026-12-22", title: "Expired private" }),
+    ];
+    remote.list.mockImplementation(async input => listOf(catalogue, input));
+    await render(<SupplierDirectory />);
+    await openSupplier();
+    await selectTab("Offers & incentives");
+    const seen = new Set<string>();
+    for (let page = 1; page <= 3; page++) {
+      expect(preview().textContent).toContain("27 published offers");
+      expect(preview().textContent).toContain(`Page ${page} of 3`);
+      expect(preview().querySelectorAll("li")).toHaveLength(
+        page === 3 ? 3 : 12
+      );
+      for (const card of Array.from(preview().querySelectorAll("li"))) {
+        const link = card.querySelector<HTMLAnchorElement>(
+          'a[href^="/incentives?offerId="]'
+        )!;
+        seen.add(link.getAttribute("href")!);
+      }
+      for (const hidden of [
+        "Other supplier only",
+        "Draft private",
+        "Archived private",
+        "Expired private",
+      ])
+        expect(preview().textContent).not.toContain(hidden);
+      expectNoPreviewSecrets();
+      if (page < 3) await click(button("Next offers", preview()));
+    }
+    expect(seen.size).toBe(27);
+    expect(button("Next offers", preview()).disabled).toBe(true);
+    expect(preview().textContent).toContain("Upcoming — starts 28 Dec 2026");
+    await click(button("Previous offers", preview()));
+    expect(remote.list).toHaveBeenLastCalledWith({
+      supplierId: SELECTED_ID,
+      page: 2,
+      pageSize: 12,
+    });
+    await selectTab("Overview");
+    await selectTab("Offers & incentives");
+    expect(preview().textContent).toContain("Page 1 of 3");
+    expect(button("Previous offers", preview()).disabled).toBe(true);
   });
 
   it("distinguishes loading, failure with explicit retry, and successful empty results", async () => {
@@ -404,16 +522,14 @@ describe("actual selected supplier detail current offers", () => {
       />
     );
     expect(preview().getAttribute("aria-busy")).toBe("true");
-    expect(preview().textContent).toContain(
-      "Loading this supplier’s current offers"
-    );
-    expect(preview().textContent).not.toContain("No current offers");
+    expect(preview().textContent).toContain("Loading this supplier’s offers");
+    expect(preview().textContent).not.toContain("No live or upcoming offers");
     await act(async () => pending.reject(new Error("private backend failure")));
     expect(preview().querySelector('[role="alert"]')?.textContent).toContain(
       "read error"
     );
     expect(preview().textContent).not.toContain("private backend failure");
-    expect(preview().textContent).not.toContain("No current offers");
+    expect(preview().textContent).not.toContain("No live or upcoming offers");
     expect(remote.list).toHaveBeenCalledTimes(1);
     await click(button("Retry supplier offers"));
     expect(remote.list).toHaveBeenCalledTimes(2);
@@ -421,7 +537,7 @@ describe("actual selected supplier detail current offers", () => {
     await click(button("Retry supplier offers"));
     expect(preview().querySelector('[role="alert"]')).toBeNull();
     expect(preview().textContent).toContain(
-      "No current offers for this supplier"
+      "No live or upcoming offers for this supplier"
     );
     expect(preview().getAttribute("aria-busy")).toBe("false");
   });
@@ -432,11 +548,15 @@ describe("actual selected supplier detail current offers", () => {
     });
     await render(<SupplierDirectory />);
     await openSupplier();
+    expect(text()).toContain("Existing supplier overview");
+    await selectTab("Offers & incentives");
     expect(preview().querySelector('[role="alert"]')?.textContent).toContain(
       "could not be loaded"
     );
-    expect(document.querySelectorAll('[role="tab"]')).toHaveLength(4);
+    expect(document.querySelectorAll('[role="tab"]')).toHaveLength(5);
+    await selectTab("Overview");
     expect(text()).toContain("Existing supplier overview");
+    expect(preview()).toBeNull();
   });
 
   it("rejects a late selected-supplier response and never shows a cross-supplier previous result", async () => {
@@ -525,7 +645,7 @@ describe("actual selected supplier detail current offers", () => {
       state === "locked"
     );
     expect(remote.list).not.toHaveBeenCalled();
-    expect(preview().textContent).not.toContain("No current offers");
+    expect(preview().textContent).not.toContain("No live or upcoming offers");
     expect(preview().querySelector("a")).toBeNull();
   });
 
@@ -620,7 +740,7 @@ describe("real agent Incentives supplier deep-link preset", () => {
     ) as HTMLSelectElement;
     expect(select.value).toBe("supplier:123");
     expect(select.selectedOptions[0].textContent).toBe("Supplier #123");
-    expect(text()).toContain("No current offers found");
+    expect(text()).toContain("No live or upcoming offers found");
     expect(text()).not.toContain("USAirtours current offer");
     await choose("");
     expect(remote.list).toHaveBeenLastCalledWith(
@@ -654,7 +774,7 @@ describe("real agent Incentives supplier deep-link preset", () => {
         "This supplier link is invalid"
       );
       expect(remote.list).not.toHaveBeenCalled();
-      expect(text()).not.toContain("No current offers found");
+      expect(text()).not.toContain("No live or upcoming offers found");
       await click(button("Clear filters"));
       expect(remote.list).toHaveBeenCalledTimes(1);
       expect(remote.list).toHaveBeenCalledWith(

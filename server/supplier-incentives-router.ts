@@ -5,7 +5,7 @@ import {
   OFFER_TYPE_LABELS,
   SUPPLIER_OFFER_MAX_FILE_BYTES,
   buildSupplierIncentiveList,
-  isSupplierIncentiveActive,
+  isSupplierIncentiveVisible,
   supplierIncentiveArchiveInputSchema,
   supplierIncentiveIdSchema,
   supplierIncentiveListInputSchema,
@@ -145,12 +145,12 @@ export function createSupplierIncentivesRouter(
       return forbidden();
     return { actor, resourceOnly: authority.managed };
   };
-  const activeOffers = async () => {
+  const visibleOffers = async () => {
     const state = await store.read();
     const at = (deps.now ?? (() => new Date()))();
     const asOf = supplierIncentiveLondonDate(at);
     const published = state.offers.filter(offer =>
-      isSupplierIncentiveActive(offer, asOf)
+      isSupplierIncentiveVisible(offer, asOf)
     );
     const linked = await readExistingIncentiveSuppliers(
       await database(),
@@ -219,10 +219,10 @@ export function createSupplierIncentivesRouter(
       await admin(ctx as AdminContext);
     } else {
       await access(ctx);
-      const active = await activeOffers();
-      offer = active.offers.find(value => value.id === offerId);
+      const visible = await visibleOffers();
+      offer = visible.offers.find(value => value.id === offerId);
       const permission = await access(ctx);
-      if (offer && !(await canReadFiles(permission, offer, active.linked)))
+      if (offer && !(await canReadFiles(permission, offer, visible.linked)))
         return forbidden();
       const final = await access(ctx);
       if (final.resourceOnly) return forbidden();
@@ -242,7 +242,7 @@ export function createSupplierIncentivesRouter(
         supplierIncentivesSafe(async () => {
           privateResponse(ctx);
           await access(ctx);
-          const { offers, at, linked } = await activeOffers();
+          const { offers, at, linked } = await visibleOffers();
           const result = buildSupplierIncentiveList(offers, input, at);
           const permission = await access(ctx);
           result.items = await Promise.all(
@@ -265,7 +265,7 @@ export function createSupplierIncentivesRouter(
           supplierIncentivesSafe(async () => {
             privateResponse(ctx);
             await access(ctx);
-            const { offers, linked } = await activeOffers();
+            const { offers, linked } = await visibleOffers();
             const offer = offers.find(value => value.id === input.id);
             if (!offer)
               supplierIncentivesFail(

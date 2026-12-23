@@ -12,6 +12,7 @@ import {
 import { dateWindow, offerTypeLabels, safeAccessUrl } from "./model";
 import { useOwnedQuery } from "./useOwnedQuery";
 import { OfferAttachments } from "./OfferAttachments";
+import { OfferTiming } from "./OfferTiming";
 
 export function OfferBadges({
   offer,
@@ -39,14 +40,17 @@ export function OfferBadges({
 }
 export function OfferCard({
   offer,
+  asOf,
   onSelect,
 }: {
   offer: SupplierIncentive;
+  asOf?: string;
   onSelect: () => void;
 }) {
   return (
     <article className="flex min-w-0 flex-col gap-3 rounded-xl border border-teal-200 bg-card p-4">
       <OfferBadges offer={offer} />
+      <OfferTiming offer={offer} asOf={asOf} />
       <div className="min-w-0">
         <p className="break-words text-sm text-muted-foreground">
           {offer.supplierName}
@@ -109,6 +113,7 @@ export function OfferAccess({ offer }: { offer: SupplierIncentive }) {
   return (
     <div className="min-w-0 space-y-5 text-sm">
       <OfferBadges offer={offer} />
+      <OfferTiming offer={offer} />
       <p className="break-words font-medium">{offer.supplierName}</p>
       <section className="space-y-2">
         <h3 className="font-semibold">Offer details</h3>
@@ -208,7 +213,7 @@ export function OfferDetail({
     `${actorKey}:detail:${id}`,
     enabled,
     () => utils.client.supplierIncentives.get.query({ id }),
-    "This offer could not be loaded. It may be unavailable, not yet active, expired or no longer published; no access details are shown."
+    "This offer could not be loaded. It may be unavailable, expired or no longer published; no access details are shown."
   );
   return (
     <Dialog
@@ -231,7 +236,8 @@ export function OfferDetail({
               : "Offer details"}
           </DialogTitle>
           <DialogDescription>
-            Current published offer and access instructions.
+            Published offer and access instructions. Check whether its booking
+            window is live or upcoming.
           </DialogDescription>
         </DialogHeader>
         {result.loading ? (

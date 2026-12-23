@@ -606,6 +606,12 @@ function SupplierModal({
                 Overview
               </TabsTrigger>
               <TabsTrigger
+                value="offers"
+                className="min-h-12 rounded-none border-b-2 border-transparent px-3 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+              >
+                Offers &amp; incentives
+              </TabsTrigger>
+              <TabsTrigger
                 value="booking"
                 className="min-h-12 rounded-none border-b-2 border-transparent px-3 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
               >
@@ -627,10 +633,6 @@ function SupplierModal({
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
             <TabsContent value="overview" className="m-0 space-y-5">
-              <SupplierAgentOffers
-                supplierId={supplier.id}
-                supplierName={supplier.name}
-              />
               <div className="grid min-w-0 items-start gap-5 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
                 <div className="min-w-0 space-y-5">
                   {/* Preferred Partner note */}
@@ -783,6 +785,13 @@ function SupplierModal({
                   )}
                 </aside>
               </div>
+            </TabsContent>
+            <TabsContent value="offers" className="m-0 space-y-5">
+              <SupplierAgentOffers
+                key={supplier.id}
+                supplierId={supplier.id}
+                supplierName={supplier.name}
+              />
             </TabsContent>
             <TabsContent value="booking" className="m-0 space-y-5">
               {/* Booking Tips */}

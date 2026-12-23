@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   OFFER_TYPE_LABELS,
   buildSupplierIncentiveList,
+  isSupplierIncentiveActive,
+  isSupplierIncentiveVisible,
   supplierIncentiveInputSchema,
   supplierIncentiveLondonDate,
   supplierIncentiveSchema,
@@ -158,7 +160,7 @@ describe("supplier incentive shared model", () => {
         bookingUntil: "2026-12-23",
         travelUntil: "2026-12-01",
       }),
-      saved(2, { bookingFrom: "2026-12-24", destinations: ["Hidden future"] }),
+      saved(2, { bookingFrom: "2026-12-24", destinations: ["Upcoming"] }),
       saved(3, {
         bookingUntil: "2026-12-22",
         destinations: ["Hidden expired"],
@@ -171,10 +173,106 @@ describe("supplier incentive shared model", () => {
       {},
       new Date("2026-12-23T12:00:00Z")
     );
-    expect(result.items.map(offer => offer.id)).toEqual([offers[0].id]);
-    expect(result.destinations).toEqual(["France"]);
+    expect(result.items.map(offer => offer.id)).toEqual([
+      offers[0].id,
+      offers[1].id,
+    ]);
+    expect(result.destinations).toEqual(["France", "Upcoming"]);
     expect(result.items[0].bookingCode).toBeNull();
     expect(offers[0].bookingCode).toBe("OFFER-CODE");
+  });
+  it.each([
+    ["ongoing", {}, true, true],
+    [
+      "current",
+      { bookingFrom: "2026-12-22", bookingUntil: "2026-12-24" },
+      true,
+      true,
+    ],
+    ["starts today", { bookingFrom: "2026-12-23" }, true, true],
+    ["ends today", { bookingUntil: "2026-12-23" }, true, true],
+    [
+      "upcoming",
+      { bookingFrom: "2026-12-24", bookingUntil: "2027-01-01" },
+      true,
+      false,
+    ],
+    ["upcoming ongoing", { bookingFrom: "2026-12-24" }, true, false],
+    ["expired", { bookingUntil: "2026-12-22" }, false, false],
+    ["draft", { status: "draft", bookingFrom: "2026-12-24" }, false, false],
+    [
+      "archived",
+      { status: "archived", bookingFrom: "2026-12-24" },
+      false,
+      false,
+    ],
+  ] as const)(
+    "keeps %s visibility separate from current booking-window activity",
+    (_name, overrides, visible, active) => {
+      const offer = saved(1, overrides);
+      expect(isSupplierIncentiveVisible(offer, "2026-12-23")).toBe(visible);
+      expect(isSupplierIncentiveActive(offer, "2026-12-23")).toBe(active);
+    }
+  );
+  it("uses UK calendar expiry inclusively through BST midnight without changing saved dates", () => {
+    const offer = saved(1, { bookingUntil: "2026-06-30" });
+    const before = buildSupplierIncentiveList(
+      [offer],
+      {},
+      new Date("2026-06-30T22:59:59Z")
+    );
+    const after = buildSupplierIncentiveList(
+      [offer],
+      {},
+      new Date("2026-06-30T23:00:00Z")
+    );
+    expect(before.asOf).toBe("2026-06-30");
+    expect(before.total).toBe(1);
+    expect(before.items[0].bookingUntil).toBe("2026-06-30");
+    expect(after).toMatchObject({
+      asOf: "2026-07-01",
+      items: [],
+      total: 0,
+      suppliers: [],
+      destinations: [],
+    });
+    expect(offer.bookingUntil).toBe("2026-06-30");
+  });
+  it("includes current and upcoming offers in complete counts, choices, filters and later pages", () => {
+    const offers = Array.from({ length: 30 }, (_, i) =>
+      saved(i + 1, {
+        title: `Rate ${String(i).padStart(2, "0")}`,
+        supplierName: i % 2 ? "Upcoming Group" : "Current Group",
+        bookingFrom: i % 2 ? "2026-12-24" : "2026-12-22",
+        destinations: [i % 2 ? "Italy" : "France"],
+      })
+    );
+    const at = new Date("2026-12-23T12:00:00Z");
+    const catalogue = buildSupplierIncentiveList(offers, { page: 3 }, at);
+    expect(catalogue).toMatchObject({ total: 30, totalPages: 3 });
+    expect(catalogue.items).toHaveLength(6);
+    const filtered = buildSupplierIncentiveList(
+      offers,
+      {
+        search: "Rate",
+        supplierKey: "hotel_group:Upcoming Group",
+        destination: "Italy",
+        page: 2,
+      },
+      at
+    );
+    expect(filtered).toMatchObject({ total: 15, totalPages: 2 });
+    expect(filtered.items).toHaveLength(3);
+    expect(
+      filtered.items.every(
+        offer =>
+          isSupplierIncentiveVisible(offer, filtered.asOf) &&
+          !isSupplierIncentiveActive(offer, filtered.asOf) &&
+          offer.bookingCode === null
+      )
+    ).toBe(true);
+    expect(filtered.suppliers).toEqual(catalogue.suppliers);
+    expect(filtered.destinations).toEqual(["France", "Italy"]);
   });
   it("filters the complete active catalogue before pagination while choices stay unfiltered", () => {
     const offers = Array.from({ length: 30 }, (_, i) =>

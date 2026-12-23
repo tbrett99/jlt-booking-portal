@@ -312,6 +312,16 @@ export function isSupplierIncentiveActive(
     (!offer.bookingUntil || offer.bookingUntil >= asOf)
   );
 }
+/** Awareness includes upcoming offers; this does not make their booking window active. */
+export function isSupplierIncentiveVisible(
+  offer: SupplierIncentive,
+  asOf: string
+): boolean {
+  return (
+    offer.status === "published" &&
+    (!offer.bookingUntil || offer.bookingUntil >= asOf)
+  );
+}
 export function supplierIncentiveSupplierKey(
   offer: Pick<SupplierIncentive, "sourceType" | "supplierId" | "supplierName">
 ): string {
@@ -327,9 +337,11 @@ export function buildSupplierIncentiveList(
 ): SupplierIncentiveList {
   const input = supplierIncentiveListInputSchema.parse(raw);
   const asOf = supplierIncentiveLondonDate(at);
-  const active = offers.filter(offer => isSupplierIncentiveActive(offer, asOf));
+  const visible = offers.filter(offer =>
+    isSupplierIncentiveVisible(offer, asOf)
+  );
   const names = new Map(
-    active.map(offer => [
+    visible.map(offer => [
       supplierIncentiveSupplierKey(offer),
       offer.supplierName,
     ])
@@ -338,10 +350,10 @@ export function buildSupplierIncentiveList(
     (a, b) => compare(a.name, b.name) || compare(a.key, b.key)
   );
   const destinations = Array.from(
-    new Set(active.flatMap(offer => offer.destinations))
+    new Set(visible.flatMap(offer => offer.destinations))
   ).sort(compare);
   const search = input.search?.toLocaleLowerCase("en-GB");
-  const filtered = active
+  const filtered = visible
     .filter(
       offer =>
         (!input.supplierKey ||

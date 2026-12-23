@@ -321,13 +321,14 @@ async function nextPage() {
 
 const tabNames = [
   "Overview",
+  "Offers & incentives",
   "Booking & access",
   "Contacts",
   "Training & resources",
 ];
 
 describe("SupplierDirectory redesign with actual Radix components", () => {
-  it("opens the selected supplier by id, keeps four named tabs and unmounts hidden content", async () => {
+  it("opens the selected supplier by id, keeps five named tabs and unmounts hidden content", async () => {
     await render();
     await openSupplier();
     expect(dialog().className).toContain("supplier-detail-dialog");

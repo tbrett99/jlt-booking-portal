@@ -344,7 +344,7 @@ describe("current offer page", () => {
         document.cookie = "is_impersonating=1; path=/";
       try {
         await render(React.createElement(Incentives));
-        expect(container.textContent).toContain("1 current offer");
+        expect(container.textContent).toContain("1 published offer");
         expect(state.list).toHaveBeenCalledTimes(1);
         await act(async () =>
           container.querySelector<HTMLButtonElement>("article button")!.click()
@@ -371,6 +371,9 @@ describe("current offer page", () => {
         supplierId: index === 26 ? 99 : 723,
         supplierName: index === 26 ? "Last supplier" : "Synthetic supplier",
         destinations: index === 26 ? ["Japan"] : ["Spain"],
+        ...(index === 26
+          ? { bookingFrom: "2026-12-28", offerType: "agent_rate" as const }
+          : {}),
       })
     );
     state.user = human("agent");
@@ -382,7 +385,7 @@ describe("current offer page", () => {
       )
     );
     await render(React.createElement(Incentives));
-    expect(container.textContent).toContain("27 current offers");
+    expect(container.textContent).toContain("27 published offers");
     expect(document.getElementById("offer-supplier")!.textContent).toContain(
       "Last supplier"
     );
@@ -398,6 +401,12 @@ describe("current offer page", () => {
       expect.objectContaining({ destination: "Japan", page: 1 })
     );
     expect(container.textContent).toContain("Synthetic offer 27");
+    expect(container.querySelector("article")!.textContent).toContain(
+      "Upcoming — starts 28 Dec 2026"
+    );
+    expect(container.querySelector("article")!.textContent).toContain(
+      "Booking / registration has not yet started"
+    );
     await select("offer-type", "agent_rate");
     expect(state.list).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -422,12 +431,14 @@ describe("current offer page", () => {
     const pending = deferred<any>();
     state.list.mockReturnValue(pending.promise);
     await render(React.createElement(Incentives));
-    expect(container.textContent).toContain("Loading current offers");
+    expect(container.textContent).toContain("Loading offers");
     await act(async () => pending.reject(new Error("private storage failure")));
     expect(container.textContent).toContain(
       "read error, not an empty catalogue"
     );
-    expect(container.textContent).not.toContain("No current offers found");
+    expect(container.textContent).not.toContain(
+      "No live or upcoming offers found"
+    );
     expect(container.textContent).not.toContain("private storage failure");
     expect(state.list).toHaveBeenCalledTimes(1);
   });
@@ -436,7 +447,7 @@ describe("current offer page", () => {
       buildSupplierIncentiveList(
         [
           offer(1, { status: "draft" }),
-          offer(2, { bookingFrom: "2027-01-01" }),
+          offer(2, { status: "archived", bookingFrom: "2027-01-01" }),
           offer(3, { bookingUntil: "2026-12-22" }),
         ],
         input,
@@ -444,7 +455,7 @@ describe("current offer page", () => {
       )
     );
     await render(React.createElement(Incentives));
-    expect(container.textContent).toContain("No current offers found");
+    expect(container.textContent).toContain("No live or upcoming offers found");
     expect(state.save).not.toHaveBeenCalled();
   });
   it("fetches selected detail only and presents non-contracted access with null-code help", async () => {
@@ -1780,14 +1791,67 @@ describe("validated current-offer deep links and promotion labels", () => {
       expect(state.get).not.toHaveBeenCalled();
     }
   );
-  it.each(["future", "expired", "unpublished", "unavailable"])(
+  it("shows upcoming timing and guarded access for a future published deep link", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-23T12:00:00Z"));
+    const upcoming = offer(1, {
+      bookingFrom: "2026-12-28",
+      attachments: [attachment()],
+    });
+    window.history.replaceState({}, "", `/incentives?offerId=${upcoming.id}`);
+    state.get.mockResolvedValue(upcoming);
+    state.list.mockImplementation(async (input: any) =>
+      buildSupplierIncentiveList([upcoming], input, new Date())
+    );
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:upcoming-private");
+    const revoke = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    try {
+      await render(React.createElement(Incentives));
+      const dialog = document.querySelector('[role="dialog"]')!;
+      expect(state.get).toHaveBeenCalledWith({ id: upcoming.id });
+      expect(container.querySelector("article")!.textContent).toContain(
+        "Upcoming — starts 28 Dec 2026"
+      );
+      expect(dialog.textContent).toContain("Upcoming — starts 28 Dec 2026");
+      expect(dialog.textContent).toContain(
+        "Booking / registration has not yet started"
+      );
+      expect(dialog.textContent).not.toContain("Live booking window");
+      expect(dialog.textContent).toContain(
+        "No booking code is available to this account"
+      );
+      expect(state.attachment).not.toHaveBeenCalled();
+      const open = Array.from(
+        dialog.querySelectorAll<HTMLButtonElement>("button")
+      ).find(value => value.textContent?.startsWith("Open attachment"))!;
+      await act(async () => open.click());
+      expect(state.attachment).toHaveBeenCalledWith({
+        offerId: upcoming.id,
+        attachmentId: attachment().id,
+      });
+      expect(
+        document.querySelector('img[src="blob:upcoming-private"]')
+      ).not.toBeNull();
+      state.locked = true;
+      await render(React.createElement(Incentives));
+      expect(revoke).toHaveBeenCalledWith("blob:upcoming-private");
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(state.save).not.toHaveBeenCalled();
+      expect(state.upload).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it.each(["expired", "unpublished", "unavailable"])(
     "shows guarded unavailable feedback for %s deep link",
     async () => {
       window.history.replaceState({}, "", `/incentives?offerId=${offer().id}`);
       state.get.mockRejectedValue({ data: { code: "NOT_FOUND" } });
       await render(React.createElement(Incentives));
       expect(document.body.textContent).toContain(
-        "not yet active, expired or no longer published"
+        "unavailable, expired or no longer published"
       );
       expect(document.body.textContent).not.toContain(
         "How to access / register / book"
@@ -2095,7 +2159,7 @@ describe("admin booking-date clarity", () => {
       bookingFrom: "2026-12-28",
       bookingUntil: null,
       notice:
-        "Scheduled · starts 28 Dec 2026; not yet in the agent current-offers list",
+        "Scheduled · starts 28 Dec 2026; visible to eligible agents as Upcoming, but booking / registration has not yet started",
     },
     {
       status: "published",

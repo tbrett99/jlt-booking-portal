@@ -5,6 +5,8 @@ import { router } from "./_core/trpc";
 import {
   SUPPLIER_INCENTIVE_MAX_ACTIONS,
   SUPPLIER_INCENTIVE_MAX_BYTES,
+  isSupplierIncentiveActive,
+  isSupplierIncentiveVisible,
   supplierIncentiveSchema,
 } from "../shared/supplier-incentives";
 
@@ -734,15 +736,13 @@ describe("actual bounded private attachment read and visibility", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(external.send).not.toHaveBeenCalled();
   });
-  it.each(["draft", "archived", "future", "expired", "inactive", "deleted"])(
+  it.each(["draft", "archived", "expired", "inactive", "deleted"])(
     "ordinary reader cannot access %s flyer",
     async state => {
       const item = await withAttachment(link);
       if (state === "draft") db.row!.state.offers[0].status = "draft";
       if (state === "archived")
         await caller().archive({ id: item.offer.id, expectedRevision: 2 });
-      if (state === "future")
-        db.row!.state.offers[0].bookingFrom = "2026-12-24";
       if (state === "expired")
         db.row!.state.offers[0].bookingUntil = "2026-12-22";
       if (state === "inactive") db.suppliers[0].isActive = 0;
@@ -758,6 +758,176 @@ describe("actual bounded private attachment read and visibility", () => {
       expect(external.send).not.toHaveBeenCalled();
     }
   );
+  it("ordinary reader can access published upcoming flyer without activating booking window", async () => {
+    const item = await withAttachment({
+      ...link,
+      bookingFrom: "2026-12-24",
+      bookingUntil: "2027-01-02",
+    });
+    const before = structuredClone(db.records);
+    const writes = db.writes;
+    asAgent(2);
+    external.send.mockClear();
+    const ctx = context();
+    const routes = caller(ctx);
+    const list = await routes.list({ supplierId: 7 });
+    const detail = await routes.get({ id: item.offer.id });
+    expect(list).toMatchObject({ total: 1, totalPages: 1 });
+    expect(list.items[0]).toMatchObject({
+      id: item.offer.id,
+      bookingCode: null,
+      attachments: item.offer.attachments,
+    });
+    expect(detail).toMatchObject({
+      id: item.offer.id,
+      bookingFrom: "2026-12-24",
+      bookingUntil: "2027-01-02",
+      status: "published",
+      attachments: item.offer.attachments,
+    });
+    expect(isSupplierIncentiveVisible(detail, list.asOf)).toBe(true);
+    expect(isSupplierIncentiveActive(detail, list.asOf)).toBe(false);
+    const file = await routes.attachment({
+      offerId: item.offer.id,
+      attachmentId: item.attachmentId,
+    });
+    expect(file).toEqual(await validFile());
+    expect(Object.keys(file).sort()).toEqual([
+      "base64",
+      "fileName",
+      "mimeType",
+    ]);
+    expect(external.send).toHaveBeenCalledTimes(1);
+    expect(ctx.res.setHeader).toHaveBeenCalledWith(
+      "Cache-Control",
+      "private, no-store"
+    );
+    expect(db.records).toEqual(before);
+    expect(db.writes).toBe(writes);
+    expect(external.model).not.toHaveBeenCalled();
+    expect(external.forbidden).not.toHaveBeenCalled();
+  });
+  it.each([
+    "stage",
+    "resource",
+    "resource-denied",
+    "resource-inactive",
+    "unauthenticated",
+    "revoked",
+    "inactive-supplier",
+    "deleted-supplier",
+  ])(
+    "upcoming visibility never bypasses %s private attachment authority",
+    async guard => {
+      const item = await withAttachment({ ...link, bookingFrom: "2026-12-24" });
+      asAgent(2);
+      db.stages.push({ userId: 99, stage: 3 });
+      if (guard === "stage") db.stages[0].stage = 1;
+      if (guard === "resource") external.resource.mockResolvedValue(resource());
+      if (guard === "resource-denied")
+        external.resource.mockResolvedValue(resource(false));
+      if (guard === "resource-inactive")
+        external.resource.mockResolvedValue(resource(true, false));
+      if (guard === "revoked") db.actor.isActive = false;
+      if (guard === "inactive-supplier") db.suppliers[0].isActive = 0;
+      if (guard === "deleted-supplier") db.suppliers = [];
+      const before = structuredClone(db.records);
+      const writes = db.writes;
+      external.send.mockClear();
+      const routes = caller(
+        guard === "unauthenticated" ? context(null) : context()
+      );
+      if (["stage", "resource"].includes(guard)) {
+        const list = await routes.list({});
+        expect(list.total).toBe(1);
+        expect(list.items[0]).not.toHaveProperty("attachments");
+        const detail = await routes.get({ id: item.offer.id });
+        expect(detail).not.toHaveProperty("attachments");
+        expect(detail.bookingCode).toBeNull();
+      }
+      await expect(
+        routes.attachment({
+          offerId: item.offer.id,
+          attachmentId: item.attachmentId,
+        })
+      ).rejects.toMatchObject({
+        code:
+          guard === "unauthenticated"
+            ? "UNAUTHORIZED"
+            : guard.endsWith("supplier")
+              ? "NOT_FOUND"
+              : "FORBIDDEN",
+      });
+      expect(external.send).not.toHaveBeenCalled();
+      expect(db.records).toEqual(before);
+      expect(db.writes).toBe(writes);
+    }
+  );
+  it("current and upcoming flyers share inclusive London expiry through BST midnight", async () => {
+    clock = new Date("2026-06-30T22:59:59Z");
+    const current = await withAttachment({
+      ...link,
+      bookingFrom: "2026-06-01",
+      bookingUntil: "2026-06-30",
+    });
+    const upcoming = await withAttachment({
+      ...link,
+      bookingFrom: "2026-07-02",
+      bookingUntil: "2026-07-03",
+    });
+    asAgent(2);
+    const routes = caller();
+    expect(
+      await routes.attachment({
+        offerId: current.offer.id,
+        attachmentId: current.attachmentId,
+      })
+    ).toEqual(await validFile());
+    expect(
+      await routes.attachment({
+        offerId: upcoming.offer.id,
+        attachmentId: upcoming.attachmentId,
+      })
+    ).toEqual(await validFile());
+    clock = new Date("2026-06-30T23:00:00Z");
+    external.send.mockClear();
+    await expect(
+      routes.attachment({
+        offerId: current.offer.id,
+        attachmentId: current.attachmentId,
+      })
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(external.send).not.toHaveBeenCalled();
+    expect(
+      await routes.attachment({
+        offerId: upcoming.offer.id,
+        attachmentId: upcoming.attachmentId,
+      })
+    ).toEqual(await validFile());
+    expect((await routes.list({})).items.map(offer => offer.id)).toEqual([
+      upcoming.offer.id,
+    ]);
+  });
+  it("rechecks expiry after reading an originally upcoming flyer", async () => {
+    const item = await withAttachment({
+      ...link,
+      bookingFrom: "2026-12-24",
+      bookingUntil: "2026-12-24",
+    });
+    asAgent(2);
+    const send = external.send.getMockImplementation()!;
+    external.send.mockImplementation(async (...args: any[]) => {
+      const result = await send(...args);
+      if (!args[0].input.Body) clock = new Date("2026-12-25T00:00:00Z");
+      return result;
+    });
+    await expect(
+      caller().attachment({
+        offerId: item.offer.id,
+        attachmentId: item.attachmentId,
+      })
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
   it.each([
     "revoked",
     "resource",

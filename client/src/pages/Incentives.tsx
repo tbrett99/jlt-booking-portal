@@ -122,7 +122,7 @@ export default function Incentives() {
         <p role="status" className="mt-4">
           {actor.loading
             ? "Checking your account…"
-            : "Sign in with an available Portal session to view current offers. Locked or unavailable sessions cannot show offer access details."}
+            : "Sign in with an available Portal session to view offers. Locked or unavailable sessions cannot show offer access details."}
         </p>
       </div>
     );
@@ -131,26 +131,26 @@ export default function Incentives() {
       <header className="portal-page-header space-y-2">
         <h1 className="text-2xl font-bold">Incentives &amp; Agent Rates</h1>
         <p className="max-w-3xl text-sm text-muted-foreground">
-          Current published incentives, customer promotions and agent rates.
-          Check each offer’s eligibility, booking window and access instructions
-          before contacting the supplier.
+          Live and upcoming published incentives, customer promotions and agent
+          rates. Upcoming booking windows have not yet started; check each
+          offer’s eligibility and access instructions.
         </p>
       </header>
       {deepLink.invalid && (
         <p role="alert" className={panelClass}>
-          This offer link is invalid. Choose a current published offer below.
+          This offer link is invalid. Choose a published offer below.
         </p>
       )}
       {supplierLink.invalid && (
         <p role="alert" className={panelClass}>
           This supplier link is invalid. Use exactly one positive supplierId
           within the supported range. No offers have been loaded from this
-          supplier filter; clear the filters to browse current offers.
+          supplier filter; clear the filters to browse live and upcoming offers.
         </p>
       )}
       <section
         className={`${panelClass} bg-teal-50/40`}
-        aria-label="Find current offers"
+        aria-label="Find offers"
       >
         <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <div className="space-y-1">
@@ -235,17 +235,17 @@ export default function Incentives() {
         </Button>
       </section>
       <section
-        aria-label="Current published offers"
+        aria-label="Live and upcoming published offers"
         className="min-w-0 space-y-4"
         aria-busy={result.loading}
       >
         {supplierLink.invalid ? (
           <p role="status" className={panelClass}>
-            Clear the invalid supplier filter to load current offers.
+            Clear the invalid supplier filter to load offers.
           </p>
         ) : result.loading ? (
           <p role="status" className={panelClass}>
-            Loading current offers…
+            Loading offers…
           </p>
         ) : result.error ? (
           <div className={panelClass}>
@@ -261,19 +261,21 @@ export default function Incentives() {
         ) : data ? (
           <>
             <p className="text-sm text-muted-foreground" role="status">
-              {data.total} current {data.total === 1 ? "offer" : "offers"} · UK
-              booking date {data.asOf}
+              {data.total} published {data.total === 1 ? "offer" : "offers"} ·
+              Live &amp; upcoming · UK booking date {data.asOf}
             </p>
             {data.total === 0 ? (
               <div className={panelClass}>
-                <h2 className="font-semibold">No current offers found</h2>
+                <h2 className="font-semibold">
+                  No live or upcoming offers found
+                </h2>
                 <p className="text-sm text-muted-foreground">
                   {filters.search ||
                   filters.supplierKey ||
                   filters.offerType ||
                   filters.destination
                     ? "Try clearing or changing the filters."
-                    : "There are no published offers in an active booking window. Check back when JLT publishes an offer."}
+                    : "There are no live or upcoming published offers. Check back for new offers."}
                 </p>
               </div>
             ) : (
@@ -282,6 +284,7 @@ export default function Incentives() {
                   <OfferCard
                     key={offer.id}
                     offer={offer}
+                    asOf={data.asOf}
                     onSelect={() =>
                       setSelected({ actor: actor.key, id: offer.id })
                     }

@@ -5,6 +5,8 @@ import { router } from "./_core/trpc";
 import {
   SUPPLIER_INCENTIVE_MAX_ACTIONS,
   SUPPLIER_INCENTIVE_MAX_BYTES,
+  isSupplierIncentiveActive,
+  isSupplierIncentiveVisible,
   supplierIncentiveSchema,
 } from "../shared/supplier-incentives";
 
@@ -869,10 +871,12 @@ describe("actual protected supplierIncentives routes with real default guards", 
         draft({ supplierId: 7, sourceType: "supplier", status: "published" })
       );
       const standalone = await publish();
+      const upcoming = await publish(
+        draft({ status: "published", bookingFrom: "2026-12-24" })
+      );
       const hidden = [];
       for (const change of [
         { status: "draft" },
-        { bookingFrom: "2026-12-24" },
         { bookingUntil: "2026-12-22" },
       ])
         hidden.push(
@@ -897,9 +901,9 @@ describe("actual protected supplierIncentives routes with real default guards", 
       const ctx = context();
       const routes = caller(ctx);
       const list = await routes.list({});
-      expect(list.total).toBe(2);
+      expect(list.total).toBe(3);
       expect(list.items.map(item => item.id).sort()).toEqual(
-        [linked.offer.id, standalone.offer.id].sort()
+        [linked.offer.id, standalone.offer.id, upcoming.offer.id].sort()
       );
       expect(list.items.every(item => item.bookingCode === null)).toBe(true);
       expect(
@@ -908,6 +912,11 @@ describe("actual protected supplierIncentives routes with real default guards", 
       expect((await routes.get({ id: standalone.offer.id })).bookingCode).toBe(
         "OFFER-CODE"
       );
+      expect(await routes.get({ id: upcoming.offer.id })).toMatchObject({
+        bookingFrom: "2026-12-24",
+        status: "published",
+        bookingCode: "OFFER-CODE",
+      });
       db.stages[0].stage = 2;
       expect((await routes.get({ id: linked.offer.id })).bookingCode).toBe(
         "OFFER-CODE"
@@ -935,6 +944,9 @@ describe("actual protected supplierIncentives routes with real default guards", 
       ).toBeNull();
       expect(
         (await routes.get({ id: standalone.offer.id })).bookingCode
+      ).toBeNull();
+      expect(
+        (await routes.get({ id: upcoming.offer.id })).bookingCode
       ).toBeNull();
       expect(
         (await routes.list({})).items.every(item => item.bookingCode === null)
@@ -1108,7 +1120,7 @@ describe("actual protected supplierIncentives routes with real default guards", 
       expect(db.writes).toBe(writes);
     }
   );
-  it("filters draft/archived/future/expired/inactive/deleted sources before search/count/choices and get", async () => {
+  it("shows upcoming offers but filters draft/archived/expired/inactive/deleted sources before search/count/choices and get", async () => {
     const visible = await publish(
       draft({
         status: "published",
@@ -1116,10 +1128,17 @@ describe("actual protected supplierIncentives routes with real default guards", 
         bookingUntil: "2026-12-23",
       })
     );
+    const upcoming = await publish(
+      draft({
+        status: "published",
+        bookingFrom: "2026-12-24",
+        supplierName: "Upcoming Group",
+        destinations: ["Future"],
+      })
+    );
     const hidden = [];
     for (const change of [
       { status: "draft", destinations: ["Draft"] },
-      { bookingFrom: "2026-12-24", destinations: ["Future"] },
       { bookingUntil: "2026-12-22", destinations: ["Expired"] },
       { supplierId: 7, sourceType: "supplier", destinations: ["Inactive"] },
     ])
@@ -1134,11 +1153,19 @@ describe("actual protected supplierIncentives routes with real default guards", 
     hidden.push(archived.offer.id);
     db.suppliers[0].isActive = 0;
     const result = await caller().list({});
-    expect(result.total).toBe(1);
+    expect(result.total).toBe(2);
     expect(result.items[0].id).toBe(visible.offer.id);
-    expect(result.destinations).toEqual(["France"]);
-    expect(result.suppliers).toHaveLength(1);
+    expect(result.items[1].id).toBe(upcoming.offer.id);
+    expect(result.destinations).toEqual(["France", "Future"]);
+    expect(result.suppliers).toHaveLength(2);
     expect(result.items[0].bookingCode).toBeNull();
+    expect(result.items[1].bookingCode).toBeNull();
+    expect(await caller().get({ id: upcoming.offer.id })).toMatchObject({
+      id: upcoming.offer.id,
+      bookingFrom: "2026-12-24",
+      status: "published",
+    });
+    expect((await caller().list({ search: "Future" })).total).toBe(1);
     expect(JSON.stringify(result)).not.toMatch(
       /history|actorId|MUST-NOT-SELECT/
     );
@@ -1148,7 +1175,11 @@ describe("actual protected supplierIncentives routes with real default guards", 
       });
     expect((await caller().list({ search: "Inactive" })).total).toBe(0);
     db.suppliers = [];
-    expect((await caller().list({})).total).toBe(1);
+    expect((await caller().list({})).total).toBe(2);
+    for (const id of hidden)
+      await expect(caller().get({ id })).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
   });
   it("filters complete catalogue across pages and returns stable unfiltered active choices", async () => {
     for (let i = 0; i < 28; i++)
@@ -1216,6 +1247,212 @@ describe("actual protected supplierIncentives routes with real default guards", 
     expect(result.suppliers).toHaveLength(2);
     expect((await caller().list({ supplierKey: "supplier:7" })).total).toBe(1);
     expect((await caller().list({ supplierId: 99 })).total).toBe(0);
+  });
+  it("paginates the full current and upcoming published catalogue with consistent choices and filters for an ordinary agent", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 28; i++) {
+      const result = await publish(
+        draft({
+          status: "published",
+          title: `Rate ${String(i).padStart(2, "0")}`,
+          supplierName: i % 2 ? "Upcoming Group" : "Current Group",
+          destinations: [i % 2 ? "Italy" : "France"],
+          bookingFrom: i % 2 ? "2026-12-24" : "2026-12-22",
+          bookingUntil: i % 2 ? "2027-01-02" : "2026-12-23",
+        })
+      );
+      ids.push(result.offer.id);
+    }
+    await publish(
+      draft({
+        status: "draft",
+        supplierName: "Hidden draft",
+        destinations: ["Hidden draft"],
+      })
+    );
+    await publish(
+      draft({
+        status: "published",
+        bookingUntil: "2026-12-22",
+        supplierName: "Hidden expired",
+        destinations: ["Hidden expired"],
+      })
+    );
+    const before = structuredClone(db.records);
+    const writes = db.writes;
+    db.actor.role = "agent";
+    const routes = caller();
+    const pages = [];
+    for (const page of [1, 2, 3])
+      pages.push(await routes.list({ page, pageSize: 12 }));
+    expect(pages.map(page => page.items.length)).toEqual([12, 12, 4]);
+    expect(
+      pages.every(page => page.total === 28 && page.totalPages === 3)
+    ).toBe(true);
+    expect(
+      pages.flatMap(page => page.items.map(offer => offer.id)).sort()
+    ).toEqual(ids.sort());
+    expect(
+      pages
+        .flatMap(page => page.items)
+        .every(offer => offer.bookingCode === null)
+    ).toBe(true);
+    expect(pages[0].suppliers.map(supplier => supplier.name)).toEqual([
+      "Current Group",
+      "Upcoming Group",
+    ]);
+    expect(pages[0].destinations).toEqual(["France", "Italy"]);
+    const filtered = await routes.list({
+      search: "Rate",
+      supplierKey: "hotel_group:Upcoming Group",
+      destination: "Italy",
+      offerType: "agent_rate",
+      page: 2,
+      pageSize: 12,
+    });
+    expect(filtered).toMatchObject({ total: 14, totalPages: 2 });
+    expect(filtered.items).toHaveLength(2);
+    expect(
+      filtered.items.every(
+        offer =>
+          isSupplierIncentiveVisible(offer, filtered.asOf) &&
+          !isSupplierIncentiveActive(offer, filtered.asOf)
+      )
+    ).toBe(true);
+    expect(filtered.suppliers).toEqual(pages[0].suppliers);
+    expect(filtered.destinations).toEqual(pages[0].destinations);
+    expect((await routes.list({ page: 4 })).items).toEqual([]);
+    expect(db.records).toEqual(before);
+    expect(db.writes).toBe(writes);
+    expect(external.forbidden).not.toHaveBeenCalled();
+  });
+  it("direct upcoming UUID detail preserves saved dates and own-stage resource and authentication guards without granting active eligibility", async () => {
+    const linked = await publish(
+      draft({
+        supplierId: 7,
+        sourceType: "supplier",
+        status: "published",
+        bookingFrom: "2026-12-24",
+        bookingUntil: "2027-01-02",
+      })
+    );
+    const before = structuredClone(db.records);
+    const writes = db.writes;
+    db.actor.role = "agent";
+    db.stages = [
+      { userId: 12, stage: 1 },
+      { userId: 99, stage: 3 },
+    ];
+    const ctx = context();
+    const routes = caller(ctx);
+    const detail = await routes.get({ id: linked.offer.id });
+    expect(detail).toMatchObject({
+      id: linked.offer.id,
+      bookingFrom: "2026-12-24",
+      bookingUntil: "2027-01-02",
+      status: "published",
+      bookingCode: null,
+    });
+    expect(isSupplierIncentiveVisible(detail, "2026-12-23")).toBe(true);
+    expect(isSupplierIncentiveActive(detail, "2026-12-23")).toBe(false);
+    expect(ctx.res.setHeader).toHaveBeenCalledWith(
+      "Cache-Control",
+      "private, no-store"
+    );
+    db.stages[0].stage = 2;
+    expect((await routes.get({ id: linked.offer.id })).bookingCode).toBe(
+      "OFFER-CODE"
+    );
+    expect(
+      (await routes.list({ supplierId: 7 })).items[0].bookingCode
+    ).toBeNull();
+    expect(
+      db.statements
+        .filter(q => q.sql.includes("FROM agent_supplier_stages"))
+        .every(q => JSON.stringify(q.params) === "[12]")
+    ).toBe(true);
+    external.resource.mockResolvedValue(resource());
+    const stageReads = db.statements.filter(q =>
+      q.sql.includes("FROM agent_supplier_stages")
+    ).length;
+    expect((await routes.get({ id: linked.offer.id })).bookingCode).toBeNull();
+    expect(
+      db.statements.filter(q => q.sql.includes("FROM agent_supplier_stages"))
+    ).toHaveLength(stageReads);
+    external.resource.mockResolvedValue(resource(false));
+    await expect(routes.get({ id: linked.offer.id })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    external.resource.mockResolvedValue(ordinary());
+    await expect(routes.get({ id: "not-a-uuid" })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+    await expect(
+      routes.get({ id: "00000000-0000-4000-8000-000000000099" })
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      caller(context(null)).get({ id: linked.offer.id })
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    db.actor.isActive = false;
+    await expect(routes.get({ id: linked.offer.id })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect(db.records).toEqual(before);
+    expect(db.writes).toBe(writes);
+    expect(external.forbidden).not.toHaveBeenCalled();
+  });
+  it("real list and direct detail use inclusive UK expiry at BST midnight while upcoming offers remain visible", async () => {
+    clock = new Date("2026-06-30T22:59:59Z");
+    const current = await publish(
+      draft({
+        status: "published",
+        supplierName: "Ending Group",
+        destinations: ["France"],
+        bookingFrom: "2026-06-01",
+        bookingUntil: "2026-06-30",
+      })
+    );
+    const upcoming = await publish(
+      draft({
+        status: "published",
+        supplierName: "Upcoming Group",
+        destinations: ["Italy"],
+        bookingFrom: "2026-07-02",
+        bookingUntil: "2026-07-03",
+      })
+    );
+    const before = structuredClone(db.records);
+    const writes = db.writes;
+    db.actor.role = "agent";
+    const routes = caller();
+    expect(await routes.list({})).toMatchObject({
+      total: 2,
+      asOf: "2026-06-30",
+      destinations: ["France", "Italy"],
+    });
+    expect((await routes.get({ id: current.offer.id })).bookingUntil).toBe(
+      "2026-06-30"
+    );
+    clock = new Date("2026-06-30T23:00:00Z");
+    const after = await routes.list({});
+    expect(after).toMatchObject({
+      total: 1,
+      totalPages: 1,
+      asOf: "2026-07-01",
+      destinations: ["Italy"],
+      suppliers: [
+        { key: "hotel_group:Upcoming Group", name: "Upcoming Group" },
+      ],
+    });
+    expect(after.items[0].id).toBe(upcoming.offer.id);
+    await expect(routes.get({ id: current.offer.id })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    const detail = await routes.get({ id: upcoming.offer.id });
+    expect(detail.bookingFrom).toBe("2026-07-02");
+    expect(isSupplierIncentiveActive(detail, after.asOf)).toBe(false);
+    expect(db.records).toEqual(before);
+    expect(db.writes).toBe(writes);
   });
   it("uses only own existing agent stage for linked detail codes and never exposes codes in list", async () => {
     const first = await publish(

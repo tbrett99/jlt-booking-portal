@@ -41,9 +41,9 @@ export function adminOfferSaveNotice(offer: SupplierIncentiveInput): string {
   const state = adminOfferState(offer);
   const message =
     state.key === "scheduled"
-      ? `Offer published. ${state.label}; not yet in the agent current-offers list.`
+      ? `Offer published. ${state.label}; visible to eligible agents as Upcoming, but booking / registration has not yet started.`
       : state.key === "expired"
-        ? `Offer published. ${state.label}; outside the current booking window and not in the agent current-offers list.`
+        ? `Offer published. ${state.label}; outside the current booking window and not shown to agents.`
         : state.key === "live"
           ? "Offer published. Live booking window; agent visibility still depends on current supplier availability and account access."
           : state.key === "draft"
