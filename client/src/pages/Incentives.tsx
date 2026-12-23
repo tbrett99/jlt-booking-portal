@@ -128,12 +128,17 @@ export default function Incentives() {
     );
   return (
     <div className="portal-page min-w-0 space-y-5 p-4 sm:p-6">
-      <header className="portal-page-header space-y-2">
-        <h1 className="text-2xl font-bold">Incentives &amp; Agent Rates</h1>
-        <p className="max-w-3xl text-sm text-muted-foreground">
-          Live and upcoming published incentives, customer promotions and agent
-          rates. Upcoming booking windows have not yet started; check each
-          offer’s eligibility and access instructions.
+      <header className="portal-page-header space-y-3 rounded-2xl border border-teal-100 bg-teal-50/70 p-5 sm:p-6">
+        <p className="text-xs font-semibold uppercase tracking-widest text-teal-800">
+          Your next opportunity
+        </p>
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+          Incentives &amp; Agent Rates
+        </h1>
+        <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+          Explore live and upcoming incentives, agent rates and customer
+          promotions. Check each offer’s eligibility and access instructions;
+          upcoming booking windows have not yet started.
         </p>
       </header>
       {deepLink.invalid && (
@@ -148,10 +153,7 @@ export default function Incentives() {
           supplier filter; clear the filters to browse live and upcoming offers.
         </p>
       )}
-      <section
-        className={`${panelClass} bg-teal-50/40`}
-        aria-label="Find offers"
-      >
+      <section className={`${panelClass} shadow-sm`} aria-label="Find offers">
         <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <div className="space-y-1">
             <Label htmlFor="offer-search">Search offers</Label>

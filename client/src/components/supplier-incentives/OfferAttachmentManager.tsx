@@ -35,8 +35,8 @@ export function OfferAttachmentManager({
         <h3 className="font-semibold">Offer attachments</h3>
         <p className="text-sm">
           Save this offer first, then explicitly choose and upload any
-          agent-facing attachments. Preparation source files are not attached
-          automatically.
+          agent-facing attachments. The first saved image is used on offer
+          cards. Preparation source files are not attached automatically.
         </p>
       </section>
     );
@@ -48,10 +48,14 @@ export function OfferAttachmentManager({
         Saved offer attachments · {files.length} / 5
       </h3>
       <p className="text-sm text-muted-foreground">
-        Separate from your unsaved offer text. Upload and remove each change the
-        saved catalogue revision explicitly; they do not save editor changes.
-        JPEG, PNG, WebP or PDF only, at most 5 files of 5 MiB each; PDFs up to 8
-        pages.
+        The first saved image is used on offer cards. Choose a clear flyer or
+        image; PDFs remain available as attachments. Preparation source files
+        are not attached automatically.
+      </p>
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        Uploads and removals change the saved catalogue revision, not unsaved
+        editor text. JPEG, PNG, WebP or PDF only: up to 5 files, 5 MiB each;
+        PDFs up to 8 pages.
       </p>
       <OfferAttachments offer={offer} />
       {!readonly && (

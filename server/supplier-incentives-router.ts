@@ -38,7 +38,10 @@ import {
 } from "./supplier-incentives";
 import { sql } from "drizzle-orm";
 import { storageGetRawBounded, decryptPrivateStoragePayload } from "./storage";
-import { validateSupplierOfferFile } from "./supplier-offer-files";
+import {
+  createSupplierOfferImagePreview,
+  validateSupplierOfferFile,
+} from "./supplier-offer-files";
 
 type AdminContext = Parameters<typeof assertAgreementAdmin>[0];
 export interface SupplierIncentivesRouterDependencies {
@@ -337,6 +340,7 @@ export function createSupplierIncentivesRouter(
           .object({
             offerId: supplierIncentiveIdSchema,
             attachmentId: supplierIncentiveIdSchema,
+            preview: z.literal(true).optional(),
           })
           .strict()
       )
@@ -348,6 +352,12 @@ export function createSupplierIncentivesRouter(
             input.offerId,
             input.attachmentId
           );
+          // Saved PDFs remain explicit original reads; never fetch one for an image preview.
+          if (input.preview && before.file.mimeType === "application/pdf")
+            supplierIncentivesFail(
+              "BAD_REQUEST",
+              "Image previews are available only for saved JPEG, PNG or WebP attachments."
+            );
           const encrypted = await storageGetRawBounded(
             supplierOfferAttachmentKey(input.offerId, input.attachmentId),
             SUPPLIER_OFFER_MAX_FILE_BYTES + 64
@@ -376,7 +386,10 @@ export function createSupplierIncentivesRouter(
             mimeType: before.file.mimeType,
             base64: bytes.toString("base64"),
           });
-          // The read, validation and decryption are asynchronous boundaries: recheck authority and current binding.
+          const responseFile = input.preview
+            ? await createSupplierOfferImagePreview(file)
+            : file;
+          // Recheck fresh authority and binding AFTER every read, validation and optional transform.
           const after = await attachmentAccess(
             ctx,
             input.offerId,
@@ -392,9 +405,9 @@ export function createSupplierIncentivesRouter(
               "This attachment is not currently available."
             );
           return {
-            fileName: file.fileName,
-            mimeType: file.mimeType,
-            base64: file.bytes.toString("base64"),
+            fileName: responseFile.fileName,
+            mimeType: responseFile.mimeType,
+            base64: responseFile.bytes.toString("base64"),
           };
         })
       ),

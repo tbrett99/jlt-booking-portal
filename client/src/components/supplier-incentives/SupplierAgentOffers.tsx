@@ -2,7 +2,10 @@ import { useState } from "react";
 import { supplierIncentiveSupplierIdSchema } from "@shared/supplier-incentives";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
-import { dateWindow, offerTypeLabels, panelClass } from "./model";
+import { ArrowRight } from "lucide-react";
+import { panelClass } from "./model";
+import { OfferImage } from "./OfferImage";
+import { OfferBadges, OfferKeyFacts } from "./OfferUi";
 import { OfferTiming } from "./OfferTiming";
 import { useOfferActor, useOwnedQuery } from "./useOwnedQuery";
 
@@ -84,28 +87,35 @@ export function SupplierAgentOffers({
                   {data.items.map(offer => (
                     <li
                       key={offer.id}
-                      className="min-w-0 space-y-2 rounded-lg border border-teal-200 bg-card p-3"
+                      className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-teal-200 bg-card shadow-sm"
                     >
-                      <p className="text-xs font-medium text-teal-900">
-                        {offerTypeLabels[offer.offerType]}
-                      </p>
-                      <OfferTiming offer={offer} asOf={data.asOf} />
-                      <h4 className="break-words font-semibold">
-                        {offer.title}
-                      </h4>
-                      <dl className="text-xs">
-                        <dt className="font-medium">Book / register</dt>
-                        <dd className="mt-1">
-                          {dateWindow(offer.bookingFrom, offer.bookingUntil)}
-                        </dd>
-                      </dl>
-                      <a
-                        className="inline-block break-words text-sm font-medium text-teal-800 underline"
-                        href={`/incentives?offerId=${offer.id}`}
-                      >
-                        View offer details &amp; access
-                        <span className="sr-only">: {offer.title}</span>
-                      </a>
+                      <OfferImage offer={offer} />
+                      <div className="flex min-w-0 flex-1 flex-col gap-3 p-4">
+                        <OfferBadges offer={offer} />
+                        <div className="min-w-0 space-y-1">
+                          <p className="break-words text-xs font-semibold text-teal-800">
+                            {offer.supplierName}
+                          </p>
+                          <h4 className="break-words text-lg font-semibold leading-snug [overflow-wrap:anywhere]">
+                            {offer.title}
+                          </h4>
+                        </div>
+                        <OfferTiming offer={offer} asOf={data.asOf} />
+                        <OfferKeyFacts offer={offer} />
+                        <a
+                          className="mt-auto flex min-h-11 items-center justify-between gap-2 rounded-lg border border-teal-200 px-3 py-2 text-sm font-semibold text-teal-900 hover:bg-teal-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
+                          href={`/incentives?offerId=${offer.id}`}
+                        >
+                          <span className="min-w-0 break-words">
+                            View offer details &amp; access
+                            <span className="sr-only">: {offer.title}</span>
+                          </span>
+                          <ArrowRight
+                            aria-hidden="true"
+                            className="size-4 shrink-0"
+                          />
+                        </a>
+                      </div>
                     </li>
                   ))}
                 </ul>

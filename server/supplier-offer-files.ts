@@ -322,3 +322,66 @@ export async function validateSupplierOfferFile(
     return reject();
   }
 }
+
+export const SUPPLIER_OFFER_PREVIEW_MAX_BYTES = 512 * 1024;
+const PREVIEW_MAX_DIMENSION = 1200;
+const rejectPreview = (): never => {
+  throw new TRPCError({
+    code: "BAD_REQUEST",
+    message: "This attachment could not be rendered as a safe image preview.",
+  });
+};
+
+/** In-memory derivative of an already validated original; never saves or exposes storage URLs. */
+export async function createSupplierOfferImagePreview(
+  file: ValidatedSupplierOfferFile
+): Promise<{ bytes: Buffer; fileName: string; mimeType: "image/webp" }> {
+  try {
+    if (
+      !["image/jpeg", "image/png", "image/webp"].includes(file.mimeType) ||
+      !Buffer.isBuffer(file.bytes) ||
+      !file.bytes.length ||
+      file.bytes.length > SUPPLIER_OFFER_MAX_FILE_BYTES
+    )
+      return rejectPreview();
+    const image = sharp(file.bytes, {
+      failOn: "warning",
+      limitInputPixels: MAX_PIXELS,
+      animated: true,
+    });
+    const metadata = await image.metadata();
+    if (
+      `image/${metadata.format}` !== file.mimeType ||
+      (metadata.pages ?? 1) !== 1 ||
+      !metadata.width ||
+      !metadata.height ||
+      metadata.width > MAX_DIMENSION ||
+      metadata.height > MAX_DIMENSION ||
+      metadata.width * metadata.height > MAX_PIXELS
+    )
+      return rejectPreview();
+    // Auto-orient before stripping metadata, preserve the whole poster, and never enlarge.
+    // Sharp strips EXIF/XMP/IPTC/ICC by default; do not opt in to retaining metadata.
+    const { data, info } = await image
+      .rotate()
+      .resize(PREVIEW_MAX_DIMENSION, PREVIEW_MAX_DIMENSION, {
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      .webp({ quality: 75 })
+      .toBuffer({ resolveWithObject: true });
+    if (
+      !data.length ||
+      data.length > SUPPLIER_OFFER_PREVIEW_MAX_BYTES ||
+      info.format !== "webp" ||
+      !info.width ||
+      !info.height ||
+      info.width > PREVIEW_MAX_DIMENSION ||
+      info.height > PREVIEW_MAX_DIMENSION
+    )
+      return rejectPreview();
+    return { bytes: data, fileName: "preview.webp", mimeType: "image/webp" };
+  } catch {
+    return rejectPreview();
+  }
+}

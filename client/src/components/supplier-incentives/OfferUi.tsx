@@ -1,4 +1,5 @@
 import type { SupplierIncentive } from "@shared/supplier-incentives";
+import { ArrowRight, CalendarDays, ExternalLink, MapPin } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,9 +10,10 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { dateWindow, offerTypeLabels, safeAccessUrl } from "./model";
+import { offerTypeLabels, safeAccessUrl, shortDate } from "./model";
 import { useOwnedQuery } from "./useOwnedQuery";
 import { OfferAttachments } from "./OfferAttachments";
+import { OfferImage } from "./OfferImage";
 import { OfferTiming } from "./OfferTiming";
 
 export function OfferBadges({
@@ -38,6 +40,50 @@ export function OfferBadges({
     </div>
   );
 }
+
+function savedDateWindow(from: string | null, until: string | null) {
+  if (from && until) return `${shortDate(from)} – ${shortDate(until)}`;
+  if (from) return `From ${shortDate(from)}`;
+  if (until) return `Until ${shortDate(until)}`;
+  return null;
+}
+
+/** Only saved facts: absent dates and destinations do not become filler chips. */
+export function OfferKeyFacts({ offer }: { offer: SupplierIncentive }) {
+  const booking = savedDateWindow(offer.bookingFrom, offer.bookingUntil);
+  const travel = savedDateWindow(offer.travelFrom, offer.travelUntil);
+  if (!booking && !travel && !offer.destinations.length) return null;
+  return (
+    <dl className="flex min-w-0 flex-wrap gap-2 text-xs leading-relaxed">
+      {[
+        { label: "Book / register", value: booking, Icon: CalendarDays },
+        { label: "Travel / stay", value: travel, Icon: CalendarDays },
+        {
+          label: "Destinations",
+          value: offer.destinations.join(" · "),
+          Icon: MapPin,
+        },
+      ].map(({ label, value, Icon }) =>
+        value ? (
+          <div
+            key={label}
+            className="flex min-w-0 max-w-full items-start gap-2 rounded-lg bg-teal-50/80 px-3 py-2 text-teal-950"
+          >
+            <Icon
+              aria-hidden="true"
+              className="mt-0.5 size-3.5 shrink-0 text-teal-700"
+            />
+            <div className="min-w-0">
+              <dt className="font-semibold">{label}</dt>
+              <dd className="break-words [overflow-wrap:anywhere]">{value}</dd>
+            </div>
+          </div>
+        ) : null
+      )}
+    </dl>
+  );
+}
+
 export function OfferCard({
   offer,
   asOf,
@@ -48,46 +94,36 @@ export function OfferCard({
   onSelect: () => void;
 }) {
   return (
-    <article className="flex min-w-0 flex-col gap-3 rounded-xl border border-teal-200 bg-card p-4">
-      <OfferBadges offer={offer} />
-      <OfferTiming offer={offer} asOf={asOf} />
-      <div className="min-w-0">
-        <p className="break-words text-sm text-muted-foreground">
-          {offer.supplierName}
+    <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-teal-200 bg-card shadow-sm">
+      <OfferImage offer={offer} />
+      <div className="flex min-w-0 flex-1 flex-col gap-3 p-4 sm:p-5">
+        <OfferBadges offer={offer} />
+        <div className="min-w-0 space-y-1">
+          <p className="break-words text-xs font-semibold tracking-wide text-teal-800">
+            {offer.supplierName}
+          </p>
+          <h2 className="break-words text-xl font-semibold leading-snug [overflow-wrap:anywhere]">
+            {offer.title}
+          </h2>
+        </div>
+        <OfferTiming offer={offer} asOf={asOf} />
+        <p className="line-clamp-2 break-words text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+          {offer.details}
         </p>
-        <h2 className="mt-1 break-words text-lg font-semibold">
-          {offer.title}
-        </h2>
+        <OfferKeyFacts offer={offer} />
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-auto h-auto min-h-11 justify-between gap-3 whitespace-normal border-teal-200 text-teal-900 hover:bg-teal-50"
+          onClick={onSelect}
+        >
+          <span>
+            View details &amp; access
+            <span className="sr-only">: {offer.title}</span>
+          </span>
+          <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
+        </Button>
       </div>
-      <p className="line-clamp-3 break-words text-sm leading-relaxed text-muted-foreground">
-        {offer.details}
-      </p>
-      <dl className="space-y-2 text-xs">
-        <div>
-          <dt className="font-semibold">Book / register</dt>
-          <dd className="mt-1">
-            {dateWindow(offer.bookingFrom, offer.bookingUntil)}
-          </dd>
-        </div>
-        <div>
-          <dt className="font-semibold">Travel / stay</dt>
-          <dd className="mt-1">
-            {dateWindow(offer.travelFrom, offer.travelUntil)}
-          </dd>
-        </div>
-      </dl>
-      <p className="break-words text-xs text-muted-foreground">
-        {offer.destinations.join(" · ") || "Destinations not specified"}
-      </p>
-      <Button
-        type="button"
-        variant="outline"
-        className="mt-auto h-auto min-h-10 whitespace-normal"
-        onClick={onSelect}
-      >
-        View details &amp; access
-        <span className="sr-only">: {offer.title}</span>
-      </Button>
     </article>
   );
 }
@@ -96,12 +132,13 @@ export function SafeOfferLink({ url }: { url: string | null }) {
   if (!url) return null;
   return safe ? (
     <a
-      className="break-words text-sm font-medium text-teal-800 underline [overflow-wrap:anywhere]"
+      className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg bg-teal-800 px-4 py-3 text-sm font-semibold text-white hover:bg-teal-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
       href={safe}
       target="_blank"
       rel="noopener noreferrer"
     >
-      Open offer website (new tab)
+      <span className="min-w-0 break-words">Open offer website (new tab)</span>
+      <ExternalLink aria-hidden="true" className="size-4 shrink-0" />
     </a>
   ) : (
     <p className="break-words text-sm">
@@ -111,80 +148,84 @@ export function SafeOfferLink({ url }: { url: string | null }) {
 }
 export function OfferAccess({ offer }: { offer: SupplierIncentive }) {
   return (
-    <div className="min-w-0 space-y-5 text-sm">
-      <OfferBadges offer={offer} />
-      <OfferTiming offer={offer} />
-      <p className="break-words font-medium">{offer.supplierName}</p>
-      <section className="space-y-2">
-        <h3 className="font-semibold">Offer details</h3>
-        <p className="whitespace-pre-wrap break-words leading-relaxed">
+    <div className="min-w-0 space-y-5 text-sm [overflow-wrap:anywhere]">
+      <div className="overflow-hidden rounded-xl border border-teal-100 bg-teal-50/40">
+        <OfferImage offer={offer} variant="detail" />
+        <div className="min-w-0 space-y-3 p-4 sm:p-5">
+          <p className="break-words text-base font-semibold text-teal-900">
+            {offer.supplierName}
+          </p>
+          <OfferBadges offer={offer} />
+          <OfferTiming offer={offer} />
+          {offer.offerType === "customer_promotion" && (
+            <p className="text-xs text-muted-foreground">
+              Customer-facing promotion, not an agent incentive.
+            </p>
+          )}
+          <OfferKeyFacts offer={offer} />
+          {offer.sourceType === "hotel_group" && offer.sustainabilityRating && (
+            <dl>
+              <dt className="text-xs font-semibold text-teal-900">
+                Sustainability rating
+              </dt>
+              <dd className="mt-1 break-words">{offer.sustainabilityRating}</dd>
+            </dl>
+          )}
+        </div>
+      </div>
+      <section className="min-w-0 space-y-2">
+        <h3 className="text-base font-semibold">Offer details</h3>
+        <p className="whitespace-pre-wrap break-words leading-7">
           {offer.details}
         </p>
       </section>
-      <dl className="grid gap-3 rounded-lg border bg-teal-50/40 p-3 sm:grid-cols-2">
-        <div>
-          <dt className="font-semibold">Book / register</dt>
-          <dd>{dateWindow(offer.bookingFrom, offer.bookingUntil)}</dd>
-        </div>
-        <div>
-          <dt className="font-semibold">Travel / stay</dt>
-          <dd>{dateWindow(offer.travelFrom, offer.travelUntil)}</dd>
-        </div>
-        <div>
-          <dt className="font-semibold">Destinations</dt>
-          <dd className="break-words">
-            {offer.destinations.join(" · ") || "Not specified"}
-          </dd>
-        </div>
-        {offer.sourceType === "hotel_group" && (
-          <div>
-            <dt className="font-semibold">Sustainability rating</dt>
-            <dd className="break-words">
-              {offer.sustainabilityRating || "Not provided"}
-            </dd>
-          </div>
-        )}
-      </dl>
-      <section className="space-y-2">
-        <h3 className="font-semibold">Eligibility &amp; exclusions</h3>
-        <p className="whitespace-pre-wrap break-words leading-relaxed">
+      <section className="min-w-0 space-y-2 rounded-xl border bg-card p-4 sm:p-5">
+        <h3 className="text-base font-semibold">
+          Eligibility &amp; exclusions
+        </h3>
+        <p className="whitespace-pre-wrap break-words leading-7">
           {offer.eligibility}
         </p>
       </section>
-      <section className="space-y-3 rounded-lg border border-teal-200 bg-teal-50/40 p-4">
-        <h3 className="font-semibold">How to access / register / book</h3>
-        <p className="whitespace-pre-wrap break-words leading-relaxed">
+      <section className="min-w-0 space-y-4 rounded-xl border border-teal-200 bg-teal-50/60 p-4 sm:p-5">
+        <h3 className="text-base font-semibold text-teal-950">
+          How to access / register / book
+        </h3>
+        <p className="whitespace-pre-wrap break-words leading-7">
           {offer.accessInstructions}
         </p>
-        <div>
-          <h4 className="font-medium">Booking code</h4>
+        <div className="rounded-lg border border-teal-100 bg-background p-3">
+          <h4 className="text-xs font-semibold text-teal-900">Booking code</h4>
           {offer.bookingCode ? (
-            <p className="mt-1 break-all font-mono">{offer.bookingCode}</p>
+            <p className="mt-1 break-all font-mono text-base font-semibold">
+              {offer.bookingCode}
+            </p>
           ) : (
-            <p className="mt-1 text-muted-foreground">
-              No booking code is available to this account. For linked
-              suppliers, codes follow existing credential-stage and
-              resource-access controls; this offer does not grant new access.
+            <p className="mt-1 text-sm text-muted-foreground">
+              No booking code is available to this account. Existing supplier
+              access permissions still apply.
             </p>
           )}
         </div>
         <SafeOfferLink url={offer.accessUrl} />
         {offer.supplierId !== null && (
-          <a className="block text-teal-800 underline" href="/suppliers">
-            Use existing Supplier Directory access controls
+          <a
+            className="block font-medium text-teal-800 underline underline-offset-4"
+            href="/suppliers"
+          >
+            Open Supplier Directory for existing supplier access
           </a>
         )}
-        <p className="text-xs text-muted-foreground">
-          Follow the stated eligibility and supplier instructions. An offer is
-          not a booking, an availability guarantee or a new supplier login
-          grant.
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          Follow the eligibility and supplier instructions. This offer does not
+          guarantee a booking or availability, or grant a new supplier login.
           {offer.sourceType === "hotel_group"
-            ? " This hotel/group is not directly contracted with JLT and is not added to ordinary booking suppliers."
+            ? " This hotel/group is not directly contracted with JLT and is not an ordinary JLT booking supplier."
             : ""}
         </p>
       </section>
       {(offer.contactName || offer.contactEmail) && (
-        <section className="space-y-1">
+        <section className="min-w-0 space-y-1 rounded-xl border p-4">
           <h3 className="font-semibold">Offer contact</h3>
           {offer.contactName && (
             <p className="break-words">{offer.contactName}</p>
@@ -223,21 +264,26 @@ export function OfferDetail({
       }}
     >
       <DialogContent
-        className="min-w-0 max-h-[calc(100dvh-2rem)] overflow-y-auto"
+        className="min-w-0 max-h-[calc(100dvh-2rem)] translate-x-0 translate-y-0 overflow-x-hidden overflow-y-auto p-4 sm:p-6"
         style={{
-          width: "min(900px, calc(100vw - 2rem))",
-          maxWidth: "min(900px, calc(100vw - 2rem))",
+          top: "1rem",
+          left: "1rem",
+          right: "1rem",
+          marginInline: "auto",
+          transform: "none",
+          translate: "none",
+          width: "calc(100vw - 2rem)",
+          maxWidth: "900px",
         }}
       >
-        <DialogHeader>
-          <DialogTitle className="break-words pr-6">
+        <DialogHeader className="min-w-0 text-left">
+          <DialogTitle className="break-words pr-6 text-2xl leading-snug [overflow-wrap:anywhere]">
             {!result.error && !result.loading
               ? result.data?.title || "Offer details"
               : "Offer details"}
           </DialogTitle>
           <DialogDescription>
-            Published offer and access instructions. Check whether its booking
-            window is live or upcoming.
+            Check the booking window, eligibility and access instructions below.
           </DialogDescription>
         </DialogHeader>
         {result.loading ? (

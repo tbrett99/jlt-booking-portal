@@ -1161,10 +1161,36 @@ describe("actual prepareDrafts and communityPreview routes", () => {
   );
   it("concurrent attachment uploads commit once and leave the losing ciphertext inaccessible", async () => {
     const first = await publish();
+    const file = await validFile();
+    const send = external.send.getMockImplementation()!;
+    let putArrivals = 0;
+    let releaseUploads!: () => void;
+    const bothUploads = new Promise<void>(resolve => {
+      releaseUploads = resolve;
+    });
+    // Exercise the post-upload CAS race, not image-generation scheduling: both
+    // external puts must arrive before either caller can commit its metadata.
+    external.send.mockImplementation(async (command: any) => {
+      if (command.input.Body) {
+        putArrivals++;
+        if (putArrivals === 2) releaseUploads();
+        await bothUploads;
+      }
+      return send(command);
+    });
     const results = await Promise.allSettled([
-      upload(first.offer.id, 1),
-      upload(first.offer.id, 1),
+      caller().uploadAttachment({
+        offerId: first.offer.id,
+        expectedRevision: 1,
+        file,
+      }),
+      caller().uploadAttachment({
+        offerId: first.offer.id,
+        expectedRevision: 1,
+        file,
+      }),
     ]);
+    expect(putArrivals).toBe(2);
     expect(
       results.filter(result => result.status === "fulfilled")
     ).toHaveLength(1);

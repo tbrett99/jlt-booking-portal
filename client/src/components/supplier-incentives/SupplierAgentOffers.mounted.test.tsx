@@ -14,6 +14,9 @@ const remote = vi.hoisted(() => ({
   supplierReads: [] as Array<{ path: string; input: any; enabled: boolean }>,
   list: vi.fn(),
   get: vi.fn(),
+  imagePreview: vi.fn(),
+  attachment: vi.fn(),
+  auth: vi.fn(),
   cached: vi.fn(),
   forbidden: vi.fn(),
 }));
@@ -32,9 +35,16 @@ vi.mock("@/lib/trpc", () => {
         if (key === "useUtils")
           return () => ({
             client: {
+              auth: { me: { query: remote.auth } },
               supplierIncentives: {
                 list: { query: remote.list },
                 get: { query: remote.get },
+                attachment: {
+                  query: (input: any, options?: any) =>
+                    input.preview === true
+                      ? remote.imagePreview(input, options)
+                      : remote.attachment(input),
+                },
                 adminOverview: { query: remote.forbidden },
               },
             },
@@ -264,6 +274,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   remote.list.mockReset();
   remote.get.mockReset();
+  remote.imagePreview.mockReset();
+  remote.attachment.mockReset();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("React", React);
   vi.stubGlobal("fetch", remote.forbidden);
@@ -281,6 +293,9 @@ beforeEach(() => {
   );
   remote.list.mockImplementation(async input => listOf([offer()], input));
   remote.get.mockResolvedValue(offer());
+  remote.auth.mockImplementation(async () => remote.user);
+  remote.imagePreview.mockRejectedValue(new Error("Preview unavailable in legacy fixture"));
+  remote.attachment.mockImplementation(remote.forbidden);
   window.history.replaceState({}, "", "/suppliers");
   host = document.createElement("div");
   document.body.append(host);

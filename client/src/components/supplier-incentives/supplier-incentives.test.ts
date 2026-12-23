@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   upload: vi.fn(),
   remove: vi.fn(),
   attachment: vi.fn(),
+  imagePreview: vi.fn(),
   preview: vi.fn(),
   communityCreate: vi.fn(),
   composerProps: null as any,
@@ -76,7 +77,12 @@ vi.mock("@/lib/trpc", () => ({
           list: { query: state.list },
           get: { query: state.get },
           adminOverview: { query: state.overview },
-          attachment: { query: state.attachment },
+          attachment: {
+            query: (input: any, options?: any) =>
+              input.preview === true
+                ? state.imagePreview(input, options)
+                : state.attachment(input),
+          },
           communityPreview: { query: state.preview },
         },
         suppliers: {
@@ -277,6 +283,9 @@ beforeEach(() => {
     mimeType: "image/png",
     base64: "c3ludGhldGlj",
   });
+  // These original-file lifecycle cases retain their independent explicit read
+  // boundary; the real OfferImage may gracefully fall back if a preview is denied.
+  state.imagePreview.mockRejectedValue(new Error("Preview unavailable in legacy fixture"));
   state.preview.mockResolvedValue({
     title: "Saved offer community preview",
     bodyHtml: "<p>Safe public summary</p>",
@@ -486,7 +495,9 @@ describe("current offer page", () => {
     expect(document.body.textContent).toContain(
       "No booking code is available to this account"
     );
-    expect(document.body.textContent).toContain("Not provided");
+    // Missing optional facts no longer render unknown-value filler.
+    expect(document.querySelector('[role="dialog"]')!.textContent).not.toContain("Sustainability rating");
+    expect(document.querySelector('[role="dialog"]')!.textContent).not.toContain("Not provided");
     expect(document.body.querySelector("script")).toBeNull();
     const link = document.querySelector<HTMLAnchorElement>(
       'a[href="https://offers.example.test/rates"]'
