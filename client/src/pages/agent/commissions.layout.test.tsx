@@ -12,6 +12,7 @@ const mock = vi.hoisted(() => ({
   mutations: [] as { path: string; input: unknown }[],
   invalidations: [] as string[],
   handlers: {} as Record<string, any>,
+  requests: [] as { path: string; input: unknown; handlers: any; completed: boolean }[],
   toast: { success: vi.fn(), error: vi.fn(), message: vi.fn(), warning: vi.fn() },
 }));
 vi.mock("sonner", () => ({ toast: mock.toast }));
@@ -32,8 +33,14 @@ vi.mock("@/lib/trpc", () => {
         return { data: Object.hasOwn(mock.data, path) ? mock.data[path] : mock.empty, isLoading: false, isFetching: false, isError: false, refetch: vi.fn() };
       };
       if (key === "useMutation") return (handlers: any) => {
-        mock.handlers[path] = handlers;
-        return { isPending: false, mutate: (input: unknown) => mock.mutations.push({ path, input }) };
+        const [isPending, setPending] = React.useState(false);
+        const callbacks = { ...handlers, onSettled: () => { handlers?.onSettled?.(); setPending(false); } };
+        mock.handlers[path] = callbacks;
+        return { isPending, mutate: (input: unknown) => {
+          mock.mutations.push({ path, input });
+          mock.requests.push({ path, input, handlers: callbacks, completed: false });
+          setPending(true);
+        } };
       };
       return node(path ? `${path}.${key}` : key);
     },
@@ -73,11 +80,12 @@ async function selectTab(label: string) {
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("fetch", vi.fn(() => { throw new Error("Network forbidden in commissions layout tests"); }));
-  mock.data = {};
+  mock.data = { "auth.me": { id: 2, role: "admin" } };
   mock.calls = [];
   mock.mutations = [];
   mock.invalidations = [];
   mock.handlers = {};
+  mock.requests = [];
   vi.clearAllMocks();
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -101,20 +109,36 @@ const payoutInvalidations = [
   "commissionClaims.all", "commissionClaims.myCommissions", "commissionClaims.myTimeline",
   "bookings.byId", "bookings.all", "bookings.pipelineHistory",
 ];
-function remittanceFixtures() {
-  mock.data["remittance.getBatches"] = [{ id: 7, name: "Fictional paid batch", weekOf: "2026-12-14", totalRemittance: "500.00", totalLines: 2, matchedLines: 1, unmatchedLines: 1, pushedToAgentsAt: null }];
+function remittanceFixtures(totalLines = 2, unmatchedLines = 1) {
+  mock.data["remittance.getBatches"] = [
+    { id: 7, name: "Fictional paid batch", weekOf: "2026-12-14", totalRemittance: "500.00", totalLines, matchedLines: totalLines - unmatchedLines, unmatchedLines, pushedToAgentsAt: null },
+    { id: 8, name: "Other fictional batch", weekOf: "2026-12-21", totalRemittance: "200.00", totalLines: 1, matchedLines: 1, unmatchedLines: 0, pushedToAgentsAt: null },
+  ];
   mock.data["remittance.getAgentView"] = [{ agentName: "Fictional Agent", agentEmail: "agent@example.test", totalRemit80: "400.00", lines: [{ id: 31, clientName: "Fictional family", ptsRef: "PTS-31", remit80: "400.00", pushedToAgent: false }] }];
 }
-async function chooseBatch() {
+async function chooseBatch(label = "Fictional paid batch") {
   const trigger = container.querySelector<HTMLButtonElement>('[aria-label="Select remittance batch"]')!;
   await act(async () => trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
-  const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(node => node.textContent?.includes("Fictional paid batch"))!;
+  const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(node => node.textContent?.includes(label))!;
   expect(option).toBeTruthy();
   await click(option);
 }
 async function succeed(path: string, data: unknown, input: unknown = {}) {
-  await act(async () => { await mock.handlers[path].onSuccess?.(data, input); mock.handlers[path].onSettled?.(); });
+  const request = mock.requests.findLast(item => item.path === path && !item.completed);
+  await act(async () => {
+    await (request?.handlers ?? mock.handlers[path]).onSuccess?.(data, request?.input ?? input);
+    (request?.handlers ?? mock.handlers[path]).onSettled?.();
+    if (request) request.completed = true;
+  });
 }
+async function submitPayment() {
+  await click(button("Confirm payment & push to agents"));
+  const confirm = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(node => node.textContent?.trim() === "Confirm payment & push to agents")!;
+  await click(confirm);
+  return confirm;
+}
+const paymentResult = () => container.querySelector<HTMLElement>('[aria-label="Latest payment confirmation result"]');
+const resultCount = (label: string) => Array.from(paymentResult()!.querySelectorAll("dt")).find(node => node.textContent === label)?.nextElementSibling?.textContent;
 
 describe("commissions layout correction", () => {
   it("puts financial summaries and real claim work ahead of the explainer, retains all seven tabs and one copy of each original read", async () => {
@@ -210,7 +234,8 @@ describe("commissions layout correction", () => {
     await render(<RemittanceManagement />);
     expect(container.querySelector('[aria-label="Remittance working views"] [role="tablist"]')).toBeTruthy();
     expect(container.querySelectorAll('section[aria-label="Remittance batch context"]')).toHaveLength(1);
-    expect(container.querySelector('section[aria-label="Remittance batch context"]')?.textContent).toContain("become Paid without agent acknowledgement");
+    expect(container.querySelector('section[aria-label="Remittance batch context"]')?.textContent).toContain("become Commission Paid regardless of pipeline stage");
+    expect(container.querySelector('section[aria-label="Remittance batch context"]')?.textContent).toContain("a missing claim is created from the remittance");
     expect(button("Confirm payment & push to agents").disabled).toBe(true);
     expect(container.querySelector('section[aria-label="Remittance batch context"]')!.compareDocumentPosition(container.querySelector('[aria-label="Remittance working views"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(button("Process payment run")).toBeUndefined();
@@ -244,41 +269,218 @@ describe("commissions layout correction", () => {
     expect(button("Process payment run")).toBeUndefined();
     await click(button("Confirm payment & push to agents"));
     const dialog = document.querySelector('[role="dialog"]')!;
+    expect(mock.handlers["remittance.pushToAgents"].retry).toBe(false);
     expect(dialog.textContent).toContain("payment to the agents has already been made");
-    expect(dialog.textContent).toContain("matched eligible existing claims Paid");
+    expect(dialog.textContent).toContain("verified matched bookings Commission Paid regardless of their current pipeline stage");
+    expect(dialog.textContent).toContain("remittance creates an audited Paid record");
+    expect(dialog.textContent).toContain("no prior agent claim or receipt acknowledgement is required");
     expect(dialog.textContent).toContain("No bank transfer is executed");
-    expect(dialog.textContent).toContain("Skipped unresolved or held claims remain unpaid");
+    expect(dialog.textContent).toContain("missing or wrong financial payees");
+    expect(dialog.textContent).not.toContain("held claims remain unpaid");
     expect(mock.mutations).toEqual([]);
     await click(button("Cancel"));
     await selectTab("Agent View");
     await click(button("Push to Agents (1)"));
     expect(mock.mutations).toEqual([]);
     const confirm = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(node => node.textContent?.trim() === "Confirm payment & push to agents")!;
-    await click(confirm);
-    await click(confirm);
+    await act(async () => { confirm.click(); confirm.click(); });
+    expect(confirm.disabled).toBe(true);
+    expect(confirm.textContent).toContain("Confirming…");
+    expect(button("Cancel").disabled).toBe(true);
     expect(mock.mutations).toEqual([{ path: "remittance.pushToAgents", input: { batchId: 7 } }]);
   });
 
   it("reports actual paid/already-paid/skipped counts and reasons, refreshes all related caches, and never reports success for an error", async () => {
-    remittanceFixtures();
+    // Supersedes the old raw-reason giant toast and inconsistent pushed=3 / Paid=2 fixture.
+    remittanceFixtures(3, 0);
     await render(<RemittanceManagement />);
     await chooseBatch();
-    await click(button("Confirm payment & push to agents"));
-    await succeed("remittance.pushToAgents", { pushed: 3, paidCount: 1, alreadyPaidCount: 1, skippedCount: 1, skipped: [{ lineId: 33, reason: "Membership arrears hold" }] });
-    expect(mock.toast.warning).toHaveBeenCalledWith(expect.stringContaining("3 lines pushed; 1 claims marked Paid; 1 already Paid; 1 skipped"), { description: "Line 33: Membership arrears hold" });
+    await submitPayment();
+    await succeed("remittance.pushToAgents", { pushed: 2, paidCount: 1, alreadyPaidCount: 1, skippedCount: 1, skipped: [{ lineId: 33, bookingId: 43, reason: "payee_mismatch" }] });
+    expect(mock.toast.warning).toHaveBeenCalledWith("2 published · 1 need attention");
     expect(mock.toast.success).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(paymentResult()?.textContent).toContain("Financial payee does not match: 1");
+    expect(paymentResult()?.textContent).not.toContain("payee_mismatch");
+    expect(resultCount("Newly published")).toBe("2");
+    expect(resultCount("Newly Paid (including remittance-created records)")).toBe("1");
+    expect(resultCount("Existing Paid published for the first time")).toBe("1");
     expect(mock.invalidations).toEqual(expect.arrayContaining(payoutInvalidations));
     mock.invalidations = [];
+    remittanceFixtures(2, 0);
+    await render(<RemittanceManagement key="fresh-success-batch" />);
+    await chooseBatch();
+    await submitPayment();
     await succeed("remittance.pushToAgents", { pushed: 2, paidCount: 2, alreadyPaidCount: 0, skippedCount: 0, skipped: [] });
-    expect(mock.toast.success).toHaveBeenCalledWith(expect.stringContaining("2 claims marked Paid"));
+    expect(mock.toast.success).toHaveBeenCalledWith("2 published · 0 need attention");
+    expect(paymentResult()?.textContent).not.toContain("Financial payee does not match");
+    await submitPayment();
     vi.clearAllMocks(); mock.invalidations = [];
-    await act(async () => mock.handlers["remittance.pushToAgents"].onError({ message: "Rejected" }));
+    await act(async () => {
+      mock.handlers["remittance.pushToAgents"].onError({ message: "Rejected" });
+      mock.handlers["remittance.pushToAgents"].onSettled();
+      mock.requests.findLast(item => item.path === "remittance.pushToAgents")!.completed = true;
+    });
     expect(mock.toast.error).toHaveBeenCalledWith("Payment confirmation failed: Rejected");
     expect(mock.toast.success).not.toHaveBeenCalled();
     expect(mock.invalidations).toEqual([]);
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(mock.mutations).toHaveLength(3);
+    expect(resultCount("Newly published")).toBe("2");
+    await click(button("Cancel"));
+    remittanceFixtures(0, 0);
+    await render(<RemittanceManagement key="empty-batch" />);
+    await chooseBatch();
+    await submitPayment();
     await succeed("remittance.pushToAgents", { pushed: 0, paidCount: 0, alreadyPaidCount: 0, skippedCount: 0, skipped: [] });
-    expect(mock.toast.message).toHaveBeenCalledWith(expect.stringContaining("0 claims marked Paid"));
+    expect(mock.toast.message).toHaveBeenCalledWith("No new publications · no lines need attention");
     expect(mock.toast.success).not.toHaveBeenCalled();
+  });
+
+  it("keeps thousands of already-published replay lines informational with a short toast and no rendered issue list", async () => {
+    const skipped = Array.from({ length: 3500 }, (_, index) => ({ lineId: index + 1, bookingId: index + 10001, reason: "already_pushed" }));
+    remittanceFixtures(skipped.length, 0);
+    const store = vi.spyOn(Storage.prototype, "setItem");
+    await render(<RemittanceManagement />);
+    await chooseBatch();
+    await submitPayment();
+    const readsBeforeResult = mock.calls.length;
+    await succeed("remittance.pushToAgents", { pushed: 0, paidCount: 0, alreadyPaidCount: 0, skippedCount: skipped.length, skipped });
+    expect(mock.toast.message).toHaveBeenCalledWith("No new publications · 3500 already published, unchanged");
+    expect(mock.toast.message.mock.calls[0]).toHaveLength(1);
+    expect(mock.toast.message.mock.calls[0][0].length).toBeLessThan(90);
+    expect(mock.toast.warning).not.toHaveBeenCalled();
+    expect(mock.toast.success).not.toHaveBeenCalled();
+    expect(resultCount("Newly published")).toBe("0");
+    expect(resultCount("Newly Paid (including remittance-created records)")).toBe("0");
+    expect(resultCount("Existing Paid published for the first time")).toBe("0");
+    expect(resultCount("Already published — unchanged")).toBe("3500");
+    expect(resultCount("Need attention")).toBe("0");
+    expect(paymentResult()!.querySelector("details")).toBeNull();
+    expect(paymentResult()!.textContent?.length).toBeLessThan(800);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(mock.calls.slice(readsBeforeResult).every(call => ["auth.me", "remittance.getBatches", "remittance.getJaninesView", "remittance.getNeedsReview"].includes(call.path))).toBe(true);
+    expect(store).not.toHaveBeenCalled();
+    expect(mock.mutations).toEqual([{ path: "remittance.pushToAgents", input: { batchId: 7 } }]);
+  });
+
+  it("persists mixed publication and human-grouped exceptions after the dialog closes with optional scrollable paged IDs", async () => {
+    const replay = Array.from({ length: 3000 }, (_, index) => ({ lineId: index + 10000, bookingId: index + 20000, reason: "already_pushed" }));
+    const reasons = ["unmatched", "missing_booking", "missing_claim", "missing_payee", "payee_mismatch", "duplicate_remittance", "unsupported_currency", "invalid_linkage", "ineligible_claim", "contract_departure_hold", "membership_arrears", "Membership arrears hold", "future_server_code"];
+    const exceptions = Array.from({ length: 780 }, (_, index) => ({ lineId: index + 1, bookingId: index % reasons.length === 0 ? null : index + 101, reason: reasons[index % reasons.length] }));
+    remittanceFixtures(3783, 60);
+    await render(<RemittanceManagement />);
+    await chooseBatch();
+    await submitPayment();
+    await succeed("remittance.pushToAgents", { pushed: 3, paidCount: 2, alreadyPaidCount: 1, skippedCount: 3780, skipped: [...replay, ...exceptions] });
+    expect(mock.toast.warning).toHaveBeenCalledWith("3 published · 780 need attention");
+    expect(mock.toast.warning.mock.calls[0]).toHaveLength(1);
+    expect(mock.toast.success).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(resultCount("Newly published")).toBe("3");
+    expect(resultCount("Newly Paid (including remittance-created records)")).toBe("2");
+    expect(resultCount("Existing Paid published for the first time")).toBe("1");
+    expect(resultCount("Already published — unchanged")).toBe("3000");
+    expect(resultCount("Need attention")).toBe("780");
+    const groups = paymentResult()!.querySelector('[aria-label="Issues grouped by reason"]')!;
+    expect(groups.textContent).toContain("Financial payee does not match: 60");
+    expect(groups.textContent).toContain("Membership payment review required: 120");
+    expect(groups.textContent).toContain("Other issue requiring review: 60");
+    expect(groups.textContent).toContain("Booking not found: 60");
+    expect(groups.textContent).toContain("Unsupported currency: 60");
+    expect(groups.textContent).not.toContain("future_server_code");
+    expect(groups.textContent).not.toContain("already_pushed");
+    expect(paymentResult()!.querySelector('[aria-label="Payment confirmation exception details"]')).toBeNull();
+    const details = paymentResult()!.querySelector("details")!;
+    await act(async () => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+    const list = paymentResult()!.querySelector('[aria-label="Payment confirmation exception details"]')!;
+    expect(list.classList.contains("max-h-64")).toBe(true);
+    expect(list.classList.contains("overflow-y-auto")).toBe(true);
+    expect(list.querySelectorAll("li")).toHaveLength(25);
+    expect(list.textContent).toContain("Line 1 · Booking not linked — Unmatched remittance line");
+    expect(list.textContent).toContain("Line 2 · Booking 102 — Booking not found");
+    expect(list.textContent).not.toContain("Line 10000");
+    await click(button("Next issues"));
+    expect(list.textContent).toContain("Line 26");
+    expect(list.querySelectorAll("li")).toHaveLength(25);
+    await selectTab("Agent View");
+    expect(paymentResult()).toBeTruthy();
+    expect(paymentResult()!.textContent).toContain("3 published · 780 need attention");
+    expect(mock.mutations).toHaveLength(1);
+  });
+
+  it("reports first publication of an existing Paid record as success while replay remains unchanged", async () => {
+    remittanceFixtures(2, 0);
+    await render(<RemittanceManagement />);
+    await chooseBatch();
+    await submitPayment();
+    await succeed("remittance.pushToAgents", { pushed: 1, paidCount: 0, alreadyPaidCount: 1, skippedCount: 1, skipped: [{ lineId: 32, bookingId: 42, reason: "already_pushed" }] });
+    expect(mock.toast.success).toHaveBeenCalledWith("1 published · 0 need attention");
+    expect(mock.toast.warning).not.toHaveBeenCalled();
+    expect(resultCount("Newly Paid (including remittance-created records)")).toBe("0");
+    expect(resultCount("Existing Paid published for the first time")).toBe("1");
+    expect(resultCount("Already published — unchanged")).toBe("1");
+  });
+
+  it("clears the result on batch changes and ignores a late response even after switching back without automatic retries", async () => {
+    remittanceFixtures(1, 0);
+    await render(<RemittanceManagement />);
+    await chooseBatch();
+    await submitPayment();
+    await succeed("remittance.pushToAgents", { pushed: 1, paidCount: 1, alreadyPaidCount: 0, skippedCount: 0, skipped: [] });
+    expect(paymentResult()).toBeTruthy();
+    await chooseBatch("Other fictional batch");
+    expect(paymentResult()).toBeNull();
+    await chooseBatch();
+    expect(paymentResult()).toBeNull();
+    await submitPayment();
+    const late = mock.requests.findLast(item => item.path === "remittance.pushToAgents")!;
+    await chooseBatch("Other fictional batch");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await chooseBatch();
+    await click(button("Confirm payment & push to agents"));
+    vi.clearAllMocks(); mock.invalidations = [];
+    await act(async () => { late.handlers.onSuccess({ pushed: 0, paidCount: 0, alreadyPaidCount: 0, skippedCount: 1, skipped: [{ lineId: 31, bookingId: 41, reason: "already_pushed" }] }, late.input); late.handlers.onSettled(); late.completed = true; });
+    expect(paymentResult()).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(mock.toast.success).not.toHaveBeenCalled();
+    expect(mock.toast.warning).not.toHaveBeenCalled();
+    expect(mock.toast.message).not.toHaveBeenCalled();
+    expect(mock.invalidations).toEqual([]);
+    expect(mock.mutations).toEqual([
+      { path: "remittance.pushToAgents", input: { batchId: 7 } },
+      { path: "remittance.pushToAgents", input: { batchId: 7 } },
+    ]);
+  });
+
+  it("clears results on actor changes and rejects late success and errors from the previous account", async () => {
+    remittanceFixtures(1, 0);
+    await render(<RemittanceManagement />);
+    await chooseBatch();
+    await submitPayment();
+    await succeed("remittance.pushToAgents", { pushed: 1, paidCount: 1, alreadyPaidCount: 0, skippedCount: 0, skipped: [] });
+    expect(paymentResult()).toBeTruthy();
+    await submitPayment();
+    const late = mock.requests.findLast(item => item.path === "remittance.pushToAgents")!;
+    mock.data["auth.me"] = { id: 3, role: "admin" };
+    await render(<RemittanceManagement />);
+    expect(paymentResult()).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    mock.data["auth.me"] = { id: 2, role: "admin" };
+    await render(<RemittanceManagement />);
+    vi.clearAllMocks(); mock.invalidations = [];
+    await act(async () => {
+      late.handlers.onSuccess({ pushed: 0, paidCount: 0, alreadyPaidCount: 0, skippedCount: 1, skipped: [{ lineId: 31, bookingId: 41, reason: "already_pushed" }] }, late.input);
+      late.handlers.onError({ message: "Previous account failure" });
+      late.handlers.onSettled(); late.completed = true;
+    });
+    expect(paymentResult()).toBeNull();
+    expect(mock.toast.success).not.toHaveBeenCalled();
+    expect(mock.toast.warning).not.toHaveBeenCalled();
+    expect(mock.toast.message).not.toHaveBeenCalled();
+    expect(mock.toast.error).not.toHaveBeenCalled();
+    expect(mock.invalidations).toEqual([]);
+    expect(mock.mutations).toHaveLength(2);
   });
 
   it("upload reports review counts and refreshes caches without opening or performing payment confirmation", async () => {

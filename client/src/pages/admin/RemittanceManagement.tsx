@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { trpc } from "@/lib/trpc";
 import { paymentSummaryVat } from "@/lib/remittance-payment-summary";
+import { remittanceExceptionLabel, summarizeRemittanceConfirmation, type RemittanceConfirmationResult } from "@/lib/remittance-confirmation-result";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -103,33 +104,85 @@ function invalidateRemittanceAndClaims(utils: ReturnType<typeof trpc.useUtils>) 
   ]).catch(() => toast.warning("Saved. Refresh the page if the latest status is not visible."));
 }
 
+type PaymentResultOwner = { actorId: number | null; batchId: number | undefined; generation: number };
+
+function PaymentPushResult({ result }: { result: RemittanceConfirmationResult }) {
+  const summary = summarizeRemittanceConfirmation(result);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [result]);
+  const pageSize = 25;
+  const totalPages = Math.max(1, Math.ceil(summary.exceptions.length / pageSize));
+  const detailLines = summary.exceptions.slice((page - 1) * pageSize, page * pageSize);
+  return (
+    <section aria-label="Latest payment confirmation result" className="portal-panel min-w-0 space-y-3 p-4 lg:col-span-2">
+      <h2 className="text-sm font-semibold">Latest confirmation for this batch</h2>
+      <p className="text-sm font-medium" role="status">{summary.toastText}</p>
+      <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+        {[
+          ["Newly published", result.pushed],
+          ["Newly Paid (including remittance-created records)", result.paidCount],
+          ["Existing Paid published for the first time", result.alreadyPaidCount],
+          ["Already published — unchanged", summary.alreadyPublishedCount],
+          ["Need attention", summary.attentionCount],
+        ].map(([label, count]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-medium">{count}</dd></div>)}
+      </dl>
+      <p className="text-xs text-muted-foreground">Publication counts are from this confirmation only. Already-published lines are unchanged; no payment or notification is repeated.</p>
+      {summary.groups.length > 0 && <ul aria-label="Issues grouped by reason" className="flex flex-wrap gap-x-6 gap-y-1 text-xs">
+        {summary.groups.map(([label, count]) => <li key={label}>{label}: <strong>{count}</strong></li>)}
+      </ul>}
+      {summary.exceptions.length > 0 && (
+        <details onToggle={event => setDetailsOpen(event.currentTarget.open)}>
+          <summary className="cursor-pointer text-sm font-medium">View line and booking details ({summary.exceptions.length})</summary>
+          {detailsOpen && <div className="mt-2 space-y-2">
+            <div aria-label="Payment confirmation exception details" className="max-h-64 overflow-y-auto overscroll-contain rounded border p-3">
+              <ul className="space-y-2 text-xs">
+                {detailLines.map((line, index) => <li key={`${line.lineId}-${index}`} className="break-words">
+                  <strong>Line {line.lineId}</strong> · {line.bookingId === null ? "Booking not linked" : `Booking ${line.bookingId}`} — {remittanceExceptionLabel(line.reason)}
+                </li>)}
+              </ul>
+            </div>
+            {totalPages > 1 && <div className="portal-action-row flex-wrap items-center text-xs">
+              <Button size="sm" variant="outline" disabled={page === 1} onClick={() => setPage(value => value - 1)}>Previous issues</Button>
+              <span>Page {page} of {totalPages} · {pageSize} issues per page</span>
+              <Button size="sm" variant="outline" disabled={page === totalPages} onClick={() => setPage(value => value + 1)}>Next issues</Button>
+            </div>}
+          </div>}
+        </details>
+      )}
+    </section>
+  );
+}
+
 function PaymentPushConfirmation({
-  open, onOpenChange, batchId, batchName,
+  open, onOpenChange, batchId, batchName, owner, ownsResult, onResult,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   batchId?: number;
   batchName?: string;
+  owner: PaymentResultOwner;
+  ownsResult: (owner: PaymentResultOwner) => boolean;
+  onResult: (owner: PaymentResultOwner, result: RemittanceConfirmationResult) => void;
 }) {
   const utils = trpc.useUtils();
   const submitting = useRef(false);
+  const submittedOwner = useRef<PaymentResultOwner | null>(null);
   const pushMutation = trpc.remittance.pushToAgents.useMutation({
-    onSuccess: (data) => {
-      const summary = `Payment confirmation recorded — ${data.pushed} lines pushed; ${data.paidCount} claims marked Paid; ${data.alreadyPaidCount} already Paid; ${data.skippedCount} skipped.`;
-      if (data.skippedCount > 0) {
-        toast.warning(summary, {
-          description: data.skipped.map((line) => `Line ${line.lineId}: ${line.reason}`).join("; "),
-        });
-      } else if (data.paidCount === 0 && data.alreadyPaidCount === 0) {
-        toast.message(summary);
-      } else {
-        toast.success(summary);
-      }
+    retry: false,
+    onSuccess: (data, input) => {
+      const submitted = submittedOwner.current;
+      if (!submitted || submitted.batchId !== input.batchId || !ownsResult(submitted)) return;
+      const summary = summarizeRemittanceConfirmation(data);
+      toast[summary.tone](summary.toastText);
+      onResult(submitted, data);
       onOpenChange(false);
       invalidateRemittanceAndClaims(utils);
     },
-    onError: (error) => toast.error(`Payment confirmation failed: ${error.message}`),
-    onSettled: () => { submitting.current = false; },
+    onError: (error) => {
+      if (submittedOwner.current && ownsResult(submittedOwner.current)) toast.error(`Payment confirmation failed: ${error.message}`);
+    },
+    onSettled: () => { submitting.current = false; submittedOwner.current = null; },
   });
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!pushMutation.isPending) onOpenChange(next); }}>
@@ -140,9 +193,10 @@ function PaymentPushConfirmation({
         </DialogHeader>
         <div className="space-y-3 text-sm text-muted-foreground">
           <p>Confirm only after payment to the agents has already been made outside the portal.</p>
-          <p>This records staff confirmation of payment, pushes remittance details to agents, and marks matched eligible existing claims <strong className="text-foreground">Paid</strong> without requiring agent acknowledgement.</p>
+          <p>This records staff confirmation of payment, publishes remittance details to agents, and marks verified matched bookings <strong className="text-foreground">Commission Paid</strong> regardless of their current pipeline stage.</p>
+          <p>Existing commission records become Paid without agent acknowledgement. If no claim exists, the remittance creates an audited Paid record; no prior agent claim or receipt acknowledgement is required.</p>
           <p>No bank transfer is executed by this action. Uploading or exporting a remittance is not payment.</p>
-          <p className="text-amber-700">Skipped unresolved or held claims remain unpaid. Review the returned counts and reasons; retrying does not reconcile historical already-pushed lines.</p>
+          <p className="text-amber-700">Unmatched bookings, missing or wrong financial payees, unsupported currencies and conflicting links need attention. Already-published lines stay unchanged; this does not reconcile historical inconsistencies.</p>
         </div>
         <DialogFooter className="portal-action-row flex-col items-stretch sm:flex-row sm:justify-end">
           <Button variant="outline" disabled={pushMutation.isPending} onClick={() => onOpenChange(false)}>Cancel</Button>
@@ -150,6 +204,7 @@ function PaymentPushConfirmation({
             onClick={() => {
               if (batchId === undefined || submitting.current || pushMutation.isPending) return;
               submitting.current = true;
+              submittedOwner.current = owner;
               pushMutation.mutate({ batchId });
             }}>
             <Send className="h-4 w-4 mr-2" />
@@ -1010,12 +1065,31 @@ function NeedsReviewBadge({
 export default function RemittanceManagement() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [selectedBatchId, setSelectedBatchId] = useState<number | undefined>(undefined);
+  const [latestPaymentResult, setLatestPaymentResult] = useState<{ owner: PaymentResultOwner; result: RemittanceConfirmationResult } | null>(null);
+  // Use the existing auth read, not a storage snapshot or a new permission rule.
+  const { data: actor } = trpc.auth.me.useQuery(undefined, { retry: false, refetchOnWindowFocus: false });
+  const actorId = actor?.id ?? null;
+  const currentOwner = useRef<PaymentResultOwner>({ actorId, batchId: selectedBatchId, generation: 0 });
+  if (currentOwner.current.actorId !== actorId || currentOwner.current.batchId !== selectedBatchId) {
+    currentOwner.current = { actorId, batchId: selectedBatchId, generation: currentOwner.current.generation + 1 };
+  }
+  const owner = currentOwner.current;
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const ownsResult = useCallback((submitted: PaymentResultOwner) => mounted.current && currentOwner.current === submitted, []);
+  const receivePaymentResult = useCallback((submitted: PaymentResultOwner, result: RemittanceConfirmationResult) => {
+    if (ownsResult(submitted)) setLatestPaymentResult({ owner: submitted, result });
+  }, [ownsResult]);
   const [activeTab, setActiveTab] = useState("janines");
   const utils = trpc.useUtils();
 
   const { data: batches = [], isLoading: batchesLoading } = trpc.remittance.getBatches.useQuery();
 
   const [paymentPushOpen, setPaymentPushOpen] = useState(false);
+  useEffect(() => {
+    setLatestPaymentResult(null);
+    setPaymentPushOpen(false);
+  }, [owner]);
   const deleteMutation = trpc.remittance.deleteBatch.useMutation({
     onSuccess: () => {
       toast.success("Batch deleted");
@@ -1135,8 +1209,9 @@ export default function RemittanceManagement() {
         <section className="portal-panel self-start p-4 space-y-2">
           <h2 className="text-sm font-semibold">Separate workflow steps</h2>
           <p className="text-xs text-muted-foreground">Match references and review claims in the working views. Upload and export prepare remittance information; neither confirms payment.</p>
-          <p className="text-xs text-muted-foreground">After payment has already been made, use Confirm payment &amp; push to agents. Matched eligible existing claims become Paid without agent acknowledgement; skipped unresolved or held claims remain unpaid.</p>
+          <p className="text-xs text-muted-foreground">After payment has already been made, use Confirm payment &amp; push to agents. Verified matched bookings become Commission Paid regardless of pipeline stage. Commission records become Paid without agent acknowledgement; a missing claim is created from the remittance. Genuine matching, payee or linkage issues need attention.</p>
         </section>
+        {latestPaymentResult?.owner === owner && <PaymentPushResult key={owner.generation} result={latestPaymentResult.result} />}
       </section>
       <section aria-label="Remittance working views" className="portal-v2-main min-w-0 space-y-4">
         <h2 className="text-lg font-semibold">Review & distribution workspace</h2>
@@ -1195,7 +1270,7 @@ export default function RemittanceManagement() {
         }}
       />
 
-      <PaymentPushConfirmation open={paymentPushOpen} onOpenChange={setPaymentPushOpen} batchId={selectedBatchId} batchName={selectedBatch?.name} />
+      <PaymentPushConfirmation key={owner.generation} open={paymentPushOpen} onOpenChange={setPaymentPushOpen} batchId={selectedBatchId} batchName={selectedBatch?.name} owner={owner} ownsResult={ownsResult} onResult={receivePaymentResult} />
     </div>
   );
 }

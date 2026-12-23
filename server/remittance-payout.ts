@@ -78,7 +78,7 @@ export async function completeRemittancePayout(db: any, batchId: number, actorId
     const [batch] = await tx.select().from(remittanceBatches).where(eq(remittanceBatches.id, batchId)).limit(1).for("update");
     if (!batch) throw new TRPCError({ code: "NOT_FOUND", message: "Remittance batch not found." });
     const discovered: Line[] = await tx.select().from(remittanceLines).where(eq(remittanceLines.batchId, batchId));
-    const bookingIds = Array.from(new Set(discovered.filter(line => !line.pushedToAgent && line.bookingId != null).map(line => line.bookingId!))).sort((a, b) => a - b);
+    const bookingIds = Array.from(new Set(discovered.filter(line => !line.pushedToAgent && line.pushedAt == null && line.bookingId != null).map(line => line.bookingId!))).sort((a, b) => a - b);
     const lockedBookings = new Map<number, Booking>();
     for (const bookingId of bookingIds) {
       const [booking] = await tx.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1).for("update");
@@ -123,39 +123,54 @@ export async function completeRemittancePayout(db: any, batchId: number, actorId
       const booking = lockedBookings.get(line.bookingId);
       if (!booking) { skip(line, "missing_booking"); continue; }
       const claims = claimsByBooking.get(booking.id) ?? [];
-      if (!claims.length) { skip(line, "missing_claim"); continue; }
-      if (claims.length !== 1) { skip(line, "invalid_linkage"); continue; }
+      if (claims.length > 1) { skip(line, "invalid_linkage"); continue; }
       const claim = claims[0];
-      if (claim.bookingId !== booking.id || (line.processingClaimId != null && line.processingClaimId !== claim.id)) { skip(line, "invalid_linkage"); continue; }
-      if (!line.agentId || !claim.agentId) { skip(line, "missing_payee"); continue; }
-      if (line.agentId !== claim.agentId) { skip(line, "payee_mismatch"); continue; }
+      if ((claim && claim.bookingId !== booking.id) || (line.processingClaimId != null && line.processingClaimId !== claim?.id)) { skip(line, "invalid_linkage"); continue; }
+      // An existing financial record owns the payee after booking handover. Without
+      // one, only the locked booking's actual owner may receive the new record.
+      const payeeId = claim ? claim.agentId : booking.agentId;
+      if (!Number.isSafeInteger(line.agentId) || line.agentId! < 1 || !Number.isSafeInteger(payeeId) || payeeId! < 1) { skip(line, "missing_payee"); continue; }
+      if (line.agentId !== payeeId) { skip(line, "payee_mismatch"); continue; }
       if ((line.currency ?? "GBP").trim().toUpperCase() !== "GBP") { skip(line, "unsupported_currency"); continue; }
       if (usedBookings.has(booking.id)) { skip(line, "duplicate_remittance"); continue; }
-      if (isRemittanceClaimSettled(claim)) {
-        if (claim.status === "paid" && claim.remittanceLineId === line.id) { result.alreadyPaidCount++; usedBookings.add(booking.id); }
-        else skip(line, claim.status === "paid" ? "duplicate_remittance" : "invalid_linkage");
-        continue;
+      const alreadyPaid = claim?.status === "paid";
+      if (claim && isRemittanceClaimSettled(claim)) {
+        if (!alreadyPaid) { skip(line, "invalid_linkage"); continue; }
+        if (claim.remittanceLineId != null && claim.remittanceLineId !== line.id) { skip(line, "duplicate_remittance"); continue; }
+      } else if (claim) {
+        if (claim.remittanceLineId != null && invalidPointerIds.has(claim.remittanceLineId)) { skip(line, "invalid_linkage"); continue; }
+        const previous = claim.remittanceLineId == null ? undefined : lockedLines.get(claim.remittanceLineId);
+        if (!unpaidRemittanceLinkIsSafe(claim, line.id, previous)) { skip(line, previous?.bookingId === booking.id ? "duplicate_remittance" : "invalid_linkage"); continue; }
       }
-      if (!["processing", "awaiting_payment"].includes(claim.status)) { skip(line, "ineligible_claim"); continue; }
-      if (booking.currentStage === "Commission Paid") { skip(line, "invalid_linkage"); continue; }
-      if (claim.remittanceLineId != null && invalidPointerIds.has(claim.remittanceLineId)) { skip(line, "invalid_linkage"); continue; }
-      const previous = claim.remittanceLineId == null ? undefined : lockedLines.get(claim.remittanceLineId);
-      if (!unpaidRemittanceLinkIsSafe(claim, line.id, previous)) { skip(line, previous?.bookingId === booking.id ? "duplicate_remittance" : "invalid_linkage"); continue; }
       if (Array.from(lockedLines.values()).some(other => other.id !== line.id && other.bookingId === booking.id && (other.pushedToAgent || other.pushedAt != null))) { skip(line, "duplicate_remittance"); continue; }
-      const [payee] = await tx.select({ id: users.id }).from(users).where(eq(users.id, claim.agentId)).limit(1);
+      const [payee] = await tx.select({ id: users.id }).from(users).where(eq(users.id, payeeId!)).limit(1);
       if (!payee) { skip(line, "missing_payee"); continue; }
-      const hold = await processingRemittanceHold(tx, claim, booking);
-      if (hold) { skip(line, hold); continue; }
-      await tx.update(commissionClaims).set({ status: "paid", remittanceLineId: line.id,
-        ...(claim.paidAt == null ? { paidAt: now } : {}), ...(claim.paidById == null ? { paidById: actorId } : {}) })
-        .where(eq(commissionClaims.id, claim.id));
-      await updateBookingStage(booking.id, "Commission Paid", actorId, tx);
+      // Explicit staff confirmation, not upload/match or ordinary processing,
+      // authorizes settlement regardless of pipeline, unpaid status or holds.
+      if (!claim) {
+        await tx.insert(commissionClaims).values({ bookingId: booking.id, agentId: payeeId!, status: "paid", remittanceLineId: line.id,
+          claimedAt: now, createdAt: now, bookingCompleteConfirmed: false, bookingCompleteConfirmedAt: null,
+          hasKeyTransferSupplier: false, keyTransferSupplierDeclaredAt: null, grossAmount: null, vatAmount: null,
+          paidAt: now, paidById: actorId });
+      } else if (!alreadyPaid) {
+        await tx.update(commissionClaims).set({ status: "paid", remittanceLineId: line.id,
+          ...(claim.paidAt == null ? { paidAt: now } : {}), ...(claim.paidById == null ? { paidById: actorId } : {}) })
+          .where(eq(commissionClaims.id, claim.id));
+      } else if (claim.remittanceLineId == null) {
+        await tx.update(commissionClaims).set({ remittanceLineId: line.id }).where(eq(commissionClaims.id, claim.id));
+      }
+      const stageChanged = booking.currentStage !== "Commission Paid";
+      if (stageChanged) await updateBookingStage(booking.id, "Commission Paid", actorId, tx);
+      const evidence = !claim
+        ? " Remittance-backed Paid record created by staff; no agent claim or receipt was submitted. claimedAt records ledger creation time, not a historical agent claim."
+        : alreadyPaid ? " Existing Paid settlement preserved; verified line published for the first time." : "";
       await tx.insert(notes).values({ bookingId: booking.id, authorId: actorId, isInternal: true,
-        content: `[System] Staff confirmed commission payout via remittance batch ${batchId}, line ${line.id}; booking moved to Commission Paid.` });
+        content: `[System] Staff confirmed commission payout via remittance batch ${batchId}, line ${line.id}; ${stageChanged ? "booking moved to" : "booking remains"} Commission Paid.${evidence}` });
       await tx.update(remittanceLines).set({ pushedToAgent: true, pushedAt: now, processingClaimId: null }).where(eq(remittanceLines.id, line.id));
       published.push({ ...line, pushedToAgent: true, pushedAt: now, processingClaimId: null });
       usedBookings.add(booking.id);
-      result.paidCount++;
+      if (alreadyPaid) result.alreadyPaidCount++;
+      else result.paidCount++;
       result.pushed++;
     }
     if (published.length && batch.pushedToAgentsAt == null) await tx.update(remittanceBatches).set({ pushedToAgentsAt: now }).where(eq(remittanceBatches.id, batchId));
@@ -171,14 +186,16 @@ export async function completeRemittancePayout(db: any, batchId: number, actorId
   const groups = new Map<number, Line[]>();
   for (const line of completion.published) groups.set(line.agentId!, [...(groups.get(line.agentId!) ?? []), line]);
   for (const [agentId, lines] of Array.from(groups.entries())) {
-    const total = lines.reduce((sum, line) => sum + parseFloat(line.remit80 ?? "0"), 0);
-    const content = `Your commission payment for ${completion.batch.name ?? "this week"} has been made.\n\nTotal: £${total.toFixed(2)}\n\n${buildRemittanceBookingList(lines, references)}\n\nIf you have any questions, please contact commissions@thejltgroup.co.uk.`;
-    try { await createInAppNotification({ userId: agentId, message: content }); } catch (_) {}
-    const email = await resolveRemittanceEmailAddress(db, agentId, lines[0].agentEmail);
-    if (email && await canReceiveRemittanceEmail(db, agentId)) {
-      try { await sendDirectEmail({ toEmail: email, toName: lines[0].agentName ?? "Agent",
-        subject: `JLT Group — Commission Payment ${completion.batch.name ?? ""}`, html: renderRemittanceAgentEmail(lines[0].agentName ?? "Agent", content) }); } catch (_) {}
-    }
+    try {
+      const total = lines.reduce((sum, line) => sum + parseFloat(line.remit80 ?? "0"), 0);
+      const content = `Your commission payment for ${completion.batch.name ?? "this week"} has been made.\n\nTotal: £${total.toFixed(2)}\n\n${buildRemittanceBookingList(lines, references)}\n\nIf you have any questions, please contact commissions@thejltgroup.co.uk.`;
+      try { await createInAppNotification({ userId: agentId, message: content }); } catch (_) {}
+      const email = await resolveRemittanceEmailAddress(db, agentId, lines[0].agentEmail);
+      if (email && await canReceiveRemittanceEmail(db, agentId)) {
+        try { await sendDirectEmail({ toEmail: email, toName: lines[0].agentName ?? "Agent",
+          subject: `JLT Group — Commission Payment ${completion.batch.name ?? ""}`, html: renderRemittanceAgentEmail(lines[0].agentName ?? "Agent", content) }); } catch (_) {}
+      }
+    } catch (_) { /* Post-commit lookup/render failures cannot report a financial failure. */ }
   }
   return completion.result;
 }
