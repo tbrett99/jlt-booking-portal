@@ -107,6 +107,8 @@ export function inputFrom(
     contactEmail,
     sustainabilityRating,
     status,
+    rateCategory,
+    lastChecked,
   } = offer;
   return {
     supplierId,
@@ -128,6 +130,8 @@ export function inputFrom(
     contactEmail,
     sustainabilityRating,
     status,
+    ...(rateCategory !== undefined ? { rateCategory } : {}),
+    ...(lastChecked !== undefined ? { lastChecked } : {}),
   };
 }
 export function normalizeOffer(
@@ -147,8 +151,12 @@ export function normalizeOffer(
   next.destinations = next.destinations
     .map(value => value.trim())
     .filter(Boolean);
-  if (next.sourceType === "hotel_group") next.supplierId = null;
-  else next.sustainabilityRating = null;
+  if (next.sourceType !== "supplier") next.supplierId = null;
+  if (
+    next.sourceType !== "hotel_group" &&
+    !(next.sourceType === "external_provider" && next.rateCategory === "hotels")
+  )
+    next.sustainabilityRating = null;
   return next;
 }
 export function draftError(offer: SupplierIncentiveInput): string | null {
@@ -165,6 +173,16 @@ export function draftError(offer: SupplierIncentiveInput): string | null {
     return "Enter the hotel or group name without a supplier link.";
   if (offer.sourceType === "hotel_group" && offer.offerType !== "agent_rate")
     return "Standalone hotel/group offers are agent rates, not supplier incentives.";
+  if (
+    offer.sourceType === "external_provider" &&
+    (!offer.supplierName.trim() || offer.supplierId !== null)
+  )
+    return "Enter the external provider name without a supplier link.";
+  if (
+    offer.sourceType === "external_provider" &&
+    offer.offerType !== "agent_rate"
+  )
+    return "External provider offers are agent rates only.";
   if (offer.accessUrl && !safeAccessUrl(offer.accessUrl))
     return "Use an absolute http(s) website without embedded credentials.";
   if (
@@ -175,6 +193,7 @@ export function draftError(offer: SupplierIncentiveInput): string | null {
   for (const [from, until] of [
     [offer.bookingFrom, offer.bookingUntil],
     [offer.travelFrom, offer.travelUntil],
+    [offer.lastChecked, null],
   ]) {
     for (const value of [from, until])
       if (

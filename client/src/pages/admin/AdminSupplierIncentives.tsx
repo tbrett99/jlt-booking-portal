@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { OfferBadges } from "@/components/supplier-incentives/OfferUi";
 import { OfferForm } from "@/components/supplier-incentives/OfferForm";
 import { useOfferPreparation } from "@/components/supplier-incentives/PrepareOffers";
+import { useAgentRatesImport } from "@/components/supplier-incentives/AgentRatesImport";
 import { OfferAttachmentManager } from "@/components/supplier-incentives/OfferAttachmentManager";
 import { ShareOffer } from "@/components/supplier-incentives/ShareOffer";
 import {
@@ -80,6 +81,7 @@ function AdminOffersWorkspace({
   const [focusRequest, setFocusRequest] = useState(0);
   const [verifiedSupplier, setVerifiedSupplier] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
+  const [importPending, setImportPending] = useState(false);
   const [actionError, setActionError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const [uncertain, setUncertain] = useState(false);
@@ -136,6 +138,7 @@ function AdminOffersWorkspace({
   const preparation = useOfferPreparation(
     actor,
     pending ||
+      importPending ||
       save.isPending ||
       archive.isPending ||
       upload.isPending ||
@@ -143,9 +146,25 @@ function AdminOffersWorkspace({
     openProposal,
     actionLock
   );
+  const agentRatesImport = useAgentRatesImport(
+    actor,
+    pending ||
+      save.isPending ||
+      archive.isPending ||
+      upload.isPending ||
+      remove.isPending ||
+      preparation.pending,
+    actionLock,
+    () => {
+      void overview.refresh();
+    },
+    importPending,
+    setImportPending
+  );
   const dirty = !!editor && JSON.stringify(editor.offer) !== editor.baseline;
   const busy =
     pending ||
+    importPending ||
     save.isPending ||
     archive.isPending ||
     upload.isPending ||
@@ -657,6 +676,7 @@ function AdminOffersWorkspace({
             </Button>
           </nav>
         )}
+        {agentRatesImport.view}
         <div hidden={!!editor && !showPreparation}>{preparation.view}</div>
         {editor && (
           <section

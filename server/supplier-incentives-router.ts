@@ -16,6 +16,11 @@ import {
   type SupplierIncentive,
 } from "../shared/supplier-incentives";
 import { supplierOfferImportInputSchema } from "../shared/supplier-offer-import";
+import {
+  prepareAgentRatesImportInputSchema,
+  importAgentRatesInputSchema,
+} from "../shared/agent-rates-import";
+import { prepareAgentRatesImport } from "./agent-rates-import";
 import { protectedProcedure, router } from "./_core/trpc";
 import type { TrpcContext } from "./_core/context";
 import { sdk } from "./_core/sdk";
@@ -239,6 +244,30 @@ export function createSupplierIncentivesRouter(
     return { offer, file };
   };
   return router({
+    prepareAgentRatesImport: protectedProcedure
+      .input(prepareAgentRatesImportInputSchema)
+      .mutation(({ ctx, input }) =>
+        supplierIncentivesSafe(async () => {
+          privateResponse(ctx);
+          await admin(ctx);
+          const catalogue = await store.read();
+          const result = await prepareAgentRatesImport(
+            input,
+            await database(),
+            catalogue
+          );
+          await admin(ctx);
+          return result;
+        })
+      ),
+    importAgentRates: protectedProcedure
+      .input(importAgentRatesInputSchema)
+      .mutation(({ ctx, input }) =>
+        supplierIncentivesSafe(async () => {
+          privateResponse(ctx);
+          return store.importAgentRates(input, async () => admin(ctx));
+        })
+      ),
     list: protectedProcedure
       .input(supplierIncentiveListInputSchema)
       .query(({ ctx, input }) =>

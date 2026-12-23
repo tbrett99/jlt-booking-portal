@@ -1,5 +1,8 @@
 import { useCallback, useState } from "react";
-import type { SupplierIncentiveInput } from "@shared/supplier-incentives";
+import {
+  RATE_CATEGORY_LABELS,
+  type SupplierIncentiveInput,
+} from "@shared/supplier-incentives";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -12,13 +15,18 @@ export function OfferForm({
   pending,
   onChange,
   onSupplierVerified,
+  idPrefix = "admin",
+  supplierChoices,
 }: {
   offer: SupplierIncentiveInput;
   actorKey: string;
   pending: boolean;
   onChange: (offer: SupplierIncentiveInput) => void;
   onSupplierVerified: (id: number | null) => void;
+  idPrefix?: string;
+  supplierChoices?: { id: number; name: string }[];
 }) {
+  const fieldId = (suffix: string) => `${idPrefix}-${suffix}`;
   const [destinationsText, setDestinationsText] = useState(
     offer.destinations.join("; ")
   );
@@ -28,6 +36,25 @@ export function OfferForm({
   );
   const patch = (value: Partial<SupplierIncentiveInput>) =>
     onChange({ ...offer, ...value });
+  const patchOptional = (
+    key: "rateCategory" | "lastChecked",
+    value: string
+  ) => {
+    const next = { ...offer };
+    if (key === "rateCategory") {
+      if (value)
+        next.rateCategory = value as SupplierIncentiveInput["rateCategory"];
+      else delete next.rateCategory;
+      if (next.sourceType === "external_provider" && value !== "hotels")
+        next.sustainabilityRating = null;
+    } else if (value) next.lastChecked = value;
+    else delete next.lastChecked;
+    onChange(next);
+  };
+  const hotel =
+    offer.sourceType === "hotel_group" ||
+    (offer.sourceType === "external_provider" &&
+      offer.rateCategory === "hotels");
   return (
     <fieldset disabled={pending} className="min-w-0 space-y-4 border-0 p-0">
       <legend className="sr-only">Offer details</legend>
@@ -35,17 +62,19 @@ export function OfferForm({
         <h3 className="font-semibold">Offer identity &amp; source</h3>
         <div className="grid min-w-0 gap-4 sm:grid-cols-2">
           <div className="space-y-1">
-            <Label htmlFor="admin-offer-source">Offer source</Label>
+            <Label htmlFor={fieldId("offer-source")}>Offer source</Label>
             <select
-              id="admin-offer-source"
+              id={fieldId("offer-source")}
               className={selectClass}
               value={offer.sourceType}
               onChange={event => {
                 onSupplierVerified(null);
+                const sourceType = event.target.value;
                 patch(
-                  event.target.value === "hotel_group"
+                  sourceType === "hotel_group" ||
+                    sourceType === "external_provider"
                     ? {
-                        sourceType: "hotel_group",
+                        sourceType,
                         supplierId: null,
                         supplierName: "",
                         offerType: "agent_rate",
@@ -64,12 +93,15 @@ export function OfferForm({
               <option value="hotel_group">
                 Standalone hotel / group (not directly contracted)
               </option>
+              <option value="external_provider">
+                External travel provider (not directly contracted)
+              </option>
             </select>
           </div>
           <div className="space-y-1">
-            <Label htmlFor="admin-offer-type">Offer type</Label>
+            <Label htmlFor={fieldId("offer-type")}>Offer type</Label>
             <select
-              id="admin-offer-type"
+              id={fieldId("offer-type")}
               className={selectClass}
               value={offer.offerType}
               onChange={event =>
@@ -81,14 +113,14 @@ export function OfferForm({
             >
               <option
                 value="incentive"
-                disabled={offer.sourceType === "hotel_group"}
+                disabled={offer.sourceType !== "supplier"}
               >
                 Incentive
               </option>
               <option value="agent_rate">Agent rate</option>
               <option
                 value="customer_promotion"
-                disabled={offer.sourceType === "hotel_group"}
+                disabled={offer.sourceType !== "supplier"}
               >
                 Customer promotion
               </option>
@@ -96,62 +128,146 @@ export function OfferForm({
           </div>
         </div>
         {offer.sourceType === "supplier" ? (
-          <SupplierChoice
-            actorKey={actorKey}
-            selectedId={offer.supplierId}
-            selectedName={offer.supplierName}
-            disabled={pending}
-            onVerified={verified}
-            onSelect={(supplierId, supplierName) => {
-              onSupplierVerified(null);
-              patch({ supplierId, supplierName });
-            }}
-          />
+          supplierChoices ? (
+            <div className="space-y-1">
+              <Label htmlFor={fieldId("offer-supplier")}>
+                Existing supplier
+              </Label>
+              <select
+                id={fieldId("offer-supplier")}
+                className={selectClass}
+                value={offer.supplierId ?? ""}
+                onChange={event => {
+                  const supplier = supplierChoices.find(
+                    value => value.id === Number(event.target.value)
+                  );
+                  onSupplierVerified(null);
+                  patch({
+                    supplierId: supplier?.id ?? null,
+                    supplierName: supplier?.name ?? "",
+                  });
+                }}
+              >
+                <option value="">Choose an existing supplier</option>
+                {supplierChoices.map(supplier => (
+                  <option key={supplier.id} value={supplier.id}>
+                    {supplier.name}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-muted-foreground">
+                Import review uses the safe supplier matching list. Supplier
+                activity is checked again when the import is saved.
+              </p>
+            </div>
+          ) : (
+            <SupplierChoice
+              actorKey={actorKey}
+              selectedId={offer.supplierId}
+              selectedName={offer.supplierName}
+              disabled={pending}
+              onVerified={verified}
+              onSelect={(supplierId, supplierName) => {
+                onSupplierVerified(null);
+                patch({ supplierId, supplierName });
+              }}
+            />
+          )
         ) : (
           <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/40 p-3">
             <p className="text-sm font-medium">
               Not directly contracted with JLT
             </p>
             <p className="text-xs text-muted-foreground">
-              This standalone hotel/group offer does not create a supplier
-              record or enter normal booking, commission, preferred-partner or
-              login workflows.
+              This{" "}
+              {offer.sourceType === "hotel_group"
+                ? "standalone hotel/group"
+                : "external provider"}{" "}
+              offer does not create a supplier record or enter normal booking,
+              commission, preferred-partner or login workflows.
             </p>
             <div className="space-y-1">
-              <Label htmlFor="admin-offer-group-name">
-                Hotel / group name *
+              <Label htmlFor={fieldId("offer-group-name")}>
+                {offer.sourceType === "hotel_group"
+                  ? "Hotel / group name *"
+                  : "External provider name *"}
               </Label>
               <Input
-                id="admin-offer-group-name"
+                id={fieldId("offer-group-name")}
                 required
                 maxLength={160}
                 value={offer.supplierName}
                 onChange={event => patch({ supplierName: event.target.value })}
               />
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="admin-offer-sustainability">
-                Known sustainability rating (optional)
-              </Label>
-              <Input
-                id="admin-offer-sustainability"
-                maxLength={200}
-                value={offer.sustainabilityRating ?? ""}
-                onChange={event =>
-                  patch({ sustainabilityRating: event.target.value || null })
-                }
-              />
-              <p className="text-xs text-muted-foreground">
-                Enter only a verified rating. Leave blank if unknown; agents see
-                Not provided.
-              </p>
-            </div>
+            {hotel && (
+              <div className="space-y-1">
+                <Label htmlFor={fieldId("offer-sustainability")}>
+                  Known sustainability rating (optional)
+                </Label>
+                <Input
+                  id={fieldId("offer-sustainability")}
+                  maxLength={200}
+                  value={offer.sustainabilityRating ?? ""}
+                  onChange={event =>
+                    patch({ sustainabilityRating: event.target.value || null })
+                  }
+                />
+                <p className="text-xs text-muted-foreground">
+                  Enter only a known, confirmed rating. Leave blank if unknown;
+                  no rating is shown to agents.
+                </p>
+              </div>
+            )}
           </div>
         )}
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Label htmlFor={fieldId("offer-category")}>
+              Rate category (optional)
+            </Label>
+            <select
+              id={fieldId("offer-category")}
+              className={selectClass}
+              value={offer.rateCategory ?? ""}
+              onChange={event =>
+                patchOptional("rateCategory", event.target.value)
+              }
+            >
+              <option value="">Not recorded</option>
+              {Object.entries(RATE_CATEGORY_LABELS).map(([key, name]) => (
+                <option key={key} value={key}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={fieldId("offer-last-checked")}>
+              Last checked (optional)
+            </Label>
+            <Input
+              id={fieldId("offer-last-checked")}
+              type="date"
+              value={offer.lastChecked ?? ""}
+              onChange={event =>
+                patchOptional("lastChecked", event.target.value)
+              }
+              aria-describedby={fieldId("offer-last-checked-help")}
+            />
+            <p
+              id={fieldId("offer-last-checked-help")}
+              className="text-xs text-muted-foreground"
+            >
+              Record an actual check date only. This is not a guarantee of
+              current eligibility or availability. Leave blank if not checked.
+            </p>
+          </div>
+        </div>
         <div className="space-y-1">
-          <Label htmlFor="admin-offer-title">Offer title *</Label>
+          <Label htmlFor={fieldId("offer-title")}>Offer title *</Label>
           <Input
-            id="admin-offer-title"
+            id={fieldId("offer-title")}
             required
             maxLength={160}
             value={offer.title}
@@ -159,9 +275,11 @@ export function OfferForm({
           />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="admin-offer-details">Benefit / offer details</Label>
+          <Label htmlFor={fieldId("offer-details")}>
+            Benefit / offer details
+          </Label>
           <Textarea
-            id="admin-offer-details"
+            id={fieldId("offer-details")}
             maxLength={4000}
             rows={4}
             value={offer.details}
@@ -172,11 +290,11 @@ export function OfferForm({
           </p>
         </div>
         <div className="space-y-1">
-          <Label htmlFor="admin-offer-destinations">
+          <Label htmlFor={fieldId("offer-destinations")}>
             Destinations (semicolon-separated)
           </Label>
           <Input
-            id="admin-offer-destinations"
+            id={fieldId("offer-destinations")}
             maxLength={1620}
             value={destinationsText}
             onChange={event => {
@@ -192,7 +310,8 @@ export function OfferForm({
       <section className={panelClass} aria-label="Offer validity">
         <h3 className="font-semibold">Booking &amp; travel validity</h3>
         <p className="text-xs text-muted-foreground">
-          Published offers appear only within their booking window, inclusive of
+          Published offers are visible ahead of a future booking window as
+          Upcoming; booking has not yet started. Expired offers are hidden using
           UK dates. Leave an end date blank for ongoing offers. Travel / stay
           dates are separate.
         </p>
@@ -206,9 +325,9 @@ export function OfferForm({
             ] as const
           ).map(({ key, label }) => (
             <div key={key} className="space-y-1">
-              <Label htmlFor={`admin-offer-${key}`}>{label}</Label>
+              <Label htmlFor={fieldId(`offer-${key}`)}>{label}</Label>
               <Input
-                id={`admin-offer-${key}`}
+                id={fieldId(`offer-${key}`)}
                 type="date"
                 value={offer[key] ?? ""}
                 onChange={event => patch({ [key]: event.target.value || null })}
@@ -220,11 +339,11 @@ export function OfferForm({
       <section className={panelClass} aria-label="Eligibility and offer access">
         <h3 className="font-semibold">Eligibility &amp; access</h3>
         <div className="space-y-1">
-          <Label htmlFor="admin-offer-eligibility">
+          <Label htmlFor={fieldId("offer-eligibility")}>
             Eligibility &amp; exclusions
           </Label>
           <Textarea
-            id="admin-offer-eligibility"
+            id={fieldId("offer-eligibility")}
             rows={3}
             maxLength={2000}
             value={offer.eligibility}
@@ -232,11 +351,11 @@ export function OfferForm({
           />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="admin-offer-instructions">
+          <Label htmlFor={fieldId("offer-instructions")}>
             How to access / register / book
           </Label>
           <Textarea
-            id="admin-offer-instructions"
+            id={fieldId("offer-instructions")}
             rows={4}
             maxLength={3000}
             value={offer.accessInstructions}
@@ -261,9 +380,11 @@ export function OfferForm({
         </div>
         <div className="grid min-w-0 gap-4 sm:grid-cols-2">
           <div className="space-y-1">
-            <Label htmlFor="admin-offer-code">Booking code (optional)</Label>
+            <Label htmlFor={fieldId("offer-code")}>
+              Booking code (optional)
+            </Label>
             <Input
-              id="admin-offer-code"
+              id={fieldId("offer-code")}
               maxLength={160}
               value={offer.bookingCode ?? ""}
               onChange={event =>
@@ -276,11 +397,11 @@ export function OfferForm({
             </p>
           </div>
           <div className="space-y-1">
-            <Label htmlFor="admin-offer-website">
+            <Label htmlFor={fieldId("offer-website")}>
               Offer website (optional)
             </Label>
             <Input
-              id="admin-offer-website"
+              id={fieldId("offer-website")}
               maxLength={2000}
               value={offer.accessUrl ?? ""}
               onChange={event =>
@@ -293,11 +414,11 @@ export function OfferForm({
             </p>
           </div>
           <div className="space-y-1">
-            <Label htmlFor="admin-offer-contact-name">
+            <Label htmlFor={fieldId("offer-contact-name")}>
               Contact / team (optional)
             </Label>
             <Input
-              id="admin-offer-contact-name"
+              id={fieldId("offer-contact-name")}
               maxLength={120}
               value={offer.contactName ?? ""}
               onChange={event =>
@@ -306,11 +427,11 @@ export function OfferForm({
             />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="admin-offer-contact-email">
+            <Label htmlFor={fieldId("offer-contact-email")}>
               Contact email (optional)
             </Label>
             <Input
-              id="admin-offer-contact-email"
+              id={fieldId("offer-contact-email")}
               maxLength={120}
               value={offer.contactEmail ?? ""}
               onChange={event =>
@@ -322,9 +443,9 @@ export function OfferForm({
       </section>
       <section className={panelClass} aria-label="Publication status">
         <div className="space-y-1">
-          <Label htmlFor="admin-offer-status">Status</Label>
+          <Label htmlFor={fieldId("offer-status")}>Status</Label>
           <select
-            id="admin-offer-status"
+            id={fieldId("offer-status")}
             className={selectClass}
             value={offer.status}
             onChange={event =>
@@ -335,7 +456,7 @@ export function OfferForm({
           >
             <option value="draft">Draft — private to administrators</option>
             <option value="published">
-              Published — shown in active booking window
+              Published — live or upcoming, until booking expiry
             </option>
             {offer.status === "archived" && (
               <option value="archived">Archived</option>

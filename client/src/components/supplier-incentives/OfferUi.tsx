@@ -1,4 +1,7 @@
-import type { SupplierIncentive } from "@shared/supplier-incentives";
+import {
+  RATE_CATEGORY_LABELS,
+  type SupplierIncentive,
+} from "@shared/supplier-incentives";
 import { ArrowRight, CalendarDays, ExternalLink, MapPin } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { Badge } from "@/components/ui/badge";
@@ -29,7 +32,12 @@ export function OfferBadges({
         {offerTypeLabels[offer.offerType]}
       </Badge>
       {admin && <Badge variant="outline">{offer.status}</Badge>}
-      {offer.sourceType === "hotel_group" && (
+      {offer.rateCategory && (
+        <Badge variant="outline">
+          {RATE_CATEGORY_LABELS[offer.rateCategory]}
+        </Badge>
+      )}
+      {offer.sourceType !== "supplier" && (
         <Badge
           variant="outline"
           className="whitespace-normal border-amber-200 bg-amber-50 text-amber-900"
@@ -163,13 +171,37 @@ export function OfferAccess({ offer }: { offer: SupplierIncentive }) {
             </p>
           )}
           <OfferKeyFacts offer={offer} />
-          {offer.sourceType === "hotel_group" && offer.sustainabilityRating && (
-            <dl>
-              <dt className="text-xs font-semibold text-teal-900">
-                Sustainability rating
-              </dt>
-              <dd className="mt-1 break-words">{offer.sustainabilityRating}</dd>
-            </dl>
+          {(offer.sourceType === "hotel_group" ||
+            (offer.sourceType === "external_provider" &&
+              offer.rateCategory === "hotels")) &&
+            offer.sustainabilityRating && (
+              <dl>
+                <dt className="text-xs font-semibold text-teal-900">
+                  Sustainability rating
+                </dt>
+                <dd className="mt-1 break-words">
+                  {offer.sustainabilityRating}
+                </dd>
+              </dl>
+            )}
+          {offer.lastChecked && (
+            <div className="space-y-1">
+              <dl>
+                <dt className="text-xs font-semibold text-teal-900">
+                  Last checked
+                </dt>
+                <dd>
+                  <time dateTime={offer.lastChecked}>
+                    {shortDate(offer.lastChecked)}
+                  </time>
+                </dd>
+              </dl>
+              <p className="text-xs text-muted-foreground">
+                Recorded check date, not a guarantee of current eligibility,
+                rates or availability. Confirm the provider’s current
+                conditions.
+              </p>
+            </div>
           )}
         </div>
       </div>
@@ -221,7 +253,9 @@ export function OfferAccess({ offer }: { offer: SupplierIncentive }) {
           guarantee a booking or availability, or grant a new supplier login.
           {offer.sourceType === "hotel_group"
             ? " This hotel/group is not directly contracted with JLT and is not an ordinary JLT booking supplier."
-            : ""}
+            : offer.sourceType === "external_provider"
+              ? " This external provider is not directly contracted with JLT and is not an ordinary JLT booking supplier."
+              : ""}
         </p>
       </section>
       {(offer.contactName || offer.contactEmail) && (

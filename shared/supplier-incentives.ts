@@ -5,6 +5,25 @@ export const OFFER_TYPE_LABELS = {
   agent_rate: "Agent rate",
   customer_promotion: "Customer promotion",
 } as const;
+export const RATE_CATEGORY_LABELS = {
+  hotels: "Hotels",
+  attractions: "Attractions",
+  car_hire: "Car hire",
+  rail: "Rail",
+  ferries: "Ferries",
+  travel_programmes: "Travel programmes",
+  other: "Other",
+} as const;
+export const rateCategorySchema = z.enum([
+  "hotels",
+  "attractions",
+  "car_hire",
+  "rail",
+  "ferries",
+  "travel_programmes",
+  "other",
+]);
+export type RateCategory = z.infer<typeof rateCategorySchema>;
 export const SUPPLIER_INCENTIVE_MAX_OFFERS = 500;
 export const SUPPLIER_INCENTIVE_MAX_ACTIONS = 2000;
 export const SUPPLIER_INCENTIVE_MAX_BYTES = 4 * 1024 * 1024;
@@ -106,7 +125,7 @@ const optionalEmail = optionalText(254).refine(
 const fields = {
   supplierId: supplierIncentiveSupplierIdSchema.nullable(),
   supplierName: label(160),
-  sourceType: z.enum(["supplier", "hotel_group"]),
+  sourceType: z.enum(["supplier", "hotel_group", "external_provider"]),
   offerType: z.enum(["incentive", "agent_rate", "customer_promotion"]),
   title: label(160, true),
   details: text(4000),
@@ -125,6 +144,8 @@ const fields = {
   contactName: optionalText(120),
   contactEmail: optionalEmail,
   sustainabilityRating: optionalText(200),
+  rateCategory: rateCategorySchema.optional(),
+  lastChecked: supplierIncentiveDateSchema.optional(),
   status: z.enum(["draft", "published", "archived"]),
 };
 function validateOffer(
@@ -145,6 +166,14 @@ function validateOffer(
       issue("supplierName", "Enter the hotel/group name.");
     if (value.offerType !== "agent_rate")
       issue("offerType", "Hotel/group entries are non-contracted agent rates.");
+  }
+  if (value.sourceType === "external_provider") {
+    if (value.supplierId !== null)
+      issue("supplierId", "External providers must not have a supplier ID.");
+    if (!value.supplierName)
+      issue("supplierName", "Enter the external provider name.");
+    if (value.offerType !== "agent_rate")
+      issue("offerType", "External providers are non-contracted agent rates.");
   }
   if (
     value.bookingFrom &&
@@ -192,6 +221,10 @@ export const supplierIncentiveSchema = baseOffer()
     id: supplierIncentiveIdSchema,
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
+    importSourceKey: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
     attachments: z
       .array(supplierOfferAttachmentSchema)
       .max(SUPPLIER_OFFER_MAX_ATTACHMENTS)
@@ -255,6 +288,7 @@ export type SupplierIncentiveList = {
   totalPages: number;
   suppliers: { key: string; name: string }[];
   destinations: string[];
+  categories?: { key: RateCategory; name: string }[];
   asOf: string;
 };
 export const supplierIncentiveListInputSchema = z
@@ -265,6 +299,7 @@ export const supplierIncentiveListInputSchema = z
       .enum(["incentive", "agent_rate", "customer_promotion"])
       .optional(),
     destination: label(80, true).optional(),
+    rateCategory: rateCategorySchema.optional(),
     supplierId: supplierIncentiveSupplierIdSchema.optional(),
     page: z.number().int().min(1).max(100000).default(1),
     pageSize: z.number().int().min(1).max(50).default(12),
@@ -327,7 +362,7 @@ export function supplierIncentiveSupplierKey(
 ): string {
   return offer.sourceType === "supplier"
     ? `supplier:${offer.supplierId}`
-    : `hotel_group:${offer.supplierName}`;
+    : `${offer.sourceType}:${offer.supplierName}`;
 }
 /** The server supplies only offers whose linked suppliers are freshly active. No history enters this projection. */
 export function buildSupplierIncentiveList(
@@ -360,6 +395,7 @@ export function buildSupplierIncentiveList(
           supplierIncentiveSupplierKey(offer) === input.supplierKey) &&
         (!input.supplierId || offer.supplierId === input.supplierId) &&
         (!input.offerType || offer.offerType === input.offerType) &&
+        (!input.rateCategory || offer.rateCategory === input.rateCategory) &&
         (!input.destination ||
           offer.destinations.includes(input.destination)) &&
         (!search ||
@@ -398,6 +434,15 @@ export function buildSupplierIncentiveList(
     totalPages,
     suppliers,
     destinations,
+    categories: Array.from(
+      new Set(
+        visible.flatMap(offer =>
+          offer.rateCategory ? [offer.rateCategory] : []
+        )
+      )
+    )
+      .map(key => ({ key, name: RATE_CATEGORY_LABELS[key] }))
+      .sort((a, b) => compare(a.name, b.name)),
     asOf,
   };
 }

@@ -22,6 +22,11 @@ import { getDb } from "./db";
 import { isReadOnlyPortalAccount } from "./read-only-identity";
 import { storagePutEncrypted } from "./storage";
 import {
+  importAgentRatesInputSchema,
+  type AgentRatesImportResult,
+} from "../shared/agent-rates-import";
+import { agentRateProgrammeIdentity } from "./agent-rates-import";
+import {
   supplierOfferFileInputSchema,
   validateSupplierOfferFile,
 } from "./supplier-offer-files";
@@ -186,6 +191,10 @@ function validateRegistry(value: unknown): Registry {
       state.history.length
   )
     return invalid();
+  const sourceKeys = state.offers.flatMap(offer =>
+    offer.importSourceKey ? [offer.importSourceKey] : []
+  );
+  if (new Set(sourceKeys).size !== sourceKeys.length) return invalid();
   const byId = new Map(state.offers.map(offer => [offer.id, offer]));
   const last = new Map<string, z.infer<typeof supplierIncentiveActionSchema>>();
   let previousAt = "";
@@ -404,6 +413,9 @@ export function createSupplierIncentivesStore(
               ...(previous?.attachments !== undefined
                 ? { attachments: previous.attachments }
                 : {}),
+              ...(previous?.importSourceKey !== undefined
+                ? { importSourceKey: previous.importSourceKey }
+                : {}),
             });
           } else if ("attachment" in input || "attachmentId" in input) {
             if (!previous) return invalid();
@@ -540,6 +552,165 @@ export function createSupplierIncentivesStore(
   }
   return {
     read,
+    importAgentRates: async (
+      raw: unknown,
+      authorize: SupplierIncentivesAuthority
+    ): Promise<AgentRatesImportResult> => {
+      const parsed = importAgentRatesInputSchema.safeParse(raw);
+      if (!parsed.success)
+        supplierIncentivesFail(
+          "BAD_REQUEST",
+          "Select valid agent rates and individually review each publication."
+        );
+      if (typeof authorize !== "function")
+        supplierIncentivesFail(
+          "FORBIDDEN",
+          "Current administrator authority is required."
+        );
+      const input = parsed.data;
+      return supplierIncentivesSafe(async () => {
+        const db = await database();
+        if (typeof db.transaction !== "function") return unavailable();
+        const guard = async (writer: any, expectedId?: number) => {
+          const actor = await authorize(writer);
+          assertSupplierIncentivesHumanAdmin(actor, expectedId);
+          return actor;
+        };
+        const initial = await guard(db);
+        return db.transaction(
+          async (tx: any) => {
+            const actor = await guard(tx, initial.id);
+            const loaded = await load(tx, true);
+            await guard(tx, actor.id);
+            if (loaded.revision !== input.expectedRevision) return conflict();
+            if (
+              loaded.offers.length + input.entries.length >
+                SUPPLIER_INCENTIVE_MAX_OFFERS ||
+              loaded.history.length + input.entries.length >
+                SUPPLIER_INCENTIVE_MAX_ACTIONS
+            )
+              supplierIncentivesFail(
+                "PRECONDITION_FAILED",
+                "The incentives catalogue or append-only history is full."
+              );
+            const linked = await readExistingIncentiveSuppliers(
+              tx,
+              input.entries.flatMap(entry =>
+                entry.offer.supplierId == null ? [] : [entry.offer.supplierId]
+              ),
+              true
+            );
+            const at = now();
+            if (at.toISOString() < (loaded.history.at(-1)?.at ?? ""))
+              return invalid();
+            const sourceKeys = new Set(
+              loaded.offers.flatMap(offer =>
+                offer.importSourceKey ? [offer.importSourceKey] : []
+              )
+            );
+            const programmes = new Set(
+              loaded.offers
+                .filter(offer => offer.offerType === "agent_rate")
+                .map(agentRateProgrammeIdentity)
+            );
+            const offers = input.entries.map(entry => {
+              const candidate = { ...entry.offer };
+              if (candidate.supplierId != null) {
+                const supplier = linked.find(
+                  value =>
+                    value.id === candidate.supplierId && value.isActive === 1
+                );
+                if (!supplier)
+                  supplierIncentivesFail(
+                    "PRECONDITION_FAILED",
+                    "A linked supplier is unavailable. Reload before importing."
+                  );
+                candidate.supplierName = supplier.name;
+              }
+              const programme = agentRateProgrammeIdentity(candidate);
+              if (sourceKeys.has(entry.sourceKey) || programmes.has(programme))
+                supplierIncentivesFail(
+                  "CONFLICT",
+                  "A selected source row or exact programme is already in the catalogue. Review the saved catalogue before importing again."
+                );
+              sourceKeys.add(entry.sourceKey);
+              programmes.add(programme);
+              return supplierIncentiveSchema.parse({
+                ...candidate,
+                id: randomUUID(),
+                createdAt: at.toISOString(),
+                updatedAt: at.toISOString(),
+                importSourceKey: entry.sourceKey,
+              });
+            });
+            const registry: Registry = {
+              revision: loaded.revision + offers.length,
+              offers: [...loaded.offers, ...offers],
+              history: [
+                ...loaded.history,
+                ...offers.map(offer => ({
+                  id: randomUUID(),
+                  offerId: offer.id,
+                  action: "created" as const,
+                  actorId: actor.id,
+                  at: at.toISOString(),
+                })),
+              ],
+            };
+            const state = {
+              format: SUPPLIER_INCENTIVES_NAMESPACE,
+              ...registry,
+            };
+            validateRegistry(state);
+            const encoded = JSON.stringify(state);
+            if (Buffer.byteLength(encoded) > SUPPLIER_INCENTIVE_MAX_BYTES)
+              supplierIncentivesFail(
+                "PRECONDITION_FAILED",
+                "The incentives catalogue storage capacity is full."
+              );
+            await guard(tx, actor.id);
+            const result =
+              loaded.revision === 0
+                ? await tx.execute(sql`INSERT IGNORE INTO management_hq_datasets (datasetId, mode, ownerUserId, stateVersion, state, updatedAt)
+              VALUES (${SUPPLIER_INCENTIVES_NAMESPACE}, 'live', 0, ${registry.revision}, ${encoded}, ${at})`)
+                : await tx.execute(sql`UPDATE management_hq_datasets SET stateVersion = ${registry.revision}, state = ${encoded}, updatedAt = ${at}
+              WHERE datasetId = ${SUPPLIER_INCENTIVES_NAMESPACE} AND mode = 'live' AND ownerUserId = 0 AND stateVersion = ${loaded.revision}`);
+            if (affected(result) !== 1) return conflict();
+            await guard(tx, actor.id);
+            const saved = await load(tx, true);
+            if (JSON.stringify(saved) !== JSON.stringify(registry))
+              return conflict();
+            // Refresh authentication before the final user lock; never refresh using a separate connection after it.
+            await guard(tx, actor.id);
+            const people = rows(
+              await tx.execute(
+                sql`SELECT id, role, isActive, portalStatus, email, mustChangePassword FROM users WHERE id = ${actor.id} LIMIT 2 FOR UPDATE`
+              ),
+              1
+            );
+            const fresh = people[0];
+            assertSupplierIncentivesHumanAdmin(
+              fresh &&
+                ({
+                  ...fresh,
+                  isActive: fresh.isActive === true || fresh.isActive === 1,
+                  mustChangePassword:
+                    fresh.mustChangePassword !== false &&
+                    fresh.mustChangePassword !== 0,
+                } as SupplierIncentivesActor),
+              actor.id
+            );
+            if (fresh.role !== actor.role)
+              supplierIncentivesFail(
+                "FORBIDDEN",
+                "Administrator authority changed."
+              );
+            return { revision: saved.revision, offers };
+          },
+          { isolationLevel: "read committed" }
+        );
+      });
+    },
     overview: async (
       supplierId?: number
     ): Promise<SupplierIncentiveOverview> => {

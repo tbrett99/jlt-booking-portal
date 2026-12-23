@@ -119,6 +119,7 @@
     "react-hook-form": "^7.64.0",
     "react-resizable-panels": "^3.0.6",
     "react-signature-canvas": "1.1.0-alpha.2",
+    "read-excel-file": "9.3.31",
     "recharts": "^2.15.2",
     "resend": "^6.12.2",
     "sanitize-html": "^2.18.1",
@@ -172,9 +173,6 @@
     },
     "overrides": {
       "tailwindcss>nanoid": "3.3.7"
-    },
-    "onlyBuiltDependencies": [
-      "sharp"
-    ]
+    }
   }
 }

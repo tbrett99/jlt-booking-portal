@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SupplierIncentiveInput } from "@shared/supplier-incentives";
-import type { SupplierOfferImportResult } from "@shared/supplier-offer-import";
+import type {
+  SupplierOfferImportInput,
+  SupplierOfferImportResult,
+} from "@shared/supplier-offer-import";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,11 +29,13 @@ export function useOfferPreparation(
   const mutation = trpc.supplierIncentives.prepareDrafts.useMutation({
     retry: false,
   });
-  const [source, setSource] = useState<{
-    supplierId: number | null;
-    supplierName: string;
-    sourceType: "supplier" | "hotel_group";
-  }>({ supplierId: null, supplierName: "", sourceType: "supplier" });
+  // AI preparation retains its original two source kinds. Spreadsheet/manual
+  // external-provider support does not grant the model new identity authority.
+  const [source, setSource] = useState<SupplierOfferImportInput["source"]>({
+    supplierId: null,
+    supplierName: "",
+    sourceType: "supplier",
+  });
   const [verified, setVerified] = useState<number | null>(null);
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -172,9 +177,10 @@ export function useOfferPreparation(
                 onChange={event => {
                   setVerified(null);
                   setSource({
-                    sourceType: event.target.value as
-                      | "supplier"
-                      | "hotel_group",
+                    sourceType:
+                      event.target.value === "hotel_group"
+                        ? "hotel_group"
+                        : "supplier",
                     supplierId: null,
                     supplierName: "",
                   });
