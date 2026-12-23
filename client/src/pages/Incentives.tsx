@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   supplierIncentiveIdSchema,
+  supplierIncentiveSupplierIdSchema,
   type SupplierIncentiveList,
 } from "@shared/supplier-incentives";
 import { trpc } from "@/lib/trpc";
@@ -14,6 +15,7 @@ import {
 import {
   panelClass,
   selectClass,
+  supplierPreset,
 } from "@/components/supplier-incentives/model";
 import {
   useOfferActor,
@@ -48,7 +50,25 @@ export default function Incentives() {
       : { id: null, invalid: true };
   });
   const [openedDeepLinkActor, setOpenedDeepLinkActor] = useState<string>();
-  const [filters, setFilters] = useState<Filters>(initialFilters);
+  const [supplierLink, setSupplierLink] = useState(() => {
+    const preset = supplierPreset(
+      typeof window === "undefined" ? "" : window.location.search
+    );
+    return {
+      id: preset.id,
+      invalid:
+        preset.invalid ||
+        (preset.id !== null &&
+          !supplierIncentiveSupplierIdSchema.safeParse(preset.id).success),
+    };
+  });
+  const [filters, setFilters] = useState<Filters>(() => ({
+    ...initialFilters,
+    supplierKey:
+      supplierLink.id !== null && !supplierLink.invalid
+        ? `supplier:${supplierLink.id}`
+        : "",
+  }));
   const [selected, setSelected] = useState<{
     actor: string;
     id: string;
@@ -74,7 +94,7 @@ export default function Incentives() {
   };
   const result = useOwnedQuery(
     `${actor.key}:list:${JSON.stringify(input)}`,
-    actor.ready,
+    actor.ready && !supplierLink.invalid,
     () => utils.client.supplierIncentives.list.query(input),
     "Offers could not be loaded. This is a read error, not an empty catalogue."
   );
@@ -90,6 +110,8 @@ export default function Incentives() {
   const availableChoices = choices?.actor === actor.key ? choices : null;
   const change = (patch: Partial<Filters>) => {
     setFilters(previous => ({ ...previous, ...patch, page: 1 }));
+    if (patch.supplierKey !== undefined)
+      setSupplierLink(previous => ({ ...previous, invalid: false }));
     setSelected(null);
   };
   const data = !result.error && !result.loading ? result.data : undefined;
@@ -119,6 +141,13 @@ export default function Incentives() {
           This offer link is invalid. Choose a current published offer below.
         </p>
       )}
+      {supplierLink.invalid && (
+        <p role="alert" className={panelClass}>
+          This supplier link is invalid. Use exactly one positive supplierId
+          within the supported range. No offers have been loaded from this
+          supplier filter; clear the filters to browse current offers.
+        </p>
+      )}
       <section
         className={`${panelClass} bg-teal-50/40`}
         aria-label="Find current offers"
@@ -143,6 +172,14 @@ export default function Incentives() {
               onChange={event => change({ supplierKey: event.target.value })}
             >
               <option value="">All suppliers / groups</option>
+              {filters.supplierKey &&
+                !availableChoices?.suppliers.some(
+                  item => item.key === filters.supplierKey
+                ) && (
+                  <option value={filters.supplierKey}>
+                    Supplier #{filters.supplierKey.slice("supplier:".length)}
+                  </option>
+                )}
               {availableChoices?.suppliers.map(item => (
                 <option key={item.key} value={item.key}>
                   {item.name}
@@ -190,6 +227,7 @@ export default function Incentives() {
           variant="outline"
           onClick={() => {
             setFilters(initialFilters);
+            setSupplierLink(previous => ({ ...previous, invalid: false }));
             setSelected(null);
           }}
         >
@@ -201,7 +239,11 @@ export default function Incentives() {
         className="min-w-0 space-y-4"
         aria-busy={result.loading}
       >
-        {result.loading ? (
+        {supplierLink.invalid ? (
+          <p role="status" className={panelClass}>
+            Clear the invalid supplier filter to load current offers.
+          </p>
+        ) : result.loading ? (
           <p role="status" className={panelClass}>
             Loading current offers…
           </p>

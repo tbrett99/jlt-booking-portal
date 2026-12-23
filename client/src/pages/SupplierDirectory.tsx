@@ -22,6 +22,7 @@ import { parseSupplierTags } from "@shared/supplier-taxonomy";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAuth } from "@/_core/hooks/useAuth";
+import { SupplierAgentOffers } from "@/components/supplier-incentives/SupplierAgentOffers";
 import {
   Search,
   Globe,
@@ -461,7 +462,7 @@ function SupplierModal({
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent
-        className="portal-panel supplier-detail-dialog flex min-w-0 flex-col gap-0 overflow-hidden p-0"
+        className="portal-panel supplier-detail-dialog flex min-w-0 flex-col gap-0 overflow-hidden p-0 max-sm:translate-x-0 max-sm:translate-y-0"
         aria-describedby={undefined}
       >
         <DialogHeader className="shrink-0 border-b bg-primary/[0.035] px-5 py-5 pr-12 sm:px-6 sm:pr-12">
@@ -626,6 +627,10 @@ function SupplierModal({
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
             <TabsContent value="overview" className="m-0 space-y-5">
+              <SupplierAgentOffers
+                supplierId={supplier.id}
+                supplierName={supplier.name}
+              />
               <div className="grid min-w-0 items-start gap-5 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
                 <div className="min-w-0 space-y-5">
                   {/* Preferred Partner note */}

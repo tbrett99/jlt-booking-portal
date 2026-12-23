@@ -1933,3 +1933,397 @@ describe("follow-up final outcome guards", () => {
     expect(state.prepare).not.toHaveBeenCalled();
   });
 });
+
+// These exercise the actual admin workspace and controls, with transport mocked above.
+describe("admin booking-date clarity", () => {
+  const today = new Date("2026-12-23T12:00:00Z");
+  const cases: {
+    name: string;
+    overrides: Partial<SupplierIncentive>;
+    key: string;
+    label: string;
+  }[] = [
+    {
+      name: "unbounded published",
+      overrides: {},
+      key: "live",
+      label: "Live booking window",
+    },
+    {
+      name: "inclusive booking boundaries, regardless of future travel",
+      overrides: {
+        bookingFrom: "2026-12-23",
+        bookingUntil: "2026-12-23",
+        travelFrom: "2027-07-01",
+      },
+      key: "live",
+      label: "Live booking window",
+    },
+    {
+      name: "future published",
+      overrides: { bookingFrom: "2026-12-28" },
+      key: "scheduled",
+      label: "Scheduled · starts 28 Dec 2026",
+    },
+    {
+      name: "past published",
+      overrides: { bookingUntil: "2026-12-22" },
+      key: "expired",
+      label: "Expired · ended 22 Dec 2026",
+    },
+    {
+      name: "draft takes precedence over future booking dates",
+      overrides: { status: "draft", bookingFrom: "2027-01-01" },
+      key: "draft",
+      label: "Draft",
+    },
+    {
+      name: "archived takes precedence over current booking dates",
+      overrides: { status: "archived" },
+      key: "archived",
+      label: "Archived",
+    },
+  ];
+  it.each(cases)(
+    "labels and filters $name without any writes",
+    async testCase => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(today);
+      try {
+        state.overview.mockResolvedValue({
+          revision: 4,
+          offers: [offer(1, testCase.overrides)],
+          history: [],
+        });
+        await render(React.createElement(AdminSupplierIncentives));
+        const catalogue = container.querySelector(
+          '[aria-label="Saved offer catalogue"]'
+        )!;
+        expect(catalogue.querySelector("article")!.textContent).toContain(
+          testCase.label
+        );
+        const count = Array.from(catalogue.querySelectorAll("dl > div")).find(
+          row =>
+            row.querySelector("dt")!.textContent ===
+            (testCase.key === "live"
+              ? "Live booking window"
+              : testCase.key[0].toUpperCase() + testCase.key.slice(1))
+        )!;
+        expect(count.querySelector("dd")!.textContent).toBe("1");
+        await select("admin-catalogue-status", testCase.key);
+        expect(catalogue.querySelectorAll("article")).toHaveLength(1);
+        await select(
+          "admin-catalogue-status",
+          testCase.key === "draft" ? "live" : "draft"
+        );
+        expect(catalogue.querySelectorAll("article")).toHaveLength(0);
+        expect(catalogue.textContent).toContain("not a guarantee");
+        expect(state.save).not.toHaveBeenCalled();
+        expect(state.archive).not.toHaveBeenCalled();
+        expect(state.upload).not.toHaveBeenCalled();
+        expect(state.prepare).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+  it("explains six published versus three live with three distinct future start dates", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(today);
+    try {
+      state.overview.mockResolvedValue({
+        revision: 4,
+        offers: [
+          offer(1),
+          offer(2),
+          offer(3),
+          offer(4, { bookingFrom: "2026-12-28" }),
+          offer(5, { bookingFrom: "2027-01-01" }),
+          offer(6, { bookingFrom: "2027-01-04" }),
+        ],
+        history: [],
+      });
+      await render(React.createElement(AdminSupplierIncentives));
+      const catalogue = container.querySelector(
+        '[aria-label="Saved offer catalogue"]'
+      )!;
+      expect(catalogue.textContent).toContain(
+        "6 published · 3 in a live booking window · 3 scheduled for later"
+      );
+      expect(catalogue.textContent).toContain("starts 28 Dec 2026");
+      expect(catalogue.textContent).toContain("starts 1 Jan 2027");
+      expect(catalogue.textContent).toContain("starts 4 Jan 2027");
+      await select("admin-catalogue-status", "scheduled");
+      expect(catalogue.querySelectorAll("article")).toHaveLength(3);
+      await select("admin-catalogue-status", "live");
+      expect(catalogue.querySelectorAll("article")).toHaveLength(3);
+      expect(state.list).not.toHaveBeenCalled();
+      expect(state.save).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("uses the London date, not the UTC date, at a summer-day boundary", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-07-01T23:30:00Z"));
+    try {
+      state.overview.mockResolvedValue({
+        revision: 4,
+        offers: [
+          offer(1, { bookingFrom: "2026-07-02", bookingUntil: "2026-07-02" }),
+        ],
+        history: [],
+      });
+      await render(React.createElement(AdminSupplierIncentives));
+      const catalogue = container.querySelector(
+        '[aria-label="Saved offer catalogue"]'
+      )!;
+      expect(catalogue.textContent).toContain("2026-07-02 (Europe/London)");
+      expect(catalogue.querySelector("article")!.textContent).toContain(
+        "Live booking window"
+      );
+      expect(catalogue.querySelector("article")!.textContent).not.toContain(
+        "Scheduled"
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it.each([
+    {
+      status: "published",
+      bookingFrom: "2026-12-28",
+      bookingUntil: null,
+      notice:
+        "Scheduled · starts 28 Dec 2026; not yet in the agent current-offers list",
+    },
+    {
+      status: "published",
+      bookingFrom: null,
+      bookingUntil: "2026-12-22",
+      notice: "Expired · ended 22 Dec 2026; outside the current booking window",
+    },
+    {
+      status: "published",
+      bookingFrom: null,
+      bookingUntil: null,
+      notice:
+        "Live booking window; agent visibility still depends on current supplier availability and account access",
+    },
+    {
+      status: "draft",
+      bookingFrom: null,
+      bookingUntil: null,
+      notice: "Offer saved as Draft; private to administrators",
+    },
+  ])(
+    "reports the actual saved $status booking result: $notice",
+    async testCase => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(today);
+      try {
+        state.overview.mockResolvedValue({
+          revision: 4,
+          offers: [
+            offer(1, {
+              status: testCase.status as SupplierIncentive["status"],
+              bookingFrom: testCase.bookingFrom,
+              bookingUntil: testCase.bookingUntil,
+            }),
+          ],
+          history: [],
+        });
+        await render(React.createElement(AdminSupplierIncentives));
+        await editSaved();
+        expect(state.save).not.toHaveBeenCalled();
+        await click(
+          testCase.status === "published" ? "Publish offer" : "Save draft"
+        );
+        const editor = container.querySelector('[aria-label="Offer editor"]')!;
+        expect(editor.textContent).toContain(testCase.notice);
+        expect(state.save).toHaveBeenCalledTimes(1);
+        expect(state.save).toHaveBeenCalledWith(
+          expect.objectContaining({ offerId: offer().id, expectedRevision: 4 })
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+});
+
+describe("stable deliberate offer review workspace", () => {
+  it("keeps source inputs, files, proposals and dirty editor mounted across back/continue navigation", async () => {
+    state.prepare.mockResolvedValue(proposalResult());
+    await render(React.createElement(AdminSupplierIncentives));
+    await openPreparation();
+    const source = document.getElementById(
+      "prepare-offer-text"
+    ) as HTMLTextAreaElement;
+    await click("Prepare drafts");
+    // Add a local source file after preparation; opening review must not reset the input.
+    const file = new File(["synthetic"], "retained-source.png", {
+      type: "image/png",
+    });
+    await chooseFiles("prepare-offer-files", [file]);
+    const sourceFileInput = document.getElementById(
+      "prepare-offer-files"
+    ) as HTMLInputElement;
+    const proposals = container.querySelector(
+      '[aria-label="Prepared offer proposals"]'
+    )!;
+    await click("Review proposal 1");
+    const workspace = container.querySelector(
+      '[aria-label="Offer workspace"]'
+    )!;
+    const editor = container.querySelector(
+      '[aria-label="Offer editor"]'
+    ) as HTMLElement;
+    const catalogue = container.querySelector(
+      '[aria-label="Saved offer catalogue"]'
+    )!;
+    expect(
+      workspace.compareDocumentPosition(catalogue) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(catalogue.querySelector("details")!.open).toBe(false);
+    expect(source.closest("[hidden]")).not.toBeNull();
+    await fill("admin-offer-title", "LOCAL REVIEW RETAINED");
+    vi.mocked(window.confirm).mockReturnValue(false);
+    await click("Back to prepared proposals");
+    expect(editor.hidden).toBe(true);
+    expect(document.getElementById("prepare-offer-text")).toBe(source);
+    expect(source.value).toContain("Synthetic supplier email");
+    expect(document.getElementById("prepare-offer-files")).toBe(
+      sourceFileInput
+    );
+    expect(sourceFileInput.files![0]).toBe(file);
+    expect(
+      container.querySelector('[aria-label="Prepared offer proposals"]')
+    ).toBe(proposals);
+    expect(proposals.querySelectorAll("article")).toHaveLength(4);
+    expect(window.confirm).not.toHaveBeenCalled();
+    await click("Continue reviewing offer");
+    expect(editor.hidden).toBe(false);
+    expect(
+      (document.getElementById("admin-offer-title") as HTMLInputElement).value
+    ).toBe("LOCAL REVIEW RETAINED");
+    await click("Return to saved list");
+    expect(container.querySelector('[aria-label="Offer editor"]')).toBe(editor);
+    expect(window.confirm).toHaveBeenCalledWith(
+      expect.stringContaining("Discard unsaved offer changes")
+    );
+    expect(state.save).not.toHaveBeenCalled();
+    expect(state.upload).not.toHaveBeenCalled();
+    expect(state.preview).not.toHaveBeenCalled();
+  });
+  it("guards new versus edit replacement and saves each next proposal explicitly as a new offer", async () => {
+    state.prepare.mockResolvedValue(proposalResult());
+    await render(React.createElement(AdminSupplierIncentives));
+    await openPreparation();
+    await click("Prepare drafts");
+    await click("Review proposal 1");
+    vi.mocked(window.confirm).mockReturnValue(false);
+    await click("Review next proposal");
+    expect(
+      (document.getElementById("admin-offer-title") as HTMLInputElement).value
+    ).toBe("Customer gift card");
+    await editSaved();
+    expect(
+      (document.getElementById("admin-offer-title") as HTMLInputElement).value
+    ).toBe("Customer gift card");
+    expect(state.save).not.toHaveBeenCalled();
+    await click("Save draft");
+    expect(state.save).toHaveBeenCalledWith(
+      expect.objectContaining({ offerId: null })
+    );
+    // Saving keeps proposal context, but moving to the next one never updates the saved first ID.
+    await click("Review next proposal");
+    expect(
+      (document.getElementById("admin-offer-title") as HTMLInputElement).value
+    ).toBe("Weekly prize draw");
+    await click("Save draft");
+    expect(state.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        offerId: null,
+        offer: expect.objectContaining({ title: "Weekly prize draw" }),
+      })
+    );
+    expect(state.save).toHaveBeenCalledTimes(2);
+    await fill("admin-offer-title", "DIRTY SAVED OFFER EDIT");
+    await click("Create offer");
+    expect(
+      (document.getElementById("admin-offer-title") as HTMLInputElement).value
+    ).toBe("DIRTY SAVED OFFER EDIT");
+    await click("Return to saved list");
+    expect(document.getElementById("admin-offer-title")).not.toBeNull();
+    vi.mocked(window.confirm).mockReturnValue(true);
+    await click("Return to saved list");
+    expect(document.getElementById("admin-offer-title")).toBeNull();
+    expect(
+      container
+        .querySelector('[aria-label="Saved offer catalogue"] details')!
+        .getAttribute("open")
+    ).not.toBeNull();
+    expect(
+      container.querySelectorAll(
+        '[aria-label="Prepared offer proposals"] article'
+      )
+    ).toHaveLength(4);
+    expect(state.save).toHaveBeenCalledTimes(2);
+  });
+  it("focuses one workspace only on explicit navigation, never preparation, save or overview completion", async () => {
+    const scroll = vi
+      .spyOn(HTMLElement.prototype, "scrollIntoView")
+      .mockImplementation(() => {});
+    const preparing = deferred<any>();
+    state.prepare.mockReturnValue(preparing.promise);
+    await render(React.createElement(AdminSupplierIncentives));
+    const workspace = container.querySelector(
+      '[aria-label="Offer workspace"]'
+    ) as HTMLElement;
+    expect(scroll).not.toHaveBeenCalled();
+    await openPreparation();
+    await click("Prepare drafts");
+    await act(async () => preparing.resolve(proposalResult()));
+    expect(scroll).not.toHaveBeenCalled();
+    await click("Review proposal 1");
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.instances[0]).toBe(workspace);
+    expect(document.activeElement).toBe(workspace);
+    const title = document.getElementById(
+      "admin-offer-title"
+    ) as HTMLInputElement;
+    title.focus();
+    const saving = deferred<any>();
+    const refreshed = deferred<any>();
+    state.save.mockReturnValue(saving.promise);
+    state.overview.mockReturnValue(refreshed.promise);
+    await click("Save draft");
+    await act(async () =>
+      saving.resolve({
+        revision: 5,
+        offer: offer(2, {
+          ...proposalResult().drafts[0].offer,
+          status: "draft",
+        }),
+      })
+    );
+    expect(container.querySelector('[aria-label="Offer workspace"]')).toBe(
+      workspace
+    );
+    expect(document.getElementById("admin-offer-title")).toBe(title);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      refreshed.resolve({ revision: 5, offers: [offer()], history: [] })
+    );
+    expect(document.getElementById("admin-offer-title")).toBe(title);
+    expect(document.activeElement).toBe(title);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    await click("Back to prepared proposals");
+    expect(scroll).toHaveBeenCalledTimes(2);
+    expect(scroll.mock.instances[1]).toBe(workspace);
+    expect(document.activeElement).toBe(workspace);
+    expect(state.save).toHaveBeenCalledTimes(1);
+  });
+});

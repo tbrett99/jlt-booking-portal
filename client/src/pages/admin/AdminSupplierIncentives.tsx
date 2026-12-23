@@ -13,6 +13,13 @@ import { useOfferPreparation } from "@/components/supplier-incentives/PrepareOff
 import { OfferAttachmentManager } from "@/components/supplier-incentives/OfferAttachmentManager";
 import { ShareOffer } from "@/components/supplier-incentives/ShareOffer";
 import {
+  adminOfferSaveNotice,
+  adminOfferState,
+  adminOfferStateLabels,
+  type AdminOfferState,
+} from "@/components/supplier-incentives/adminOfferVisibility";
+import { supplierIncentiveLondonDate } from "@shared/supplier-incentives";
+import {
   fileSelectionError,
   readOfferFile,
 } from "@/components/supplier-incentives/offerFiles";
@@ -40,6 +47,7 @@ type Editor = {
   baseline: string;
   revision: number;
   generation: number;
+  proposalIndex?: number;
 };
 export default function AdminSupplierIncentives() {
   const actor = useOfferActor();
@@ -64,7 +72,12 @@ function AdminOffersWorkspace({
   const [offerType, setOfferType] = useState<
     "" | SupplierIncentiveInput["offerType"]
   >("");
+  const [dateState, setDateState] = useState<"" | AdminOfferState>("");
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [showPreparation, setShowPreparation] = useState(true);
+  const [catalogueOpen, setCatalogueOpen] = useState(true);
+  const workspace = useRef<HTMLElement>(null);
+  const [focusRequest, setFocusRequest] = useState(0);
   const [verifiedSupplier, setVerifiedSupplier] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState<string>();
@@ -74,6 +87,13 @@ function AdminOffersWorkspace({
   const actionLock = useRef(false);
   const mounted = useRef(false);
   const generation = useRef(0);
+  // Only deliberate navigation requests focus. Saves, preparation and refreshes never do.
+  useEffect(() => {
+    if (!focusRequest) return;
+    workspace.current?.focus({ preventScroll: true });
+    workspace.current?.scrollIntoView({ block: "start" });
+  }, [focusRequest]);
+  const focusWorkspace = () => setFocusRequest(value => value + 1);
   const live = useRef({
     actor: actor.key,
     allowed: actor.fullAdmin,
@@ -181,8 +201,11 @@ function AdminOffersWorkspace({
     setNotice(undefined);
     setUncertain(false);
     setAttachmentFile(null);
+    setShowPreparation(false);
+    setCatalogueOpen(false);
+    focusWorkspace();
   };
-  function openProposal(offer: SupplierIncentiveInput) {
+  function openProposal(offer: SupplierIncentiveInput, proposalIndex: number) {
     if (
       !actor.fullAdmin ||
       !overview.data ||
@@ -199,6 +222,7 @@ function AdminOffersWorkspace({
       baseline: "",
       revision: overview.data.revision,
       generation: ++generation.current,
+      proposalIndex,
     });
     setVerifiedSupplier(null);
     setAttachmentFile(null);
@@ -207,7 +231,22 @@ function AdminOffersWorkspace({
     setNotice(
       "Prepared proposal opened for review. It has not been saved or published. Edits are not saved implicitly."
     );
+    setShowPreparation(false);
+    setCatalogueOpen(false);
+    focusWorkspace();
   }
+  const closeEditor = () => {
+    if (!canLeaveDraft()) return;
+    setEditor(null);
+    generation.current++;
+    setActionError(undefined);
+    setNotice(undefined);
+    setUncertain(false);
+    setAttachmentFile(null);
+    setShowPreparation(true);
+    setCatalogueOpen(true);
+    focusWorkspace();
+  };
   const runAction = async (
     kind: "save" | "archive" | "upload" | "remove",
     attachmentId?: string
@@ -322,11 +361,7 @@ function AdminOffersWorkspace({
           baseline: JSON.stringify(saved),
           revision: result.revision,
         });
-        setNotice(
-          result.offer.status === "published"
-            ? "Offer published. It is visible only within its active booking window. No email or supplier account change was made."
-            : "Offer saved. Draft and archived offers are private to administrators."
-        );
+        setNotice(adminOfferSaveNotice(result.offer));
       } else if (kind === "archive") {
         const result = await transport.current.archive.mutateAsync({
           id: submittedEditor.id!,
@@ -467,16 +502,29 @@ function AdminOffersWorkspace({
         </p>
       </div>
     );
-  const offers =
+  const today = supplierIncentiveLondonDate();
+  const workspaceOffers =
     overview.data?.offers.filter(
       offer =>
         (!preset.id || offer.supplierId === preset.id) &&
         (!offerType || offer.offerType === offerType) &&
         (!search ||
-          `${offer.title} ${offer.supplierName} ${offer.status}`
+          `${offer.title} ${offer.supplierName} ${offer.status} ${adminOfferState(offer, today).label}`
             .toLowerCase()
             .includes(search.toLowerCase()))
     ) ?? [];
+  const offers = workspaceOffers.filter(
+    offer => !dateState || adminOfferState(offer, today).key === dateState
+  );
+  const stateCounts = (
+    Object.keys(adminOfferStateLabels) as AdminOfferState[]
+  ).map(key => ({
+    key,
+    label: adminOfferStateLabels[key],
+    count: workspaceOffers.filter(
+      offer => adminOfferState(offer, today).key === key
+    ).length,
+  }));
   return (
     <div className="portal-page min-w-0 space-y-5 p-4 sm:p-6">
       <header className="portal-page-header flex min-w-0 flex-col justify-between gap-4 sm:flex-row">
@@ -555,7 +603,222 @@ function AdminOffersWorkspace({
           Refreshing never replaces an unsaved draft.
         </p>
       </div>
-      {preparation.view}
+      <section
+        ref={workspace}
+        tabIndex={-1}
+        aria-label="Offer workspace"
+        className="min-w-0 space-y-4 scroll-mt-6 focus:outline-none"
+      >
+        <p className="text-sm text-muted-foreground">
+          1. Choose a source or create manually → 2. Review and explicitly save
+          each offer → 3. Optional saved-offer files / community share.
+        </p>
+        {editor && (
+          <nav
+            aria-label="Offer review navigation"
+            className="flex flex-wrap gap-3"
+          >
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                setShowPreparation(value => !value);
+                preparation.expand();
+                focusWorkspace();
+              }}
+            >
+              {showPreparation
+                ? "Continue reviewing offer"
+                : preparation.proposalCount
+                  ? "Back to prepared proposals"
+                  : "Show source material"}
+            </Button>
+            {editor.proposalIndex !== undefined &&
+              editor.proposalIndex + 1 < preparation.proposalCount && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() =>
+                    preparation.reviewProposal(editor.proposalIndex! + 1)
+                  }
+                >
+                  Review next proposal
+                </Button>
+              )}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={closeEditor}
+            >
+              Return to saved list
+            </Button>
+          </nav>
+        )}
+        <div hidden={!!editor && !showPreparation}>{preparation.view}</div>
+        {editor && (
+          <section
+            className="min-w-0 space-y-4"
+            aria-label="Offer editor"
+            hidden={showPreparation}
+          >
+            <header className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-xl font-semibold">
+                2. Review &amp; save — {editor.id ? "Edit offer" : "New offer"}
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Draft revision {editor.revision}
+              </p>
+            </header>
+            {actionError && (
+              <p
+                role="alert"
+                className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm"
+              >
+                {actionError}
+              </p>
+            )}
+            {notice && (
+              <p
+                role="status"
+                className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-sm"
+              >
+                {notice}
+              </p>
+            )}
+            {overview.data && editor.revision !== overview.data.revision && (
+              <p role="status" className="text-sm">
+                The overview is at a different revision. Your draft has not been
+                changed. Compare before explicitly updating its revision.
+              </p>
+            )}
+            {(uncertain ||
+              (overview.data &&
+                editor.revision !== overview.data.revision)) && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy || overview.loading || !!overview.error}
+                onClick={reconcile}
+              >
+                Keep draft &amp; use current revision
+              </Button>
+            )}
+            <form
+              onSubmit={event => {
+                event.preventDefault();
+                void runAction("save");
+              }}
+            >
+              <OfferForm
+                key={editor.generation}
+                offer={editor.offer}
+                actorKey={actor.key}
+                pending={busy || editor.savedOffer?.status === "archived"}
+                onSupplierVerified={setVerifiedSupplier}
+                onChange={offer => {
+                  if (!actionLock.current)
+                    setEditor(previous =>
+                      previous ? { ...previous, offer } : previous
+                    );
+                }}
+              />
+              <div className="sticky bottom-0 mt-4 flex min-w-0 flex-wrap items-center gap-3 rounded-xl border bg-card p-4">
+                <p
+                  role="status"
+                  className="mr-auto text-sm text-muted-foreground"
+                >
+                  {busy
+                    ? "Action in progress… Please wait."
+                    : dirty
+                      ? "Unsaved offer changes"
+                      : "No unsaved offer changes"}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={closeEditor}
+                >
+                  Cancel editing
+                </Button>
+                {editor.id && editor.offer.status !== "archived" && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={
+                      busy || uncertain || overview.loading || !!overview.error
+                    }
+                    onClick={() => void runAction("archive")}
+                  >
+                    Archive saved offer
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  disabled={
+                    busy ||
+                    uncertain ||
+                    editor.savedOffer?.status === "archived" ||
+                    overview.loading ||
+                    !!overview.error ||
+                    (editor.offer.sourceType === "supplier" &&
+                      verifiedSupplier !== editor.offer.supplierId)
+                  }
+                >
+                  {busy
+                    ? "Saving…"
+                    : editor.offer.status === "published"
+                      ? "Publish offer"
+                      : editor.offer.status === "draft"
+                        ? "Save draft"
+                        : "Save offer"}
+                </Button>
+              </div>
+            </form>
+            <div className="space-y-1">
+              <h3 className="font-semibold">
+                3. Optional — files &amp; community share
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                Save this offer first. Attachments and sharing use the saved
+                offer only; neither saves local edits. You can also review the
+                next proposal or return to the list.
+              </p>
+            </div>
+            <OfferAttachmentManager
+              key={editor.generation}
+              offer={editor.savedOffer}
+              file={attachmentFile}
+              disabled={
+                busy || uncertain || overview.loading || !!overview.error
+              }
+              onSelect={file => {
+                if (actionLock.current) return;
+                const problem = file ? fileSelectionError([file], 1) : null;
+                if (problem) {
+                  setActionError(problem);
+                  return;
+                }
+                setAttachmentFile(file);
+              }}
+              onUpload={() => void runAction("upload")}
+              onRemove={id => void runAction("remove", id)}
+            />
+            {editor.savedOffer?.status === "published" && (
+              <ShareOffer
+                key={`${actor.key}:${editor.generation}:${editor.savedOffer.updatedAt}`}
+                offer={editor.savedOffer}
+                disabled={
+                  busy || uncertain || overview.loading || !!overview.error
+                }
+              />
+            )}
+          </section>
+        )}
+      </section>
       {overview.loading ? (
         <p role="status" className={panelClass}>
           Loading offer administration…
@@ -567,222 +830,144 @@ function AdminOffersWorkspace({
       ) : (
         overview.data && (
           <section className={panelClass} aria-label="Saved offer catalogue">
-            <div className="space-y-1">
-              <Label htmlFor="admin-catalogue-search">Find saved offers</Label>
-              <Input
-                id="admin-catalogue-search"
-                value={search}
-                disabled={busy}
-                onChange={event => setSearch(event.target.value)}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="admin-catalogue-type">Saved offer type</Label>
-              <select
-                id="admin-catalogue-type"
-                className={selectClass}
-                value={offerType}
-                disabled={busy}
-                onChange={event =>
-                  setOfferType(event.target.value as typeof offerType)
-                }
-              >
-                <option value="">All offer types</option>
-                {Object.entries(offerTypeLabels).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Global catalogue revision {overview.data.revision} ·{" "}
-              {offers.length} matching saved offers
+            <h2 className="text-lg font-semibold">Saved offer catalogue</h2>
+            <p className="text-sm text-muted-foreground">
+              Published is a saved status, not always a current offer. Date
+              labels use the booking window as of {today} (Europe/London), not
+              travel dates. Supplier availability and account access still
+              apply; a live date label is not a guarantee that an agent can see
+              or book an offer.
             </p>
-            {offers.length ? (
-              <div className="grid min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {offers.map(offer => (
-                  <article
-                    key={offer.id}
-                    className="min-w-0 space-y-2 rounded-lg border bg-teal-50/20 p-3"
+            <p className="text-sm">
+              {
+                workspaceOffers.filter(offer => offer.status === "published")
+                  .length
+              }{" "}
+              published
+              {" · "}
+              {stateCounts.find(state => state.key === "live")!.count} in a live
+              booking window
+              {" · "}
+              {stateCounts.find(state => state.key === "scheduled")!.count}{" "}
+              scheduled for later
+            </p>
+            <dl
+              aria-label="Booking-date status counts"
+              className="flex flex-wrap gap-4 text-sm"
+            >
+              {stateCounts.map(state => (
+                <div key={state.key}>
+                  <dt>{state.label}</dt>
+                  <dd className="font-semibold">{state.count}</dd>
+                </div>
+              ))}
+            </dl>
+            <details
+              open={catalogueOpen}
+              onToggle={event => setCatalogueOpen(event.currentTarget.open)}
+            >
+              <summary className="cursor-pointer font-semibold">
+                Browse / filter saved offers
+              </summary>
+              <div className="mt-4 space-y-4">
+                <div className="space-y-1">
+                  <Label htmlFor="admin-catalogue-search">
+                    Find saved offers
+                  </Label>
+                  <Input
+                    id="admin-catalogue-search"
+                    value={search}
+                    disabled={busy}
+                    onChange={event => setSearch(event.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="admin-catalogue-type">Saved offer type</Label>
+                  <select
+                    id="admin-catalogue-type"
+                    className={selectClass}
+                    value={offerType}
+                    disabled={busy}
+                    onChange={event =>
+                      setOfferType(event.target.value as typeof offerType)
+                    }
                   >
-                    <OfferBadges offer={offer} admin />
-                    <h2 className="break-words font-semibold">{offer.title}</h2>
-                    <p className="break-words text-sm">{offer.supplierName}</p>
-                    <p className="text-xs text-muted-foreground">
-                      Book: {dateWindow(offer.bookingFrom, offer.bookingUntil)}
-                    </p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => openEditor(offer)}
-                    >
-                      Edit offer<span className="sr-only">: {offer.title}</span>
-                    </Button>
-                  </article>
-                ))}
+                    <option value="">All offer types</option>
+                    {Object.entries(offerTypeLabels).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="admin-catalogue-status">
+                    Booking-date status
+                  </Label>
+                  <select
+                    id="admin-catalogue-status"
+                    className={selectClass}
+                    value={dateState}
+                    disabled={busy}
+                    onChange={event =>
+                      setDateState(event.target.value as typeof dateState)
+                    }
+                  >
+                    <option value="">All booking-date statuses</option>
+                    {stateCounts.map(state => (
+                      <option key={state.key} value={state.key}>
+                        {state.label} ({state.count})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Global catalogue revision {overview.data.revision} ·{" "}
+                  {offers.length} matching saved offers
+                </p>
+                {offers.length ? (
+                  <div className="grid min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    {offers.map(offer => (
+                      <article
+                        key={offer.id}
+                        className="min-w-0 space-y-2 rounded-lg border bg-teal-50/20 p-3"
+                      >
+                        <OfferBadges offer={offer} />
+                        <p className="text-sm font-medium text-teal-900">
+                          {adminOfferState(offer, today).label}
+                        </p>
+                        <h2 className="break-words font-semibold">
+                          {offer.title}
+                        </h2>
+                        <p className="break-words text-sm">
+                          {offer.supplierName}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Book:{" "}
+                          {dateWindow(offer.bookingFrom, offer.bookingUntil)}
+                        </p>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => openEditor(offer)}
+                        >
+                          Edit offer
+                          <span className="sr-only">: {offer.title}</span>
+                        </Button>
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <p>
+                    No saved offers match this workspace. Create an offer to
+                    start a private draft.
+                  </p>
+                )}
               </div>
-            ) : (
-              <p>
-                No saved offers match this workspace. Create an offer to start a
-                private draft.
-              </p>
-            )}
+            </details>
           </section>
         )
-      )}
-      {editor && (
-        <section className="min-w-0 space-y-4" aria-label="Offer editor">
-          <header className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-xl font-semibold">
-              {editor.id ? "Edit offer" : "New offer"}
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Draft revision {editor.revision}
-            </p>
-          </header>
-          {actionError && (
-            <p
-              role="alert"
-              className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm"
-            >
-              {actionError}
-            </p>
-          )}
-          {notice && (
-            <p
-              role="status"
-              className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-sm"
-            >
-              {notice}
-            </p>
-          )}
-          {overview.data && editor.revision !== overview.data.revision && (
-            <p role="status" className="text-sm">
-              The overview is at a different revision. Your draft has not been
-              changed. Compare before explicitly updating its revision.
-            </p>
-          )}
-          {(uncertain ||
-            (overview.data && editor.revision !== overview.data.revision)) && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy || overview.loading || !!overview.error}
-              onClick={reconcile}
-            >
-              Keep draft &amp; use current revision
-            </Button>
-          )}
-          <form
-            onSubmit={event => {
-              event.preventDefault();
-              void runAction("save");
-            }}
-          >
-            <OfferForm
-              key={editor.generation}
-              offer={editor.offer}
-              actorKey={actor.key}
-              pending={busy || editor.savedOffer?.status === "archived"}
-              onSupplierVerified={setVerifiedSupplier}
-              onChange={offer => {
-                if (!actionLock.current)
-                  setEditor(previous =>
-                    previous ? { ...previous, offer } : previous
-                  );
-              }}
-            />
-            <div className="sticky bottom-0 mt-4 flex min-w-0 flex-wrap items-center gap-3 rounded-xl border bg-card p-4">
-              <p
-                role="status"
-                className="mr-auto text-sm text-muted-foreground"
-              >
-                {busy
-                  ? "Action in progress… Please wait."
-                  : dirty
-                    ? "Unsaved offer changes"
-                    : "No unsaved offer changes"}
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy}
-                onClick={() => {
-                  if (canLeaveDraft()) {
-                    setEditor(null);
-                    generation.current++;
-                    setActionError(undefined);
-                    setNotice(undefined);
-                    setUncertain(false);
-                    setAttachmentFile(null);
-                  }
-                }}
-              >
-                Cancel editing
-              </Button>
-              {editor.id && editor.offer.status !== "archived" && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={
-                    busy || uncertain || overview.loading || !!overview.error
-                  }
-                  onClick={() => void runAction("archive")}
-                >
-                  Archive saved offer
-                </Button>
-              )}
-              <Button
-                type="submit"
-                disabled={
-                  busy ||
-                  uncertain ||
-                  editor.savedOffer?.status === "archived" ||
-                  overview.loading ||
-                  !!overview.error ||
-                  (editor.offer.sourceType === "supplier" &&
-                    verifiedSupplier !== editor.offer.supplierId)
-                }
-              >
-                {busy
-                  ? "Saving…"
-                  : editor.offer.status === "published"
-                    ? "Publish offer"
-                    : editor.offer.status === "draft"
-                      ? "Save draft"
-                      : "Save offer"}
-              </Button>
-            </div>
-          </form>
-          <OfferAttachmentManager
-            key={editor.generation}
-            offer={editor.savedOffer}
-            file={attachmentFile}
-            disabled={busy || uncertain || overview.loading || !!overview.error}
-            onSelect={file => {
-              if (actionLock.current) return;
-              const problem = file ? fileSelectionError([file], 1) : null;
-              if (problem) {
-                setActionError(problem);
-                return;
-              }
-              setAttachmentFile(file);
-            }}
-            onUpload={() => void runAction("upload")}
-            onRemove={id => void runAction("remove", id)}
-          />
-          {editor.savedOffer?.status === "published" && (
-            <ShareOffer
-              key={`${actor.key}:${editor.generation}:${editor.savedOffer.updatedAt}`}
-              offer={editor.savedOffer}
-              disabled={
-                busy || uncertain || overview.loading || !!overview.error
-              }
-            />
-          )}
-        </section>
       )}
       {overview.data && (
         <details className={panelClass}>

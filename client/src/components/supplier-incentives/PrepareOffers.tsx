@@ -19,7 +19,7 @@ import { sameAdmin, type useOfferActor } from "./useOwnedQuery";
 export function useOfferPreparation(
   actor: ReturnType<typeof useOfferActor>,
   disabled: boolean,
-  onReview: (offer: SupplierIncentiveInput) => void,
+  onReview: (offer: SupplierIncentiveInput, index: number) => void,
   actionLock: { current: boolean }
 ) {
   const utils = trpc.useUtils();
@@ -38,6 +38,7 @@ export function useOfferPreparation(
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [opened, setOpened] = useState(false);
   const lock = actionLock;
   const mounted = useRef(false);
   const live = useRef({ actor: actor.key, allowed: actor.fullAdmin, epoch: 0 });
@@ -118,13 +119,23 @@ export function useOfferPreparation(
   return {
     pending,
     dirty: !!text || files.length > 0 || !!result,
+    proposalCount: result?.drafts.length ?? 0,
+    expand: () => {
+      setOpened(true);
+      setExpanded(true);
+    },
+    reviewProposal: (index: number) => {
+      const draft = result?.drafts[index];
+      if (draft && !busy && !lock.current && actor.fullAdmin)
+        onReview({ ...draft.offer, status: "draft" }, index);
+    },
     view: (
       <section
         className={panelClass}
         aria-label="Prepare offers from supplier material"
       >
         <h2 className="text-lg font-semibold">
-          Prepare offers from email or files
+          1. Choose a source — prepare offers from email or files
         </h2>
         <p className="text-sm text-muted-foreground">
           Choose the source explicitly, then paste an email or select images /
@@ -137,14 +148,17 @@ export function useOfferPreparation(
           variant="outline"
           disabled={busy}
           aria-expanded={expanded}
-          onClick={() => setExpanded(value => !value)}
+          onClick={() => {
+            setOpened(true);
+            setExpanded(value => !value);
+          }}
         >
           {expanded
             ? "Hide preparation (keep material)"
             : "Prepare from supplier material"}
         </Button>
-        {expanded && (
-          <>
+        {opened && (
+          <div hidden={!expanded}>
             <fieldset
               disabled={busy}
               className="min-w-0 space-y-3 border-0 p-0"
@@ -343,7 +357,7 @@ export function useOfferPreparation(
                       disabled={busy}
                       onClick={() => {
                         if (!lock.current && actor.fullAdmin)
-                          onReview({ ...draft.offer, status: "draft" });
+                          onReview({ ...draft.offer, status: "draft" }, index);
                       }}
                     >
                       Review proposal {index + 1}
@@ -356,7 +370,7 @@ export function useOfferPreparation(
                 </p>
               </section>
             )}
-          </>
+          </div>
         )}
       </section>
     ),
