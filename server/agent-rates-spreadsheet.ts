@@ -8,17 +8,38 @@ import {
   type AgentRateSourceRow,
 } from "../shared/agent-rates-import";
 import { TRPCError } from "@trpc/server";
+import { supplierIncentiveDateSchema } from "../shared/supplier-incentives";
 
 const MAX_EXPANSION = 8 * 1024 * 1024;
 const MAX_ENTRIES = 64;
 const CELL_LIMITS = [800, 2000, 3000, 3000];
-const fail = (): never => {
+const FORMAT_ERROR =
+  "Use a valid XLSX or UTF-8 CSV with exactly Hotel Group / Company, Website, Action, Agent Rates headers (or Company, Website, Action, Rates), or the supplied 15-column benefits CSV, at most 100 rows and bounded plain-text cells. Active, encrypted or oversized workbooks are not supported.";
+const DIRECTORY_ERROR =
+  "Use the exact 15 benefits CSV headers in their supplied order, at most 100 rows, plain-text cells of at most 300 characters, provider/programme names of at most 160 characters and a real supplied Last_Checked date (YYYY-MM-DD), or leave that date empty.";
+const fail = (message = FORMAT_ERROR): never => {
   throw new TRPCError({
     code: "BAD_REQUEST",
-    message:
-      "Use a valid XLSX or UTF-8 CSV with exactly Hotel Group / Company, Website, Action, Agent Rates headers (or Company, Website, Action, Rates), at most 100 rows and bounded plain-text cells. Active, encrypted or oversized workbooks are not supported.",
+    message,
   });
 };
+export const BENEFITS_CSV_HEADERS = [
+  "Category",
+  "Supplier",
+  "Programme_or_Benefit",
+  "Programme_Status",
+  "Benefit_Type",
+  "What_Agents_Get",
+  "How_to_Qualify",
+  "How_to_Claim_or_Use",
+  "Accreditation_or_Eligibility",
+  "UK_Agency_Relevance",
+  "Expiry_or_Review_Point",
+  "Source_URL",
+  "Source_Quality",
+  "Last_Checked",
+  "Notes",
+] as const;
 const crcTable = Array.from({ length: 256 }, (_, i) => {
   let n = i;
   for (let j = 0; j < 8; j++) n = (n >>> 1) ^ (n & 1 ? 0xedb88320 : 0);
@@ -234,9 +255,71 @@ export function validateAgentRatesZip(bytes: Buffer): void {
   )
     fail();
 }
-function sourceRows(rows: unknown[][]): AgentRateSourceRow[] {
+function directoryRows(rows: unknown[][]): AgentRateSourceRow[] {
+  if (
+    rows[0].length !== BENEFITS_CSV_HEADERS.length ||
+    !rows[0].every((cell, i) => cell === BENEFITS_CSV_HEADERS[i])
+  )
+    return fail(DIRECTORY_ERROR);
+  const result = rows.slice(1).flatMap((row, i) => {
+    if (row.every(cell => typeof cell === "string" && !cell.trim())) return [];
+    if (row.length !== BENEFITS_CSV_HEADERS.length)
+      return fail(DIRECTORY_ERROR);
+    const cells = row.map(cell => {
+      if (
+        typeof cell !== "string" ||
+        cell.length > 300 ||
+        /[<>\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f]/.test(
+          cell
+        ) ||
+        /^[=+@-]/.test(cell.trim())
+      )
+        return fail(DIRECTORY_ERROR);
+      return cell.trim();
+    });
+    if (
+      !cells[1] ||
+      cells[1].length > 160 ||
+      /[\r\n]/.test(cells[1]) ||
+      !cells[2] ||
+      cells[2].length > 160 ||
+      /[\r\n]/.test(cells[2]) ||
+      (cells[13] && !supplierIncentiveDateSchema.safeParse(cells[13]).success)
+    )
+      return fail(DIRECTORY_ERROR);
+    return [
+      {
+        rowNumber: i + 2,
+        company: cells[1],
+        website: cells[11],
+        action: cells[7],
+        rates: cells[5],
+        directory: {
+          category: cells[0],
+          programme: cells[2],
+          programmeStatus: cells[3],
+          benefitType: cells[4],
+          qualify: cells[6],
+          eligibility: cells[8],
+          ukRelevance: cells[9],
+          reviewPoint: cells[10],
+          sourceQuality: cells[12],
+          lastChecked: cells[13],
+          notes: cells[14],
+        },
+      },
+    ];
+  });
+  if (!result.length) return fail(DIRECTORY_ERROR);
+  return result;
+}
+function sourceRows(
+  rows: unknown[][],
+  allowDirectory = false
+): AgentRateSourceRow[] {
   if (!rows.length || rows.length > AGENT_RATES_MAX_ROWS + 1) fail();
   const header = rows[0];
+  if (allowDirectory && header.length === 15) return directoryRows(rows);
   const headers = [
     ["Hotel Group / Company", "Website", "Action", "Agent Rates"],
     ["Company", "Website", "Action", "Rates"],
@@ -298,13 +381,20 @@ export async function parseAgentRatesSpreadsheet(
       fail();
     if (/\.csv$/i.test(input.file.fileName)) {
       const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      return sourceRows(parseCsvRows(text));
+      return sourceRows(parseCsvRows(text), true);
     }
     validateAgentRatesZip(bytes);
     return sourceRows(
       await readSheet(bytes, 1, { worker: false, trim: false })
     );
-  } catch {
+  } catch (error) {
+    // Only our static guidance crosses the parser boundary, never library or source text.
+    if (
+      error instanceof TRPCError &&
+      error.code === "BAD_REQUEST" &&
+      [FORMAT_ERROR, DIRECTORY_ERROR].includes(error.message)
+    )
+      throw error;
     return fail();
   }
 }

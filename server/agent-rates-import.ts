@@ -17,6 +17,7 @@ import {
 } from "../shared/supplier-incentives";
 import { parseAgentRatesSpreadsheet } from "./agent-rates-spreadsheet";
 import { SUPPLIED_AGENT_RATE_ROWS } from "./agent-rates-supplied";
+import { SUPPLIED_BENEFIT_ROWS } from "./agent-benefits-supplied";
 
 const projectionFail = (): never => {
   throw new TRPCError({
@@ -172,6 +173,188 @@ function extractCode(action: string): string | null {
   );
   return found.size === 1 ? Array.from(found)[0] : null;
 }
+function prepareDirectoryRow(
+  source: AgentRateSourceRow,
+  suppliers: AgentRateMatchingSupplier[],
+  offers: SupplierIncentive[]
+): AgentRateImportRow {
+  const d = source.directory!;
+  // Fixed field ordering makes uploaded CSV and the private seed identical, independent of object key order.
+  const sourceKey = createHash("sha256")
+    .update(
+      JSON.stringify([
+        "benefits-directory-v1",
+        source.company,
+        source.website,
+        source.action,
+        source.rates,
+        d.category,
+        d.programme,
+        d.programmeStatus,
+        d.benefitType,
+        d.qualify,
+        d.eligibility,
+        d.ukRelevance,
+        d.reviewPoint,
+        d.sourceQuality,
+        d.lastChecked,
+        d.notes,
+      ])
+    )
+    .digest("hex");
+  const codes = new Set([
+    ...[extractCode(source.action)].filter((code): code is string => !!code),
+    ...Array.from(
+      source.action.matchAll(
+        /\b(?:[Bb]ook|[Uu]se|[Ss]elect)\s+(?:the\s+)?([A-Z][A-Z0-9_-]{1,159})\s+special offer\b/g
+      ),
+      m => m[1]
+    ),
+  ]);
+  const bookingCode = codes.size === 1 ? Array.from(codes)[0] : null;
+  const unguarded = (value: string) => {
+    const cleaned = clean(value);
+    if (!bookingCode) return cleaned;
+    const escaped = bookingCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return cleaned
+      .replace(
+        new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_-])`, "g"),
+        "the saved booking code"
+      )
+      .replace(/\bthe the saved booking code\b/gi, "the saved booking code");
+  };
+  const labelled = (label: string, value: string) =>
+    `${label}: ${unguarded(value) || "Not supplied"}`;
+  // Reward redemptions/free nights alone are not discounted personal-travel concessions.
+  const classificationText = [d.programme, d.benefitType, source.rates].join(
+    " "
+  );
+  const personalRate =
+    /\b(?:agent|advisor|adviser|travel professional)\s+(?:personal\s+)?(?:rates?|discounts?|concessions?)\b|\b(?:travel[- ]agent|travel[- ]advisor)\s+rates?\b|\bdiscounted personal\b|\bpersonal(?:[- ]travel|[- ]stay)?\s+(?:offers\/)?discounts?\b|\bpersonal[- ]stay\s+rate\b|\bspecial personal rates\b|\bagents receive access to special rates\b/i.test(
+      classificationText
+    );
+  const warnings = [
+    "Review current eligibility, qualification, accreditation, terms and availability before publishing; no JLT eligibility or supplier contract is inferred.",
+    "The checked date and all directory claims are SUPPLIED source evidence, not independently verified or current eligibility validation.",
+    "Source_URL is reference evidence, not a confirmed booking link. Confirm the actual booking/access route before use.",
+    "Campaign examples, quoted values and expiry/review caveats are supplied context, not guaranteed current offers. Review any ended campaigns before publishing.",
+    `Suggested ${personalRate ? "agent rate" : "incentive"} classification is conservative; the administrator must review and may change it.`,
+  ];
+  if (/\bABTA\b/.test([d.eligibility, d.ukRelevance, d.notes].join(" ")))
+    warnings.push(
+      "ABTA/accreditation requirements may prevent participation. Confirm JLT/host and individual eligibility before relying on this programme; acceptance is not verified."
+    );
+  if (!bookingCode && /\bcode\b/i.test(source.action))
+    warnings.push(
+      "Confirm the current personal/booking code separately; no unambiguous source code was supplied."
+    );
+  const company = unguarded(source.company);
+  const programme = unguarded(d.programme);
+  const contextualTitle = `${programme} — ${company}`;
+  const rateCategory: RateCategory = /hotel|resort/i.test(d.category)
+    ? "hotels"
+    : /rail/i.test(d.category)
+      ? "rail"
+      : "travel_programmes";
+  const offer = supplierIncentiveInputSchema.parse({
+    supplierId: null,
+    supplierName: company,
+    sourceType: "external_provider",
+    offerType: personalRate ? "agent_rate" : "incentive",
+    title: contextualTitle.length <= 160 ? contextualTitle : programme,
+    details: [
+      "SUPPLIED directory evidence only — not independently verified. Benefits, campaign examples and quoted values are not guaranteed current offers; confirm current terms before use.",
+      labelled("Supplied provider", source.company),
+      labelled("Supplied programme", d.programme),
+      labelled("Supplied category", d.category),
+      labelled("Supplied programme status", d.programmeStatus),
+      labelled("Supplied benefit type", d.benefitType),
+      labelled("Supplied benefits / rates", source.rates),
+      labelled(
+        "Supplied expiry / review point (not booking or travel validity)",
+        d.reviewPoint
+      ),
+      labelled(
+        "Source reference URL (evidence only, not a confirmed booking route)",
+        source.website
+      ),
+      labelled(
+        "Supplied source quality (not independently assessed)",
+        d.sourceQuality
+      ),
+      labelled(
+        "SUPPLIED checked date (not independently verified)",
+        d.lastChecked
+      ),
+      labelled("Supplied notes", d.notes),
+    ].join("\n\n"),
+    eligibility: [
+      labelled("Supplied qualification requirements", d.qualify),
+      labelled("Supplied accreditation / eligibility", d.eligibility),
+      labelled("Supplied UK agency relevance", d.ukRelevance),
+      "JLT, host-agency and individual eligibility are not verified. Confirm registration, accreditation and current programme conditions before relying on any benefit.",
+    ].join("\n\n"),
+    accessInstructions: [
+      labelled("Supplied how to claim / use", source.action),
+      "Confirm the actual booking/access route with the provider before use. Source reference URLs are evidence only, not confirmed booking links; no replacement link has been inferred.",
+    ].join("\n\n"),
+    destinations: [],
+    bookingFrom: null,
+    bookingUntil: null,
+    travelFrom: null,
+    travelUntil: null,
+    bookingCode,
+    accessUrl: null,
+    contactName: null,
+    contactEmail: null,
+    sustainabilityRating: null,
+    status: "draft",
+    rateCategory,
+    ...(d.lastChecked ? { lastChecked: d.lastChecked } : {}),
+  });
+  const duplicate = offers.find(
+    saved =>
+      saved.importSourceKey === sourceKey ||
+      (["agent_rate", "incentive"].includes(saved.offerType) &&
+        agentRateProgrammeIdentity(saved) === agentRateProgrammeIdentity(offer))
+  );
+  if (duplicate)
+    warnings.push(
+      "This source row or exact programme is already in the catalogue. Do not import it again."
+    );
+  const companyName = normalize(company),
+    companyDomain = domain(safeUrl(source.website));
+  const suggestions: AgentRateImportRow["suggestions"] = suppliers
+    .flatMap(supplier => {
+      const name = normalize(supplier.name);
+      const reason =
+        name === companyName
+          ? ("exact_name" as const)
+          : companyDomain && companyDomain === domain(supplier.website)
+            ? ("same_domain" as const)
+            : name.length >= 5 &&
+                companyName.length >= 5 &&
+                (name.includes(companyName) || companyName.includes(name))
+              ? ("similar_name" as const)
+              : null;
+      return reason ? [{ id: supplier.id, name: supplier.name, reason }] : [];
+    })
+    .sort(
+      (a, b) =>
+        ["exact_name", "same_domain", "similar_name"].indexOf(a.reason) -
+          ["exact_name", "same_domain", "similar_name"].indexOf(b.reason) ||
+        a.id - b.id
+    );
+  return {
+    sourceKey,
+    rowNumber: source.rowNumber,
+    company,
+    offer,
+    warnings,
+    suggestions,
+    ...(duplicate ? { duplicateOfferId: duplicate.id } : {}),
+  };
+}
 export function prepareAgentRateRows(
   source: AgentRateSourceRow[],
   suppliers: AgentRateMatchingSupplier[],
@@ -182,6 +365,10 @@ export function prepareAgentRateRows(
   for (const original of source) {
     if (/busch\s*gardens/.test(normalize(original.company))) {
       omitted++;
+      continue;
+    }
+    if (original.directory) {
+      rows.push(prepareDirectoryRow(original, suppliers, offers));
       continue;
     }
     const company = clean(original.company),
@@ -288,7 +475,7 @@ export function prepareAgentRateRows(
     const duplicate = offers.find(
       saved =>
         saved.importSourceKey === sourceKey ||
-        (saved.offerType === "agent_rate" &&
+        (["agent_rate", "incentive"].includes(saved.offerType) &&
           agentRateProgrammeIdentity(saved) ===
             agentRateProgrammeIdentity(offer))
     );
@@ -340,7 +527,9 @@ export async function prepareAgentRatesImport(
   const source =
     input.source === "supplied"
       ? SUPPLIED_AGENT_RATE_ROWS
-      : await parseAgentRatesSpreadsheet(input);
+      : input.source === "benefits"
+        ? SUPPLIED_BENEFIT_ROWS
+        : await parseAgentRatesSpreadsheet(input);
   const suppliers = await readAgentRateMatchingSuppliers(db);
   return {
     revision: catalogue.revision,
@@ -349,6 +538,8 @@ export async function prepareAgentRatesImport(
     sourceLabel:
       input.source === "supplied"
         ? "Supplied Agent Rates list"
-        : input.file.fileName,
+        : input.source === "benefits"
+          ? "Supplied benefits directory (63 entries)"
+          : input.file.fileName,
   };
 }

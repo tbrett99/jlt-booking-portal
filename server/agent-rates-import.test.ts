@@ -491,7 +491,7 @@ describe("backward-compatible shared import and catalogue contracts", () => {
     ).toBe(false);
     for (const change of [
       { supplierId: 3 },
-      { offerType: "incentive" },
+      { offerType: "customer_promotion" },
       { lastChecked: "2026-02-30" },
     ])
       expect(

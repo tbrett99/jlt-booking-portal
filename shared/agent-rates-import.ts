@@ -10,12 +10,26 @@ import {
 export const AGENT_RATES_MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const AGENT_RATES_MAX_ROWS = 100;
 export const agentRateSourceKeySchema = z.string().regex(/^[a-f0-9]{64}$/);
+export type AgentRateDirectoryMetadata = {
+  category: string;
+  programme: string;
+  programmeStatus: string;
+  benefitType: string;
+  qualify: string;
+  eligibility: string;
+  ukRelevance: string;
+  reviewPoint: string;
+  sourceQuality: string;
+  lastChecked: string;
+  notes: string;
+};
 export type AgentRateSourceRow = {
   rowNumber: number;
   company: string;
   website: string;
   action: string;
   rates: string;
+  directory?: AgentRateDirectoryMetadata;
 };
 export type AgentRateMatchingSupplier = {
   id: number;
@@ -46,6 +60,7 @@ export const prepareAgentRatesImportInputSchema = z.discriminatedUnion(
   "source",
   [
     z.object({ source: z.literal("supplied") }).strict(),
+    z.object({ source: z.literal("benefits") }).strict(),
     z
       .object({
         source: z.literal("upload"),
@@ -103,10 +118,10 @@ export const importAgentRatesInputSchema = z
       if (seen.has(entry.sourceKey)) issue("Select each source row only once.");
       seen.add(entry.sourceKey);
       if (
-        entry.offer.offerType !== "agent_rate" ||
+        !["agent_rate", "incentive"].includes(entry.offer.offerType) ||
         entry.offer.status === "archived"
       )
-        issue("Import only draft or published agent rates.");
+        issue("Import only draft or published agent rates or incentives.");
       if (entry.offer.status === "published" && !entry.reviewed)
         issue("Individually review each entry before publishing.");
     });

@@ -173,6 +173,27 @@ function errorCode(error: unknown) {
     : undefined;
 }
 
+function preparationError(error: unknown): string {
+  const retained =
+    "Your existing file, proposals and edits are kept. Nothing was saved or published.";
+  switch (errorCode(error)) {
+    case "BAD_REQUEST":
+      return `Check the supported spreadsheet format: original four-column XLSX / CSV or the exact 15-column benefits directory CSV, at most 2 MiB and 100 data rows. ${retained}`;
+    case "PRECONDITION_FAILED":
+      return `The complete active supplier directory and catalogue could not be verified. Ask an administrator to check directory/catalogue availability before explicitly trying again. ${retained}`;
+    case "UNAUTHORIZED":
+    case "FORBIDDEN":
+      return `Your full administrator session could not be verified. Check your administrator session before explicitly trying again. ${retained}`;
+    case "NOT_FOUND":
+    case "METHOD_NOT_SUPPORTED":
+      return `The import action may be unavailable in this Portal version. Protect your local work before refreshing to the current version. ${retained}`;
+    case "INTERNAL_SERVER_ERROR":
+      return `The import preparation service could not complete the request. Ask an administrator to check the preparation service before explicitly trying again. ${retained}`;
+    default:
+      return "Import preparation could not be completed. Your existing file, proposals and edits are kept. Nothing was saved or published.";
+  }
+}
+
 // Mounted only after an explicit open. Old workspace transports need no import
 // endpoints until this independent workflow is requested.
 export function AgentRatesImport({
@@ -262,7 +283,7 @@ export function AgentRatesImport({
     }
     return true;
   };
-  const load = async (source: "supplied" | "upload") => {
+  const load = async (source: "supplied" | "benefits" | "upload") => {
     if (state.uncertain) return;
     if (source === "upload" && !state.file) {
       patch({ error: "Select an XLSX or CSV file first." });
@@ -286,7 +307,7 @@ export function AgentRatesImport({
     try {
       // File processing is local; authority is rechecked immediately before RPC.
       const input: PrepareAgentRatesImportInput =
-        source === "supplied"
+        source !== "upload"
           ? { source }
           : {
               source,
@@ -326,11 +347,10 @@ export function AgentRatesImport({
         notice:
           "Proposals loaded. Nothing has been saved or published. Repeated source rows are excluded. Select rows and review each before publication.",
       });
-    } catch {
+    } catch (error) {
       if (owns())
         patch({
-          error:
-            "Import preparation could not be completed. Your existing file, proposals and edits are kept. Nothing was saved or published.",
+          error: preparationError(error),
         });
     } finally {
       finish();
@@ -355,14 +375,14 @@ export function AgentRatesImport({
     if (!parsed.success) {
       patch({
         error:
-          "Check every selected row: import only agent rates, with valid source, dates and website. Publishing requires details, eligibility and access instructions.",
+          "Check every selected row: import only incentives or agent rates, with valid source, dates and website. Publishing requires details, eligibility and access instructions.",
       });
       return;
     }
     if (
       status === "published" &&
       !window.confirm(
-        `Publish ${selected.length} individually reviewed agent rate${selected.length === 1 ? "" : "s"}? Published upcoming entries are already visible to eligible agents.`
+        `Publish ${selected.length} individually reviewed ${selected.every(row => row.offer.offerType === "agent_rate") ? "agent rate" : "offer"}${selected.length === 1 ? "" : "s"}? Published upcoming entries are already visible to eligible agents.`
       )
     )
       return;
@@ -404,7 +424,7 @@ export function AgentRatesImport({
               : row
           ),
         },
-        notice: `${result.offers.length} agent rate${result.offers.length === 1 ? "" : "s"} saved as ${status === "draft" ? "private drafts" : "published offers"}. No attachments or Community posts were created.`,
+        notice: `${result.offers.length} ${selected.every(row => row.offer.offerType === "agent_rate") ? "agent rate" : "offer"}${result.offers.length === 1 ? "" : "s"} saved as ${status === "draft" ? "private drafts" : "published offers"}. No attachments or Community posts were created.`,
       });
       onImported();
     } catch (error) {
@@ -489,6 +509,13 @@ export function AgentRatesImport({
         <Button type="button" onClick={() => void load("supplied")}>
           Load supplied list (58 entries)
         </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => void load("benefits")}
+        >
+          Load benefits directory (63 entries)
+        </Button>
         <div className="space-y-1">
           <Label htmlFor="agent-rates-file">
             XLSX / CSV source (not an offer attachment)
@@ -516,6 +543,15 @@ export function AgentRatesImport({
             One file, at most 2 MiB and 100 data rows. Approved headers: Hotel
             Group / Company | Website | Action | Agent Rates. Parsing is
             server-side; source files are not stored or attached.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Benefits directory CSV also accepts these exact 15 headers in this
+            order: Category | Supplier | Programme_or_Benefit | Programme_Status
+            | Benefit_Type | What_Agents_Get | How_to_Qualify |
+            How_to_Claim_or_Use | Accreditation_or_Eligibility |
+            UK_Agency_Relevance | Expiry_or_Review_Point | Source_URL |
+            Source_Quality | Last_Checked | Notes. This directory format is CSV
+            only; the original four-column format supports XLSX and CSV.
           </p>
         </div>
         <Button

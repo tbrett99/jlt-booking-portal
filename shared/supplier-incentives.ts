@@ -172,8 +172,11 @@ function validateOffer(
       issue("supplierId", "External providers must not have a supplier ID.");
     if (!value.supplierName)
       issue("supplierName", "Enter the external provider name.");
-    if (value.offerType !== "agent_rate")
-      issue("offerType", "External providers are non-contracted agent rates.");
+    if (!["agent_rate", "incentive"].includes(value.offerType))
+      issue(
+        "offerType",
+        "External providers support agent rates or incentives only."
+      );
   }
   if (
     value.bookingFrom &&

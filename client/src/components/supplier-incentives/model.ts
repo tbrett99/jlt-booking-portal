@@ -180,9 +180,10 @@ export function draftError(offer: SupplierIncentiveInput): string | null {
     return "Enter the external provider name without a supplier link.";
   if (
     offer.sourceType === "external_provider" &&
-    offer.offerType !== "agent_rate"
+    offer.offerType !== "agent_rate" &&
+    offer.offerType !== "incentive"
   )
-    return "External provider offers are agent rates only.";
+    return "External provider offers are incentives or agent rates only; customer promotions require an existing supplier.";
   if (offer.accessUrl && !safeAccessUrl(offer.accessUrl))
     return "Use an absolute http(s) website without embedded credentials.";
   if (

@@ -77,7 +77,11 @@ export function OfferForm({
                         sourceType,
                         supplierId: null,
                         supplierName: "",
-                        offerType: "agent_rate",
+                        offerType:
+                          sourceType === "hotel_group" ||
+                          offer.offerType === "customer_promotion"
+                            ? "agent_rate"
+                            : offer.offerType,
                         sustainabilityRating: null,
                       }
                     : {
@@ -113,7 +117,7 @@ export function OfferForm({
             >
               <option
                 value="incentive"
-                disabled={offer.sourceType !== "supplier"}
+                disabled={offer.sourceType === "hotel_group"}
               >
                 Incentive
               </option>

@@ -570,7 +570,7 @@ describe("actual manual OfferForm metadata compatibility", () => {
       sourceType: "external_provider",
       supplierId: null,
       supplierName: "",
-      offerType: "agent_rate",
+      offerType: "incentive",
       sustainabilityRating: null,
     });
     expect(current).not.toHaveProperty("rateCategory");
@@ -585,7 +585,7 @@ describe("actual manual OfferForm metadata compatibility", () => {
       (
         document.getElementById("admin-offer-type") as HTMLSelectElement
       ).querySelector<HTMLOptionElement>('[value="incentive"]')!.disabled
-    ).toBe(true);
+    ).toBe(false);
     expect(
       (
         document.getElementById("admin-offer-type") as HTMLSelectElement
@@ -721,8 +721,11 @@ describe("editable model compatibility", () => {
       "external provider name"
     );
     expect(
-      draftError(inputFrom(external(1, { offerType: "incentive" })))
+      draftError(inputFrom(external(1, { offerType: "customer_promotion" })))
     ).toContain("agent rates only");
+    expect(
+      draftError(inputFrom(external(1, { offerType: "incentive" })))
+    ).toBeNull();
     for (const lastChecked of ["2026-02-30", "2026-13-01", "20/12/2026"])
       expect(draftError(inputFrom(external(1, { lastChecked })))).toContain(
         "valid calendar dates"

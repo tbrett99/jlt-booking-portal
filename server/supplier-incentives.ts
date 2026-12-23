@@ -560,7 +560,7 @@ export function createSupplierIncentivesStore(
       if (!parsed.success)
         supplierIncentivesFail(
           "BAD_REQUEST",
-          "Select valid agent rates and individually review each publication."
+          "Select valid agent rates or incentives and individually review each publication."
         );
       if (typeof authorize !== "function")
         supplierIncentivesFail(
@@ -610,7 +610,9 @@ export function createSupplierIncentivesStore(
             );
             const programmes = new Set(
               loaded.offers
-                .filter(offer => offer.offerType === "agent_rate")
+                .filter(offer =>
+                  ["agent_rate", "incentive"].includes(offer.offerType)
+                )
                 .map(agentRateProgrammeIdentity)
             );
             const offers = input.entries.map(entry => {

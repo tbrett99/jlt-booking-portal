@@ -525,7 +525,7 @@ describe("actual atomic Agent Rates store import", () => {
         data.entries[0].offer.status = "archived";
       },
       (data: Row) => {
-        data.entries[0].offer.offerType = "incentive";
+        data.entries[0].offer.offerType = "customer_promotion";
       },
       (data: Row) => {
         data.entries[1].sourceKey = data.entries[0].sourceKey;
