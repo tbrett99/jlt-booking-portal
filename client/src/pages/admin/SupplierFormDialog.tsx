@@ -23,6 +23,7 @@ import {
 import { Sparkles, Video, Loader2, Upload, X, Paperclip, ImageIcon, KeyRound, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { SUPPLIER_CATEGORIES, TRAVEL_TYPES } from "@shared/supplier-taxonomy";
+import { SupplierOffersSection } from "@/components/supplier-incentives/SupplierOffersSection";
 
 type Supplier = {
   id: number;
@@ -477,6 +478,7 @@ export function SupplierFormDialog({
         <legend className="sr-only">Supplier details</legend>
         <div className="supplier-editor-layout">
         <div className="supplier-editor-sections min-w-0">
+        <SupplierOffersSection open={open} supplierId={editSupplier?.id ?? null} />
         <section className="portal-v2-form-section min-w-0 rounded-xl border p-4" aria-label="Supplier identity and websites">
         <h3 className="mb-4 font-semibold">Supplier profile and websites</h3>
         <div className="min-w-0 portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-4">

@@ -285,6 +285,9 @@ export default function AdminSuppliers() {
           <Button className="h-auto min-h-9 max-w-full whitespace-normal break-words" onClick={() => { setEditSupplier(null); setShowCreate(true); }}>
             <Plus className="h-4 w-4 mr-2" /> Add Supplier
           </Button>
+          <Button asChild type="button" variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal break-words">
+            <a href="/admin/supplier-incentives">Incentives &amp; Agent Rates</a>
+          </Button>
         </div>
       </aside>
       </div>

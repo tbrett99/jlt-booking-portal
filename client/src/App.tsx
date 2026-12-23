@@ -193,6 +193,8 @@ const ConsumerSite = lazy(() => import("./pages/consumer/ConsumerSite"));
 const TermsAndPolicies = lazy(() => import("./pages/TermsAndPolicies"));
 const SupplierDirectory = lazy(() => import("./pages/SupplierDirectory"));
 const AdminSuppliers = lazy(() => import("./pages/admin/AdminSuppliers"));
+const Incentives = lazy(() => import("./pages/Incentives"));
+const AdminSupplierIncentives = lazy(() => import("./pages/admin/AdminSupplierIncentives"));
 const SystemWorkflows = lazy(() => import("./pages/admin/SystemWorkflows"));
 const Community = lazy(() => import("./pages/Community"));
 const AgentCalendar = lazy(() => import("./pages/AgentCalendar"));
@@ -601,6 +603,9 @@ export function AuthRouter() {
                 </Route>
               )}
               {resourcesAvailable && (
+                <Route path="/incentives" component={Incentives} />
+              )}
+              {resourcesAvailable && (
                 <Route path="/knowledge-base" component={KnowledgeBase} />
               )}
               {resourcesAvailable && (
@@ -718,6 +723,7 @@ export function AuthRouter() {
               <Route path="/profile" component={ProfilePage} />
               <Route path="/unsubscribe" component={UnsubscribePage} />
               <Route path="/suppliers">{() => <SupplierDirectory />}</Route>
+              <Route path="/incentives" component={Incentives} />
               <Route
                 path="/pricing-calculator"
                 component={PackagePricingCalculator}
@@ -804,6 +810,7 @@ export function AuthRouter() {
           <Route path="/profile" component={ProfilePage} />
           <Route path="/unsubscribe" component={UnsubscribePage} />
           <Route path="/suppliers">{() => <SupplierDirectory />}</Route>
+          <Route path="/incentives" component={Incentives} />
           <Route
             path="/pricing-calculator"
             component={PackagePricingCalculator}
@@ -951,6 +958,8 @@ export function AuthRouter() {
         {/* Supplier Directory */}
         <Route path="/suppliers">{() => <SupplierDirectory />}</Route>
         <Route path="/admin/suppliers" component={AdminSuppliers} />
+        <Route path="/incentives" component={Incentives} />
+        <Route path="/admin/supplier-incentives" component={AdminSupplierIncentives} />
         <Route path="/admin/system-workflows" component={SystemWorkflows} />
         <Route path="/community" component={Community} />
         <Route path="/admin/weekly-digest" component={WeeklyDigestAdmin} />

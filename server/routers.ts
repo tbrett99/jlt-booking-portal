@@ -5,6 +5,7 @@ import {
 } from "../shared/agreement-business-identity";
 import { readMembershipFeeSchedule } from "./membership-fee-registry";
 import { termsFeesRouter } from "./terms-fees-router";
+import { supplierIncentivesRouter } from "./supplier-incentives-router";
 import { parse as parseSupportCookies } from "cookie";
 import { assertMfaMutationOrigin } from "./mfa-login";
 import {
@@ -8139,6 +8140,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, "
   recruitmentWorkflow: recruitmentWorkflowRouter,
   dashboard: dashboardRouter,
   suppliers: suppliersRouter,
+  supplierIncentives: supplierIncentivesRouter,
   community: communityRouter,
   momentum: momentumRouter,
   academy: academyRouter,

@@ -186,6 +186,11 @@ function BusinessStaffPortalBody({ children }: { children: ReactNode }) {
                 href: "/suppliers",
                 icon: <Building2 size={16} />,
               },
+              {
+                label: "Incentives & Agent Rates",
+                href: "/incentives",
+                icon: <Building2 size={16} />,
+              },
             ],
           },
           {

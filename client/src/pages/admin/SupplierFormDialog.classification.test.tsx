@@ -39,6 +39,34 @@ const state = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/trpc", () => {
+  const authUser = {
+    id: 901,
+    openId: "synthetic-human-admin",
+    name: "Synthetic human administrator",
+    email: "admin@example.test",
+    role: "admin",
+    isActive: true,
+    portalStatus: "active",
+    readOnly: false,
+    mustChangePassword: false,
+    isBot: false,
+    isCron: false,
+  };
+  const utils = {
+    auth: {
+      me: {
+        setData: () => {},
+        invalidate: async () => {},
+      },
+    },
+    client: {
+      supplierIncentives: {
+        adminOverview: {
+          query: async () => ({ revision: 0, offers: [], history: [] }),
+        },
+      },
+    },
+  };
   function mutation(name: keyof typeof state.mutations) {
     return {
       useMutation: (options: (typeof state.callbacks)[string]) => {
@@ -53,6 +81,25 @@ vi.mock("@/lib/trpc", () => {
   }
   return {
     trpc: {
+      useUtils: () => utils,
+      auth: {
+        me: {
+          useQuery: () => ({
+            data: authUser,
+            isLoading: false,
+            error: null,
+            refetch: async () => ({ data: authUser }),
+          }),
+        },
+        logout: {
+          useMutation: () => ({
+            mutate: () => {},
+            mutateAsync: async () => {},
+            isPending: false,
+            error: null,
+          }),
+        },
+      },
       suppliers: {
         create: mutation("create"),
         update: mutation("update"),

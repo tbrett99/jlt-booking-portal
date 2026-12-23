@@ -1,0 +1,324 @@
+import { z } from "zod";
+
+export const OFFER_TYPE_LABELS = {
+  incentive: "Incentive",
+  agent_rate: "Agent rate",
+} as const;
+export const SUPPLIER_INCENTIVE_MAX_OFFERS = 500;
+export const SUPPLIER_INCENTIVE_MAX_ACTIONS = 2000;
+export const SUPPLIER_INCENTIVE_MAX_BYTES = 4 * 1024 * 1024;
+
+// Line breaks are plain text; executable markup and other control characters are not.
+const unsafeText =
+  /[<>\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f]/;
+const text = (max: number, required = false) =>
+  z
+    .string()
+    .max(max)
+    .refine(
+      value => !unsafeText.test(value),
+      "Use plain text without markup or control characters."
+    )
+    .transform(value => value.trim())
+    .refine(value => !required || value.length > 0, "This field is required.");
+const label = (max: number, required = false) =>
+  text(max, required).refine(
+    value => !/[\r\n]/.test(value),
+    "Use a single plain-text label."
+  );
+const optionalText = (max: number) =>
+  label(max)
+    .nullable()
+    .transform(value => value || null);
+export const supplierIncentiveIdSchema = z.string().uuid();
+export const supplierIncentiveSupplierIdSchema = z
+  .number()
+  .int()
+  .positive()
+  .max(2147483647);
+export const supplierIncentiveRevisionSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(SUPPLIER_INCENTIVE_MAX_ACTIONS);
+export const supplierIncentiveDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine(value => {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return (
+      value >= "0001-01-01" &&
+      Number.isFinite(date.getTime()) &&
+      date.toISOString().slice(0, 10) === value
+    );
+  }, "Use a real calendar date (YYYY-MM-DD).");
+const optionalDate = z
+  .union([supplierIncentiveDateSchema, z.literal("")])
+  .nullable()
+  .transform(value => value || null);
+const optionalUrl = optionalText(2000).refine(value => {
+  if (!value) return true;
+  if (
+    /\s|\\|%(?:0[0-9a-f]|1[0-9a-f]|7f|9[0-9a-f])/i.test(value) ||
+    !/^https?:\/\//i.test(value)
+  )
+    return false;
+  try {
+    const url = new URL(value);
+    return (
+      ["http:", "https:"].includes(url.protocol) &&
+      !!url.hostname &&
+      !url.username &&
+      !url.password
+    );
+  } catch {
+    return false;
+  }
+}, "Use an absolute http(s) URL without embedded credentials.");
+const optionalEmail = optionalText(254).refine(
+  value => !value || z.string().email().safeParse(value).success,
+  "Use a valid email address."
+);
+const fields = {
+  supplierId: supplierIncentiveSupplierIdSchema.nullable(),
+  supplierName: label(160),
+  sourceType: z.enum(["supplier", "hotel_group"]),
+  offerType: z.enum(["incentive", "agent_rate"]),
+  title: label(160, true),
+  details: text(4000),
+  destinations: z
+    .array(label(80, true))
+    .max(20)
+    .transform(values => Array.from(new Set(values))),
+  bookingFrom: optionalDate,
+  bookingUntil: optionalDate,
+  travelFrom: optionalDate,
+  travelUntil: optionalDate,
+  eligibility: text(2000),
+  accessInstructions: text(3000),
+  bookingCode: optionalText(160),
+  accessUrl: optionalUrl,
+  contactName: optionalText(120),
+  contactEmail: optionalEmail,
+  sustainabilityRating: optionalText(200),
+  status: z.enum(["draft", "published", "archived"]),
+};
+function validateOffer(
+  value: z.infer<ReturnType<typeof baseOffer>>,
+  ctx: z.RefinementCtx
+) {
+  const issue = (path: string, message: string) =>
+    ctx.addIssue({ code: "custom", path: [path], message });
+  if (value.sourceType === "supplier" && value.supplierId === null)
+    issue("supplierId", "Choose an existing supplier.");
+  if (value.sourceType === "hotel_group") {
+    if (value.supplierId !== null)
+      issue(
+        "supplierId",
+        "Non-contracted hotel/group entries must not have a supplier ID."
+      );
+    if (!value.supplierName)
+      issue("supplierName", "Enter the hotel/group name.");
+    if (value.offerType !== "agent_rate")
+      issue("offerType", "Hotel/group entries are non-contracted agent rates.");
+  }
+  if (
+    value.bookingFrom &&
+    value.bookingUntil &&
+    value.bookingFrom > value.bookingUntil
+  )
+    issue("bookingUntil", "Booking end must not precede booking start.");
+  if (
+    value.travelFrom &&
+    value.travelUntil &&
+    value.travelFrom > value.travelUntil
+  )
+    issue("travelUntil", "Travel end must not precede travel start.");
+  if (value.status === "published") {
+    for (const key of ["details", "accessInstructions", "eligibility"] as const)
+      if (!value[key])
+        issue(
+          key,
+          "Published offers require details, access instructions and eligibility."
+        );
+  }
+}
+function baseOffer() {
+  return z.object(fields).strict();
+}
+export const supplierIncentiveInputSchema =
+  baseOffer().superRefine(validateOffer);
+export type SupplierIncentiveInput = z.infer<
+  typeof supplierIncentiveInputSchema
+>;
+export const supplierIncentiveSchema = baseOffer()
+  .extend({
+    id: supplierIncentiveIdSchema,
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+  })
+  .superRefine((value, ctx) => {
+    validateOffer(value, ctx);
+    if (!value.supplierName)
+      ctx.addIssue({
+        code: "custom",
+        path: ["supplierName"],
+        message: "A saved offer must have a supplier name.",
+      });
+    if (value.createdAt > value.updatedAt)
+      ctx.addIssue({
+        code: "custom",
+        path: ["updatedAt"],
+        message: "Invalid offer timestamps.",
+      });
+  });
+export type SupplierIncentive = z.infer<typeof supplierIncentiveSchema>;
+export const supplierIncentiveActionSchema = z
+  .object({
+    id: supplierIncentiveIdSchema,
+    offerId: supplierIncentiveIdSchema,
+    action: z.enum(["created", "updated", "archived"]),
+    actorId: supplierIncentiveSupplierIdSchema,
+    at: z.string().datetime(),
+  })
+  .strict();
+export type SupplierIncentiveOverview = {
+  revision: number;
+  offers: SupplierIncentive[];
+  history: z.infer<typeof supplierIncentiveActionSchema>[];
+};
+export type SupplierIncentiveList = {
+  items: SupplierIncentive[];
+  total: number;
+  page: number;
+  totalPages: number;
+  suppliers: { key: string; name: string }[];
+  destinations: string[];
+  asOf: string;
+};
+export const supplierIncentiveListInputSchema = z
+  .object({
+    search: label(200).optional(),
+    supplierKey: label(200).optional(),
+    offerType: z.enum(["incentive", "agent_rate"]).optional(),
+    destination: label(80, true).optional(),
+    supplierId: supplierIncentiveSupplierIdSchema.optional(),
+    page: z.number().int().min(1).max(100000).default(1),
+    pageSize: z.number().int().min(1).max(50).default(12),
+  })
+  .strict();
+export const supplierIncentiveSaveInputSchema = z
+  .object({
+    expectedRevision: supplierIncentiveRevisionSchema,
+    offerId: supplierIncentiveIdSchema.nullable(),
+    offer: supplierIncentiveInputSchema,
+  })
+  .strict();
+export const supplierIncentiveArchiveInputSchema = z
+  .object({
+    id: supplierIncentiveIdSchema,
+    expectedRevision: supplierIncentiveRevisionSchema,
+  })
+  .strict();
+export function supplierIncentiveLondonDate(at: Date = new Date()): string {
+  if (!(at instanceof Date) || !Number.isFinite(at.getTime()))
+    throw new Error("Invalid catalogue date.");
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/London",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(at);
+  const part = (type: string) => parts.find(p => p.type === type)!.value;
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+export function isSupplierIncentiveActive(
+  offer: SupplierIncentive,
+  asOf: string
+): boolean {
+  return (
+    offer.status === "published" &&
+    (!offer.bookingFrom || offer.bookingFrom <= asOf) &&
+    (!offer.bookingUntil || offer.bookingUntil >= asOf)
+  );
+}
+export function supplierIncentiveSupplierKey(
+  offer: Pick<SupplierIncentive, "sourceType" | "supplierId" | "supplierName">
+): string {
+  return offer.sourceType === "supplier"
+    ? `supplier:${offer.supplierId}`
+    : `hotel_group:${offer.supplierName}`;
+}
+/** The server supplies only offers whose linked suppliers are freshly active. No history enters this projection. */
+export function buildSupplierIncentiveList(
+  offers: SupplierIncentive[],
+  raw: unknown = {},
+  at: Date = new Date()
+): SupplierIncentiveList {
+  const input = supplierIncentiveListInputSchema.parse(raw);
+  const asOf = supplierIncentiveLondonDate(at);
+  const active = offers.filter(offer => isSupplierIncentiveActive(offer, asOf));
+  const names = new Map(
+    active.map(offer => [
+      supplierIncentiveSupplierKey(offer),
+      offer.supplierName,
+    ])
+  );
+  const suppliers = Array.from(names, ([key, name]) => ({ key, name })).sort(
+    (a, b) => compare(a.name, b.name) || compare(a.key, b.key)
+  );
+  const destinations = Array.from(
+    new Set(active.flatMap(offer => offer.destinations))
+  ).sort(compare);
+  const search = input.search?.toLocaleLowerCase("en-GB");
+  const filtered = active
+    .filter(
+      offer =>
+        (!input.supplierKey ||
+          supplierIncentiveSupplierKey(offer) === input.supplierKey) &&
+        (!input.supplierId || offer.supplierId === input.supplierId) &&
+        (!input.offerType || offer.offerType === input.offerType) &&
+        (!input.destination ||
+          offer.destinations.includes(input.destination)) &&
+        (!search ||
+          [
+            offer.title,
+            offer.supplierName,
+            offer.details,
+            offer.eligibility,
+            ...offer.destinations,
+          ]
+            .join(" ")
+            .toLocaleLowerCase("en-GB")
+            .includes(search))
+    )
+    .sort(
+      (a, b) =>
+        compare(
+          a.bookingUntil ?? "9999-12-31",
+          b.bookingUntil ?? "9999-12-31"
+        ) ||
+        compare(a.supplierName, b.supplierName) ||
+        compare(a.title, b.title) ||
+        compare(a.id, b.id)
+    );
+  const totalPages = Math.ceil(filtered.length / input.pageSize);
+  return {
+    items: filtered
+      .slice((input.page - 1) * input.pageSize, input.page * input.pageSize)
+      .map(offer => ({
+        ...offer,
+        destinations: [...offer.destinations],
+        bookingCode: null,
+      })),
+    total: filtered.length,
+    page: input.page,
+    totalPages,
+    suppliers,
+    destinations,
+    asOf,
+  };
+}
+function compare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}

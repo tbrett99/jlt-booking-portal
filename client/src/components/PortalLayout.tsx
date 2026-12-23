@@ -69,6 +69,7 @@ import {
   GraduationCap,
   ClipboardCheck,
   PlayCircle,
+  Gift,
 } from "lucide-react";
 import {
   createContext,
@@ -790,6 +791,11 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
           href: "/suppliers",
           icon: <Building2 size={16} />,
         },
+        {
+          label: "Incentives & Agent Rates",
+          href: "/incentives",
+          icon: <Gift size={16} />,
+        },
       ],
     },
     {
@@ -1144,6 +1150,16 @@ function RegularPortalLayout({ children }: { children: React.ReactNode }) {
           label: "Manage Suppliers",
           href: "/admin/suppliers",
           icon: <Building2 size={16} />,
+        },
+        {
+          label: "Incentives & Agent Rates",
+          href: "/incentives",
+          icon: <Gift size={16} />,
+        },
+        {
+          label: "Manage Offers",
+          href: "/admin/supplier-incentives",
+          icon: <Gift size={16} />,
         },
       ],
     },

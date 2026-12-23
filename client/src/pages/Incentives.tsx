@@ -1,0 +1,279 @@
+import { useEffect, useState } from "react";
+import type { SupplierIncentiveList } from "@shared/supplier-incentives";
+import { trpc } from "@/lib/trpc";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import {
+  OfferCard,
+  OfferDetail,
+} from "@/components/supplier-incentives/OfferUi";
+import {
+  panelClass,
+  selectClass,
+} from "@/components/supplier-incentives/model";
+import {
+  useOfferActor,
+  useOwnedQuery,
+} from "@/components/supplier-incentives/useOwnedQuery";
+
+type Filters = {
+  search: string;
+  supplierKey: string;
+  offerType: "" | "incentive" | "agent_rate";
+  destination: string;
+  page: number;
+};
+const initialFilters: Filters = {
+  search: "",
+  supplierKey: "",
+  offerType: "",
+  destination: "",
+  page: 1,
+};
+export default function Incentives() {
+  const actor = useOfferActor();
+  const utils = trpc.useUtils();
+  const [filters, setFilters] = useState<Filters>(initialFilters);
+  const [selected, setSelected] = useState<{
+    actor: string;
+    id: string;
+  } | null>(null);
+  const [choices, setChoices] = useState<{
+    actor: string;
+    suppliers: SupplierIncentiveList["suppliers"];
+    destinations: string[];
+  } | null>(null);
+  const input = {
+    search: filters.search || undefined,
+    supplierKey: filters.supplierKey || undefined,
+    offerType: filters.offerType || undefined,
+    destination: filters.destination || undefined,
+    page: filters.page,
+    pageSize: 12,
+  };
+  const result = useOwnedQuery(
+    `${actor.key}:list:${JSON.stringify(input)}`,
+    actor.ready,
+    () => utils.client.supplierIncentives.list.query(input),
+    "Offers could not be loaded. This is a read error, not an empty catalogue."
+  );
+  useEffect(() => {
+    if (actor.ready && result.data && !result.error) {
+      setChoices({
+        actor: actor.key,
+        suppliers: result.data.suppliers,
+        destinations: result.data.destinations,
+      });
+    }
+  }, [actor.ready, actor.key, result.data, result.error]);
+  const availableChoices = choices?.actor === actor.key ? choices : null;
+  const change = (patch: Partial<Filters>) => {
+    setFilters(previous => ({ ...previous, ...patch, page: 1 }));
+    setSelected(null);
+  };
+  const data = !result.error && !result.loading ? result.data : undefined;
+  if (!actor.ready)
+    return (
+      <div className="portal-page p-4 sm:p-6">
+        <h1 className="text-2xl font-bold">Incentives &amp; Agent Rates</h1>
+        <p role="status" className="mt-4">
+          {actor.loading
+            ? "Checking your account…"
+            : "Sign in with an available Portal session to view current offers. Locked or unavailable sessions cannot show offer access details."}
+        </p>
+      </div>
+    );
+  return (
+    <div className="portal-page min-w-0 space-y-5 p-4 sm:p-6">
+      <header className="portal-page-header space-y-2">
+        <h1 className="text-2xl font-bold">Incentives &amp; Agent Rates</h1>
+        <p className="max-w-3xl text-sm text-muted-foreground">
+          Current published incentives and agent rates. Check each offer’s
+          eligibility, booking window and access instructions before contacting
+          the supplier.
+        </p>
+      </header>
+      <section
+        className={`${panelClass} bg-teal-50/40`}
+        aria-label="Find current offers"
+      >
+        <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="space-y-1">
+            <Label htmlFor="offer-search">Search offers</Label>
+            <Input
+              id="offer-search"
+              value={filters.search}
+              maxLength={160}
+              onChange={event => change({ search: event.target.value })}
+              placeholder="Supplier, title or destination"
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="offer-supplier">Supplier / hotel group</Label>
+            <select
+              id="offer-supplier"
+              className={selectClass}
+              value={filters.supplierKey}
+              onChange={event => change({ supplierKey: event.target.value })}
+            >
+              <option value="">All suppliers / groups</option>
+              {availableChoices?.suppliers.map(item => (
+                <option key={item.key} value={item.key}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="offer-type">Offer type</Label>
+            <select
+              id="offer-type"
+              className={selectClass}
+              value={filters.offerType}
+              onChange={event =>
+                change({
+                  offerType: event.target.value as Filters["offerType"],
+                })
+              }
+            >
+              <option value="">All offer types</option>
+              <option value="incentive">Incentive</option>
+              <option value="agent_rate">Agent rate</option>
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="offer-destination">Destination</Label>
+            <select
+              id="offer-destination"
+              className={selectClass}
+              value={filters.destination}
+              onChange={event => change({ destination: event.target.value })}
+            >
+              <option value="">All destinations</option>
+              {availableChoices?.destinations.map(value => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            setFilters(initialFilters);
+            setSelected(null);
+          }}
+        >
+          Clear filters
+        </Button>
+      </section>
+      <section
+        aria-label="Current published offers"
+        className="min-w-0 space-y-4"
+        aria-busy={result.loading}
+      >
+        {result.loading ? (
+          <p role="status" className={panelClass}>
+            Loading current offers…
+          </p>
+        ) : result.error ? (
+          <div className={panelClass}>
+            <p role="alert">{result.error}</p>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void result.refresh()}
+            >
+              Retry offers
+            </Button>
+          </div>
+        ) : data ? (
+          <>
+            <p className="text-sm text-muted-foreground" role="status">
+              {data.total} current {data.total === 1 ? "offer" : "offers"} · UK
+              booking date {data.asOf}
+            </p>
+            {data.total === 0 ? (
+              <div className={panelClass}>
+                <h2 className="font-semibold">No current offers found</h2>
+                <p className="text-sm text-muted-foreground">
+                  {filters.search ||
+                  filters.supplierKey ||
+                  filters.offerType ||
+                  filters.destination
+                    ? "Try clearing or changing the filters."
+                    : "There are no published offers in an active booking window. Check back when JLT publishes an offer."}
+                </p>
+              </div>
+            ) : (
+              <div className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {data.items.map(offer => (
+                  <OfferCard
+                    key={offer.id}
+                    offer={offer}
+                    onSelect={() =>
+                      setSelected({ actor: actor.key, id: offer.id })
+                    }
+                  />
+                ))}
+              </div>
+            )}
+            {data.totalPages > 1 && (
+              <nav
+                className="flex flex-wrap items-center justify-center gap-3"
+                aria-label="Offer pages"
+              >
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={data.page <= 1}
+                  onClick={() => {
+                    setSelected(null);
+                    setFilters(previous => ({
+                      ...previous,
+                      page: data.page - 1,
+                    }));
+                  }}
+                >
+                  Previous offers
+                </Button>
+                <p className="text-sm">
+                  Page {data.page} of {data.totalPages}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={data.page >= data.totalPages}
+                  onClick={() => {
+                    setSelected(null);
+                    setFilters(previous => ({
+                      ...previous,
+                      page: data.page + 1,
+                    }));
+                  }}
+                >
+                  Next offers
+                </Button>
+              </nav>
+            )}
+          </>
+        ) : (
+          <p role="alert" className={panelClass}>
+            The offer catalogue is unavailable.
+          </p>
+        )}
+      </section>
+      {selected?.actor === actor.key && (
+        <OfferDetail
+          id={selected.id}
+          actorKey={actor.key}
+          enabled={actor.ready}
+          onClose={() => setSelected(null)}
+        />
+      )}
+    </div>
+  );
+}

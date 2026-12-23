@@ -8,6 +8,14 @@
       "title": "Booking Terms & Conditions"
     },
     {
+      "path": "/incentives",
+      "title": "Incentives & Agent Rates"
+    },
+    {
+      "path": "/admin/supplier-incentives",
+      "title": "Manage Supplier Incentives & Agent Rates"
+    },
+    {
       "path": "/login"
     },
     {
