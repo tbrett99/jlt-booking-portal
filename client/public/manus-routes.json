@@ -299,6 +299,10 @@
       "path": "/admin/oauth-clients"
     },
     {
+      "path": "/admin/terms-fees",
+      "title": "Terms & Fees"
+    },
+    {
       "path": "/admin/terms-tracker"
     },
     {

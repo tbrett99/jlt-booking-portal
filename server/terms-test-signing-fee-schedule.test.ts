@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import { PDFParse } from "pdf-parse";
 import sharp from "sharp";
+import { MySqlDialect } from "drizzle-orm/mysql-core";
 import {
   afterEach,
   beforeAll,
@@ -15,6 +16,7 @@ import {
 const external = vi.hoisted(() => ({
   authenticate: vi.fn(),
   verify: vi.fn(),
+  getDb: vi.fn(),
   forbidden: vi.fn(() => {
     throw new Error("Unexpected DB, storage or provider access");
   }),
@@ -25,7 +27,7 @@ vi.mock("./_core/sdk", () => ({
     verifySession: external.verify,
   },
 }));
-vi.mock("./db", () => ({ getDb: external.forbidden }));
+vi.mock("./db", () => ({ getDb: external.getDb }));
 vi.mock("./storage", () => ({
   storagePut: external.forbidden,
   storagePutEncrypted: external.forbidden,
@@ -133,6 +135,19 @@ beforeEach(() => {
   vi.clearAllMocks();
   external.authenticate.mockReset().mockResolvedValue({ ...admin });
   external.verify.mockReset().mockResolvedValue({});
+  external.getDb.mockReset().mockResolvedValue({
+    execute: async (query: any) => {
+      const statement = new MySqlDialect().sqlToQuery(query);
+      expect(statement.sql).toMatch(/^\s*SELECT/i);
+      expect(statement.sql).toContain("FROM management_hq_datasets");
+      expect(statement.params).toContain("membership-fee-registry-v1:current");
+      return [[], []];
+    },
+    insert: external.forbidden,
+    update: external.forbidden,
+    delete: external.forbidden,
+    transaction: external.forbidden,
+  });
 });
 afterEach(() => {
   expect(external.forbidden).not.toHaveBeenCalled();

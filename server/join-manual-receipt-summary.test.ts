@@ -19,7 +19,7 @@ const validReceipt = {
 const procedure = (name: string, nextName: string) => {
   const start = routerSource.indexOf(`${name}: publicProcedure`);
   const end = routerSource.indexOf(`${nextName}: publicProcedure`);
-  return routerSource.slice(start, end === -1 ? undefined : end);
+  return routerSource.slice(start, end === -1 ? undefined : end).replace(/\s+/g, " ");
 };
 
 describe("manualJoinReceiptLabel", () => {

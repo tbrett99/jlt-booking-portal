@@ -135,6 +135,18 @@ class FakeDb {
   seed(table: any, rows: Row[]) {
     this.state[getTableName(table)] = structuredClone(rows);
   }
+  async execute(statement: any) {
+    const query = dialect.sqlToQuery(statement);
+    expect(query.sql.replace(/\s+/g, " ").trim()).toBe(
+      "SELECT datasetId, mode, ownerUserId, stateVersion, OCTET_LENGTH(CAST(state AS CHAR CHARACTER SET utf8mb4)) AS stateBytes, CASE WHEN OCTET_LENGTH(CAST(state AS CHAR CHARACTER SET utf8mb4)) <= ? THEN state ELSE NULL END AS state FROM management_hq_datasets WHERE datasetId = ? LIMIT 2"
+    );
+    expect(query.params).toEqual([
+      512 * 1024,
+      "membership-fee-registry-v1:current",
+    ]);
+    // No published fee registry exists; evidence rows are a separate namespace.
+    return [[], []];
+  }
   matches(row: Row, predicate: any) {
     if (!predicate) return true;
     const sql = dialect.sqlToQuery(predicate);

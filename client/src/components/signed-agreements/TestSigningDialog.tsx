@@ -24,8 +24,11 @@ import {
   emptyBusinessIdentity,
   readBusinessIdentity,
 } from "./BusinessIdentityForm";
-import { getCurrentAgreementFeeSchedule } from "@shared/agreement-fee-schedule";
-import { FeeSchedule, isCurrentAgreementFeeSchedule } from "./FeeSchedule";
+import {
+  FeeSchedule,
+  isCurrentAgreementFeeSchedule,
+  readAgreementFeeSchedule,
+} from "./FeeSchedule";
 
 const MIB = 1024 * 1024;
 
@@ -124,7 +127,15 @@ function OwnedTestSigningDialog({
   const [businessIdentityDraft, setBusinessIdentityDraft] = useState(
     emptyBusinessIdentity
   );
-  const [feeSchedule] = useState(getCurrentAgreementFeeSchedule);
+  const feeQuery = trpc.termsFees.getFeeSchedule.useQuery(undefined, {
+    retry: false,
+    refetchOnWindowFocus: false,
+    gcTime: 0,
+  });
+  const feeSchedule =
+    feeQuery.error || feeQuery.isFetching
+      ? null
+      : readAgreementFeeSchedule(feeQuery.data);
   const feeReady = isCurrentAgreementFeeSchedule(feeSchedule);
   const [hasDrawn, setHasDrawn] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -140,7 +151,7 @@ function OwnedTestSigningDialog({
   const revisionRef = useRef(0);
   const inFlight = useRef(false);
   const urls = useRef<string[]>([]);
-  const owner = `${actorKey}:${revision}`;
+  const owner = `${actorKey}:${revision}:${JSON.stringify(feeSchedule)}`;
   const currentOwner = useRef(owner);
   currentOwner.current = owner;
   // Never retry, refresh authentication, activate a version, or persist mutation data.
@@ -164,7 +175,7 @@ function OwnedTestSigningDialog({
     urls.current.push(url);
     return url;
   };
-  const invalidate = () => {
+  const invalidate = useCallback(() => {
     if (!alive.current) return;
     revisionRef.current++;
     setRevision(revisionRef.current);
@@ -172,7 +183,17 @@ function OwnedTestSigningDialog({
     setPreview(null);
     setResult(null);
     setError(null);
-  };
+  }, [releaseAll]);
+  const feeKey = JSON.stringify(feeSchedule);
+  const reviewedFeeKey = useRef(feeKey);
+  useEffect(() => {
+    if (reviewedFeeKey.current === feeKey) return;
+    reviewedFeeKey.current = feeKey;
+    invalidate();
+    setTestConsent(false);
+    setHasDrawn(false);
+    signatureRef.current?.clear();
+  }, [feeKey, invalidate]);
 
   useEffect(() => {
     alive.current = true;
@@ -242,6 +263,7 @@ function OwnedTestSigningDialog({
       inFlight.current ||
       !canGenerate ||
       !pdf ||
+      !feeSchedule ||
       !businessIdentity
     )
       return;
@@ -252,7 +274,7 @@ function OwnedTestSigningDialog({
       return;
     }
     const submittedRevision = revisionRef.current;
-    const submittedOwner = `${actorKey}:${submittedRevision}`;
+    const submittedOwner = `${actorKey}:${submittedRevision}:${JSON.stringify(feeSchedule)}`;
     const isCurrent = () =>
       alive.current &&
       revisionRef.current === submittedRevision &&

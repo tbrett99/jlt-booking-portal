@@ -3,7 +3,6 @@ import {
   agreementFeeScheduleSchema,
   AGREEMENT_FEE_SCHEDULE_SCOPE_NOTICE,
   AGREEMENT_FEE_SCHEDULE_VAT_NOTICE,
-  CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
   formatAgreementFee,
   type AgreementFeeSchedule,
 } from "@shared/agreement-fee-schedule";
@@ -19,7 +18,14 @@ export function readAgreementFeeSchedule(
 export function isCurrentAgreementFeeSchedule(
   schedule: AgreementFeeSchedule | null | undefined
 ): schedule is AgreementFeeSchedule {
-  return schedule?.version === CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION;
+  // Server review responses select the applicable immutable version for this agreement.
+  // A managed version can legitimately differ from today for a signup already underway.
+  return (
+    !!schedule &&
+    agreementFeeScheduleSchema.safeParse(schedule).success &&
+    schedule.version !== "membership-fees-2026-12-22-v1" &&
+    /^membership-fees-\d[A-Za-z0-9._-]*$/.test(schedule.version)
+  );
 }
 
 /** Read-only contract disclosure; never a payment quote or a pricing control. */
@@ -127,6 +133,24 @@ export function FeeSchedule({
         monthly. These extras are already included in the totals above, not
         additional charges.
       </p>
+      {(duo.businessClassMonthlyPence - solo.businessClassMonthlyPence !==
+        duo.firstClassMonthlyPence - solo.firstClassMonthlyPence ||
+        trio.businessClassMonthlyPence - solo.businessClassMonthlyPence !==
+          trio.firstClassMonthlyPence - solo.firstClassMonthlyPence) && (
+        <p className="text-xs leading-relaxed">
+          The monthly extras above are for Business Class. First Class monthly
+          extras compared with Solo: Duo +
+          {formatAgreementFee(
+            duo.firstClassMonthlyPence - solo.firstClassMonthlyPence
+          )}
+          ; Trio +
+          {formatAgreementFee(
+            trio.firstClassMonthlyPence - solo.firstClassMonthlyPence
+          )}
+          . These are included in the First Class totals, not additional
+          charges.
+        </p>
+      )}
       <p className="text-xs leading-relaxed">
         {AGREEMENT_FEE_SCHEDULE_SCOPE_NOTICE}
       </p>

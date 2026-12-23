@@ -41,10 +41,11 @@ import {
 import {
   agreementFeeScheduleSchema,
   CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
-  getCurrentAgreementFeeSchedule,
   snapshotAgreementFeeSchedule,
   type AgreementFeeSchedule,
 } from "../shared/agreement-fee-schedule";
+
+import { readMembershipFeeSchedule } from "./membership-fee-registry";
 
 export const AGREEMENT_EVIDENCE_NAMESPACE = "agreement-evidence-v1:";
 export const AGREEMENT_VERSION_NAMESPACE = "agreement-version-v1:";
@@ -359,13 +360,18 @@ export async function assertAgreementAdmin(ctx: {
   return user;
 }
 
-export async function loadContractSigningDocument(template: {
-  id: number;
-  name: string;
-  pdfKey: string;
-  pdfUrl?: string;
-}) {
-  const feeSchedule = getCurrentAgreementFeeSchedule();
+export async function loadContractSigningDocument(
+  template: {
+    id: number;
+    name: string;
+    pdfKey: string;
+    pdfUrl?: string;
+  },
+  serverFeeSchedule?: AgreementFeeSchedule
+) {
+  const feeSchedule = serverFeeSchedule
+    ? snapshotAgreementFeeSchedule(serverFeeSchedule)
+    : await readMembershipFeeSchedule();
   const bytes = await storageGetRawBounded(
     registeredKey(template.pdfKey),
     MAX_PDF_BYTES
@@ -450,30 +456,55 @@ function snapshotBusinessIdentity<
   return { ...input, businessIdentity: Object.freeze(checked.data) };
 }
 
-function snapshotSigningInput<
+async function snapshotSigningInput<
   T extends {
     businessIdentity?: AgreementBusinessIdentity;
     feeScheduleVersion?: string;
+    signedAt: Date;
   },
->(input: T): T & { feeSchedule?: AgreementFeeSchedule } {
+>(
+  input: T,
+  serverFeeSchedule?: AgreementFeeSchedule
+): Promise<T & { feeSchedule?: AgreementFeeSchedule }> {
+  // Detach caller values synchronously before the first asynchronous registry read.
   if (
-    input.feeScheduleVersion !== undefined &&
-    input.feeScheduleVersion !== CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION
+    !(input.signedAt instanceof Date) ||
+    !Number.isFinite(input.signedAt.getTime())
   )
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "A valid signing timestamp is required.",
+    });
+  const captured = {
+    ...snapshotBusinessIdentity(input),
+    signedAt: new Date(input.signedAt.getTime()),
+  };
+  const version = captured.feeScheduleVersion;
+  if (version === undefined) return { ...captured, feeSchedule: undefined };
+  if (
+    typeof version !== "string" ||
+    version.length > 64 ||
+    version === "membership-fees-2026-12-22-v1" ||
+    (version !== CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION &&
+      !/^membership-fees-\d[A-Za-z0-9._-]*$/.test(version))
+  ) {
     throw new TRPCError({
       code: "CONFLICT",
       message:
         "The membership fee schedule changed. Refresh and review the agreement before signing.",
     });
-  // Only a reviewed server version can opt in. Ignore any caller-supplied price table,
-  // including when a historical helper call omits the version entirely.
-  return {
-    ...snapshotBusinessIdentity(input),
-    feeSchedule:
-      input.feeScheduleVersion === undefined
-        ? undefined
-        : getCurrentAgreementFeeSchedule(),
-  };
+  }
+  const schedule = serverFeeSchedule
+    ? snapshotAgreementFeeSchedule(serverFeeSchedule)
+    : await readMembershipFeeSchedule();
+  if (version !== schedule.version)
+    throw new TRPCError({
+      code: "CONFLICT",
+      message:
+        "The membership fee schedule changed. Refresh and review the agreement before signing.",
+    });
+  // Never trust a caller-authored table; only the separately supplied SERVER resolver may select it.
+  return { ...captured, feeSchedule: schedule };
 }
 
 async function prepareEvidence(
@@ -577,25 +608,28 @@ async function prepareEvidence(
     certificateUrl: item.certificateUrl,
   };
 }
-export async function prepareContractEvidence(input: {
-  source: "join" | "invite" | "crm";
-  sourceId: number;
-  userId: number | null;
-  templateId: number;
-  documentSha256: string;
-  signerName: string;
-  signerEmail: string;
-  signerAddress?: string | null;
-  businessIdentity?: AgreementBusinessIdentity;
-  feeScheduleVersion?: string;
-  signatureImage: string;
-  consentConfirmed: boolean;
-  signedAt: Date;
-  ipAddress: string | null;
-  userAgent: string | null;
-}): Promise<PreparedEvidence> {
-  // Snapshot before any asynchronous reads; later caller mutation cannot alter evidence.
-  const captured = snapshotSigningInput(input);
+export async function prepareContractEvidence(
+  input: {
+    source: "join" | "invite" | "crm";
+    sourceId: number;
+    userId: number | null;
+    templateId: number;
+    documentSha256: string;
+    signerName: string;
+    signerEmail: string;
+    signerAddress?: string | null;
+    businessIdentity?: AgreementBusinessIdentity;
+    feeScheduleVersion?: string;
+    signatureImage: string;
+    consentConfirmed: boolean;
+    signedAt: Date;
+    ipAddress: string | null;
+    userAgent: string | null;
+  },
+  serverFeeSchedule?: AgreementFeeSchedule
+): Promise<PreparedEvidence> {
+  // Snapshot before asynchronous reads; caller mutation cannot alter evidence.
+  const captured = await snapshotSigningInput(input, serverFeeSchedule);
   input = captured;
   const db = await database();
   let template: any;
@@ -662,21 +696,24 @@ export async function prepareContractEvidence(input: {
     certificateUrl,
   };
 }
-export async function prepareTermsEvidence(input: {
-  termsVersionId: number;
-  documentSha256: string;
-  userId: number;
-  signerName: string;
-  signerEmail: string;
-  businessIdentity?: AgreementBusinessIdentity;
-  feeScheduleVersion?: string;
-  signatureImage: string;
-  consentConfirmed: boolean;
-  signedAt: Date;
-  ipAddress: string | null;
-  userAgent: string | null;
-}): Promise<PreparedEvidence> {
-  const captured = snapshotSigningInput(input);
+export async function prepareTermsEvidence(
+  input: {
+    termsVersionId: number;
+    documentSha256: string;
+    userId: number;
+    signerName: string;
+    signerEmail: string;
+    businessIdentity?: AgreementBusinessIdentity;
+    feeScheduleVersion?: string;
+    signatureImage: string;
+    consentConfirmed: boolean;
+    signedAt: Date;
+    ipAddress: string | null;
+    userAgent: string | null;
+  },
+  serverFeeSchedule?: AgreementFeeSchedule
+): Promise<PreparedEvidence> {
+  const captured = await snapshotSigningInput(input, serverFeeSchedule);
   input = captured;
   const frozen = await getFrozenTermsVersion(input.termsVersionId);
   if (!frozen || frozen.documentSha256 !== input.documentSha256)

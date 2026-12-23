@@ -216,6 +216,21 @@ function actualWebhookCallback(): ts.ArrowFunction {
   return callback;
 }
 const webhookSource = actualWebhookCallback().getText(coreAst);
+// Compare every non-trivia token, preserving literals, operators and guard order.
+function normalizedSource(source: string) {
+  const tree = ts.createSourceFile("fixture.ts", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const tokens: string[] = [];
+  function visit(node: ts.Node) {
+    const children = node.getChildren(tree);
+    if (children.length) children.forEach(visit);
+    else {
+      const text = node.getText(tree);
+      if (text) tokens.push(text);
+    }
+  }
+  visit(tree);
+  return tokens.join(" ");
+}
 
 type ProviderEvent = { id: string; resource_type: string; action: string; links: Record<string, string> };
 function webhookHarness(options: {
@@ -367,20 +382,21 @@ const event = (resource_type: string, action: string, links: Record<string, stri
 
 describe("actual webhook source wiring (offline AST-extracted callback)", () => {
   it("places the upfront guard before all join account, mandate and recruitment effects", () => {
-    const upfront = webhookSource.indexOf("const manualJoiningFee = await hasManualJoiningFeeReceiptForBillingRequest(event.links.billing_request)");
+    const source = normalizedSource(webhookSource);
+    const upfront = source.indexOf(normalizedSource("const manualJoiningFee = await hasManualJoiningFeeReceiptForBillingRequest(event.links.billing_request)"));
     expect(upfront).toBeGreaterThan(0);
     for (const effect of ["if (session.userId)", "await createAgentUser(", "await insertMandate(", "await markRecruitmentProspectWonForPaidJoin("])
-      expect(webhookSource.indexOf(effect)).toBeGreaterThan(upfront);
-    expect(webhookSource).toContain("if (!manualJoiningFee && completesJoinFlow(");
+      expect(source.indexOf(normalizedSource(effect))).toBeGreaterThan(upfront);
+    expect(source).toContain(normalizedSource("if (!manualJoiningFee && completesJoinFlow("));
   });
   it("keeps the activation guard before recovery's swallowing catch and subscription creation", () => {
-    const active = webhookSource.slice(webhookSource.indexOf('// Mandate became active'));
-    const guard = active.indexOf("if (manualJoiningFee || await hasManualJoiningFeeReceiptForBillingRequest(localMandate?.billingRequestId))");
+    const active = normalizedSource(webhookSource.slice(webhookSource.indexOf('// Mandate became active')));
+    const guard = active.indexOf(normalizedSource("if (manualJoiningFee || (await hasManualJoiningFeeReceiptForBillingRequest(localMandate?.billingRequestId)))"));
     expect(guard).toBeGreaterThan(0);
-    expect(guard).toBeLessThan(active.indexOf("try {"));
-    expect(guard).toBeLessThan(active.indexOf("await insertMandate("));
-    expect(guard).toBeLessThan(active.indexOf("await createSubscription("));
-    expect(webhookSource).toContain("res.status(503).json({ error: err.message, code: err.code })");
+    expect(guard).toBeLessThan(active.indexOf(normalizedSource("try {")));
+    expect(guard).toBeLessThan(active.indexOf(normalizedSource("await insertMandate(")));
+    expect(guard).toBeLessThan(active.indexOf(normalizedSource("await createSubscription(")));
+    expect(normalizedSource(webhookSource)).toContain(normalizedSource("res.status(503).json({ error: err.message, code: err.code })"));
   });
   it.each(["fulfilled", "confirmed"])("bypasses old %s joining effects without skipping canonical payments", async action => {
     const harness = webhookHarness({ marked: true });

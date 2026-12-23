@@ -2,10 +2,7 @@ import { randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { businessIdentitySchema } from "../shared/agreement-business-identity";
-import {
-  CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
-  getCurrentAgreementFeeSchedule,
-} from "../shared/agreement-fee-schedule";
+import { readMembershipFeeSchedule } from "./membership-fee-registry";
 import type { TrpcContext } from "./_core/context";
 
 const MIB = 1024 * 1024;
@@ -72,17 +69,16 @@ export async function generateTestSigning(
   const checkedInput = testSigningInput.safeParse(supplied);
   if (
     checkedInput.success &&
-    checkedInput.data.feeScheduleVersion !==
-      CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION
+    (!/^membership-fees-\d[A-Za-z0-9._-]*$/.test(
+      checkedInput.data.feeScheduleVersion
+    ) ||
+      checkedInput.data.feeScheduleVersion === "membership-fees-2026-12-22-v1")
   )
     throw new TRPCError({
       code: "CONFLICT",
       message:
         "The membership fee schedule changed. Refresh and review the agreement before signing.",
     });
-  const feeSchedule = checkedInput.success
-    ? getCurrentAgreementFeeSchedule()
-    : undefined;
   if (checkedInput.success) Object.freeze(checkedInput.data.businessIdentity);
   const { assertAgreementAdmin } = await import("./signed-agreements");
   const verifyAdmin = async (user: { id: number }) => {
@@ -111,6 +107,13 @@ export async function generateTestSigning(
         "Check the PDF, test name, business details, version and test-only acknowledgement.",
     });
   const input = checkedInput.data;
+  const feeSchedule = await readMembershipFeeSchedule();
+  if (input.feeScheduleVersion !== feeSchedule.version)
+    throw new TRPCError({
+      code: "CONFLICT",
+      message:
+        "The membership fee schedule changed. Refresh and review the agreement before signing.",
+    });
   if (
     input.pdfBase64.length % 4 !== 0 ||
     !/^[A-Za-z0-9+/]+={0,2}$/.test(input.pdfBase64)

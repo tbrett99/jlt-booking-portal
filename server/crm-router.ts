@@ -10,9 +10,20 @@ import { nanoid } from "nanoid";
 import { isOnboardingEligible } from "./onboarding-eligibility";
 import { DEPARTURE_REASON_KEYS } from "../shared/departure-reasons";
 import { isReadOnlyPortalAccount } from "./read-only-identity";
-import { assertGrokCampaignDraftInput, createGrokCampaignDraft, updateGrokCampaignDraft } from "./grok-campaign-drafts";
-import { assertAgentNotMerged, getAgentMergeTarget } from "./agent-merge-identity";
-import { OFFBOARDING_SYSTEM_ITEMS, getOffboardingChecklist, readOffboardingChecklist } from "../shared/offboarding-checklist";
+import {
+  assertGrokCampaignDraftInput,
+  createGrokCampaignDraft,
+  updateGrokCampaignDraft,
+} from "./grok-campaign-drafts";
+import {
+  assertAgentNotMerged,
+  getAgentMergeTarget,
+} from "./agent-merge-identity";
+import {
+  OFFBOARDING_SYSTEM_ITEMS,
+  getOffboardingChecklist,
+  readOffboardingChecklist,
+} from "../shared/offboarding-checklist";
 import {
   createRecruitmentProspect,
   getRecruitmentProspectByEmail,
@@ -95,7 +106,10 @@ import {
   hasApplicationLinkMergeTag,
 } from "./resend-email";
 import { createInAppNotification } from "./db";
-import { enrolAgentInAcceleratorJourneys, grantAcademyAccess } from "./academy-router";
+import {
+  enrolAgentInAcceleratorJourneys,
+  grantAcademyAccess,
+} from "./academy-router";
 import {
   listAgentsWithCrm,
   getAgentCrmProfile,
@@ -111,20 +125,34 @@ import {
   decryptSupplierPassword,
   generateUniqueAgentIdForUser,
 } from "./agent-crm-db";
-import { assertContractTemplateUnchanged, assertGenuineAgreementSigner, loadContractSigningDocument, prepareContractEvidence, savePreparedEvidence } from "./signed-agreements";
+import {
+  assertContractTemplateUnchanged,
+  assertGenuineAgreementSigner,
+  loadContractSigningDocument,
+  prepareContractEvidence,
+  savePreparedEvidence,
+} from "./signed-agreements";
+
+import { readMembershipFeeSchedule } from "./membership-fee-registry";
 
 // ─── Role guards ──────────────────────────────────────────────────────────────
 
 const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
   if (ctx.user.role !== "admin" && ctx.user.role !== "super_admin") {
-    throw new TRPCError({ code: "FORBIDDEN", message: "Admin access required" });
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Admin access required",
+    });
   }
   return next({ ctx });
 });
 
 const superAdminProcedure = protectedProcedure.use(({ ctx, next }) => {
   if (ctx.user.role !== "super_admin") {
-    throw new TRPCError({ code: "FORBIDDEN", message: "Super admin access required" });
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Super admin access required",
+    });
   }
   return next({ ctx });
 });
@@ -133,7 +161,10 @@ const superAdminProcedure = protectedProcedure.use(({ ctx, next }) => {
 // every send/resend/worker path retain their existing behavior and boundaries.
 const campaignDraftProcedure = adminProcedure.use(async opts => {
   if (isReadOnlyPortalAccount(opts.ctx.user)) {
-    assertGrokCampaignDraftInput(await opts.getRawInput(), opts.path.endsWith(".update"));
+    assertGrokCampaignDraftInput(
+      await opts.getRawInput(),
+      opts.path.endsWith(".update")
+    );
   }
   return opts.next();
 });
@@ -164,7 +195,7 @@ export const crmRouter = router({
       // Fetch tags for all prospects in one pass
       const { getDb } = await import("./db");
       const db = await getDb();
-      if (!db) return all.map((p) => ({ ...p, tags: [] as string[] }));
+      if (!db) return all.map(p => ({ ...p, tags: [] as string[] }));
       const { prospectTags } = await import("../drizzle/schema");
       const tagRows = await db.select().from(prospectTags);
       const tagMap = new Map<number, string[]>();
@@ -172,24 +203,29 @@ export const crmRouter = router({
         if (!tagMap.has(t.prospectId)) tagMap.set(t.prospectId, []);
         tagMap.get(t.prospectId)!.push(t.tag);
       }
-      return all.map((p) => ({ ...p, tags: tagMap.get(p.id) ?? [] }));
+      return all.map(p => ({ ...p, tags: tagMap.get(p.id) ?? [] }));
     }),
 
     get: adminProcedure
       .input(z.object({ id: z.number().int() }))
       .query(async ({ input }) => {
         const p = await getProspectById(input.id);
-        if (!p) throw new TRPCError({ code: "NOT_FOUND", message: "Prospect not found" });
-        const [tags, arForms, contracts, supplierLogins, history] = await Promise.all([
-          getProspectTags(input.id),
-          getArFormsByProspect(input.id),
-          getContractsByProspect(input.id),
-          getSupplierLoginsByProspect(input.id),
-          getProspectPipelineHistory(input.id),
-        ]);
+        if (!p)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Prospect not found",
+          });
+        const [tags, arForms, contracts, supplierLogins, history] =
+          await Promise.all([
+            getProspectTags(input.id),
+            getArFormsByProspect(input.id),
+            getContractsByProspect(input.id),
+            getSupplierLoginsByProspect(input.id),
+            getProspectPipelineHistory(input.id),
+          ]);
         return {
           ...p,
-          tags: tags.map((t) => t.tag),
+          tags: tags.map(t => t.tag),
           arForms,
           contracts,
           supplierLogins,
@@ -210,7 +246,11 @@ export const crmRouter = router({
       )
       .mutation(async ({ input, ctx }) => {
         const existing = await getProspectByEmail(input.email);
-        if (existing) throw new TRPCError({ code: "CONFLICT", message: "A prospect with this email already exists" });
+        if (existing)
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: "A prospect with this email already exists",
+          });
         const prospect = await createProspect({
           ...input,
           stage: "New Enquiry",
@@ -247,7 +287,11 @@ export const crmRouter = router({
       .mutation(async ({ input }) => {
         const { id, ...data } = input;
         const updated = await updateProspect(id, data);
-        if (!updated) throw new TRPCError({ code: "NOT_FOUND", message: "Prospect not found" });
+        if (!updated)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Prospect not found",
+          });
         return updated;
       }),
 
@@ -267,21 +311,34 @@ export const crmRouter = router({
         })
       )
       .mutation(async ({ input, ctx }) => {
-        const updated = await moveProspectStage(input.id, input.stage, ctx.user.id, input.note);
+        const updated = await moveProspectStage(
+          input.id,
+          input.stage,
+          ctx.user.id,
+          input.note
+        );
         // If moved to Won, assign unique agent ID if not already set
         if (input.stage === "Won" && updated && !updated.uniqueAgentId) {
           const agentId = await generateUniqueAgentId();
-          await updateProspect(input.id, { uniqueAgentId: agentId, wonPortalAccess: true });
+          await updateProspect(input.id, {
+            uniqueAgentId: agentId,
+            wonPortalAccess: true,
+          });
         }
         // Auto-enroll in CRM drip workflows triggered by this stage
         if (updated?.email) {
-          const { autoEnrollProspectInDripWorkflows } = await import("./crm-db");
+          const { autoEnrollProspectInDripWorkflows } = await import(
+            "./crm-db"
+          );
           autoEnrollProspectInDripWorkflows(
             input.id,
             input.stage,
             updated.email,
-            [updated.firstName, updated.lastName].filter(Boolean).join(" ") || updated.email
-          ).catch((e) => console.error("[DripEngine] Auto-enroll error:", e?.message));
+            [updated.firstName, updated.lastName].filter(Boolean).join(" ") ||
+              updated.email
+          ).catch(e =>
+            console.error("[DripEngine] Auto-enroll error:", e?.message)
+          );
         }
         return updated;
       }),
@@ -290,13 +347,20 @@ export const crmRouter = router({
       .input(z.object({ id: z.number().int() }))
       .mutation(async ({ input }) => {
         const agentId = await generateUniqueAgentId();
-        const updated = await updateProspect(input.id, { uniqueAgentId: agentId });
+        const updated = await updateProspect(input.id, {
+          uniqueAgentId: agentId,
+        });
         return updated;
       }),
 
     // Tags
     addTag: adminProcedure
-      .input(z.object({ prospectId: z.number().int(), tag: z.string().min(1).max(50) }))
+      .input(
+        z.object({
+          prospectId: z.number().int(),
+          tag: z.string().min(1).max(50),
+        })
+      )
       .mutation(async ({ input }) => {
         await addProspectTag(input.prospectId, input.tag);
         return { success: true };
@@ -321,9 +385,14 @@ export const crmRouter = router({
         })
       )
       .mutation(async ({ input }) => {
-        const { isAllowedMimeType, ALLOWED_TYPES_LABEL } = await import("../shared/uploadValidation");
+        const { isAllowedMimeType, ALLOWED_TYPES_LABEL } = await import(
+          "../shared/uploadValidation"
+        );
         if (!isAllowedMimeType(input.mimeType, input.fileName)) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: `Only ${ALLOWED_TYPES_LABEL} files are allowed.` });
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `Only ${ALLOWED_TYPES_LABEL} files are allowed.`,
+          });
         }
         const buf = Buffer.from(input.fileBase64, "base64");
         const ext = input.fileName.split(".").pop() ?? "bin";
@@ -369,7 +438,9 @@ export const crmRouter = router({
           const applicationUrl = `https://portal.thejltgroup.co.uk/apply/form?token=${appToken}`;
           // Also store token in CRM prospect adminNotes for reference
           if (prospect?.id) {
-            await updateProspect(prospect.id, { adminNotes: `APP_TOKEN:${appToken}` });
+            await updateProspect(prospect.id, {
+              adminNotes: `APP_TOKEN:${appToken}`,
+            });
           }
           // Create a recruitment prospect so getApplicationByToken and submitApplication work
           await createRecruitmentProspect({
@@ -383,7 +454,9 @@ export const crmRouter = router({
           });
           // Send the properly branded prospectus email via Resend
           const { Resend } = await import("resend");
-          const { PROSPECT_FROM, PROSPECT_REPLY_TO } = await import("./resend-email");
+          const { PROSPECT_FROM, PROSPECT_REPLY_TO } = await import(
+            "./resend-email"
+          );
           const { getEmailBrandingSettings } = await import("./crm-db");
           const resendKey = process.env.RESEND_API_KEY;
           if (resendKey && prospect?.id) {
@@ -392,8 +465,10 @@ export const crmRouter = router({
             const logoHtml = branding?.logoUrl
               ? `<img src="${branding.logoUrl}" alt="JLT Group" style="max-height:60px;max-width:200px;display:block;margin:0 auto;object-fit:contain;mix-blend-mode:multiply;" />`
               : `<span style="font-family:'Poppins',Arial,sans-serif;font-size:22px;font-weight:700;color:#414141;">JLT Group</span>`;
-            const PROSPECTUS_URL_CRM = "https://portal.thejltgroup.co.uk/api/prospectus";
-            const FACEBOOK_GROUP_URL_CRM = "https://www.facebook.com/groups/jltgroup/";
+            const PROSPECTUS_URL_CRM =
+              "https://portal.thejltgroup.co.uk/api/prospectus";
+            const FACEBOOK_GROUP_URL_CRM =
+              "https://www.facebook.com/groups/jltgroup/";
             const bodyHtml = `
 <p style="margin:0 0 16px;">Hi ${input.firstName},</p>
 <p style="margin:0 0 16px;">Thank you for your interest in joining JLT Group. We are really excited to share more about who we are and what we offer.</p>
@@ -462,10 +537,14 @@ export const crmRouter = router({
           const appToken = nanoid(32);
           const applicationUrl = `https://portal.thejltgroup.co.uk/apply/form?token=${appToken}`;
           if (prospect?.id) {
-            await updateProspect(prospect.id, { adminNotes: `APP_TOKEN:${appToken}` });
+            await updateProspect(prospect.id, {
+              adminNotes: `APP_TOKEN:${appToken}`,
+            });
           }
           // Check for duplicate in recruitment pipeline separately
-          const existingRecruit = await getRecruitmentProspectByEmail(prospectInput.email);
+          const existingRecruit = await getRecruitmentProspectByEmail(
+            prospectInput.email
+          );
           if (!existingRecruit) {
             await createRecruitmentProspect({
               firstName: prospectInput.firstName,
@@ -480,7 +559,9 @@ export const crmRouter = router({
           }
           // Send prospectus email
           const { Resend } = await import("resend");
-          const { PROSPECT_FROM, PROSPECT_REPLY_TO } = await import("./resend-email");
+          const { PROSPECT_FROM, PROSPECT_REPLY_TO } = await import(
+            "./resend-email"
+          );
           const { getEmailBrandingSettings } = await import("./crm-db");
           const resendKey = process.env.RESEND_API_KEY;
           if (resendKey && prospect?.id) {
@@ -489,8 +570,10 @@ export const crmRouter = router({
             const logoHtml = branding?.logoUrl
               ? `<img src="${branding.logoUrl}" alt="JLT Group" style="max-height:60px;max-width:200px;display:block;margin:0 auto;object-fit:contain;mix-blend-mode:multiply;" />`
               : `<span style="font-family:'Poppins',Arial,sans-serif;font-size:22px;font-weight:700;color:#414141;">JLT Group</span>`;
-            const PROSPECTUS_URL = "https://portal.thejltgroup.co.uk/api/prospectus";
-            const FACEBOOK_GROUP_URL = "https://www.facebook.com/groups/jltgroup/";
+            const PROSPECTUS_URL =
+              "https://portal.thejltgroup.co.uk/api/prospectus";
+            const FACEBOOK_GROUP_URL =
+              "https://www.facebook.com/groups/jltgroup/";
             const bodyHtml = `
 <p style="margin:0 0 16px;">Hi ${prospectInput.firstName},</p>
 <p style="margin:0 0 16px;">Thank you for your interest in joining JLT Group. We are really excited to share more about who we are and what we offer.</p>
@@ -558,7 +641,11 @@ export const crmRouter = router({
       )
       .mutation(async ({ input }) => {
         const prospect = await getProspectById(input.prospectId);
-        if (!prospect) throw new TRPCError({ code: "NOT_FOUND", message: "Prospect not found" });
+        if (!prospect)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Prospect not found",
+          });
         await createArForm(input);
 
         // Older links use /apply/:prospectId and write to prospect_ar_forms. Keep
@@ -568,7 +655,11 @@ export const crmRouter = router({
           occupation: input.currentJob ?? "",
           whyJlt: input.whyInterested ?? "",
           experience: input.travelExperienceDetails ?? "",
-          fullOrPartTime: (input.weeklyHours ?? "").toLowerCase().includes("full time") ? "full_time" : "part_time",
+          fullOrPartTime: (input.weeklyHours ?? "")
+            .toLowerCase()
+            .includes("full time")
+            ? "full_time"
+            : "part_time",
           anythingElse: input.biggestHesitation ?? "",
           submittedAt: new Date().toISOString(),
           selfEmployed: input.isSelfEmployed ?? "",
@@ -589,7 +680,9 @@ export const crmRouter = router({
           lookingAtOthers: input.lookingAtOtherAgencies ?? "",
           lookingAtOthersDetails: input.otherAgenciesDetails ?? "",
         };
-        let recruitmentProspect = await getRecruitmentProspectByEmail(prospect.email);
+        let recruitmentProspect = await getRecruitmentProspectByEmail(
+          prospect.email
+        );
         if (!recruitmentProspect) {
           const recruitmentProspectId = await createRecruitmentProspect({
             firstName: prospect.firstName,
@@ -599,10 +692,16 @@ export const crmRouter = router({
             source: prospect.source ?? "legacy_ar_form",
             pipelineStage: "new_enquiry",
           });
-          recruitmentProspect = await getRecruitmentProspectById(recruitmentProspectId);
+          recruitmentProspect = await getRecruitmentProspectById(
+            recruitmentProspectId
+          );
         }
         if (!recruitmentProspect) {
-          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "We could not save your application. Please try again in a moment." });
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message:
+              "We could not save your application. Please try again in a moment.",
+          });
         }
         if (!recruitmentProspect.applicationSubmittedAt) {
           await updateRecruitmentProspect(recruitmentProspect.id, {
@@ -616,12 +715,26 @@ export const crmRouter = router({
             note: "Application form submitted by prospect",
           });
         }
-        const savedApplication = await getRecruitmentProspectById(recruitmentProspect.id);
-        if (!savedApplication?.applicationSubmittedAt || savedApplication.pipelineStage !== "application_received") {
-          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "We could not save your application. Please try again in a moment." });
+        const savedApplication = await getRecruitmentProspectById(
+          recruitmentProspect.id
+        );
+        if (
+          !savedApplication?.applicationSubmittedAt ||
+          savedApplication.pipelineStage !== "application_received"
+        ) {
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message:
+              "We could not save your application. Please try again in a moment.",
+          });
         }
         // Move to AR Submitted stage
-        await moveProspectStage(input.prospectId, "AR Submitted", null, "AR form submitted by prospect");
+        await moveProspectStage(
+          input.prospectId,
+          "AR Submitted",
+          null,
+          "AR form submitted by prospect"
+        );
         return { success: true };
       }),
 
@@ -641,10 +754,20 @@ export const crmRouter = router({
         })
       )
       .mutation(async ({ input, ctx }) => {
-        await reviewArForm(input.formId, input.reviewStatus, input.reviewNotes ?? null, ctx.user.id);
+        await reviewArForm(
+          input.formId,
+          input.reviewStatus,
+          input.reviewNotes ?? null,
+          ctx.user.id
+        );
         const newStage: ProspectStage =
           input.reviewStatus === "approved" ? "AR Approved" : "Rejected";
-        await moveProspectStage(input.prospectId, newStage, ctx.user.id, input.reviewNotes);
+        await moveProspectStage(
+          input.prospectId,
+          newStage,
+          ctx.user.id,
+          input.reviewNotes
+        );
         return { success: true };
       }),
   }),
@@ -654,7 +777,9 @@ export const crmRouter = router({
   supplierLogins: router({
     list: adminProcedure
       .input(z.object({ prospectId: z.number().int() }))
-      .query(async ({ input }) => getSupplierLoginsByProspect(input.prospectId)),
+      .query(async ({ input }) =>
+        getSupplierLoginsByProspect(input.prospectId)
+      ),
 
     add: adminProcedure
       .input(
@@ -739,9 +864,17 @@ export const crmRouter = router({
       )
       .mutation(async ({ input }) => {
         const prospect = await getProspectById(input.prospectId);
-        if (!prospect) throw new TRPCError({ code: "NOT_FOUND", message: "Prospect not found" });
+        if (!prospect)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Prospect not found",
+          });
         const template = await getActiveContractTemplate();
-        if (!template) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "No active contract template. Please upload one first." });
+        if (!template)
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: "No active contract template. Please upload one first.",
+          });
         const token = nanoid(48);
         const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
         const contractId = await createProspectContract({
@@ -776,22 +909,44 @@ export const crmRouter = router({
       .input(z.object({ token: z.string() }))
       .query(async ({ input }) => {
         const contract = await getContractByToken(input.token);
-        if (!contract) throw new TRPCError({ code: "NOT_FOUND", message: "Contract not found or link has expired" });
-        if (contract.signedAt) throw new TRPCError({ code: "BAD_REQUEST", message: "This contract has already been signed" });
-        if (contract.signingTokenExpiresAt && contract.signingTokenExpiresAt < new Date()) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "This signing link has expired. Please contact JLT Group." });
+        if (!contract)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Contract not found or link has expired",
+          });
+        if (contract.signedAt)
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "This contract has already been signed",
+          });
+        if (
+          contract.signingTokenExpiresAt &&
+          contract.signingTokenExpiresAt < new Date()
+        ) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "This signing link has expired. Please contact JLT Group.",
+          });
         }
         // Get template PDF URL
         const { getAllContractTemplates } = await import("./crm-db");
         const templates = await getAllContractTemplates();
-        const template = templates.find((t) => t.id === contract.templateId);
-        if (!template) throw new TRPCError({ code: "NOT_FOUND", message: "The registered contract template is unavailable. Please contact JLT Group." });
+        const template = templates.find(t => t.id === contract.templateId);
+        if (!template)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message:
+              "The registered contract template is unavailable. Please contact JLT Group.",
+          });
         return {
           contractId: contract.id,
           prospectId: contract.prospectId,
           templatePdfUrl: template?.pdfUrl ?? null,
           alreadySigned: !!contract.signedAt,
-          ...await loadContractSigningDocument(template),
+          ...(await loadContractSigningDocument(
+            template,
+            await readMembershipFeeSchedule(contract.createdAt)
+          )),
         };
       }),
 
@@ -808,7 +963,11 @@ export const crmRouter = router({
           documentSha256: z.string().regex(/^[a-f0-9]{64}$/),
           consentConfirmed: z.literal(true),
           businessIdentity: businessIdentitySchema,
-          feeScheduleVersion: z.string().min(1).max(64).regex(/^[A-Za-z0-9._-]+$/),
+          feeScheduleVersion: z
+            .string()
+            .min(1)
+            .max(64)
+            .regex(/^[A-Za-z0-9._-]+$/),
           signingUserAgent: z.string().optional(),
           contractTextSnapshot: z.string().optional(), // compatibility only; never authoritative
         })
@@ -816,39 +975,89 @@ export const crmRouter = router({
       .mutation(async ({ input, ctx }) => {
         const signer = await assertGenuineAgreementSigner(ctx);
         const contract = await getContractByToken(input.token);
-        if (!contract) throw new TRPCError({ code: "NOT_FOUND", message: "Contract not found" });
-        if (contract.signedAt || contract.signatureDataUrl) throw new TRPCError({ code: "BAD_REQUEST", message: "Already signed" });
-        if (contract.signingTokenExpiresAt && contract.signingTokenExpiresAt < new Date()) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "Signing link expired" });
+        if (!contract)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Contract not found",
+          });
+        if (contract.signedAt || contract.signatureDataUrl)
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Already signed",
+          });
+        if (
+          contract.signingTokenExpiresAt &&
+          contract.signingTokenExpiresAt < new Date()
+        ) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Signing link expired",
+          });
         }
-        if (contract.signingToken !== input.token || contract.templateId !== input.templateId) {
-          throw new TRPCError({ code: "CONFLICT", message: "This signing link does not match the displayed contract. Please refresh." });
+        if (
+          contract.signingToken !== input.token ||
+          contract.templateId !== input.templateId
+        ) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message:
+              "This signing link does not match the displayed contract. Please refresh.",
+          });
         }
         const prospect = await getProspectById(contract.prospectId);
-        if (!prospect) throw new TRPCError({ code: "NOT_FOUND", message: "Prospect not found" });
-        if (signer && signer.email?.trim().toLowerCase() !== prospect.email.trim().toLowerCase()) {
-          throw new TRPCError({ code: "FORBIDDEN", message: "This contract belongs to a different person." });
+        if (!prospect)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Prospect not found",
+          });
+        if (
+          signer &&
+          signer.email?.trim().toLowerCase() !==
+            prospect.email.trim().toLowerCase()
+        ) {
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "This contract belongs to a different person.",
+          });
         }
 
         // Capture IP address from request
-        const signingIp = (ctx.req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim()
-          ?? ctx.req.socket?.remoteAddress
-          ?? null;
+        const signingIp =
+          (ctx.req.headers["x-forwarded-for"] as string)
+            ?.split(",")[0]
+            ?.trim() ??
+          ctx.req.socket?.remoteAddress ??
+          null;
 
         const signedAt = new Date();
         signedAt.setMilliseconds(0); // Existing MySQL timestamp and certificate use the same instant.
-        const signingUserAgent = (ctx.req.headers["user-agent"] as string | undefined) ?? input.signingUserAgent ?? null;
+        const signingUserAgent =
+          (ctx.req.headers["user-agent"] as string | undefined) ??
+          input.signingUserAgent ??
+          null;
         // Retain the source prospect's known owner, including null for future linkage.
         // Never infer ownership from the visitor's account or an email match.
         const evidenceOwnerId = prospect.linkedUserId ?? null;
-        const prepared = await prepareContractEvidence({
-          source: "crm", sourceId: contract.id, userId: evidenceOwnerId,
-          templateId: input.templateId, documentSha256: input.documentSha256,
-          signerName: input.signerName, signerEmail: prospect.email, signerAddress: input.signerAddress,
-          signatureImage: input.signatureDataUrl, consentConfirmed: input.consentConfirmed, businessIdentity: input.businessIdentity,
-          feeScheduleVersion: input.feeScheduleVersion,
-          signedAt, ipAddress: signingIp, userAgent: signingUserAgent,
-        });
+        const prepared = await prepareContractEvidence(
+          {
+            source: "crm",
+            sourceId: contract.id,
+            userId: evidenceOwnerId,
+            templateId: input.templateId,
+            documentSha256: input.documentSha256,
+            signerName: input.signerName,
+            signerEmail: prospect.email,
+            signerAddress: input.signerAddress,
+            signatureImage: input.signatureDataUrl,
+            consentConfirmed: input.consentConfirmed,
+            businessIdentity: input.businessIdentity,
+            feeScheduleVersion: input.feeScheduleVersion,
+            signedAt,
+            ipAddress: signingIp,
+            userAgent: signingUserAgent,
+          },
+          await readMembershipFeeSchedule(contract.createdAt)
+        );
         const { createHash } = await import("crypto");
         const hashInput = [
           input.documentSha256,
@@ -857,50 +1066,118 @@ export const crmRouter = router({
           input.signerName,
           signingIp ?? "",
         ].join("|");
-        const contractHash = createHash("sha256").update(hashInput).digest("hex");
+        const contractHash = createHash("sha256")
+          .update(hashInput)
+          .digest("hex");
 
         const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
-        const { prospectContracts, prospects } = await import("../drizzle/schema");
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "Database unavailable",
+          });
+        const { prospectContracts, prospects } = await import(
+          "../drizzle/schema"
+        );
         const { eq } = await import("drizzle-orm");
         const currentSigner = await assertGenuineAgreementSigner(ctx);
-        if (currentSigner && currentSigner.email?.trim().toLowerCase() !== prospect.email.trim().toLowerCase()) {
-          throw new TRPCError({ code: "FORBIDDEN", message: "Your contract signing identity changed. Please refresh." });
+        if (
+          currentSigner &&
+          currentSigner.email?.trim().toLowerCase() !==
+            prospect.email.trim().toLowerCase()
+        ) {
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "Your contract signing identity changed. Please refresh.",
+          });
         }
         await db.transaction(async tx => {
-          const [current] = await tx.select().from(prospectContracts).where(eq(prospectContracts.id, contract.id)).limit(1).for("update");
-          if (!current || current.signingToken !== input.token || current.prospectId !== contract.prospectId || current.templateId !== input.templateId) {
-            throw new TRPCError({ code: "CONFLICT", message: "Contract identity changed. Please refresh." });
+          const [current] = await tx
+            .select()
+            .from(prospectContracts)
+            .where(eq(prospectContracts.id, contract.id))
+            .limit(1)
+            .for("update");
+          if (
+            !current ||
+            current.signingToken !== input.token ||
+            current.prospectId !== contract.prospectId ||
+            current.templateId !== input.templateId ||
+            String(current.createdAt) !== String(contract.createdAt)
+          ) {
+            throw new TRPCError({
+              code: "CONFLICT",
+              message: "Contract identity changed. Please refresh.",
+            });
           }
-          if (current.signedAt || current.signatureDataUrl) throw new TRPCError({ code: "BAD_REQUEST", message: "Already signed" });
-          if (current.signingTokenExpiresAt && current.signingTokenExpiresAt < new Date()) throw new TRPCError({ code: "BAD_REQUEST", message: "Signing link expired" });
-          const [currentProspect] = await tx.select().from(prospects).where(eq(prospects.id, current.prospectId)).limit(1).for("update");
-          if (!currentProspect || currentProspect.email !== prospect.email || (currentProspect.linkedUserId ?? null) !== evidenceOwnerId) {
-            throw new TRPCError({ code: "CONFLICT", message: "Contract signer identity changed. Please refresh." });
+          if (current.signedAt || current.signatureDataUrl)
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "Already signed",
+            });
+          if (
+            current.signingTokenExpiresAt &&
+            current.signingTokenExpiresAt < new Date()
+          )
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "Signing link expired",
+            });
+          const [currentProspect] = await tx
+            .select()
+            .from(prospects)
+            .where(eq(prospects.id, current.prospectId))
+            .limit(1)
+            .for("update");
+          if (
+            !currentProspect ||
+            currentProspect.email !== prospect.email ||
+            (currentProspect.linkedUserId ?? null) !== evidenceOwnerId
+          ) {
+            throw new TRPCError({
+              code: "CONFLICT",
+              message: "Contract signer identity changed. Please refresh.",
+            });
           }
           await assertContractTemplateUnchanged(tx, prepared);
-          await tx.update(prospectContracts).set({
-            signerName: input.signerName,
-            signerAddress: input.signerAddress,
-            signatureDataUrl: input.signatureDataUrl,
-            signedPdfUrl: prepared.signedTermsUrl,
-            signedPdfKey: prepared.signedKey,
-            signedAt,
-            signingIp,
-            signingUserAgent,
-            consentConfirmed: true,
-            contractTextSnapshot: JSON.stringify({ kind: "frozen-contract-pdf-v1", templateId: input.templateId,
-              documentSha256: input.documentSha256,
-              description: "The exact original PDF is retained in private agreement evidence; this is its binding metadata, not a full-text copy." }),
-            contractHash,
-          }).where(eq(prospectContracts.id, current.id));
+          await tx
+            .update(prospectContracts)
+            .set({
+              signerName: input.signerName,
+              signerAddress: input.signerAddress,
+              signatureDataUrl: input.signatureDataUrl,
+              signedPdfUrl: prepared.signedTermsUrl,
+              signedPdfKey: prepared.signedKey,
+              signedAt,
+              signingIp,
+              signingUserAgent,
+              consentConfirmed: true,
+              contractTextSnapshot: JSON.stringify({
+                kind: "frozen-contract-pdf-v1",
+                templateId: input.templateId,
+                documentSha256: input.documentSha256,
+                description:
+                  "The exact original PDF is retained in private agreement evidence; this is its binding metadata, not a full-text copy.",
+              }),
+              contractHash,
+            })
+            .where(eq(prospectContracts.id, current.id));
           await savePreparedEvidence(tx, prepared);
         });
 
         // Move prospect to Approved stage
-        if (prospect && prospect.stage !== "Approved" && prospect.stage !== "Won") {
-          await moveProspectStage(contract.prospectId, "Approved", null, "Contract signed by prospect");
+        if (
+          prospect &&
+          prospect.stage !== "Approved" &&
+          prospect.stage !== "Won"
+        ) {
+          await moveProspectStage(
+            contract.prospectId,
+            "Approved",
+            null,
+            "Contract signed by prospect"
+          );
         }
 
         // Email confirmation to prospect
@@ -951,7 +1228,11 @@ export const crmRouter = router({
       .input(z.object({ id: z.number().int() }))
       .query(async ({ input }) => {
         const r = await getRemittanceById(input.id);
-        if (!r) throw new TRPCError({ code: "NOT_FOUND", message: "Remittance not found" });
+        if (!r)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Remittance not found",
+          });
         const items = await getRemittanceItems(input.id);
         return { ...r, items };
       }),
@@ -993,15 +1274,19 @@ export const crmRouter = router({
         const allUsers = await getAllUsers();
         const allProspects = await (await import("./crm-db")).getAllProspects();
 
-        const items = input.rows.map((row) => {
+        const items = input.rows.map(row => {
           // Try to match by uniqueAgentId or name
           const matchedProspect = allProspects.find(
-            (p) =>
+            p =>
               (row.agentCode && p.uniqueAgentId === row.agentCode) ||
-              (row.agentName && `${p.firstName} ${p.lastName}`.toLowerCase() === row.agentName.toLowerCase())
+              (row.agentName &&
+                `${p.firstName} ${p.lastName}`.toLowerCase() ===
+                  row.agentName.toLowerCase())
           );
           const matchedUser = allUsers.find(
-            (u) => row.agentName && u.name?.toLowerCase() === row.agentName.toLowerCase()
+            u =>
+              row.agentName &&
+              u.name?.toLowerCase() === row.agentName.toLowerCase()
           );
           return {
             remittanceId,
@@ -1081,10 +1366,19 @@ export const crmRouter = router({
       )
       .query(async ({ input }) => {
         const config = await getPaymentConfig();
-        if (!config) throw new TRPCError({ code: "NOT_FOUND", message: "Payment configuration not set up yet" });
-        const key = `${input.tier === "business_class" ? "businessClass" : "firstClass"}Day${input.paymentDay}Url` as keyof typeof config;
+        if (!config)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Payment configuration not set up yet",
+          });
+        const key =
+          `${input.tier === "business_class" ? "businessClass" : "firstClass"}Day${input.paymentDay}Url` as keyof typeof config;
         const url = config[key] as string | null;
-        if (!url) throw new TRPCError({ code: "NOT_FOUND", message: "Payment link not configured for this option" });
+        if (!url)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Payment link not configured for this option",
+          });
         return { url };
       }),
   }),
@@ -1096,14 +1390,22 @@ export const crmRouter = router({
     sync: adminProcedure.mutation(async () => {
       const { getDb } = await import("./db");
       const db = await getDb();
-      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
+      if (!db)
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "DB unavailable",
+        });
       const { gcMandates } = await import("../drizzle/schema");
       const { isNotNull, eq } = await import("drizzle-orm");
       const { getMandate } = await import("./gocardless");
 
       // Fetch all local mandate rows that have a GoCardless mandateId
       const rows = await db
-        .select({ id: gcMandates.id, mandateId: gcMandates.mandateId, status: gcMandates.status })
+        .select({
+          id: gcMandates.id,
+          mandateId: gcMandates.mandateId,
+          status: gcMandates.status,
+        })
         .from(gcMandates)
         .where(isNotNull(gcMandates.mandateId));
 
@@ -1137,18 +1439,39 @@ export const crmRouter = router({
     summary: adminProcedure.query(async () => {
       const { getDb } = await import("./db");
       const db = await getDb();
-      if (!db) return { total: 0, active: 0, pending: 0, cancelled: 0, failed: 0, other: 0 };
+      if (!db)
+        return {
+          total: 0,
+          active: 0,
+          pending: 0,
+          cancelled: 0,
+          failed: 0,
+          other: 0,
+        };
       const { gcMandates } = await import("../drizzle/schema");
       const { isNotNull } = await import("drizzle-orm");
       const rows = await db
         .select({ status: gcMandates.status })
         .from(gcMandates)
         .where(isNotNull(gcMandates.mandateId));
-      const counts = { total: rows.length, active: 0, pending: 0, cancelled: 0, failed: 0, other: 0 };
+      const counts = {
+        total: rows.length,
+        active: 0,
+        pending: 0,
+        cancelled: 0,
+        failed: 0,
+        other: 0,
+      };
       for (const r of rows) {
         if (r.status === "active") counts.active++;
-        else if (r.status === "pending" || r.status === "pending_submission" || r.status === "submitted") counts.pending++;
-        else if (r.status === "cancelled" || r.status === "expired") counts.cancelled++;
+        else if (
+          r.status === "pending" ||
+          r.status === "pending_submission" ||
+          r.status === "submitted"
+        )
+          counts.pending++;
+        else if (r.status === "cancelled" || r.status === "expired")
+          counts.cancelled++;
         else if (r.status === "failed") counts.failed++;
         else counts.other++;
       }
@@ -1166,8 +1489,11 @@ export const crmRouter = router({
       const db = await getDb();
       if (!db) return [] as string[];
       const { agentTags } = await import("../drizzle/schema");
-      const rows = await db.selectDistinct({ tag: agentTags.tag }).from(agentTags).orderBy(agentTags.tag);
-      return rows.map((r) => r.tag);
+      const rows = await db
+        .selectDistinct({ tag: agentTags.tag })
+        .from(agentTags)
+        .orderBy(agentTags.tag);
+      return rows.map(r => r.tag);
     }),
 
     get: adminProcedure
@@ -1182,10 +1508,12 @@ export const crmRouter = router({
 
         // Decrypt bank details — wrapped so a JWT_SECRET mismatch between environments
         // doesn't crash the whole procedure (bank fields will be null instead)
-        const decryptedProfile = profile ? await decryptAgentBankDetails(profile) : null;
+        const decryptedProfile = profile
+          ? await decryptAgentBankDetails(profile)
+          : null;
 
         // Decrypt supplier passwords — already safe (try/catch inside decryptSupplierPassword)
-        const decryptedLogins = supplierLogins.map((l) => ({
+        const decryptedLogins = supplierLogins.map(l => ({
           ...l,
           password: decryptSupplierPassword(l),
         }));
@@ -1221,16 +1549,22 @@ export const crmRouter = router({
                 contractHash: joinSessions.contractHash,
               })
               .from(joinSessions)
-              .where(and(
-                eq(joinSessions.userId, input.userId),
-                isNotNull(joinSessions.contractSignedAt),
-              ))
+              .where(
+                and(
+                  eq(joinSessions.userId, input.userId),
+                  isNotNull(joinSessions.contractSignedAt)
+                )
+              )
               .orderBy(desc(joinSessions.contractSignedAt))
               .limit(1);
             if (sessions[0]) contractData = sessions[0];
           }
         } catch (err) {
-          console.error("[CRM] Failed to fetch contract data for user", input.userId, err);
+          console.error(
+            "[CRM] Failed to fetch contract data for user",
+            input.userId,
+            err
+          );
         }
 
         return {
@@ -1254,68 +1588,235 @@ export const crmRouter = router({
       .query(async ({ input }) => {
         const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "Database unavailable",
+          });
         const {
-          agentCrmNotes, agentEngagementCases, agentEngagementInteractions,
-          agentTeams, agentCrmProfiles, users, gcMandates, gcSubscriptions,
-          gcPaymentEvents, gcPaymentFailures, bookings, commissionClaims,
-          academyAccess, academyEnrollments, academyCourses,
+          agentCrmNotes,
+          agentEngagementCases,
+          agentEngagementInteractions,
+          agentTeams,
+          agentCrmProfiles,
+          users,
+          gcMandates,
+          gcSubscriptions,
+          gcPaymentEvents,
+          gcPaymentFailures,
+          bookings,
+          commissionClaims,
+          academyAccess,
+          academyEnrollments,
+          academyCourses,
         } = await import("../drizzle/schema");
         const { and, desc, eq, inArray, ne, sql } = await import("drizzle-orm");
         const profile = await getAgentCrmProfile(input.userId);
-        const correspondenceEmail = profile?.correspondenceEmailKind === "jlt"
-          ? profile.jltEmail
-          : profile?.correspondenceEmailKind === "personal"
-            ? profile.personalEmail
-            : profile?.correspondenceEmailKind === "business"
-              ? profile.businessEmail
-              : null;
+        const correspondenceEmail =
+          profile?.correspondenceEmailKind === "jlt"
+            ? profile.jltEmail
+            : profile?.correspondenceEmailKind === "personal"
+              ? profile.personalEmail
+              : profile?.correspondenceEmailKind === "business"
+                ? profile.businessEmail
+                : null;
 
-        const [mandateRows, subscriptionRows, paymentEventRows, failureRows, noteRows, openCaseRows, activityRows, academyAccessRows, enrollmentRows] = await Promise.all([
-          db.select({ status: gcMandates.status, preferredPaymentDay: gcMandates.preferredPaymentDay, updatedAt: gcMandates.updatedAt, joiningFeePaidAt: gcMandates.joiningFeePaidAt })
-            .from(gcMandates).where(eq(gcMandates.userId, input.userId)).orderBy(desc(gcMandates.updatedAt), desc(gcMandates.createdAt)).limit(1),
-          db.select({ status: gcSubscriptions.status, amount: gcSubscriptions.amount, currency: gcSubscriptions.currency, nextChargeDate: gcSubscriptions.nextChargeDate, updatedAt: gcSubscriptions.updatedAt })
-            .from(gcSubscriptions).where(and(eq(gcSubscriptions.userId, input.userId), inArray(gcSubscriptions.status, ["active", "paused"]))).orderBy(desc(gcSubscriptions.updatedAt), desc(gcSubscriptions.createdAt)).limit(1),
-          db.select({ eventType: gcPaymentEvents.eventType, status: gcPaymentEvents.status, amount: gcPaymentEvents.amount, currency: gcPaymentEvents.currency, failureDescription: gcPaymentEvents.failureDescription, occurredAt: gcPaymentEvents.occurredAt })
-            .from(gcPaymentEvents).where(eq(gcPaymentEvents.userId, input.userId)).orderBy(desc(gcPaymentEvents.occurredAt), desc(gcPaymentEvents.id)).limit(1),
-          db.select({ consecutiveFailures: gcPaymentFailures.consecutiveFailures, lastFailedAt: gcPaymentFailures.lastFailedAt, autoSuspendedAt: gcPaymentFailures.autoSuspendedAt, updatedAt: gcPaymentFailures.updatedAt })
-            .from(gcPaymentFailures).where(eq(gcPaymentFailures.userId, input.userId)).limit(1),
-          db.select({ content: agentCrmNotes.content, authorName: agentCrmNotes.authorName, createdAt: agentCrmNotes.createdAt })
-            .from(agentCrmNotes).where(eq(agentCrmNotes.agentUserId, input.userId)).orderBy(desc(agentCrmNotes.createdAt), desc(agentCrmNotes.id)).limit(1),
-          db.select({ id: agentEngagementCases.id, status: agentEngagementCases.status, riskReason: agentEngagementCases.riskReason, ownerId: agentEngagementCases.ownerId, lastContactAt: agentEngagementCases.lastContactAt, nextFollowUpAt: agentEngagementCases.nextFollowUpAt, openedAt: agentEngagementCases.openedAt, ownerName: users.name })
-            .from(agentEngagementCases).leftJoin(users, eq(users.id, agentEngagementCases.ownerId))
-            .where(and(eq(agentEngagementCases.agentId, input.userId), ne(agentEngagementCases.status, "closed"))).orderBy(desc(agentEngagementCases.openedAt)).limit(1),
+        const [
+          mandateRows,
+          subscriptionRows,
+          paymentEventRows,
+          failureRows,
+          noteRows,
+          openCaseRows,
+          activityRows,
+          academyAccessRows,
+          enrollmentRows,
+        ] = await Promise.all([
+          db
+            .select({
+              status: gcMandates.status,
+              preferredPaymentDay: gcMandates.preferredPaymentDay,
+              updatedAt: gcMandates.updatedAt,
+              joiningFeePaidAt: gcMandates.joiningFeePaidAt,
+            })
+            .from(gcMandates)
+            .where(eq(gcMandates.userId, input.userId))
+            .orderBy(desc(gcMandates.updatedAt), desc(gcMandates.createdAt))
+            .limit(1),
+          db
+            .select({
+              status: gcSubscriptions.status,
+              amount: gcSubscriptions.amount,
+              currency: gcSubscriptions.currency,
+              nextChargeDate: gcSubscriptions.nextChargeDate,
+              updatedAt: gcSubscriptions.updatedAt,
+            })
+            .from(gcSubscriptions)
+            .where(
+              and(
+                eq(gcSubscriptions.userId, input.userId),
+                inArray(gcSubscriptions.status, ["active", "paused"])
+              )
+            )
+            .orderBy(
+              desc(gcSubscriptions.updatedAt),
+              desc(gcSubscriptions.createdAt)
+            )
+            .limit(1),
+          db
+            .select({
+              eventType: gcPaymentEvents.eventType,
+              status: gcPaymentEvents.status,
+              amount: gcPaymentEvents.amount,
+              currency: gcPaymentEvents.currency,
+              failureDescription: gcPaymentEvents.failureDescription,
+              occurredAt: gcPaymentEvents.occurredAt,
+            })
+            .from(gcPaymentEvents)
+            .where(eq(gcPaymentEvents.userId, input.userId))
+            .orderBy(desc(gcPaymentEvents.occurredAt), desc(gcPaymentEvents.id))
+            .limit(1),
+          db
+            .select({
+              consecutiveFailures: gcPaymentFailures.consecutiveFailures,
+              lastFailedAt: gcPaymentFailures.lastFailedAt,
+              autoSuspendedAt: gcPaymentFailures.autoSuspendedAt,
+              updatedAt: gcPaymentFailures.updatedAt,
+            })
+            .from(gcPaymentFailures)
+            .where(eq(gcPaymentFailures.userId, input.userId))
+            .limit(1),
+          db
+            .select({
+              content: agentCrmNotes.content,
+              authorName: agentCrmNotes.authorName,
+              createdAt: agentCrmNotes.createdAt,
+            })
+            .from(agentCrmNotes)
+            .where(eq(agentCrmNotes.agentUserId, input.userId))
+            .orderBy(desc(agentCrmNotes.createdAt), desc(agentCrmNotes.id))
+            .limit(1),
+          db
+            .select({
+              id: agentEngagementCases.id,
+              status: agentEngagementCases.status,
+              riskReason: agentEngagementCases.riskReason,
+              ownerId: agentEngagementCases.ownerId,
+              lastContactAt: agentEngagementCases.lastContactAt,
+              nextFollowUpAt: agentEngagementCases.nextFollowUpAt,
+              openedAt: agentEngagementCases.openedAt,
+              ownerName: users.name,
+            })
+            .from(agentEngagementCases)
+            .leftJoin(users, eq(users.id, agentEngagementCases.ownerId))
+            .where(
+              and(
+                eq(agentEngagementCases.agentId, input.userId),
+                ne(agentEngagementCases.status, "closed")
+              )
+            )
+            .orderBy(desc(agentEngagementCases.openedAt))
+            .limit(1),
           Promise.all([
-            db.select({ total: sql<number>`COUNT(*)` }).from(bookings).where(eq(bookings.agentId, input.userId)),
-            db.select({ createdAt: bookings.createdAt, clientName: bookings.clientName, currentStage: bookings.currentStage }).from(bookings).where(eq(bookings.agentId, input.userId)).orderBy(desc(bookings.createdAt)).limit(1),
-            db.select({ outstanding: sql<string | number>`COALESCE(SUM(CASE WHEN ${commissionClaims.status} <> 'paid' THEN ${commissionClaims.grossAmount} ELSE 0 END), 0)` }).from(commissionClaims).where(eq(commissionClaims.agentId, input.userId)),
+            db
+              .select({ total: sql<number>`COUNT(*)` })
+              .from(bookings)
+              .where(eq(bookings.agentId, input.userId)),
+            db
+              .select({
+                createdAt: bookings.createdAt,
+                clientName: bookings.clientName,
+                currentStage: bookings.currentStage,
+              })
+              .from(bookings)
+              .where(eq(bookings.agentId, input.userId))
+              .orderBy(desc(bookings.createdAt))
+              .limit(1),
+            db
+              .select({
+                outstanding: sql<
+                  string | number
+                >`COALESCE(SUM(CASE WHEN ${commissionClaims.status} <> 'paid' THEN ${commissionClaims.grossAmount} ELSE 0 END), 0)`,
+              })
+              .from(commissionClaims)
+              .where(eq(commissionClaims.agentId, input.userId)),
           ]),
-          db.select({ status: academyAccess.status, grantedAt: academyAccess.grantedAt, revokedAt: academyAccess.revokedAt }).from(academyAccess).where(eq(academyAccess.agentId, input.userId)).limit(1),
-          db.select({ status: academyEnrollments.status, dueDate: academyEnrollments.dueDate, completedAt: academyEnrollments.completedAt, updatedAt: academyEnrollments.updatedAt, courseTitle: academyCourses.title })
-            .from(academyEnrollments).innerJoin(academyCourses, eq(academyCourses.id, academyEnrollments.courseId))
-            .where(eq(academyEnrollments.agentId, input.userId)).orderBy(desc(academyEnrollments.updatedAt)).limit(1),
+          db
+            .select({
+              status: academyAccess.status,
+              grantedAt: academyAccess.grantedAt,
+              revokedAt: academyAccess.revokedAt,
+            })
+            .from(academyAccess)
+            .where(eq(academyAccess.agentId, input.userId))
+            .limit(1),
+          db
+            .select({
+              status: academyEnrollments.status,
+              dueDate: academyEnrollments.dueDate,
+              completedAt: academyEnrollments.completedAt,
+              updatedAt: academyEnrollments.updatedAt,
+              courseTitle: academyCourses.title,
+            })
+            .from(academyEnrollments)
+            .innerJoin(
+              academyCourses,
+              eq(academyCourses.id, academyEnrollments.courseId)
+            )
+            .where(eq(academyEnrollments.agentId, input.userId))
+            .orderBy(desc(academyEnrollments.updatedAt))
+            .limit(1),
         ]);
 
         const activeCase = openCaseRows[0] ?? null;
         const [latestInteraction] = activeCase
-          ? await db.select({ channel: agentEngagementInteractions.channel, summary: agentEngagementInteractions.summary, occurredAt: agentEngagementInteractions.occurredAt })
-            .from(agentEngagementInteractions).where(eq(agentEngagementInteractions.caseId, activeCase.id)).orderBy(desc(agentEngagementInteractions.occurredAt), desc(agentEngagementInteractions.id)).limit(1)
+          ? await db
+              .select({
+                channel: agentEngagementInteractions.channel,
+                summary: agentEngagementInteractions.summary,
+                occurredAt: agentEngagementInteractions.occurredAt,
+              })
+              .from(agentEngagementInteractions)
+              .where(eq(agentEngagementInteractions.caseId, activeCase.id))
+              .orderBy(
+                desc(agentEngagementInteractions.occurredAt),
+                desc(agentEngagementInteractions.id)
+              )
+              .limit(1)
           : [];
         const team = profile?.teamId
           ? await (async () => {
-            const [teamRow] = await db.select({ id: agentTeams.id, name: agentTeams.name, membershipTier: agentTeams.membershipTier, monthlySub: agentTeams.monthlySub })
-              .from(agentTeams).where(eq(agentTeams.id, profile.teamId!)).limit(1);
-            if (!teamRow) return null;
-            const members = await db.select({ userId: agentCrmProfiles.userId, name: users.name, email: users.email })
-              .from(agentCrmProfiles).innerJoin(users, eq(users.id, agentCrmProfiles.userId)).where(eq(agentCrmProfiles.teamId, teamRow.id));
-            return { ...teamRow, members };
-          })()
+              const [teamRow] = await db
+                .select({
+                  id: agentTeams.id,
+                  name: agentTeams.name,
+                  membershipTier: agentTeams.membershipTier,
+                  monthlySub: agentTeams.monthlySub,
+                })
+                .from(agentTeams)
+                .where(eq(agentTeams.id, profile.teamId!))
+                .limit(1);
+              if (!teamRow) return null;
+              const members = await db
+                .select({
+                  userId: agentCrmProfiles.userId,
+                  name: users.name,
+                  email: users.email,
+                })
+                .from(agentCrmProfiles)
+                .innerJoin(users, eq(users.id, agentCrmProfiles.userId))
+                .where(eq(agentCrmProfiles.teamId, teamRow.id));
+              return { ...teamRow, members };
+            })()
           : null;
-        const [bookingCountRows, lastBookingRows, commissionRows] = activityRows;
+        const [bookingCountRows, lastBookingRows, commissionRows] =
+          activityRows;
         const mandate = mandateRows[0] ?? null;
         const subscription = subscriptionRows[0] ?? null;
         const failureRun = failureRows[0] ?? null;
-        const { readMembershipPaymentState } = await import("./membership-payment-health");
+        const { readMembershipPaymentState } = await import(
+          "./membership-payment-health"
+        );
         const paymentState = await readMembershipPaymentState(input.userId);
         return {
           contact: {
@@ -1337,16 +1838,27 @@ export const crmRouter = router({
             inContract: profile?.inContract ?? false,
             dateJoined: profile?.dateJoined ?? null,
           },
-          directDebit: { mandate, subscription, latestPaymentEvent: paymentEventRows[0] ?? null, failureRun, paymentState },
+          directDebit: {
+            mandate,
+            subscription,
+            latestPaymentEvent: paymentEventRows[0] ?? null,
+            failureRun,
+            paymentState,
+          },
           latestNote: noteRows[0] ?? null,
-          engagement: activeCase ? { activeCase, latestInteraction: latestInteraction ?? null } : null,
+          engagement: activeCase
+            ? { activeCase, latestInteraction: latestInteraction ?? null }
+            : null,
           team,
           activity: {
             bookingCount: Number(bookingCountRows[0]?.total ?? 0),
             lastBooking: lastBookingRows[0] ?? null,
             commissionOutstanding: Number(commissionRows[0]?.outstanding ?? 0),
           },
-          academy: { access: academyAccessRows[0] ?? null, latestEnrollment: enrollmentRows[0] ?? null },
+          academy: {
+            access: academyAccessRows[0] ?? null,
+            latestEnrollment: enrollmentRows[0] ?? null,
+          },
         };
       }),
 
@@ -1360,29 +1872,57 @@ export const crmRouter = router({
       .query(async ({ input }) => {
         const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "Database unavailable",
+          });
         const {
-          academyActionAssignments, academyActionPlans, academyAssessmentAttempts,
-          academyCourses, academyEnrollments, academyLessons, academyLessonProgress, academyModules, agentCrmNotes,
-          agentEngagementCases, agentEngagementInteractions,
+          academyActionAssignments,
+          academyActionPlans,
+          academyAssessmentAttempts,
+          academyCourses,
+          academyEnrollments,
+          academyLessons,
+          academyLessonProgress,
+          academyModules,
+          agentCrmNotes,
+          agentEngagementCases,
+          agentEngagementInteractions,
         } = await import("../drizzle/schema");
         const { and, desc, eq, inArray, ne, sql } = await import("drizzle-orm");
-        const [enrollments, assessmentCounts, actionCounts, recentAssessments, recentActions, recentNotes, recentEngagement, openCases] = await Promise.all([
-          db.select({
-            courseId: academyEnrollments.courseId,
-            courseTitle: academyCourses.title,
-            status: academyEnrollments.status,
-            dueDate: academyEnrollments.dueDate,
-            completedAt: academyEnrollments.completedAt,
-            updatedAt: academyEnrollments.updatedAt,
-          })
+        const [
+          enrollments,
+          assessmentCounts,
+          actionCounts,
+          recentAssessments,
+          recentActions,
+          recentNotes,
+          recentEngagement,
+          openCases,
+        ] = await Promise.all([
+          db
+            .select({
+              courseId: academyEnrollments.courseId,
+              courseTitle: academyCourses.title,
+              status: academyEnrollments.status,
+              dueDate: academyEnrollments.dueDate,
+              completedAt: academyEnrollments.completedAt,
+              updatedAt: academyEnrollments.updatedAt,
+            })
             .from(academyEnrollments)
-            .innerJoin(academyCourses, eq(academyCourses.id, academyEnrollments.courseId))
+            .innerJoin(
+              academyCourses,
+              eq(academyCourses.id, academyEnrollments.courseId)
+            )
             .where(eq(academyEnrollments.agentId, input.userId))
             .orderBy(desc(academyEnrollments.updatedAt)),
           // Mirror the Academy actionable-feedback policy, retaining all other
           // historical status totals without fabricating acknowledgement.
-          db.select({ status: academyAssessmentAttempts.status, total: sql<number>`SUM(CASE
+          db
+            .select({
+              status: academyAssessmentAttempts.status,
+              total: sql<number>`SUM(CASE
             WHEN ${academyAssessmentAttempts.status} = 'feedback_pending' THEN
               CASE WHEN ${academyLessonProgress.completedAt} IS NULL
                 AND ${academyAssessmentAttempts.feedbackAcknowledgedAt} IS NULL
@@ -1390,97 +1930,172 @@ export const crmRouter = router({
                 AND ${academyLessons.archivedAt} IS NULL
                 AND ${academyModules.courseId} = ${academyEnrollments.courseId}
                 THEN 1 ELSE 0 END
-            ELSE 1 END)` })
+            ELSE 1 END)`,
+            })
             .from(academyAssessmentAttempts)
-            .innerJoin(academyEnrollments, eq(academyEnrollments.id, academyAssessmentAttempts.enrollmentId))
-            .leftJoin(academyLessons, eq(academyLessons.id, academyAssessmentAttempts.lessonId))
-            .leftJoin(academyModules, eq(academyModules.id, academyLessons.moduleId))
-            .leftJoin(academyLessonProgress, and(
-              eq(academyLessonProgress.enrollmentId, academyAssessmentAttempts.enrollmentId),
-              eq(academyLessonProgress.lessonId, academyAssessmentAttempts.lessonId),
-            ))
+            .innerJoin(
+              academyEnrollments,
+              eq(academyEnrollments.id, academyAssessmentAttempts.enrollmentId)
+            )
+            .leftJoin(
+              academyLessons,
+              eq(academyLessons.id, academyAssessmentAttempts.lessonId)
+            )
+            .leftJoin(
+              academyModules,
+              eq(academyModules.id, academyLessons.moduleId)
+            )
+            .leftJoin(
+              academyLessonProgress,
+              and(
+                eq(
+                  academyLessonProgress.enrollmentId,
+                  academyAssessmentAttempts.enrollmentId
+                ),
+                eq(
+                  academyLessonProgress.lessonId,
+                  academyAssessmentAttempts.lessonId
+                )
+              )
+            )
             .where(eq(academyEnrollments.agentId, input.userId))
             .groupBy(academyAssessmentAttempts.status),
-          db.select({ status: academyActionAssignments.status, total: sql<number>`COUNT(*)` })
+          db
+            .select({
+              status: academyActionAssignments.status,
+              total: sql<number>`COUNT(*)`,
+            })
             .from(academyActionAssignments)
             .where(eq(academyActionAssignments.agentId, input.userId))
             .groupBy(academyActionAssignments.status),
-          db.select({
-            id: academyAssessmentAttempts.id,
-            status: academyAssessmentAttempts.status,
-            score: academyAssessmentAttempts.score,
-            passed: academyAssessmentAttempts.passed,
-            takenAt: academyAssessmentAttempts.takenAt,
-            gradedAt: academyAssessmentAttempts.gradedAt,
-            courseTitle: academyCourses.title,
-            lessonTitle: academyLessons.title,
-          })
+          db
+            .select({
+              id: academyAssessmentAttempts.id,
+              status: academyAssessmentAttempts.status,
+              score: academyAssessmentAttempts.score,
+              passed: academyAssessmentAttempts.passed,
+              takenAt: academyAssessmentAttempts.takenAt,
+              gradedAt: academyAssessmentAttempts.gradedAt,
+              courseTitle: academyCourses.title,
+              lessonTitle: academyLessons.title,
+            })
             .from(academyAssessmentAttempts)
-            .innerJoin(academyEnrollments, eq(academyEnrollments.id, academyAssessmentAttempts.enrollmentId))
-            .innerJoin(academyCourses, eq(academyCourses.id, academyEnrollments.courseId))
-            .innerJoin(academyLessons, eq(academyLessons.id, academyAssessmentAttempts.lessonId))
+            .innerJoin(
+              academyEnrollments,
+              eq(academyEnrollments.id, academyAssessmentAttempts.enrollmentId)
+            )
+            .innerJoin(
+              academyCourses,
+              eq(academyCourses.id, academyEnrollments.courseId)
+            )
+            .innerJoin(
+              academyLessons,
+              eq(academyLessons.id, academyAssessmentAttempts.lessonId)
+            )
             .where(eq(academyEnrollments.agentId, input.userId))
-            .orderBy(desc(academyAssessmentAttempts.takenAt), desc(academyAssessmentAttempts.id))
+            .orderBy(
+              desc(academyAssessmentAttempts.takenAt),
+              desc(academyAssessmentAttempts.id)
+            )
             .limit(6),
-          db.select({
-            id: academyActionAssignments.id,
-            status: academyActionAssignments.status,
-            dueAt: academyActionAssignments.dueAt,
-            submittedAt: academyActionAssignments.submittedAt,
-            reviewedAt: academyActionAssignments.reviewedAt,
-            completedAt: academyActionAssignments.completedAt,
-            title: academyActionPlans.title,
-            courseWeek: academyActionPlans.courseWeek,
-            courseTitle: academyCourses.title,
-          })
+          db
+            .select({
+              id: academyActionAssignments.id,
+              status: academyActionAssignments.status,
+              dueAt: academyActionAssignments.dueAt,
+              submittedAt: academyActionAssignments.submittedAt,
+              reviewedAt: academyActionAssignments.reviewedAt,
+              completedAt: academyActionAssignments.completedAt,
+              title: academyActionPlans.title,
+              courseWeek: academyActionPlans.courseWeek,
+              courseTitle: academyCourses.title,
+            })
             .from(academyActionAssignments)
-            .innerJoin(academyActionPlans, eq(academyActionPlans.id, academyActionAssignments.planId))
-            .leftJoin(academyCourses, eq(academyCourses.id, academyActionPlans.courseId))
+            .innerJoin(
+              academyActionPlans,
+              eq(academyActionPlans.id, academyActionAssignments.planId)
+            )
+            .leftJoin(
+              academyCourses,
+              eq(academyCourses.id, academyActionPlans.courseId)
+            )
             .where(eq(academyActionAssignments.agentId, input.userId))
-            .orderBy(desc(academyActionAssignments.updatedAt), desc(academyActionAssignments.id))
+            .orderBy(
+              desc(academyActionAssignments.updatedAt),
+              desc(academyActionAssignments.id)
+            )
             .limit(6),
-          db.select({ id: agentCrmNotes.id, content: agentCrmNotes.content, authorName: agentCrmNotes.authorName, createdAt: agentCrmNotes.createdAt })
+          db
+            .select({
+              id: agentCrmNotes.id,
+              content: agentCrmNotes.content,
+              authorName: agentCrmNotes.authorName,
+              createdAt: agentCrmNotes.createdAt,
+            })
             .from(agentCrmNotes)
             .where(eq(agentCrmNotes.agentUserId, input.userId))
             .orderBy(desc(agentCrmNotes.createdAt), desc(agentCrmNotes.id))
             .limit(6),
-          db.select({
-            id: agentEngagementInteractions.id,
-            channel: agentEngagementInteractions.channel,
-            summary: agentEngagementInteractions.summary,
-            outcome: agentEngagementInteractions.outcome,
-            occurredAt: agentEngagementInteractions.occurredAt,
-            nextFollowUpAt: agentEngagementInteractions.nextFollowUpAt,
-            caseStatus: agentEngagementCases.status,
-            riskReason: agentEngagementCases.riskReason,
-          })
+          db
+            .select({
+              id: agentEngagementInteractions.id,
+              channel: agentEngagementInteractions.channel,
+              summary: agentEngagementInteractions.summary,
+              outcome: agentEngagementInteractions.outcome,
+              occurredAt: agentEngagementInteractions.occurredAt,
+              nextFollowUpAt: agentEngagementInteractions.nextFollowUpAt,
+              caseStatus: agentEngagementCases.status,
+              riskReason: agentEngagementCases.riskReason,
+            })
             .from(agentEngagementInteractions)
-            .innerJoin(agentEngagementCases, eq(agentEngagementCases.id, agentEngagementInteractions.caseId))
+            .innerJoin(
+              agentEngagementCases,
+              eq(agentEngagementCases.id, agentEngagementInteractions.caseId)
+            )
             .where(eq(agentEngagementInteractions.agentId, input.userId))
-            .orderBy(desc(agentEngagementInteractions.occurredAt), desc(agentEngagementInteractions.id))
+            .orderBy(
+              desc(agentEngagementInteractions.occurredAt),
+              desc(agentEngagementInteractions.id)
+            )
             .limit(6),
-          db.select({
-            id: agentEngagementCases.id,
-            status: agentEngagementCases.status,
-            riskReason: agentEngagementCases.riskReason,
-            nextFollowUpAt: agentEngagementCases.nextFollowUpAt,
-            lastContactAt: agentEngagementCases.lastContactAt,
-          })
+          db
+            .select({
+              id: agentEngagementCases.id,
+              status: agentEngagementCases.status,
+              riskReason: agentEngagementCases.riskReason,
+              nextFollowUpAt: agentEngagementCases.nextFollowUpAt,
+              lastContactAt: agentEngagementCases.lastContactAt,
+            })
             .from(agentEngagementCases)
-            .where(and(eq(agentEngagementCases.agentId, input.userId), ne(agentEngagementCases.status, "closed")))
+            .where(
+              and(
+                eq(agentEngagementCases.agentId, input.userId),
+                ne(agentEngagementCases.status, "closed")
+              )
+            )
             .orderBy(desc(agentEngagementCases.openedAt))
             .limit(3),
         ]);
-        const totalFor = (rows: Array<{ status: string; total: number | string }>, status: string) => Number(rows.find((row) => row.status === status)?.total ?? 0);
+        const totalFor = (
+          rows: Array<{ status: string; total: number | string }>,
+          status: string
+        ) => Number(rows.find(row => row.status === status)?.total ?? 0);
         return {
           academy: {
             enrollments,
             counts: {
-              inProgress: enrollments.filter((enrollment) => ["assigned", "in_progress"].includes(enrollment.status)).length,
-              completed: enrollments.filter((enrollment) => enrollment.status === "completed").length,
+              inProgress: enrollments.filter(enrollment =>
+                ["assigned", "in_progress"].includes(enrollment.status)
+              ).length,
+              completed: enrollments.filter(
+                enrollment => enrollment.status === "completed"
+              ).length,
               awaitingMarking: totalFor(assessmentCounts, "awaiting_marking"),
               feedbackPending: totalFor(assessmentCounts, "feedback_pending"),
-              feedbackAcknowledged: totalFor(assessmentCounts, "feedback_acknowledged"),
+              feedbackAcknowledged: totalFor(
+                assessmentCounts,
+                "feedback_acknowledged"
+              ),
             },
             recentAssessments,
           },
@@ -1505,7 +2120,10 @@ export const crmRouter = router({
           jltEmail: z.string().email().optional().nullable(),
           personalEmail: z.string().email().optional().nullable(),
           businessEmail: z.string().email().optional().nullable(),
-          correspondenceEmailKind: z.enum(["jlt", "personal", "business"]).optional().nullable(),
+          correspondenceEmailKind: z
+            .enum(["jlt", "personal", "business"])
+            .optional()
+            .nullable(),
           mobile: z.string().optional().nullable(),
           addressLine1: z.string().optional().nullable(),
           addressLine2: z.string().optional().nullable(),
@@ -1538,29 +2156,58 @@ export const crmRouter = router({
         const { userId, agentStatus, ...data } = input;
         await assertAgentNotMerged(userId);
         const existing = await getAgentCrmProfile(userId);
-        if (agentStatus != null && agentStatus !== (existing?.agentStatus ?? "active")) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "Change membership status using the Agent Status control, then refresh before saving profile details." });
+        if (
+          agentStatus != null &&
+          agentStatus !== (existing?.agentStatus ?? "active")
+        ) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "Change membership status using the Agent Status control, then refresh before saving profile details.",
+          });
         }
-        const enteringAccelerator = data.trainingStage === "Agent Accelerator"
-          && existing?.trainingStage !== "Agent Accelerator";
+        const enteringAccelerator =
+          data.trainingStage === "Agent Accelerator" &&
+          existing?.trainingStage !== "Agent Accelerator";
         if (enteringAccelerator) {
           const db = await import("./db").then(({ getDb }) => getDb());
-          if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+          if (!db)
+            throw new TRPCError({
+              code: "INTERNAL_SERVER_ERROR",
+              message: "Database unavailable",
+            });
           const { users } = await import("../drizzle/schema");
           const { eq } = await import("drizzle-orm");
-          const [agent] = await db.select({ role: users.role, isActive: users.isActive, portalStatus: users.portalStatus })
-            .from(users).where(eq(users.id, userId)).limit(1);
-          if (!agent || agent.role !== "agent" || !agent.isActive || !["onboarding", "active"].includes(agent.portalStatus)
-            || (existing?.agentStatus && existing.agentStatus !== "active")) {
-            throw new TRPCError({ code: "BAD_REQUEST", message: "Only current active agents can start Agent Accelerator. Restore the account's active status before changing its training stage." });
+          const [agent] = await db
+            .select({
+              role: users.role,
+              isActive: users.isActive,
+              portalStatus: users.portalStatus,
+            })
+            .from(users)
+            .where(eq(users.id, userId))
+            .limit(1);
+          if (
+            !agent ||
+            agent.role !== "agent" ||
+            !agent.isActive ||
+            !["onboarding", "active"].includes(agent.portalStatus) ||
+            (existing?.agentStatus && existing.agentStatus !== "active")
+          ) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message:
+                "Only current active agents can start Agent Accelerator. Restore the account's active status before changing its training stage.",
+            });
           }
         }
         if (data.correspondenceEmailKind) {
-          const selectedEmail = data.correspondenceEmailKind === "jlt"
-            ? data.jltEmail ?? existing?.jltEmail
-            : data.correspondenceEmailKind === "personal"
-              ? data.personalEmail ?? existing?.personalEmail
-              : data.businessEmail ?? existing?.businessEmail;
+          const selectedEmail =
+            data.correspondenceEmailKind === "jlt"
+              ? (data.jltEmail ?? existing?.jltEmail)
+              : data.correspondenceEmailKind === "personal"
+                ? (data.personalEmail ?? existing?.personalEmail)
+                : (data.businessEmail ?? existing?.businessEmail);
           if (!selectedEmail) {
             throw new TRPCError({
               code: "BAD_REQUEST",
@@ -1570,10 +2217,15 @@ export const crmRouter = router({
         }
         await upsertAgentCrmProfile(userId, data as any);
         if (enteringAccelerator) {
-          await enrolAgentInAcceleratorJourneys({ agentId: userId, actorId: ctx.user.id });
+          await enrolAgentInAcceleratorJourneys({
+            agentId: userId,
+            actorId: ctx.user.id,
+          });
         }
         if (data.inContract === true) {
-          const { enforcePublicProfileVisibilityForInContract } = await import("./consumer-site-router");
+          const { enforcePublicProfileVisibilityForInContract } = await import(
+            "./consumer-site-router"
+          );
           await enforcePublicProfileVisibilityForInContract({ userId });
         }
         return { success: true };
@@ -1583,7 +2235,9 @@ export const crmRouter = router({
     toggleOrbitAccess: adminProcedure
       .input(z.object({ userId: z.number().int(), enabled: z.boolean() }))
       .mutation(async ({ input }) => {
-        await upsertAgentCrmProfile(input.userId, { orbitEnabled: input.enabled });
+        await upsertAgentCrmProfile(input.userId, {
+          orbitEnabled: input.enabled,
+        });
 
         // Send automated email when Orbit access is turned ON
         if (input.enabled) {
@@ -1633,7 +2287,10 @@ export const crmRouter = router({
               }
             }
           } catch (emailErr) {
-            console.error("[Orbit] Failed to send Orbit access email:", emailErr);
+            console.error(
+              "[Orbit] Failed to send Orbit access email:",
+              emailErr
+            );
             // Non-fatal — access is still granted even if email fails
           }
         }
@@ -1646,21 +2303,35 @@ export const crmRouter = router({
     listOrbitAgents: adminProcedure.query(async () => {
       const { getDb } = await import("./db");
       const db = await getDb();
-      if (!db) return [] as { userId: number; hasAviate: boolean; aviateLoginId: number | null; aviateUsername: string | null; welcomeEmailSentAt: Date | null }[];
-      const { agentCrmProfiles, agentSupplierLogins } = await import("../drizzle/schema");
+      if (!db)
+        return [] as {
+          userId: number;
+          hasAviate: boolean;
+          aviateLoginId: number | null;
+          aviateUsername: string | null;
+          welcomeEmailSentAt: Date | null;
+        }[];
+      const { agentCrmProfiles, agentSupplierLogins } = await import(
+        "../drizzle/schema"
+      );
       const { eq } = await import("drizzle-orm");
       const orbitProfiles = await db
         .select({ userId: agentCrmProfiles.userId })
         .from(agentCrmProfiles)
         .where(eq(agentCrmProfiles.orbitEnabled, true));
-      const orbitUserIds = orbitProfiles.map((p) => p.userId);
+      const orbitUserIds = orbitProfiles.map(p => p.userId);
       if (orbitUserIds.length === 0) return [];
       const aviateLogins = await db
-        .select({ id: agentSupplierLogins.id, userId: agentSupplierLogins.userId, username: agentSupplierLogins.username, welcomeEmailSentAt: agentSupplierLogins.welcomeEmailSentAt })
+        .select({
+          id: agentSupplierLogins.id,
+          userId: agentSupplierLogins.userId,
+          username: agentSupplierLogins.username,
+          welcomeEmailSentAt: agentSupplierLogins.welcomeEmailSentAt,
+        })
         .from(agentSupplierLogins)
         .where(eq(agentSupplierLogins.supplierName, "Aviate"));
-      const aviateMap = new Map(aviateLogins.map((l) => [l.userId, l]));
-      return orbitUserIds.map((userId) => {
+      const aviateMap = new Map(aviateLogins.map(l => [l.userId, l]));
+      return orbitUserIds.map(userId => {
         const login = aviateMap.get(userId) ?? null;
         return {
           userId,
@@ -1677,10 +2348,17 @@ export const crmRouter = router({
       .mutation(async ({ input }) => {
         const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
         const { agentSupplierLogins } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
-        await db.update(agentSupplierLogins).set({ username: input.username || null }).where(eq(agentSupplierLogins.id, input.loginId));
+        await db
+          .update(agentSupplierLogins)
+          .set({ username: input.username || null })
+          .where(eq(agentSupplierLogins.id, input.loginId));
         return { success: true };
       }),
 
@@ -1689,8 +2367,14 @@ export const crmRouter = router({
       .mutation(async ({ input }) => {
         const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
-        const { agentSupplierLogins, users: usersTable } = await import("../drizzle/schema");
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
+        const { agentSupplierLogins, users: usersTable } = await import(
+          "../drizzle/schema"
+        );
         const { eq, and, isNull, isNotNull } = await import("drizzle-orm");
         // Find all Aviate logins with a username set but welcome email not yet sent
         const pending = await db
@@ -1709,9 +2393,15 @@ export const crmRouter = router({
           );
         if (pending.length === 0) return { sent: 0, skipped: 0 };
         // Fetch agent details
-        const userIds = pending.map((p) => p.userId);
-        const agentRows = await db.select({ id: usersTable.id, name: usersTable.name, email: usersTable.email }).from(usersTable);
-        const agentMap = new Map(agentRows.map((a) => [a.id, a]));
+        const userIds = pending.map(p => p.userId);
+        const agentRows = await db
+          .select({
+            id: usersTable.id,
+            name: usersTable.name,
+            email: usersTable.email,
+          })
+          .from(usersTable);
+        const agentMap = new Map(agentRows.map(a => [a.id, a]));
         // Build Resend client
         const { Resend } = await import("resend");
         const resend = new Resend(process.env.RESEND_API_KEY ?? "");
@@ -1720,9 +2410,18 @@ export const crmRouter = router({
         const now = new Date();
         for (const login of pending) {
           const agent = agentMap.get(login.userId);
-          if (await getAgentMergeTarget(login.userId) !== null) { skipped++; continue; }
-          if (!agent?.email) { skipped++; continue; }
-          const instructionsHtml = (input.instructions ?? "").replace(/\n/g, "<br>");
+          if ((await getAgentMergeTarget(login.userId)) !== null) {
+            skipped++;
+            continue;
+          }
+          if (!agent?.email) {
+            skipped++;
+            continue;
+          }
+          const instructionsHtml = (input.instructions ?? "").replace(
+            /\n/g,
+            "<br>"
+          );
           try {
             await resend.emails.send({
               from: "JLT Group <support@mail.thejltgroup.co.uk>",
@@ -1789,10 +2488,16 @@ export const crmRouter = router({
               `,
             });
             // Mark as sent
-            await db.update(agentSupplierLogins).set({ welcomeEmailSentAt: now }).where(eq(agentSupplierLogins.id, login.id));
+            await db
+              .update(agentSupplierLogins)
+              .set({ welcomeEmailSentAt: now })
+              .where(eq(agentSupplierLogins.id, login.id));
             sent++;
           } catch (err) {
-            console.error(`[Aviate] Failed to send welcome email to ${agent.email}:`, err);
+            console.error(
+              `[Aviate] Failed to send welcome email to ${agent.email}:`,
+              err
+            );
             skipped++;
           }
         }
@@ -1804,7 +2509,11 @@ export const crmRouter = router({
       .mutation(async ({ input }) => {
         const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
         const { agentSupplierLogins } = await import("../drizzle/schema");
         const { eq, and } = await import("drizzle-orm");
         if (input.enabled) {
@@ -1812,14 +2521,26 @@ export const crmRouter = router({
           const existing = await db
             .select({ id: agentSupplierLogins.id })
             .from(agentSupplierLogins)
-            .where(and(eq(agentSupplierLogins.userId, input.userId), eq(agentSupplierLogins.supplierName, "Aviate")));
+            .where(
+              and(
+                eq(agentSupplierLogins.userId, input.userId),
+                eq(agentSupplierLogins.supplierName, "Aviate")
+              )
+            );
           if (existing.length === 0) {
-            await db.insert(agentSupplierLogins).values({ userId: input.userId, supplierName: "Aviate" });
+            await db
+              .insert(agentSupplierLogins)
+              .values({ userId: input.userId, supplierName: "Aviate" });
           }
         } else {
           await db
             .delete(agentSupplierLogins)
-            .where(and(eq(agentSupplierLogins.userId, input.userId), eq(agentSupplierLogins.supplierName, "Aviate")));
+            .where(
+              and(
+                eq(agentSupplierLogins.userId, input.userId),
+                eq(agentSupplierLogins.supplierName, "Aviate")
+              )
+            );
         }
         return { success: true, enabled: input.enabled };
       }),
@@ -1828,7 +2549,8 @@ export const crmRouter = router({
       .input(z.object({ userId: z.number().int() }))
       .mutation(async ({ input }) => {
         const existing = await getAgentCrmProfile(input.userId);
-        if (existing?.uniqueAgentId) return { uniqueAgentId: existing.uniqueAgentId };
+        if (existing?.uniqueAgentId)
+          return { uniqueAgentId: existing.uniqueAgentId };
         const id = await generateUniqueAgentIdForUser();
         await upsertAgentCrmProfile(input.userId, { uniqueAgentId: id });
         return { uniqueAgentId: id };
@@ -1845,17 +2567,28 @@ export const crmRouter = router({
         })
       )
       .mutation(async ({ input }) => {
-        const { isAllowedMimeType, ALLOWED_TYPES_LABEL } = await import("../shared/uploadValidation");
+        const { isAllowedMimeType, ALLOWED_TYPES_LABEL } = await import(
+          "../shared/uploadValidation"
+        );
         if (!isAllowedMimeType(input.mimeType, input.fileName)) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: `Only ${ALLOWED_TYPES_LABEL} files are allowed.` });
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `Only ${ALLOWED_TYPES_LABEL} files are allowed.`,
+          });
         }
         const buffer = Buffer.from(input.fileBase64, "base64");
         const key = `agent-docs/${input.userId}/${input.docType}-${Date.now()}-${input.fileName}`;
         const { url } = await storagePut(key, buffer, input.mimeType);
         if (input.docType === "id") {
-          await upsertAgentCrmProfile(input.userId, { idDocUrl: url, idDocKey: key });
+          await upsertAgentCrmProfile(input.userId, {
+            idDocUrl: url,
+            idDocKey: key,
+          });
         } else {
-          await upsertAgentCrmProfile(input.userId, { proofOfAddressUrl: url, proofOfAddressKey: key });
+          await upsertAgentCrmProfile(input.userId, {
+            proofOfAddressUrl: url,
+            proofOfAddressKey: key,
+          });
         }
         return { url };
       }),
@@ -1875,14 +2608,18 @@ export const crmRouter = router({
       }),
 
     getSupplierAccessCatalog: adminProcedure.query(async () => {
-      const { getSupplierAccessCatalog } = await import("./supplier-access-catalog");
+      const { getSupplierAccessCatalog } = await import(
+        "./supplier-access-catalog"
+      );
       return getSupplierAccessCatalog();
     }),
 
     addSupplierAccessOption: adminProcedure
       .input(z.object({ name: z.string().min(1).max(500) }))
       .mutation(async ({ input, ctx }) => {
-        const { addSupplierAccessOption } = await import("./supplier-access-catalog");
+        const { addSupplierAccessOption } = await import(
+          "./supplier-access-catalog"
+        );
         return addSupplierAccessOption(input.name, ctx.user.id);
       }),
 
@@ -1933,52 +2670,142 @@ export const crmRouter = router({
       .query(async ({ input }) => {
         const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
-        const {
-          bookings, commissionClaims, refunds, reimbursementItems,
-        } = await import("../drizzle/schema");
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
+        const { bookings, commissionClaims, refunds, reimbursementItems } =
+          await import("../drizzle/schema");
         const { eq, and, sum, count, desc } = await import("drizzle-orm");
 
-        const [bookingRows, commissionRows, refundRows, reimbRows] = await Promise.all([
-          db.select().from(bookings).where(eq(bookings.agentId, input.userId)).orderBy(desc(bookings.createdAt)).limit(200),
-          db.select().from(commissionClaims).where(eq(commissionClaims.agentId, input.userId)).orderBy(desc(commissionClaims.createdAt)),
-          db.select().from(refunds).where(eq(refunds.agentId, input.userId)).orderBy(desc(refunds.createdAt)),
-          db.select().from(reimbursementItems).where(eq(reimbursementItems.agentId, input.userId)).orderBy(desc(reimbursementItems.createdAt)),
-        ]);
+        const [bookingRows, commissionRows, refundRows, reimbRows] =
+          await Promise.all([
+            db
+              .select()
+              .from(bookings)
+              .where(eq(bookings.agentId, input.userId))
+              .orderBy(desc(bookings.createdAt))
+              .limit(200),
+            db
+              .select()
+              .from(commissionClaims)
+              .where(eq(commissionClaims.agentId, input.userId))
+              .orderBy(desc(commissionClaims.createdAt)),
+            db
+              .select()
+              .from(refunds)
+              .where(eq(refunds.agentId, input.userId))
+              .orderBy(desc(refunds.createdAt)),
+            db
+              .select()
+              .from(reimbursementItems)
+              .where(eq(reimbursementItems.agentId, input.userId))
+              .orderBy(desc(reimbursementItems.createdAt)),
+          ]);
 
         // Booking stats
         const totalBookings = bookingRows.length;
-        const activeBookings = bookingRows.filter(b => b.currentStage !== "Cancelled" && b.currentStage !== "Completed").length;
-        const totalBookingValue = bookingRows.reduce((s, b) => s + parseFloat(String(b.grossCost ?? 0)), 0);
+        const activeBookings = bookingRows.filter(
+          b => b.currentStage !== "Cancelled" && b.currentStage !== "Completed"
+        ).length;
+        const totalBookingValue = bookingRows.reduce(
+          (s, b) => s + parseFloat(String(b.grossCost ?? 0)),
+          0
+        );
         const lastBookingDate = bookingRows[0]?.createdAt ?? null;
 
         // Commission stats
-        const totalCommissionClaimed = commissionRows.reduce((s, c) => s + parseFloat(String(c.grossAmount ?? 0)), 0);
-        const totalCommissionPaid = commissionRows.filter(c => c.status === "paid").reduce((s, c) => s + parseFloat(String(c.grossAmount ?? 0)), 0);
-        const commissionOutstanding = totalCommissionClaimed - totalCommissionPaid;
+        const totalCommissionClaimed = commissionRows.reduce(
+          (s, c) => s + parseFloat(String(c.grossAmount ?? 0)),
+          0
+        );
+        const totalCommissionPaid = commissionRows
+          .filter(c => c.status === "paid")
+          .reduce((s, c) => s + parseFloat(String(c.grossAmount ?? 0)), 0);
+        const commissionOutstanding =
+          totalCommissionClaimed - totalCommissionPaid;
 
         // Refund stats
         const totalRefunds = refundRows.length;
-        const completedRefunds = refundRows.filter(r => r.status === "completed").length;
-        const pendingRefunds = refundRows.filter(r => r.status === "pending" || r.status === "processing").length;
+        const completedRefunds = refundRows.filter(
+          r => r.status === "completed"
+        ).length;
+        const pendingRefunds = refundRows.filter(
+          r => r.status === "pending" || r.status === "processing"
+        ).length;
 
         // Reimbursement stats
-        const totalReimb = reimbRows.reduce((s, r) => s + parseFloat(String(r.amount ?? 0)), 0);
-        const paidReimb = reimbRows.filter(r => r.status === "paid").reduce((s, r) => s + parseFloat(String(r.amount ?? 0)), 0);
-        const pendingReimb = reimbRows.filter(r => r.status === "pending" || r.status === "scheduled").reduce((s, r) => s + parseFloat(String(r.amount ?? 0)), 0);
+        const totalReimb = reimbRows.reduce(
+          (s, r) => s + parseFloat(String(r.amount ?? 0)),
+          0
+        );
+        const paidReimb = reimbRows
+          .filter(r => r.status === "paid")
+          .reduce((s, r) => s + parseFloat(String(r.amount ?? 0)), 0);
+        const pendingReimb = reimbRows
+          .filter(r => r.status === "pending" || r.status === "scheduled")
+          .reduce((s, r) => s + parseFloat(String(r.amount ?? 0)), 0);
 
         // Recent activity feed (last 20 events across all tables)
-        const feed: { type: string; label: string; date: Date; meta?: string }[] = [
-          ...bookingRows.slice(0, 10).map(b => ({ type: "booking", label: `Booking: ${b.clientName}`, date: b.createdAt, meta: b.currentStage })),
-          ...commissionRows.slice(0, 5).map(c => ({ type: "commission", label: `Commission claimed`, date: c.claimedAt, meta: c.status === "paid" ? "Paid" : "Pending" })),
-          ...refundRows.slice(0, 5).map(r => ({ type: "refund", label: `Refund request`, date: r.createdAt, meta: r.pipelineStage })),
-        ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 20);
+        const feed: {
+          type: string;
+          label: string;
+          date: Date;
+          meta?: string;
+        }[] = [
+          ...bookingRows
+            .slice(0, 10)
+            .map(b => ({
+              type: "booking",
+              label: `Booking: ${b.clientName}`,
+              date: b.createdAt,
+              meta: b.currentStage,
+            })),
+          ...commissionRows
+            .slice(0, 5)
+            .map(c => ({
+              type: "commission",
+              label: `Commission claimed`,
+              date: c.claimedAt,
+              meta: c.status === "paid" ? "Paid" : "Pending",
+            })),
+          ...refundRows
+            .slice(0, 5)
+            .map(r => ({
+              type: "refund",
+              label: `Refund request`,
+              date: r.createdAt,
+              meta: r.pipelineStage,
+            })),
+        ]
+          .sort(
+            (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+          )
+          .slice(0, 20);
 
         return {
-          bookings: { total: totalBookings, active: activeBookings, totalValue: totalBookingValue, lastBookingDate },
-          commissions: { totalClaimed: totalCommissionClaimed, totalPaid: totalCommissionPaid, outstanding: commissionOutstanding },
-          refunds: { total: totalRefunds, completed: completedRefunds, pending: pendingRefunds },
-          reimbursements: { total: totalReimb, paid: paidReimb, pending: pendingReimb },
+          bookings: {
+            total: totalBookings,
+            active: activeBookings,
+            totalValue: totalBookingValue,
+            lastBookingDate,
+          },
+          commissions: {
+            totalClaimed: totalCommissionClaimed,
+            totalPaid: totalCommissionPaid,
+            outstanding: commissionOutstanding,
+          },
+          refunds: {
+            total: totalRefunds,
+            completed: completedRefunds,
+            pending: pendingRefunds,
+          },
+          reimbursements: {
+            total: totalReimb,
+            paid: paidReimb,
+            pending: pendingReimb,
+          },
           recentBookings: bookingRows.slice(0, 10),
           feed,
         };
@@ -1986,17 +2813,23 @@ export const crmRouter = router({
 
     // ── Change Requests ──────────────────────────────────────────────────────
     submitChangeRequest: protectedProcedure
-      .input(z.object({
-        fieldName: z.string().min(1),
-        fieldLabel: z.string().min(1),
-        currentValue: z.string().optional(),
-        requestedValue: z.string().min(1),
-        reason: z.string().optional(),
-      }))
+      .input(
+        z.object({
+          fieldName: z.string().min(1),
+          fieldLabel: z.string().min(1),
+          currentValue: z.string().optional(),
+          requestedValue: z.string().min(1),
+          reason: z.string().optional(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
         const { agentChangeRequests } = await import("../drizzle/schema");
         const [result] = await db.insert(agentChangeRequests).values({
           userId: ctx.user.id,
@@ -2011,22 +2844,37 @@ export const crmRouter = router({
       }),
 
     listChangeRequests: adminProcedure
-      .input(z.object({ status: z.enum(["pending", "approved", "rejected", "all"]).default("pending") }).optional())
+      .input(
+        z
+          .object({
+            status: z
+              .enum(["pending", "approved", "rejected", "all"])
+              .default("pending"),
+          })
+          .optional()
+      )
       .query(async ({ input }) => {
         const { getDb } = await import("./db");
         const db = await getDb();
         if (!db) return [];
-        const { agentChangeRequests, users } = await import("../drizzle/schema");
+        const { agentChangeRequests, users } = await import(
+          "../drizzle/schema"
+        );
         const { eq, desc } = await import("drizzle-orm");
         const statusFilter = input?.status ?? "pending";
-        const rows = await db.select({
-          request: agentChangeRequests,
-          agentName: users.name,
-          agentEmail: users.email,
-        })
+        const rows = await db
+          .select({
+            request: agentChangeRequests,
+            agentName: users.name,
+            agentEmail: users.email,
+          })
           .from(agentChangeRequests)
           .leftJoin(users, eq(agentChangeRequests.userId, users.id))
-          .where(statusFilter === "all" ? undefined : eq(agentChangeRequests.status, statusFilter))
+          .where(
+            statusFilter === "all"
+              ? undefined
+              : eq(agentChangeRequests.status, statusFilter)
+          )
           .orderBy(desc(agentChangeRequests.createdAt));
         return rows;
       }),
@@ -2037,46 +2885,70 @@ export const crmRouter = router({
       if (!db) return [];
       const { agentChangeRequests } = await import("../drizzle/schema");
       const { eq, desc } = await import("drizzle-orm");
-      return db.select().from(agentChangeRequests)
+      return db
+        .select()
+        .from(agentChangeRequests)
         .where(eq(agentChangeRequests.userId, ctx.user.id))
         .orderBy(desc(agentChangeRequests.createdAt));
     }),
 
     reviewChangeRequest: adminProcedure
-      .input(z.object({
-        id: z.number().int(),
-        action: z.enum(["approve", "reject"]),
-        adminNote: z.string().optional(),
-      }))
+      .input(
+        z.object({
+          id: z.number().int(),
+          action: z.enum(["approve", "reject"]),
+          adminNote: z.string().optional(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
         const { agentChangeRequests } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
 
         // Fetch the request
-        const [req] = await db.select().from(agentChangeRequests).where(eq(agentChangeRequests.id, input.id));
-        if (!req) throw new TRPCError({ code: "NOT_FOUND", message: "Change request not found" });
+        const [req] = await db
+          .select()
+          .from(agentChangeRequests)
+          .where(eq(agentChangeRequests.id, input.id));
+        if (!req)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Change request not found",
+          });
         await assertAgentNotMerged(req.userId);
 
         const newStatus = input.action === "approve" ? "approved" : "rejected";
-        await db.update(agentChangeRequests)
-          .set({ status: newStatus, adminNote: input.adminNote ?? null, reviewedById: ctx.user.id, reviewedAt: new Date() })
+        await db
+          .update(agentChangeRequests)
+          .set({
+            status: newStatus,
+            adminNote: input.adminNote ?? null,
+            reviewedById: ctx.user.id,
+            reviewedAt: new Date(),
+          })
           .where(eq(agentChangeRequests.id, input.id));
 
         // If approved, apply the change to the CRM profile
         if (input.action === "approve") {
-          await upsertAgentCrmProfile(req.userId, { [req.fieldName]: req.requestedValue } as any);
+          await upsertAgentCrmProfile(req.userId, {
+            [req.fieldName]: req.requestedValue,
+          } as any);
         }
 
         // Notify the agent
         try {
           await createInAppNotification({
             userId: req.userId,
-            message: input.action === "approve"
-              ? `Your request to update ${req.fieldLabel} has been approved.`
-              : `Your request to update ${req.fieldLabel} was not approved.${ input.adminNote ? ` Note: ${input.adminNote}` : "" }`,
+            message:
+              input.action === "approve"
+                ? `Your request to update ${req.fieldLabel} has been approved.`
+                : `Your request to update ${req.fieldLabel} was not approved.${input.adminNote ? ` Note: ${input.adminNote}` : ""}`,
             linkUrl: "/my-profile",
           });
         } catch {}
@@ -2100,68 +2972,96 @@ export const crmRouter = router({
     }),
 
     // ─── Agent self-onboarding ───────────────────────────────────────────────
-    getMyOnboardingDirectDebitStatus: protectedProcedure.query(async ({ ctx }) => {
-      await assertAgentNotMerged(ctx.user.id);
-      const { getVerifiedMembershipSubscriptionStatus } = await import("./membership-subscription-status");
-      const status = await getVerifiedMembershipSubscriptionStatus(ctx.user.id);
-      return { ...status, userId: ctx.user.id };
-    }),
+    getMyOnboardingDirectDebitStatus: protectedProcedure.query(
+      async ({ ctx }) => {
+        await assertAgentNotMerged(ctx.user.id);
+        const { getVerifiedMembershipSubscriptionStatus } = await import(
+          "./membership-subscription-status"
+        );
+        const status = await getVerifiedMembershipSubscriptionStatus(
+          ctx.user.id
+        );
+        return { ...status, userId: ctx.user.id };
+      }
+    ),
 
     saveOnboardingProfile: protectedProcedure
-      .input(z.object({
-        name: z.string().min(1).max(255),
-        personalEmail: z.string().email().optional().nullable(),
-        mobile: z.string().min(1).max(30).optional().nullable(),
-        addressLine1: z.string().min(1).max(255).optional().nullable(),
-        addressLine2: z.string().max(255).optional().nullable(),
-        city: z.string().max(100).optional().nullable(),
-        postcode: z.string().max(20).optional().nullable(),
-        businessName: z.string().max(255).optional().nullable(),
-        // Bank details for commission payouts
-        bankAccountName: z.string().max(255).optional().nullable(),
-        bankSortCode: z.string().max(10).optional().nullable(),
-        bankAccountNumber: z.string().max(20).optional().nullable(),
-        // Emergency contact
-        emergencyContactName: z.string().max(255).optional().nullable(),
-        emergencyContactPhone: z.string().max(30).optional().nullable(),
-        // Preferred monthly payment day: 1, 15, or 28
-        preferredPaymentDay: z.union([z.literal(1), z.literal(15), z.literal(28)]).optional().nullable(),
-        // JLT email address preference
-        jltEmailPreference: z.string().max(320).optional().nullable(),
-        notifyOnComplete: z.boolean().optional(),
-        ukRegion: z.string().max(100).optional().nullable(),
-      }))
+      .input(
+        z.object({
+          name: z.string().min(1).max(255),
+          personalEmail: z.string().email().optional().nullable(),
+          mobile: z.string().min(1).max(30).optional().nullable(),
+          addressLine1: z.string().min(1).max(255).optional().nullable(),
+          addressLine2: z.string().max(255).optional().nullable(),
+          city: z.string().max(100).optional().nullable(),
+          postcode: z.string().max(20).optional().nullable(),
+          businessName: z.string().max(255).optional().nullable(),
+          // Bank details for commission payouts
+          bankAccountName: z.string().max(255).optional().nullable(),
+          bankSortCode: z.string().max(10).optional().nullable(),
+          bankAccountNumber: z.string().max(20).optional().nullable(),
+          // Emergency contact
+          emergencyContactName: z.string().max(255).optional().nullable(),
+          emergencyContactPhone: z.string().max(30).optional().nullable(),
+          // Preferred monthly payment day: 1, 15, or 28
+          preferredPaymentDay: z
+            .union([z.literal(1), z.literal(15), z.literal(28)])
+            .optional()
+            .nullable(),
+          // JLT email address preference
+          jltEmailPreference: z.string().max(320).optional().nullable(),
+          notifyOnComplete: z.boolean().optional(),
+          ukRegion: z.string().max(100).optional().nullable(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         await assertAgentNotMerged(ctx.user.id);
         const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
         const { users } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
         // Update the user's display name
-        await db.update(users).set({ name: input.name }).where(eq(users.id, ctx.user.id));
+        await db
+          .update(users)
+          .set({ name: input.name })
+          .where(eq(users.id, ctx.user.id));
         // Upsert the CRM profile fields (strip non-profile fields)
         const { name, notifyOnComplete, ...profileFields } = input;
         // jltEmailPreference is included in profileFields automatically
         await upsertAgentCrmProfile(ctx.user.id, profileFields);
         // Saving personal details is separate from verified recurring payment setup.
         // The webhook and this explicit save share the same mandate/duplicate guards.
-        let directDebitSetup: { status: "ready" | "pending" | "review" | "exempt"; reason: string; subscriptionId?: string } = {
+        let directDebitSetup: {
+          status: "ready" | "pending" | "review" | "exempt";
+          reason: string;
+          subscriptionId?: string;
+        } = {
           status: "pending",
           reason: "Choose a monthly payment day to finish Direct Debit setup.",
         };
         if (input.preferredPaymentDay || notifyOnComplete) {
           try {
-            const { reconcileJoinDirectDebit } = await import("./join-direct-debit");
+            const { reconcileJoinDirectDebit } = await import(
+              "./join-direct-debit"
+            );
             directDebitSetup = await reconcileJoinDirectDebit({
               userId: ctx.user.id,
               preferredPaymentDay: input.preferredPaymentDay ?? undefined,
             });
           } catch (subErr: any) {
-            console.error("[Onboarding] Subscription creation failed:", subErr.message);
+            console.error(
+              "[Onboarding] Subscription creation failed:",
+              subErr.message
+            );
             directDebitSetup = {
               status: "review",
-              reason: "Your details were saved, but Direct Debit setup could not be confirmed. The team needs to review it; do not submit another payment.",
+              reason:
+                "Your details were saved, but Direct Debit setup could not be confirmed. The team needs to review it; do not submit another payment.",
             };
           }
         }
@@ -2193,16 +3093,23 @@ export const crmRouter = router({
       }),
 
     uploadOnboardingDoc: protectedProcedure
-      .input(z.object({
-        docType: z.enum(["id", "proofOfAddress"]),
-        fileBase64: z.string(),
-        fileName: z.string(),
-        mimeType: z.string(),
-      }))
+      .input(
+        z.object({
+          docType: z.enum(["id", "proofOfAddress"]),
+          fileBase64: z.string(),
+          fileName: z.string(),
+          mimeType: z.string(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
-        const { isAllowedMimeType, ALLOWED_TYPES_LABEL } = await import("../shared/uploadValidation");
+        const { isAllowedMimeType, ALLOWED_TYPES_LABEL } = await import(
+          "../shared/uploadValidation"
+        );
         if (!isAllowedMimeType(input.mimeType, input.fileName)) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: `Only ${ALLOWED_TYPES_LABEL} files are allowed.` });
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `Only ${ALLOWED_TYPES_LABEL} files are allowed.`,
+          });
         }
         const { storagePut } = await import("./storage");
         const { nanoid } = await import("nanoid");
@@ -2220,55 +3127,84 @@ export const crmRouter = router({
 
     // ─── Status-Change Workflows ─────────────────────────────────────────────
     updateAgentStatus: adminProcedure
-      .input(z.object({
-        userId: z.number().int(),
-        newStatus: z.enum(["active", "paused", "in_notice", "cancelled", "suspended"]),
-        pauseEndsAt: z.string().optional().nullable(),      // ISO date string for paused
-        noticeEndsAt: z.string().optional().nullable(),     // ISO date string for in_notice
-        cancelledAt: z.string().optional().nullable(),      // ISO date string for cancelled
-        cancelChecklist: z.array(z.string()).optional(),    // ticked items for cancelled
-        notes: z.string().optional().nullable(),
-        departureReasons: z.array(z.enum(DEPARTURE_REASON_KEYS)).optional(), // required when setting In Notice
-        departureDetails: z.string().trim().max(3000).optional().nullable(),
-        inContract: z.boolean().optional(),                  // hold commission during notice until final client travel concludes
-      }))
+      .input(
+        z.object({
+          userId: z.number().int(),
+          newStatus: z.enum([
+            "active",
+            "paused",
+            "in_notice",
+            "cancelled",
+            "suspended",
+          ]),
+          pauseEndsAt: z.string().optional().nullable(), // ISO date string for paused
+          noticeEndsAt: z.string().optional().nullable(), // ISO date string for in_notice
+          cancelledAt: z.string().optional().nullable(), // ISO date string for cancelled
+          cancelChecklist: z.array(z.string()).optional(), // ticked items for cancelled
+          notes: z.string().optional().nullable(),
+          departureReasons: z.array(z.enum(DEPARTURE_REASON_KEYS)).optional(), // required when setting In Notice
+          departureDetails: z.string().trim().max(3000).optional().nullable(),
+          inContract: z.boolean().optional(), // hold commission during notice until final client travel concludes
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         await assertAgentNotMerged(input.userId);
         const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
-        const { agentCrmProfiles, agentStatusEvents, users } = await import("../drizzle/schema");
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
+        const { agentCrmProfiles, agentStatusEvents, users } = await import(
+          "../drizzle/schema"
+        );
         const { eq } = await import("drizzle-orm");
 
         // Fetch agent name and current status
-        const [agentUser] = await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, input.userId));
+        const [agentUser] = await db
+          .select({ name: users.name, email: users.email })
+          .from(users)
+          .where(eq(users.id, input.userId));
         const existingProfile = await getAgentCrmProfile(input.userId);
         const fromStatus = existingProfile?.agentStatus ?? "active";
         const agentName = agentUser?.name ?? `Agent #${input.userId}`;
 
-        if (input.newStatus === "in_notice" && (!input.departureReasons || input.departureReasons.length === 0)) {
+        if (
+          input.newStatus === "in_notice" &&
+          (!input.departureReasons || input.departureReasons.length === 0)
+        ) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: "Select at least one reason for the agent leaving before setting In Notice.",
+            message:
+              "Select at least one reason for the agent leaving before setting In Notice.",
           });
         }
 
         // Build profile update
-        const profileUpdate: Record<string, unknown> = { agentStatus: input.newStatus };
+        const profileUpdate: Record<string, unknown> = {
+          agentStatus: input.newStatus,
+        };
         if (input.newStatus === "paused") {
-          profileUpdate.pauseEndsAt = input.pauseEndsAt ? new Date(input.pauseEndsAt) : null;
+          profileUpdate.pauseEndsAt = input.pauseEndsAt
+            ? new Date(input.pauseEndsAt)
+            : null;
           profileUpdate.inContract = false;
           profileUpdate.noticeEndsAt = null;
           profileUpdate.cancelledAt = null;
           profileUpdate.suspendedAt = null;
         } else if (input.newStatus === "in_notice") {
-          profileUpdate.noticeEndsAt = input.noticeEndsAt ? new Date(input.noticeEndsAt) : null;
+          profileUpdate.noticeEndsAt = input.noticeEndsAt
+            ? new Date(input.noticeEndsAt)
+            : null;
           profileUpdate.inContract = input.inContract ?? false;
           profileUpdate.pauseEndsAt = null;
           profileUpdate.cancelledAt = null;
           profileUpdate.suspendedAt = null;
         } else if (input.newStatus === "cancelled") {
-          profileUpdate.cancelledAt = input.cancelledAt ? new Date(input.cancelledAt) : new Date();
+          profileUpdate.cancelledAt = input.cancelledAt
+            ? new Date(input.cancelledAt)
+            : new Date();
           profileUpdate.inContract = false;
           profileUpdate.pauseEndsAt = null;
           profileUpdate.noticeEndsAt = null;
@@ -2294,17 +3230,32 @@ export const crmRouter = router({
           // Read/merge/write under the same row lock as updateCancelChecklist,
           // so a concurrent staff save cannot be overwritten by a stale snapshot.
           await db.transaction(async tx => {
-            const [current] = await tx.select({ cancelChecklist: agentCrmProfiles.cancelChecklist })
-              .from(agentCrmProfiles).where(eq(agentCrmProfiles.userId, input.userId)).for("update");
-            const existingTicks = readOffboardingChecklist(current?.cancelChecklist);
-            const payload = { ...profileUpdate, cancelChecklist: [
-              ...existingTicks,
-              ...input.cancelChecklist!.filter(item => !existingTicks.includes(item)),
-            ] };
+            const [current] = await tx
+              .select({ cancelChecklist: agentCrmProfiles.cancelChecklist })
+              .from(agentCrmProfiles)
+              .where(eq(agentCrmProfiles.userId, input.userId))
+              .for("update");
+            const existingTicks = readOffboardingChecklist(
+              current?.cancelChecklist
+            );
+            const payload = {
+              ...profileUpdate,
+              cancelChecklist: [
+                ...existingTicks,
+                ...input.cancelChecklist!.filter(
+                  item => !existingTicks.includes(item)
+                ),
+              ],
+            };
             if (current) {
-              await tx.update(agentCrmProfiles).set(payload).where(eq(agentCrmProfiles.userId, input.userId));
+              await tx
+                .update(agentCrmProfiles)
+                .set(payload)
+                .where(eq(agentCrmProfiles.userId, input.userId));
             } else {
-              await tx.insert(agentCrmProfiles).values({ userId: input.userId, ...payload });
+              await tx
+                .insert(agentCrmProfiles)
+                .values({ userId: input.userId, ...payload });
             }
           });
         } else {
@@ -2314,18 +3265,30 @@ export const crmRouter = router({
         // Sync portalStatus on the users table so login guards are enforced
         // paused + suspended = blocked from portal; in_notice = still has access; cancelled = blocked; active = access restored
         const portalStatusMap: Record<string, string> = {
-          active: 'active',
-          paused: 'paused',
-          suspended: 'suspended',
-          in_notice: 'active', // agents in notice still have portal access
-          cancelled: 'cancelled',
+          active: "active",
+          paused: "paused",
+          suspended: "suspended",
+          in_notice: "active", // agents in notice still have portal access
+          cancelled: "cancelled",
         };
-        const newPortalStatus = portalStatusMap[input.newStatus] ?? 'active';
+        const newPortalStatus = portalStatusMap[input.newStatus] ?? "active";
         // isActive must be false for cancelled/suspended/paused agents so they are excluded from all email sends
-        const newIsActive = (input.newStatus === 'cancelled' || input.newStatus === 'suspended' || input.newStatus === 'paused') ? false : true;
-        await db.update(users).set({ portalStatus: newPortalStatus as any, isActive: newIsActive,
-          ...(input.newStatus === "active" ? { suspendedAt: null, suspensionReason: null } : {}),
-        }).where(writableAgentUser(input.userId));
+        const newIsActive =
+          input.newStatus === "cancelled" ||
+          input.newStatus === "suspended" ||
+          input.newStatus === "paused"
+            ? false
+            : true;
+        await db
+          .update(users)
+          .set({
+            portalStatus: newPortalStatus as any,
+            isActive: newIsActive,
+            ...(input.newStatus === "active"
+              ? { suspendedAt: null, suspensionReason: null }
+              : {}),
+          })
+          .where(writableAgentUser(input.userId));
 
         // Reinstatement is an access decision, not proof of payment. Only a
         // matching provider success or recorded whole-payment settlement clears
@@ -2333,7 +3296,9 @@ export const crmRouter = router({
         // Consumer profiles must be removed immediately whenever the agent is no
         // longer Active. Reactivation deliberately returns the profile to staff
         // review rather than publishing it automatically.
-        const { enforcePublicProfileVisibilityForStatus } = await import("./consumer-site-router");
+        const { enforcePublicProfileVisibilityForStatus } = await import(
+          "./consumer-site-router"
+        );
         await enforcePublicProfileVisibilityForStatus({
           userId: input.userId,
           agentStatus: input.newStatus,
@@ -2362,17 +3327,25 @@ export const crmRouter = router({
             input.newStatus === "in_notice" && input.departureReasons
               ? JSON.stringify(input.departureReasons)
               : null,
-            input.newStatus === "in_notice" ? input.departureDetails ?? null : null,
+            input.newStatus === "in_notice"
+              ? (input.departureDetails ?? null)
+              : null,
             input.cancelledAt ? new Date(input.cancelledAt) : null,
-            input.cancelChecklist ? JSON.stringify(input.cancelChecklist) : null,
-          ],
+            input.cancelChecklist
+              ? JSON.stringify(input.cancelChecklist)
+              : null,
+          ]
         );
 
         // Send email and notifications based on new status
         try {
           if (input.newStatus === "paused") {
             const endDateStr = input.pauseEndsAt
-              ? new Date(input.pauseEndsAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })
+              ? new Date(input.pauseEndsAt).toLocaleDateString("en-GB", {
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                })
               : "TBC";
             await sendDirectEmail({
               toEmail: "memberships@thejltgroup.co.uk",
@@ -2387,7 +3360,11 @@ export const crmRouter = router({
             });
           } else if (input.newStatus === "in_notice") {
             const finalDateStr = input.noticeEndsAt
-              ? new Date(input.noticeEndsAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })
+              ? new Date(input.noticeEndsAt).toLocaleDateString("en-GB", {
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                })
               : "TBC";
             await sendDirectEmail({
               toEmail: "memberships@thejltgroup.co.uk",
@@ -2402,8 +3379,16 @@ export const crmRouter = router({
             });
           } else if (input.newStatus === "cancelled") {
             const finalDateStr = input.cancelledAt
-              ? new Date(input.cancelledAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })
-              : new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+              ? new Date(input.cancelledAt).toLocaleDateString("en-GB", {
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                })
+              : new Date().toLocaleDateString("en-GB", {
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                });
             const checklist = input.cancelChecklist ?? [];
             const checklistHtml = checklist.length
               ? `<ul>${checklist.map(item => `<li>&#10003; ${item}</li>`).join("")}</ul>`
@@ -2422,7 +3407,10 @@ export const crmRouter = router({
           }
           // Suspended: no email, just update status — portal access is blocked by the guard
         } catch (emailErr) {
-          console.error("[updateAgentStatus] Email/notification error:", emailErr);
+          console.error(
+            "[updateAgentStatus] Email/notification error:",
+            emailErr
+          );
           // Don't fail the mutation if email fails
         }
 
@@ -2433,7 +3421,11 @@ export const crmRouter = router({
     checkStatusDates: adminProcedure.mutation(async ({ ctx }) => {
       const { getDb } = await import("./db");
       const db = await getDb();
-      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
+      if (!db)
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "DB unavailable",
+        });
       const { agentCrmProfiles, users } = await import("../drizzle/schema");
       const { eq, and, lte, isNotNull } = await import("drizzle-orm");
       const now = new Date();
@@ -2443,15 +3435,21 @@ export const crmRouter = router({
         .select({ profile: agentCrmProfiles, name: users.name })
         .from(agentCrmProfiles)
         .innerJoin(users, eq(users.id, agentCrmProfiles.userId))
-        .where(and(
-          eq(agentCrmProfiles.agentStatus, "paused"),
-          isNotNull(agentCrmProfiles.pauseEndsAt),
-          lte(agentCrmProfiles.pauseEndsAt, now),
-        ));
+        .where(
+          and(
+            eq(agentCrmProfiles.agentStatus, "paused"),
+            isNotNull(agentCrmProfiles.pauseEndsAt),
+            lte(agentCrmProfiles.pauseEndsAt, now)
+          )
+        );
 
       for (const { profile, name } of pausedAgents) {
         const endDateStr = profile.pauseEndsAt
-          ? new Date(profile.pauseEndsAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })
+          ? new Date(profile.pauseEndsAt).toLocaleDateString("en-GB", {
+              day: "numeric",
+              month: "long",
+              year: "numeric",
+            })
           : "today";
         try {
           await sendDirectEmail({
@@ -2473,15 +3471,21 @@ export const crmRouter = router({
         .select({ profile: agentCrmProfiles, name: users.name })
         .from(agentCrmProfiles)
         .innerJoin(users, eq(users.id, agentCrmProfiles.userId))
-        .where(and(
-          eq(agentCrmProfiles.agentStatus, "in_notice"),
-          isNotNull(agentCrmProfiles.noticeEndsAt),
-          lte(agentCrmProfiles.noticeEndsAt, now),
-        ));
+        .where(
+          and(
+            eq(agentCrmProfiles.agentStatus, "in_notice"),
+            isNotNull(agentCrmProfiles.noticeEndsAt),
+            lte(agentCrmProfiles.noticeEndsAt, now)
+          )
+        );
 
       for (const { profile, name } of noticeAgents) {
         const finalDateStr = profile.noticeEndsAt
-          ? new Date(profile.noticeEndsAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })
+          ? new Date(profile.noticeEndsAt).toLocaleDateString("en-GB", {
+              day: "numeric",
+              month: "long",
+              year: "numeric",
+            })
           : "today";
         try {
           await sendDirectEmail({
@@ -2498,23 +3502,30 @@ export const crmRouter = router({
         } catch {}
       }
 
-      return { pausedCount: pausedAgents.length, noticeCount: noticeAgents.length };
+      return {
+        pausedCount: pausedAgents.length,
+        noticeCount: noticeAgents.length,
+      };
     }),
 
     // ─── Team Management (Duo / Trio groupings) ──────────────────────────────
     createTeam: adminProcedure
-      .input(z.object({
-        name: z.string().min(1),
-        membershipTier: z.string().optional(),
-        monthlySub: z.string().optional(),
-        notes: z.string().optional(),
-        memberUserIds: z.array(z.number()).min(1),
-      }))
+      .input(
+        z.object({
+          name: z.string().min(1),
+          membershipTier: z.string().optional(),
+          monthlySub: z.string().optional(),
+          notes: z.string().optional(),
+          memberUserIds: z.array(z.number()).min(1),
+        })
+      )
       .mutation(async ({ input }) => {
         const { getDb } = await import("./db");
         const db = await getDb();
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-        const { agentTeams, agentCrmProfiles } = await import("../drizzle/schema");
+        const { agentTeams, agentCrmProfiles } = await import(
+          "../drizzle/schema"
+        );
         const { eq } = await import("drizzle-orm");
         const [result] = await db.insert(agentTeams).values({
           name: input.name,
@@ -2524,34 +3535,46 @@ export const crmRouter = router({
         });
         const teamId = (result as any).insertId as number;
         for (const userId of input.memberUserIds) {
-          await db.update(agentCrmProfiles).set({ teamId }).where(eq(agentCrmProfiles.userId, userId));
+          await db
+            .update(agentCrmProfiles)
+            .set({ teamId })
+            .where(eq(agentCrmProfiles.userId, userId));
         }
         return { teamId };
       }),
 
     updateTeam: adminProcedure
-      .input(z.object({
-        teamId: z.number(),
-        name: z.string().min(1).optional(),
-        membershipTier: z.string().optional(),
-        monthlySub: z.string().optional(),
-        notes: z.string().optional(),
-      }))
+      .input(
+        z.object({
+          teamId: z.number(),
+          name: z.string().min(1).optional(),
+          membershipTier: z.string().optional(),
+          monthlySub: z.string().optional(),
+          notes: z.string().optional(),
+        })
+      )
       .mutation(async ({ input }) => {
         const { getDb } = await import("./db");
         const db = await getDb();
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-        const { agentTeams, agentCrmProfiles } = await import("../drizzle/schema");
+        const { agentTeams, agentCrmProfiles } = await import(
+          "../drizzle/schema"
+        );
         const { eq } = await import("drizzle-orm");
         const { teamId, ...data } = input;
         // Update the team record
         await db.update(agentTeams).set(data).where(eq(agentTeams.id, teamId));
         // Sync membershipTier and monthlySub to all team members' CRM profiles
         const profileUpdate: Record<string, string | undefined> = {};
-        if (input.membershipTier !== undefined) profileUpdate.membershipTier = input.membershipTier;
-        if (input.monthlySub !== undefined) profileUpdate.monthlySub = input.monthlySub;
+        if (input.membershipTier !== undefined)
+          profileUpdate.membershipTier = input.membershipTier;
+        if (input.monthlySub !== undefined)
+          profileUpdate.monthlySub = input.monthlySub;
         if (Object.keys(profileUpdate).length > 0) {
-          await db.update(agentCrmProfiles).set(profileUpdate).where(eq(agentCrmProfiles.teamId, teamId));
+          await db
+            .update(agentCrmProfiles)
+            .set(profileUpdate)
+            .where(eq(agentCrmProfiles.teamId, teamId));
         }
         return { success: true };
       }),
@@ -2565,14 +3588,27 @@ export const crmRouter = router({
         const { agentCrmProfiles } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
         // Check if a CRM profile already exists for this user
-        const existing = await db.select({ id: agentCrmProfiles.id }).from(agentCrmProfiles).where(eq(agentCrmProfiles.userId, input.userId));
+        const existing = await db
+          .select({ id: agentCrmProfiles.id })
+          .from(agentCrmProfiles)
+          .where(eq(agentCrmProfiles.userId, input.userId));
         if (existing.length > 0) {
           // Profile exists — just update the teamId
-          await db.update(agentCrmProfiles).set({ teamId: input.teamId }).where(eq(agentCrmProfiles.userId, input.userId));
+          await db
+            .update(agentCrmProfiles)
+            .set({ teamId: input.teamId })
+            .where(eq(agentCrmProfiles.userId, input.userId));
         } else {
           // No profile yet — create a minimal one with the teamId so the link is persisted
           const uniqueAgentId = await generateUniqueAgentIdForUser();
-          await db.insert(agentCrmProfiles).values({ userId: input.userId, teamId: input.teamId, uniqueAgentId, agentStatus: "active" });
+          await db
+            .insert(agentCrmProfiles)
+            .values({
+              userId: input.userId,
+              teamId: input.teamId,
+              uniqueAgentId,
+              agentStatus: "active",
+            });
         }
         return { success: true };
       }),
@@ -2585,7 +3621,10 @@ export const crmRouter = router({
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
         const { agentCrmProfiles } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
-        await db.update(agentCrmProfiles).set({ teamId: null }).where(eq(agentCrmProfiles.userId, input.userId));
+        await db
+          .update(agentCrmProfiles)
+          .set({ teamId: null })
+          .where(eq(agentCrmProfiles.userId, input.userId));
         return { success: true };
       }),
 
@@ -2595,12 +3634,21 @@ export const crmRouter = router({
         const { getDb } = await import("./db");
         const db = await getDb();
         if (!db) return null;
-        const { agentTeams, agentCrmProfiles, users } = await import("../drizzle/schema");
+        const { agentTeams, agentCrmProfiles, users } = await import(
+          "../drizzle/schema"
+        );
         const { eq } = await import("drizzle-orm");
-        const teams = await db.select().from(agentTeams).where(eq(agentTeams.id, input.teamId));
+        const teams = await db
+          .select()
+          .from(agentTeams)
+          .where(eq(agentTeams.id, input.teamId));
         if (!teams[0]) return null;
         const members = await db
-          .select({ userId: agentCrmProfiles.userId, name: users.name, email: users.email })
+          .select({
+            userId: agentCrmProfiles.userId,
+            name: users.name,
+            email: users.email,
+          })
           .from(agentCrmProfiles)
           .innerJoin(users, eq(users.id, agentCrmProfiles.userId))
           .where(eq(agentCrmProfiles.teamId, input.teamId));
@@ -2621,9 +3669,14 @@ export const crmRouter = router({
         const { getDb } = await import("./db");
         const db = await getDb();
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-        const { agentTeams, agentCrmProfiles } = await import("../drizzle/schema");
+        const { agentTeams, agentCrmProfiles } = await import(
+          "../drizzle/schema"
+        );
         const { eq } = await import("drizzle-orm");
-        await db.update(agentCrmProfiles).set({ teamId: null }).where(eq(agentCrmProfiles.teamId, input.teamId));
+        await db
+          .update(agentCrmProfiles)
+          .set({ teamId: null })
+          .where(eq(agentCrmProfiles.teamId, input.teamId));
         await db.delete(agentTeams).where(eq(agentTeams.id, input.teamId));
         return { success: true };
       }),
@@ -2633,7 +3686,9 @@ export const crmRouter = router({
       const { getDb } = await import("./db");
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-      const { agentCrmProfiles, users, agentSupplierLogins } = await import("../drizzle/schema");
+      const { agentCrmProfiles, users, agentSupplierLogins } = await import(
+        "../drizzle/schema"
+      );
       const { eq, and, isNotNull, sql, inArray } = await import("drizzle-orm");
 
       // All profiles with user info
@@ -2659,16 +3714,23 @@ export const crmRouter = router({
       // Stats by status
       const stats = {
         total: allProfiles.length,
-        active: allProfiles.filter(p => (p.agentStatus ?? "active") === "active").length,
+        active: allProfiles.filter(
+          p => (p.agentStatus ?? "active") === "active"
+        ).length,
         paused: allProfiles.filter(p => p.agentStatus === "paused").length,
-        in_notice: allProfiles.filter(p => p.agentStatus === "in_notice").length,
-        cancelled: allProfiles.filter(p => p.agentStatus === "cancelled").length,
-        suspended: allProfiles.filter(p => p.agentStatus === "suspended").length,
+        in_notice: allProfiles.filter(p => p.agentStatus === "in_notice")
+          .length,
+        cancelled: allProfiles.filter(p => p.agentStatus === "cancelled")
+          .length,
+        suspended: allProfiles.filter(p => p.agentStatus === "suspended")
+          .length,
       };
 
       // Stats by tier (active agents only)
       const tierCounts: Record<string, number> = {};
-      for (const p of allProfiles.filter(p => (p.agentStatus ?? "active") === "active")) {
+      for (const p of allProfiles.filter(
+        p => (p.agentStatus ?? "active") === "active"
+      )) {
         const tier = p.membershipTier ?? "Unassigned";
         tierCounts[tier] = (tierCounts[tier] ?? 0) + 1;
       }
@@ -2681,7 +3743,10 @@ export const crmRouter = router({
         .sort((a, b) => {
           if (!a.noticeEndsAt) return 1;
           if (!b.noticeEndsAt) return -1;
-          return new Date(a.noticeEndsAt).getTime() - new Date(b.noticeEndsAt).getTime();
+          return (
+            new Date(a.noticeEndsAt).getTime() -
+            new Date(b.noticeEndsAt).getTime()
+          );
         });
 
       // Paused — sorted by soonest pause end
@@ -2690,7 +3755,10 @@ export const crmRouter = router({
         .sort((a, b) => {
           if (!a.pauseEndsAt) return 1;
           if (!b.pauseEndsAt) return -1;
-          return new Date(a.pauseEndsAt).getTime() - new Date(b.pauseEndsAt).getTime();
+          return (
+            new Date(a.pauseEndsAt).getTime() -
+            new Date(b.pauseEndsAt).getTime()
+          );
         });
 
       // Suspended
@@ -2699,7 +3767,10 @@ export const crmRouter = router({
         .sort((a, b) => {
           if (!a.suspendedAt) return 1;
           if (!b.suspendedAt) return -1;
-          return new Date(b.suspendedAt).getTime() - new Date(a.suspendedAt).getTime();
+          return (
+            new Date(b.suspendedAt).getTime() -
+            new Date(a.suspendedAt).getTime()
+          );
         });
 
       // Cancelled — only those with incomplete offboarding checklist
@@ -2708,27 +3779,37 @@ export const crmRouter = router({
         .sort((a, b) => {
           if (!a.cancelledAt) return 1;
           if (!b.cancelledAt) return -1;
-          return new Date(b.cancelledAt).getTime() - new Date(a.cancelledAt).getTime();
+          return (
+            new Date(b.cancelledAt).getTime() -
+            new Date(a.cancelledAt).getTime()
+          );
         });
 
       // Fetch supplier logins for all cancelled agents
       const cancelledUserIds = cancelledPendingOffboarding.map(p => p.userId);
-      const supplierLoginRows = cancelledUserIds.length > 0
-        ? await db
-            .select({
-              userId: agentSupplierLogins.userId,
-              id: agentSupplierLogins.id,
-              supplierName: agentSupplierLogins.supplierName,
-            })
-            .from(agentSupplierLogins)
-            .where(inArray(agentSupplierLogins.userId, cancelledUserIds))
-        : [];
+      const supplierLoginRows =
+        cancelledUserIds.length > 0
+          ? await db
+              .select({
+                userId: agentSupplierLogins.userId,
+                id: agentSupplierLogins.id,
+                supplierName: agentSupplierLogins.supplierName,
+              })
+              .from(agentSupplierLogins)
+              .where(inArray(agentSupplierLogins.userId, cancelledUserIds))
+          : [];
 
       // Group supplier logins by userId
-      const suppliersByUser: Record<number, { id: number; supplierName: string }[]> = {};
+      const suppliersByUser: Record<
+        number,
+        { id: number; supplierName: string }[]
+      > = {};
       for (const row of supplierLoginRows) {
         if (!suppliersByUser[row.userId]) suppliersByUser[row.userId] = [];
-        suppliersByUser[row.userId].push({ id: row.id, supplierName: row.supplierName });
+        suppliersByUser[row.userId].push({
+          id: row.id,
+          supplierName: row.supplierName,
+        });
       }
 
       // Attach suppliers and filter out fully-offboarded agents
@@ -2737,7 +3818,11 @@ export const crmRouter = router({
           ...p,
           supplierLogins: suppliersByUser[p.userId] ?? [],
         }))
-        .filter(p => !getOffboardingChecklist(p.supplierLogins, p.cancelChecklist).complete);
+        .filter(
+          p =>
+            !getOffboardingChecklist(p.supplierLogins, p.cancelChecklist)
+              .complete
+        );
 
       return {
         stats,
@@ -2751,11 +3836,13 @@ export const crmRouter = router({
     }),
 
     updateCancelChecklist: adminProcedure
-      .input(z.object({
-        userId: z.number().int(),
-        checklist: z.array(z.string()),
-        expectedChecklist: z.array(z.string()).optional(),
-      }))
+      .input(
+        z.object({
+          userId: z.number().int(),
+          checklist: z.array(z.string()),
+          expectedChecklist: z.array(z.string()).optional(),
+        })
+      )
       .mutation(async ({ input }) => {
         const { getDb } = await import("./db");
         const db = await getDb();
@@ -2763,13 +3850,31 @@ export const crmRouter = router({
         const { agentCrmProfiles } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
         await db.transaction(async tx => {
-          const [profile] = await tx.select({ cancelChecklist: agentCrmProfiles.cancelChecklist })
-            .from(agentCrmProfiles).where(eq(agentCrmProfiles.userId, input.userId)).for("update");
-          if (!profile) throw new TRPCError({ code: "NOT_FOUND", message: "Agent CRM profile not found." });
-          if (input.expectedChecklist && JSON.stringify(readOffboardingChecklist(profile.cancelChecklist)) !== JSON.stringify(input.expectedChecklist)) {
-            throw new TRPCError({ code: "CONFLICT", message: "The checklist changed since it was loaded. Refresh and try again; no steps were overwritten." });
+          const [profile] = await tx
+            .select({ cancelChecklist: agentCrmProfiles.cancelChecklist })
+            .from(agentCrmProfiles)
+            .where(eq(agentCrmProfiles.userId, input.userId))
+            .for("update");
+          if (!profile)
+            throw new TRPCError({
+              code: "NOT_FOUND",
+              message: "Agent CRM profile not found.",
+            });
+          if (
+            input.expectedChecklist &&
+            JSON.stringify(
+              readOffboardingChecklist(profile.cancelChecklist)
+            ) !== JSON.stringify(input.expectedChecklist)
+          ) {
+            throw new TRPCError({
+              code: "CONFLICT",
+              message:
+                "The checklist changed since it was loaded. Refresh and try again; no steps were overwritten.",
+            });
           }
-          await tx.update(agentCrmProfiles).set({ cancelChecklist: input.checklist })
+          await tx
+            .update(agentCrmProfiles)
+            .set({ cancelChecklist: input.checklist })
             .where(eq(agentCrmProfiles.userId, input.userId));
         });
         return { success: true, checklist: input.checklist };
@@ -2793,13 +3898,13 @@ export const crmRouter = router({
             and(
               eq(agentCrmProfiles.agentStatus, "paused"),
               isNotNull(agentCrmProfiles.pauseEndsAt),
-              lte(agentCrmProfiles.pauseEndsAt, now),
+              lte(agentCrmProfiles.pauseEndsAt, now)
             ),
             and(
               eq(agentCrmProfiles.agentStatus, "in_notice"),
               isNotNull(agentCrmProfiles.noticeEndsAt),
-              lte(agentCrmProfiles.noticeEndsAt, now),
-            ),
+              lte(agentCrmProfiles.noticeEndsAt, now)
+            )
           )
         );
 
@@ -2812,7 +3917,11 @@ export const crmRouter = router({
       .mutation(async ({ input }) => {
         const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'DB unavailable' });
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
         const {
           agentCrmProfiles,
           agentSupplierLogins,
@@ -2822,11 +3931,19 @@ export const crmRouter = router({
         } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
         // Delete all related rows first, then the profile
-        await db.delete(agentSupplierLogins).where(eq(agentSupplierLogins.userId, input.userId));
-        await db.delete(agentStatusEvents).where(eq(agentStatusEvents.userId, input.userId));
+        await db
+          .delete(agentSupplierLogins)
+          .where(eq(agentSupplierLogins.userId, input.userId));
+        await db
+          .delete(agentStatusEvents)
+          .where(eq(agentStatusEvents.userId, input.userId));
         await db.delete(agentTags).where(eq(agentTags.userId, input.userId));
-        await db.delete(agentChangeRequests).where(eq(agentChangeRequests.userId, input.userId));
-        await db.delete(agentCrmProfiles).where(eq(agentCrmProfiles.userId, input.userId));
+        await db
+          .delete(agentChangeRequests)
+          .where(eq(agentChangeRequests.userId, input.userId));
+        await db
+          .delete(agentCrmProfiles)
+          .where(eq(agentCrmProfiles.userId, input.userId));
         return { success: true };
       }),
 
@@ -2880,10 +3997,12 @@ export const crmRouter = router({
         const sessions = await db
           .select()
           .from(joinSessions)
-          .where(and(
-            eq(joinSessions.userId, input.userId),
-            isNotNull(joinSessions.contractSignedAt),
-          ))
+          .where(
+            and(
+              eq(joinSessions.userId, input.userId),
+              isNotNull(joinSessions.contractSignedAt)
+            )
+          )
           .orderBy(desc(joinSessions.contractSignedAt))
           .limit(1);
         const session = sessions[0] ?? null;
@@ -2913,19 +4032,22 @@ export const crmRouter = router({
         const { getDb } = await import("./db");
         const db = await getDb();
         if (!db) return null;
-        const { adminOnboardingChecklist, users, agentCrmProfiles } = await import("../drizzle/schema");
+        const { adminOnboardingChecklist, users, agentCrmProfiles } =
+          await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
         const rows = await db
           .select({
             id: adminOnboardingChecklist.id,
             trainingHubLogin: adminOnboardingChecklist.trainingHubLogin,
-            academyAccessApproved: adminOnboardingChecklist.academyAccessApproved,
+            academyAccessApproved:
+              adminOnboardingChecklist.academyAccessApproved,
             jltEmailSetup: adminOnboardingChecklist.jltEmailSetup,
             idDocsReviewed: adminOnboardingChecklist.idDocsReviewed,
             contractReviewed: adminOnboardingChecklist.contractReviewed,
             welcomeEmailSent: adminOnboardingChecklist.welcomeEmailSent,
             portalAccessApproved: adminOnboardingChecklist.portalAccessApproved,
-            ddSubscriptionCreated: adminOnboardingChecklist.ddSubscriptionCreated,
+            ddSubscriptionCreated:
+              adminOnboardingChecklist.ddSubscriptionCreated,
             updatedAt: adminOnboardingChecklist.updatedAt,
             updatedByName: users.name,
             jltEmailPreference: agentCrmProfiles.jltEmailPreference,
@@ -2939,17 +4061,19 @@ export const crmRouter = router({
       }),
 
     updateOnboardingChecklist: adminProcedure
-      .input(z.object({
-        userId: z.number().int(),
-        trainingHubLogin: z.boolean().optional(),
-        academyAccessApproved: z.boolean().optional(),
-        jltEmailSetup: z.boolean().optional(),
-        idDocsReviewed: z.boolean().optional(),
-        contractReviewed: z.boolean().optional(),
-        welcomeEmailSent: z.boolean().optional(),
-        portalAccessApproved: z.boolean().optional(),
-        ddSubscriptionCreated: z.boolean().optional(),
-      }))
+      .input(
+        z.object({
+          userId: z.number().int(),
+          trainingHubLogin: z.boolean().optional(),
+          academyAccessApproved: z.boolean().optional(),
+          jltEmailSetup: z.boolean().optional(),
+          idDocsReviewed: z.boolean().optional(),
+          contractReviewed: z.boolean().optional(),
+          welcomeEmailSent: z.boolean().optional(),
+          portalAccessApproved: z.boolean().optional(),
+          ddSubscriptionCreated: z.boolean().optional(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         await assertAgentNotMerged(input.userId);
         const { getDb } = await import("./db");
@@ -2959,10 +4083,15 @@ export const crmRouter = router({
         const { eq } = await import("drizzle-orm");
         const { userId, ...fields } = input;
         if (fields.ddSubscriptionCreated === true) {
-          const { getVerifiedMembershipSubscriptionStatus } = await import("./membership-subscription-status");
+          const { getVerifiedMembershipSubscriptionStatus } = await import(
+            "./membership-subscription-status"
+          );
           const current = await getVerifiedMembershipSubscriptionStatus(userId);
           if (current.status !== "ready") {
-            throw new TRPCError({ code: "PRECONDITION_FAILED", message: `Direct Debit subscription cannot be marked complete: ${current.reason}` });
+            throw new TRPCError({
+              code: "PRECONDITION_FAILED",
+              message: `Direct Debit subscription cannot be marked complete: ${current.reason}`,
+            });
           }
         }
         // Upsert: try update first, then insert
@@ -2972,7 +4101,8 @@ export const crmRouter = router({
           .where(eq(adminOnboardingChecklist.userId, userId))
           .limit(1);
         if (existing[0]) {
-          await db.update(adminOnboardingChecklist)
+          await db
+            .update(adminOnboardingChecklist)
             .set({ ...fields, updatedById: ctx.user.id })
             .where(eq(adminOnboardingChecklist.userId, userId));
         } else {
@@ -3006,7 +4136,8 @@ export const crmRouter = router({
         // is the sole notification for that step.
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "This legacy welcome email has been retired. Approve Portal Access to send the current portal-access email.",
+          message:
+            "This legacy welcome email has been retired. Approve Portal Access to send the current portal-access email.",
         });
       }),
 
@@ -3014,9 +4145,16 @@ export const crmRouter = router({
       const { getDb } = await import("./db");
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-      const { users, agentCrmProfiles, adminOnboardingChecklist, joinSessions } = await import("../drizzle/schema");
+      const {
+        users,
+        agentCrmProfiles,
+        adminOnboardingChecklist,
+        joinSessions,
+      } = await import("../drizzle/schema");
       const { and, eq, sql } = await import("drizzle-orm");
-      const { currentMembershipSetupJoins } = await import("../shared/membership-subscription-setup-sql");
+      const { currentMembershipSetupJoins } = await import(
+        "../shared/membership-subscription-setup-sql"
+      );
       const rows = await db
         .select({
           userId: users.id,
@@ -3057,41 +4195,61 @@ export const crmRouter = router({
         })
         .from(users)
         .leftJoin(agentCrmProfiles, eq(agentCrmProfiles.userId, users.id))
-        .leftJoin(adminOnboardingChecklist, eq(adminOnboardingChecklist.userId, users.id))
+        .leftJoin(
+          adminOnboardingChecklist,
+          eq(adminOnboardingChecklist.userId, users.id)
+        )
         .leftJoin(joinSessions, eq(joinSessions.userId, users.id))
-        .where(and(eq(users.portalStatus, "onboarding"), eq(users.role, "agent")))
+        .where(
+          and(eq(users.portalStatus, "onboarding"), eq(users.role, "agent"))
+        )
         .orderBy(users.createdAt);
-      return rows.filter((r) => isOnboardingEligible(r.role, r.portalStatus)).map(r => {
-        const adminSteps = [
-          r.trainingHubLogin ?? false,
-          r.jltEmailSetup ?? false,
-          r.idDocsReviewed ?? false,
-          r.contractReviewed ?? false,
-          r.portalAccessApproved ?? false,
-          ...(r.paymentExempt ? [] : [Boolean(r.ddSubscriptionCreated)]),
-        ];
-        const completedSteps = adminSteps.filter(Boolean).length;
-        // Agent self-onboarding completion — what the agent has filled in themselves
-        const agentSelfOnboarding = {
-          personalDetails: !!(r.name && r.personalEmail && r.mobile && r.addressLine1),
-          bankDetails: !!(r.bankAccountName && r.bankSortCode && r.bankAccountNumber),
-          idDocs: !!(r.idDocUrl && r.proofOfAddressUrl),
-          emergencyContact: !!(r.emergencyContactName && r.emergencyContactPhone),
-          paymentDay: !!(r.preferredPaymentDay),
-          jltEmail: !!(r.jltEmailPreference),
-        };
-        const agentSelfComplete = Object.values(agentSelfOnboarding).every(Boolean);
-        const agentSelfCompletedCount = Object.values(agentSelfOnboarding).filter(Boolean).length;
-        return {
-          ...r,
-          completedSteps,
-          totalSteps: adminSteps.length,
-          agentSelfOnboarding,
-          agentSelfComplete,
-          agentSelfCompletedCount,
-          agentSelfTotalSteps: Object.keys(agentSelfOnboarding).length,
-        };
-      });
+      return rows
+        .filter(r => isOnboardingEligible(r.role, r.portalStatus))
+        .map(r => {
+          const adminSteps = [
+            r.trainingHubLogin ?? false,
+            r.jltEmailSetup ?? false,
+            r.idDocsReviewed ?? false,
+            r.contractReviewed ?? false,
+            r.portalAccessApproved ?? false,
+            ...(r.paymentExempt ? [] : [Boolean(r.ddSubscriptionCreated)]),
+          ];
+          const completedSteps = adminSteps.filter(Boolean).length;
+          // Agent self-onboarding completion — what the agent has filled in themselves
+          const agentSelfOnboarding = {
+            personalDetails: !!(
+              r.name &&
+              r.personalEmail &&
+              r.mobile &&
+              r.addressLine1
+            ),
+            bankDetails: !!(
+              r.bankAccountName &&
+              r.bankSortCode &&
+              r.bankAccountNumber
+            ),
+            idDocs: !!(r.idDocUrl && r.proofOfAddressUrl),
+            emergencyContact: !!(
+              r.emergencyContactName && r.emergencyContactPhone
+            ),
+            paymentDay: !!r.preferredPaymentDay,
+            jltEmail: !!r.jltEmailPreference,
+          };
+          const agentSelfComplete =
+            Object.values(agentSelfOnboarding).every(Boolean);
+          const agentSelfCompletedCount =
+            Object.values(agentSelfOnboarding).filter(Boolean).length;
+          return {
+            ...r,
+            completedSteps,
+            totalSteps: adminSteps.length,
+            agentSelfOnboarding,
+            agentSelfComplete,
+            agentSelfCompletedCount,
+            agentSelfTotalSteps: Object.keys(agentSelfOnboarding).length,
+          };
+        });
     }),
     newSignUpsCount: adminProcedure.query(async () => {
       const { getDb } = await import("./db");
@@ -3102,7 +4260,9 @@ export const crmRouter = router({
       const rows = await db
         .select({ id: users.id })
         .from(users)
-        .where(and(eq(users.portalStatus, "onboarding"), eq(users.role, "agent")));
+        .where(
+          and(eq(users.portalStatus, "onboarding"), eq(users.role, "agent"))
+        );
       return rows.length;
     }),
 
@@ -3113,39 +4273,79 @@ export const crmRouter = router({
         const { getDb } = await import("./db");
         const db = await getDb();
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-        const { users, agentCrmProfiles, adminOnboardingChecklist, joinSessions, userDeletions, recruitmentSignupLinks } = await import("../drizzle/schema");
+        const {
+          users,
+          agentCrmProfiles,
+          adminOnboardingChecklist,
+          joinSessions,
+          userDeletions,
+          recruitmentSignupLinks,
+        } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
         return db.transaction(async tx => {
-        // Only allow deleting users still in onboarding status (not yet active agents)
-        const [row] = await tx.select().from(users).where(eq(users.id, input.userId)).limit(1).for("update");
-        if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "User not found" });
-        if (row.portalStatus === "active") {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "Cannot delete an active agent from here. Use the CRM agent management page instead." });
-        }
-        if (row.role !== "agent") {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "Admin accounts cannot be deleted from the onboarding queue." });
-        }
-        const links = await tx.select({ id: recruitmentSignupLinks.id }).from(recruitmentSignupLinks).where(eq(recruitmentSignupLinks.userId, input.userId));
-        if (links.length) throw new TRPCError({ code: "CONFLICT", message: "This agent has a preserved recruitment signup link. Its account and signed signup evidence cannot be deleted here." });
-        const { assertBusinessStaffIdentityNotDeleted } = await import("./business-staff-identity-protection");
-        await assertBusinessStaffIdentityNotDeleted(tx, input.userId);
-        // Log the deletion before deleting
-        await tx.insert(userDeletions).values({
-          deletedUserId: row.id,
-          deletedUserEmail: row.email ?? '',
-          deletedUserName: row.name ?? undefined,
-          deletedUserRole: row.role,
-          deletedByUserId: ctx.user.id,
-          deletedByEmail: ctx.user.email ?? undefined,
-          deletedByName: ctx.user.name ?? undefined,
-          deletedFrom: 'newSignUps.deleteNewSignUp',
-        } as any);
-        // Delete related records first
-        await tx.delete(adminOnboardingChecklist).where(eq(adminOnboardingChecklist.userId, input.userId));
-        await tx.delete(agentCrmProfiles).where(eq(agentCrmProfiles.userId, input.userId));
-        await tx.delete(joinSessions).where(eq(joinSessions.userId, input.userId));
-        await tx.delete(users).where(eq(users.id, input.userId));
-        return { ok: true };
+          // Only allow deleting users still in onboarding status (not yet active agents)
+          const [row] = await tx
+            .select()
+            .from(users)
+            .where(eq(users.id, input.userId))
+            .limit(1)
+            .for("update");
+          if (!row)
+            throw new TRPCError({
+              code: "NOT_FOUND",
+              message: "User not found",
+            });
+          if (row.portalStatus === "active") {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message:
+                "Cannot delete an active agent from here. Use the CRM agent management page instead.",
+            });
+          }
+          if (row.role !== "agent") {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message:
+                "Admin accounts cannot be deleted from the onboarding queue.",
+            });
+          }
+          const links = await tx
+            .select({ id: recruitmentSignupLinks.id })
+            .from(recruitmentSignupLinks)
+            .where(eq(recruitmentSignupLinks.userId, input.userId));
+          if (links.length)
+            throw new TRPCError({
+              code: "CONFLICT",
+              message:
+                "This agent has a preserved recruitment signup link. Its account and signed signup evidence cannot be deleted here.",
+            });
+          const { assertBusinessStaffIdentityNotDeleted } = await import(
+            "./business-staff-identity-protection"
+          );
+          await assertBusinessStaffIdentityNotDeleted(tx, input.userId);
+          // Log the deletion before deleting
+          await tx.insert(userDeletions).values({
+            deletedUserId: row.id,
+            deletedUserEmail: row.email ?? "",
+            deletedUserName: row.name ?? undefined,
+            deletedUserRole: row.role,
+            deletedByUserId: ctx.user.id,
+            deletedByEmail: ctx.user.email ?? undefined,
+            deletedByName: ctx.user.name ?? undefined,
+            deletedFrom: "newSignUps.deleteNewSignUp",
+          } as any);
+          // Delete related records first
+          await tx
+            .delete(adminOnboardingChecklist)
+            .where(eq(adminOnboardingChecklist.userId, input.userId));
+          await tx
+            .delete(agentCrmProfiles)
+            .where(eq(agentCrmProfiles.userId, input.userId));
+          await tx
+            .delete(joinSessions)
+            .where(eq(joinSessions.userId, input.userId));
+          await tx.delete(users).where(eq(users.id, input.userId));
+          return { ok: true };
         });
       }),
   }),
@@ -3172,7 +4372,11 @@ export const crmRouter = router({
       .mutation(async ({ input, ctx }) => {
         const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
         const { agentCrmNotes } = await import("../drizzle/schema");
         await db.insert(agentCrmNotes).values({
           agentUserId: input.agentUserId,
@@ -3188,25 +4392,33 @@ export const crmRouter = router({
 
   emailTemplates: router({
     list: adminProcedure
-      .input(z.object({ audienceType: z.enum(["prospect", "agent"]).optional() }))
+      .input(
+        z.object({ audienceType: z.enum(["prospect", "agent"]).optional() })
+      )
       .query(async ({ input }) => getAllEmailTemplates(input.audienceType)),
 
     get: adminProcedure
       .input(z.object({ id: z.number().int() }))
       .query(async ({ input }) => {
         const t = await getEmailTemplateById(input.id);
-        if (!t) throw new TRPCError({ code: "NOT_FOUND", message: "Template not found" });
+        if (!t)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Template not found",
+          });
         return t;
       }),
 
     create: adminProcedure
-      .input(z.object({
-        name: z.string().min(1),
-        subject: z.string().min(1),
-        bodyHtml: z.string().min(1),
-        bodyText: z.string().optional(),
-        audienceType: z.enum(["prospect", "agent"]),
-      }))
+      .input(
+        z.object({
+          name: z.string().min(1),
+          subject: z.string().min(1),
+          bodyHtml: z.string().min(1),
+          bodyText: z.string().optional(),
+          audienceType: z.enum(["prospect", "agent"]),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const id = await createEmailTemplate({
           ...input,
@@ -3217,14 +4429,16 @@ export const crmRouter = router({
       }),
 
     update: adminProcedure
-      .input(z.object({
-        id: z.number().int(),
-        name: z.string().min(1).optional(),
-        subject: z.string().min(1).optional(),
-        bodyHtml: z.string().optional(),
-        bodyText: z.string().optional(),
-        audienceType: z.enum(["prospect", "agent"]).optional(),
-      }))
+      .input(
+        z.object({
+          id: z.number().int(),
+          name: z.string().min(1).optional(),
+          subject: z.string().min(1).optional(),
+          bodyHtml: z.string().optional(),
+          bodyText: z.string().optional(),
+          audienceType: z.enum(["prospect", "agent"]).optional(),
+        })
+      )
       .mutation(async ({ input }) => {
         const { id, ...data } = input;
         await updateEmailTemplate(id, data);
@@ -3248,31 +4462,42 @@ export const crmRouter = router({
       .input(z.object({ id: z.number().int() }))
       .query(async ({ input }) => {
         const w = await getDripWorkflowById(input.id);
-        if (!w) throw new TRPCError({ code: "NOT_FOUND", message: "Workflow not found" });
+        if (!w)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Workflow not found",
+          });
         const steps = await getDripStepsByWorkflow(input.id);
         const enrollments = await getEnrollmentsByWorkflow(input.id);
         return { ...w, steps, enrollmentCount: enrollments.length };
       }),
 
     create: adminProcedure
-      .input(z.object({
-        name: z.string().min(1),
-        audienceType: z.enum(["prospect", "agent"]),
-        triggerStage: z.string().optional(),
-        isActive: z.boolean().default(true),
-      }))
+      .input(
+        z.object({
+          name: z.string().min(1),
+          audienceType: z.enum(["prospect", "agent"]),
+          triggerStage: z.string().optional(),
+          isActive: z.boolean().default(true),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
-        const id = await createDripWorkflow({ ...input, createdById: ctx.user.id });
+        const id = await createDripWorkflow({
+          ...input,
+          createdById: ctx.user.id,
+        });
         return { id };
       }),
 
     update: adminProcedure
-      .input(z.object({
-        id: z.number().int(),
-        name: z.string().min(1).optional(),
-        triggerStage: z.string().optional().nullable(),
-        isActive: z.boolean().optional(),
-      }))
+      .input(
+        z.object({
+          id: z.number().int(),
+          name: z.string().min(1).optional(),
+          triggerStage: z.string().optional().nullable(),
+          isActive: z.boolean().optional(),
+        })
+      )
       .mutation(async ({ input }) => {
         const { id, ...data } = input;
         await updateDripWorkflow(id, data);
@@ -3287,30 +4512,36 @@ export const crmRouter = router({
       }),
 
     saveSteps: adminProcedure
-      .input(z.object({
-        workflowId: z.number().int(),
-        steps: z.array(z.object({
-          stepOrder: z.number().int(),
-          delayDays: z.number().int().min(0),
-          subject: z.string().min(1),
-          bodyHtml: z.string().min(1),
-          bodyText: z.string().optional(),
-          templateId: z.number().int().optional(),
-        })),
-      }))
+      .input(
+        z.object({
+          workflowId: z.number().int(),
+          steps: z.array(
+            z.object({
+              stepOrder: z.number().int(),
+              delayDays: z.number().int().min(0),
+              subject: z.string().min(1),
+              bodyHtml: z.string().min(1),
+              bodyText: z.string().optional(),
+              templateId: z.number().int().optional(),
+            })
+          ),
+        })
+      )
       .mutation(async ({ input }) => {
         await upsertDripSteps(input.workflowId, input.steps);
         return { success: true };
       }),
 
     enroll: adminProcedure
-      .input(z.object({
-        workflowId: z.number().int(),
-        recipientEmail: z.string().email(),
-        recipientName: z.string().optional(),
-        recipientType: z.enum(["prospect", "agent"]),
-        recipientId: z.number().int().optional(),
-      }))
+      .input(
+        z.object({
+          workflowId: z.number().int(),
+          recipientEmail: z.string().email(),
+          recipientName: z.string().optional(),
+          recipientType: z.enum(["prospect", "agent"]),
+          recipientId: z.number().int().optional(),
+        })
+      )
       .mutation(async ({ input }) => {
         const id = await enrollInDripWorkflow(input);
         return { id };
@@ -3322,12 +4553,19 @@ export const crmRouter = router({
   campaigns: router({
     list: adminProcedure.query(async () => {
       const campaigns = await getAllCampaigns();
-      const issueIds = campaigns.filter(c => c.delivery.issues > 0).map(c => c.id);
-      let alertStates = new Map<number, import("./campaign-failure-alerts").CampaignFailureAlertView>();
+      const issueIds = campaigns
+        .filter(c => c.delivery.issues > 0)
+        .map(c => c.id);
+      let alertStates = new Map<
+        number,
+        import("./campaign-failure-alerts").CampaignFailureAlertView
+      >();
       let alertReadFailed = false;
       if (issueIds.length) {
         try {
-          const { getCampaignFailureAlertStates } = await import("./campaign-failure-alerts");
+          const { getCampaignFailureAlertStates } = await import(
+            "./campaign-failure-alerts"
+          );
           alertStates = await getCampaignFailureAlertStates(issueIds);
         } catch {
           alertReadFailed = true;
@@ -3344,21 +4582,27 @@ export const crmRouter = router({
       .input(z.object({ id: z.number().int() }))
       .query(async ({ input }) => {
         const c = await getCampaignById(input.id);
-        if (!c) throw new TRPCError({ code: "NOT_FOUND", message: "Campaign not found" });
+        if (!c)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Campaign not found",
+          });
         const stats = await getCampaignStats(input.id);
         return { ...c, stats };
       }),
 
     create: campaignDraftProcedure
-      .input(z.object({
-        name: z.string().min(1),
-        subject: z.string().min(1),
-        bodyHtml: z.string().min(1),
-        bodyText: z.string().optional(),
-        audienceType: z.enum(["prospect", "agent"]),
-        segmentFilters: z.string().optional(), // JSON string of filters
-        templateId: z.number().int().optional(),
-      }))
+      .input(
+        z.object({
+          name: z.string().min(1),
+          subject: z.string().min(1),
+          bodyHtml: z.string().min(1),
+          bodyText: z.string().optional(),
+          audienceType: z.enum(["prospect", "agent"]),
+          segmentFilters: z.string().optional(), // JSON string of filters
+          templateId: z.number().int().optional(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         if (isReadOnlyPortalAccount(ctx.user)) {
           return createGrokCampaignDraft(ctx, input);
@@ -3377,16 +4621,18 @@ export const crmRouter = router({
       }),
 
     update: campaignDraftProcedure
-      .input(z.object({
-        id: z.number().int(),
-        name: z.string().min(1).optional(),
-        subject: z.string().min(1).optional(),
-        bodyHtml: z.string().optional(),
-        bodyText: z.string().optional(),
-        audienceType: z.enum(["prospect", "agent"]).optional(),
-        segmentFilters: z.string().optional(),
-        templateId: z.number().int().optional().nullable(),
-      }))
+      .input(
+        z.object({
+          id: z.number().int(),
+          name: z.string().min(1).optional(),
+          subject: z.string().min(1).optional(),
+          bodyHtml: z.string().optional(),
+          bodyText: z.string().optional(),
+          audienceType: z.enum(["prospect", "agent"]).optional(),
+          segmentFilters: z.string().optional(),
+          templateId: z.number().int().optional().nullable(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         if (isReadOnlyPortalAccount(ctx.user)) {
           return updateGrokCampaignDraft(ctx, input);
@@ -3397,31 +4643,52 @@ export const crmRouter = router({
       }),
 
     send: adminProcedure
-      .input(z.object({
-        campaignId: z.number().int(),
-        baseUrl: z.string().url(),
-      }))
+      .input(
+        z.object({
+          campaignId: z.number().int(),
+          baseUrl: z.string().url(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const campaign = await getCampaignById(input.campaignId);
-        if (!campaign) throw new TRPCError({ code: "NOT_FOUND", message: "Campaign not found" });
-        if (campaign.status === "sent") throw new TRPCError({ code: "BAD_REQUEST", message: "Campaign already sent" });
-        const usesSecureApplicationLink = hasApplicationLinkMergeTag(campaign.subject) || hasApplicationLinkMergeTag(campaign.bodyHtml);
-        const usesDiscoveryCallLink = hasDiscoveryCallLinkMergeTag(campaign.subject) || hasDiscoveryCallLinkMergeTag(campaign.bodyHtml);
+        if (!campaign)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Campaign not found",
+          });
+        if (campaign.status === "sent")
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Campaign already sent",
+          });
+        const usesSecureApplicationLink =
+          hasApplicationLinkMergeTag(campaign.subject) ||
+          hasApplicationLinkMergeTag(campaign.bodyHtml);
+        const usesDiscoveryCallLink =
+          hasDiscoveryCallLinkMergeTag(campaign.subject) ||
+          hasDiscoveryCallLinkMergeTag(campaign.bodyHtml);
         if (usesSecureApplicationLink && campaign.audienceType !== "prospect") {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: "Secure application links can only be used in prospect campaigns",
+            message:
+              "Secure application links can only be used in prospect campaigns",
           });
         }
-        if (usesDiscoveryCallLink && !getCampaignDiscoveryCallLink(campaign.segmentFilters)) {
+        if (
+          usesDiscoveryCallLink &&
+          !getCampaignDiscoveryCallLink(campaign.segmentFilters)
+        ) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: "Add a valid HTTPS discovery-call booking URL before sending this campaign",
+            message:
+              "Add a valid HTTPS discovery-call booking URL before sending this campaign",
           });
         }
 
         // Build recipient list from segmentFilters
-        const rawFilters = campaign.segmentFilters ? JSON.parse(campaign.segmentFilters) : {};
+        const rawFilters = campaign.segmentFilters
+          ? JSON.parse(campaign.segmentFilters)
+          : {};
         // Migrate legacy human-readable stage names to snake_case DB values
         const LEGACY_STAGE_MAP: Record<string, string> = {
           "New Enquiry": "new_enquiry",
@@ -3432,99 +4699,196 @@ export const crmRouter = router({
           "Call Complete": "discovery_call_complete",
           "Did Not Turn Up": "did_not_turn_up",
           "Rebook Required": "rebook_required",
-          "Approved": "onboarding_approved",
-          "Rejected": "ar_declined",
-          "Lost": "archived",
-          "Won": "won",
-          "Archived": "archived",
+          Approved: "onboarding_approved",
+          Rejected: "ar_declined",
+          Lost: "archived",
+          Won: "won",
+          Archived: "archived",
         };
         if (Array.isArray(rawFilters.stages)) {
-          rawFilters.stages = rawFilters.stages.map((s: string) => LEGACY_STAGE_MAP[s] ?? s);
+          rawFilters.stages = rawFilters.stages.map(
+            (s: string) => LEGACY_STAGE_MAP[s] ?? s
+          );
         }
         const filters = rawFilters;
-        console.log("[Campaign Send Debug] campaignId:", input.campaignId, "audienceType:", campaign.audienceType, "segmentFilters raw:", campaign.segmentFilters, "parsed filters:", JSON.stringify(filters));
-        let recipients: Array<{ email: string; name?: string; id?: number; type: "prospect" | "agent" }> = [];
+        console.log(
+          "[Campaign Send Debug] campaignId:",
+          input.campaignId,
+          "audienceType:",
+          campaign.audienceType,
+          "segmentFilters raw:",
+          campaign.segmentFilters,
+          "parsed filters:",
+          JSON.stringify(filters)
+        );
+        let recipients: Array<{
+          email: string;
+          name?: string;
+          id?: number;
+          type: "prospect" | "agent";
+        }> = [];
 
         if (campaign.audienceType === "prospect") {
           // Use recruitment_prospects — the main pipeline table (900+ records)
-          const { getAllRecruitmentProspects } = await import("./recruitment-db");
+          const { getAllRecruitmentProspects } = await import(
+            "./recruitment-db"
+          );
           // Pass limit: -1 sentinel to bypass the default 100-row limit
           const all = await getAllRecruitmentProspects({ limit: 999999 });
-          console.log("[Campaign Send Debug] total prospects:", all.length, "sample stages:", Array.from(new Set(all.slice(0, 20).map(p => p.pipelineStage))));
+          console.log(
+            "[Campaign Send Debug] total prospects:",
+            all.length,
+            "sample stages:",
+            Array.from(new Set(all.slice(0, 20).map(p => p.pipelineStage)))
+          );
           let filtered = all;
           if (filters.stages?.length) {
             // Allow filtering by specific pipeline stages — any (OR) or all (AND)
             if (filters.stageLogic === "all") {
               // AND: prospect must match every selected stage (only makes sense for multi-tag scenarios,
               // but honouring the user's explicit choice)
-              filtered = filtered.filter((p) => filters.stages.every((s: string) => p.pipelineStage === s));
+              filtered = filtered.filter(p =>
+                filters.stages.every((s: string) => p.pipelineStage === s)
+              );
             } else {
               // ANY (OR, default): prospect matches at least one selected stage
-              filtered = filtered.filter((p) => filters.stages.includes(p.pipelineStage));
+              filtered = filtered.filter(p =>
+                filters.stages.includes(p.pipelineStage)
+              );
             }
-            console.log("[Campaign Send Debug] after stage filter:", filtered.length, "recipients");
+            console.log(
+              "[Campaign Send Debug] after stage filter:",
+              filtered.length,
+              "recipients"
+            );
           } else {
             // By default exclude archived and declined prospects
             filtered = filtered.filter(
-              (p) => !['archived', 'onboarding_declined', 'won'].includes(p.pipelineStage)
+              p =>
+                !["archived", "onboarding_declined", "won"].includes(
+                  p.pipelineStage
+                )
             );
           }
           // Systemic safeguard: cross-check against the users table and exclude anyone
           // who is already an active portal agent/admin — catches prospects whose
           // pipelineStage was never updated to 'won' when they were onboarded.
-          const prospectEmails = filtered.filter((p) => p.email).map((p) => p.email!.toLowerCase());
+          const prospectEmails = filtered
+            .filter(p => p.email)
+            .map(p => p.email!.toLowerCase());
           let agentEmailSet = new Set<string>();
           if (prospectEmails.length > 0) {
             try {
               const { getDb: getDbForCheck } = await import("./db");
               const dbCheck = await getDbForCheck();
               if (dbCheck) {
-                const { users: usersTableCheck } = await import("../drizzle/schema");
+                const { users: usersTableCheck } = await import(
+                  "../drizzle/schema"
+                );
                 const { sql: sqlCheck } = await import("drizzle-orm");
                 const agentRows = await dbCheck
                   .select({ email: usersTableCheck.email })
                   .from(usersTableCheck)
-                  .where(sqlCheck`${usersTableCheck.role} IN ('agent', 'admin', 'super_admin') AND ${usersTableCheck.email} IS NOT NULL`);
-                agentEmailSet = new Set(agentRows.map((r) => r.email?.toLowerCase() ?? ""));
-                const excluded = prospectEmails.filter((e) => agentEmailSet.has(e));
+                  .where(
+                    sqlCheck`${usersTableCheck.role} IN ('agent', 'admin', 'super_admin') AND ${usersTableCheck.email} IS NOT NULL`
+                  );
+                agentEmailSet = new Set(
+                  agentRows.map(r => r.email?.toLowerCase() ?? "")
+                );
+                const excluded = prospectEmails.filter(e =>
+                  agentEmailSet.has(e)
+                );
                 if (excluded.length > 0) {
-                  console.log(`[Campaign Send] Safeguard excluded ${excluded.length} prospect(s) who are already portal agents/admins:`, excluded);
+                  console.log(
+                    `[Campaign Send] Safeguard excluded ${excluded.length} prospect(s) who are already portal agents/admins:`,
+                    excluded
+                  );
                 }
               }
             } catch (e) {
-              console.warn("[Campaign Send] Could not run agent email safeguard check:", e);
+              console.warn(
+                "[Campaign Send] Could not run agent email safeguard check:",
+                e
+              );
             }
           }
           const { getDb: getLinkDb } = await import("./db");
           const linkDb = await getLinkDb();
-          if (!linkDb) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Recruitment link safeguard unavailable; no campaign queued." });
-          const { recruitmentSignupLinks: linkTable } = await import("../drizzle/schema");
-          const linkedEnquiries = await linkDb.select({ prospectId: linkTable.prospectId, supersededProspectId: linkTable.supersededProspectId }).from(linkTable);
-          const linkedEnquiryIds = new Set(linkedEnquiries.flatMap(row => row.supersededProspectId ? [row.prospectId, row.supersededProspectId] : [row.prospectId]));
+          if (!linkDb)
+            throw new TRPCError({
+              code: "INTERNAL_SERVER_ERROR",
+              message:
+                "Recruitment link safeguard unavailable; no campaign queued.",
+            });
+          const { recruitmentSignupLinks: linkTable } = await import(
+            "../drizzle/schema"
+          );
+          const linkedEnquiries = await linkDb
+            .select({
+              prospectId: linkTable.prospectId,
+              supersededProspectId: linkTable.supersededProspectId,
+            })
+            .from(linkTable);
+          const linkedEnquiryIds = new Set(
+            linkedEnquiries.flatMap(row =>
+              row.supersededProspectId
+                ? [row.prospectId, row.supersededProspectId]
+                : [row.prospectId]
+            )
+          );
           const candidateRecipients = filtered
-            .filter((p) => p.email && !linkedEnquiryIds.has(p.id) && !agentEmailSet.has(p.email.toLowerCase()))
-            .map((p) => ({ email: p.email!, name: `${p.firstName} ${p.lastName}`.trim(), id: p.id, type: "prospect" as const }));
+            .filter(
+              p =>
+                p.email &&
+                !linkedEnquiryIds.has(p.id) &&
+                !agentEmailSet.has(p.email.toLowerCase())
+            )
+            .map(p => ({
+              email: p.email!,
+              name: `${p.firstName} ${p.lastName}`.trim(),
+              id: p.id,
+              type: "prospect" as const,
+            }));
           // Exclude confirmed opt-outs before a send row is queued. They remain
           // prospect records in CRM, but do not inflate campaign recipient or
           // failure counts and are never handed to the email provider.
-          const { getConfirmedUnsubscribedEmailSet } = await import("./resend-email");
+          const { getConfirmedUnsubscribedEmailSet } = await import(
+            "./resend-email"
+          );
           const unsubscribedEmails = await getConfirmedUnsubscribedEmailSet();
-          const skippedUnsubscribed = candidateRecipients.filter((recipient) =>
+          const skippedUnsubscribed = candidateRecipients.filter(recipient =>
             unsubscribedEmails.has(recipient.email.trim().toLowerCase())
           ).length;
           if (skippedUnsubscribed > 0) {
-            console.log(`[Campaign Send] Excluded ${skippedUnsubscribed} confirmed unsubscribe(s) before queueing`);
+            console.log(
+              `[Campaign Send] Excluded ${skippedUnsubscribed} confirmed unsubscribe(s) before queueing`
+            );
           }
-          recipients = candidateRecipients.filter((recipient) =>
-            !unsubscribedEmails.has(recipient.email.trim().toLowerCase())
+          recipients = candidateRecipients.filter(
+            recipient =>
+              !unsubscribedEmails.has(recipient.email.trim().toLowerCase())
           );
         } else {
           // Agents — join with agentCrmProfiles and agentTags for segmentation
           const { getDb } = await import("./db");
           const db = await getDb();
-          if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
-          const { agentCrmProfiles, agentTags: agentTagsTable, users: usersTable } = await import("../drizzle/schema");
-          const { and, eq, inArray, isNotNull, sql: sqlFn } = await import("drizzle-orm");
+          if (!db)
+            throw new TRPCError({
+              code: "INTERNAL_SERVER_ERROR",
+              message: "DB unavailable",
+            });
+          const {
+            agentCrmProfiles,
+            agentTags: agentTagsTable,
+            users: usersTable,
+          } = await import("../drizzle/schema");
+          const {
+            and,
+            eq,
+            inArray,
+            isNotNull,
+            sql: sqlFn,
+          } = await import("drizzle-orm");
 
           // Build base query: active agents with email
           const conditions: any[] = [
@@ -3534,22 +4898,37 @@ export const crmRouter = router({
             sqlFn`(${usersTable.portalStatus} IS NULL OR ${usersTable.portalStatus} != 'suspended')`,
           ];
           // Filter by agentStatus (active by default unless specified)
-          const statusFilter = filters.agentStatus?.length ? filters.agentStatus : ["active"];
+          const statusFilter = filters.agentStatus?.length
+            ? filters.agentStatus
+            : ["active"];
           conditions.push(inArray(agentCrmProfiles.agentStatus, statusFilter));
 
           // Filter by membershipTier
           if (filters.membershipTiers?.length) {
-            conditions.push(inArray(agentCrmProfiles.membershipTier, filters.membershipTiers));
+            conditions.push(
+              inArray(agentCrmProfiles.membershipTier, filters.membershipTiers)
+            );
           }
           // Filter by trainingStage
           if (filters.trainingStages?.length) {
-            conditions.push(inArray(agentCrmProfiles.trainingStage, filters.trainingStages));
+            conditions.push(
+              inArray(agentCrmProfiles.trainingStage, filters.trainingStages)
+            );
           }
 
           const rows = await db
-            .select({ id: usersTable.id, email: usersTable.email, name: usersTable.name, profileId: agentCrmProfiles.id, paymentExempt: agentCrmProfiles.paymentExempt })
+            .select({
+              id: usersTable.id,
+              email: usersTable.email,
+              name: usersTable.name,
+              profileId: agentCrmProfiles.id,
+              paymentExempt: agentCrmProfiles.paymentExempt,
+            })
             .from(usersTable)
-            .innerJoin(agentCrmProfiles, eq(agentCrmProfiles.userId, usersTable.id))
+            .innerJoin(
+              agentCrmProfiles,
+              eq(agentCrmProfiles.userId, usersTable.id)
+            )
             .where(and(...conditions));
 
           let agentRows = rows;
@@ -3566,13 +4945,17 @@ export const crmRouter = router({
               .select({ userId: gcMandates.userId })
               .from(gcMandates)
               .where(inArray(gcMandates.status, ["active", "submitted"]));
-            const agentIdsWithMandate = new Set(mandateRows.map((m) => m.userId).filter(Boolean) as number[]);
+            const agentIdsWithMandate = new Set(
+              mandateRows.map(m => m.userId).filter(Boolean) as number[]
+            );
             if (filters.hasActiveMandate === true) {
-              agentRows = agentRows.filter((u) => agentIdsWithMandate.has(u.id));
+              agentRows = agentRows.filter(u => agentIdsWithMandate.has(u.id));
             } else {
               // Exclude agents who have a mandate AND exclude payment-exempt agents
               // (Duo/Trio secondary members are covered by the lead's subscription)
-              agentRows = agentRows.filter((u) => !agentIdsWithMandate.has(u.id) && !u.paymentExempt);
+              agentRows = agentRows.filter(
+                u => !agentIdsWithMandate.has(u.id) && !u.paymentExempt
+              );
             }
           }
 
@@ -3584,19 +4967,30 @@ export const crmRouter = router({
               if (!tagMap.has(t.userId)) tagMap.set(t.userId, []);
               tagMap.get(t.userId)!.push(t.tag);
             }
-            agentRows = agentRows.filter((u) =>
-              filters.tags.some((tag: string) => tagMap.get(u.id)?.includes(tag))
+            agentRows = agentRows.filter(u =>
+              filters.tags.some((tag: string) =>
+                tagMap.get(u.id)?.includes(tag)
+              )
             );
           }
 
           recipients = agentRows
-            .filter((u) => u.email)
-            .map((u) => ({ email: u.email!, name: u.name ?? undefined, id: u.id, type: "agent" as const }));
+            .filter(u => u.email)
+            .map(u => ({
+              email: u.email!,
+              name: u.name ?? undefined,
+              id: u.id,
+              type: "agent" as const,
+            }));
 
           // Always include admins and super_admins as recipients for agent campaigns
           // (they are treated as active agents for email marketing purposes)
           const adminRows = await db
-            .select({ id: usersTable.id, email: usersTable.email, name: usersTable.name })
+            .select({
+              id: usersTable.id,
+              email: usersTable.email,
+              name: usersTable.name,
+            })
             .from(usersTable)
             .where(
               and(
@@ -3605,15 +4999,25 @@ export const crmRouter = router({
                 sqlFn`(${usersTable.portalStatus} IS NULL OR ${usersTable.portalStatus} != 'suspended')`
               )
             );
-          const existingEmails = new Set(recipients.map((r) => r.email.toLowerCase()));
+          const existingEmails = new Set(
+            recipients.map(r => r.email.toLowerCase())
+          );
           const adminRecipients = adminRows
-            .filter((u) => u.email && !existingEmails.has(u.email.toLowerCase()))
-            .map((u) => ({ email: u.email!, name: u.name ?? undefined, id: u.id, type: "agent" as const }));
+            .filter(u => u.email && !existingEmails.has(u.email.toLowerCase()))
+            .map(u => ({
+              email: u.email!,
+              name: u.name ?? undefined,
+              id: u.id,
+              type: "agent" as const,
+            }));
           recipients = [...recipients, ...adminRecipients];
         }
 
         if (recipients.length === 0) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "No recipients match the selected filters" });
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "No recipients match the selected filters",
+          });
         }
 
         // Pre-insert all recipients as 'queued' rows — restart-safe
@@ -3654,16 +5058,34 @@ export const crmRouter = router({
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
         const { emailSends } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
-        const rows = await db.select().from(emailSends).where(eq(emailSends.id, input.sendId)).limit(1);
+        const rows = await db
+          .select()
+          .from(emailSends)
+          .where(eq(emailSends.id, input.sendId))
+          .limit(1);
         const send = rows[0];
-        if (!send) throw new TRPCError({ code: "NOT_FOUND", message: "Send record not found" });
+        if (!send)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Send record not found",
+          });
         const campaign = await getCampaignById(send.campaignId!);
-        if (!campaign) throw new TRPCError({ code: "NOT_FOUND", message: "Campaign not found" });
-        if ((campaign.audienceType === "agent" || send.recipientType === "agent") && send.recipientId != null) {
+        if (!campaign)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Campaign not found",
+          });
+        if (
+          (campaign.audienceType === "agent" ||
+            send.recipientType === "agent") &&
+          send.recipientId != null
+        ) {
           await assertAgentNotMerged(send.recipientId);
         }
         const { sendMarketingEmail } = await import("./resend-email");
-        const baseUrl = process.env.VITE_OAUTH_PORTAL_URL ?? "https://portal.thejltgroup.co.uk";
+        const baseUrl =
+          process.env.VITE_OAUTH_PORTAL_URL ??
+          "https://portal.thejltgroup.co.uk";
         const mergeValues = await getCampaignRecipientMergeValues({
           audienceType: campaign.audienceType as "prospect" | "agent",
           subject: campaign.subject,
@@ -3671,7 +5093,9 @@ export const crmRouter = router({
           recipientId: send.recipientId,
           recipientEmail: send.recipientEmail,
           baseUrl,
-          discoveryCallLink: getCampaignDiscoveryCallLink(campaign.segmentFilters),
+          discoveryCallLink: getCampaignDiscoveryCallLink(
+            campaign.segmentFilters
+          ),
         });
         const result = await sendMarketingEmail({
           to: send.recipientEmail,
@@ -3688,7 +5112,9 @@ export const crmRouter = router({
         if (!result.success) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: result.error || "The email was not accepted by the email provider. Check the recipient's failure reason before retrying.",
+            message:
+              result.error ||
+              "The email was not accepted by the email provider. Check the recipient's failure reason before retrying.",
           });
         }
         return { success: true };
@@ -3699,9 +5125,15 @@ export const crmRouter = router({
       .input(z.object({ campaignId: z.number().int() }))
       .mutation(async ({ input }) => {
         const campaign = await getCampaignById(input.campaignId);
-        if (!campaign) throw new TRPCError({ code: "NOT_FOUND", message: "Campaign not found" });
+        if (!campaign)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Campaign not found",
+          });
         const allSends = await getCampaignRecipients(input.campaignId);
-        const unopened = allSends.filter((s) => !['opened','clicked'].includes(s.status ?? ''));
+        const unopened = allSends.filter(
+          s => !["opened", "clicked"].includes(s.status ?? "")
+        );
         if (unopened.length === 0) return { success: true, count: 0 };
         const { sendMarketingEmail } = await import("./resend-email");
         let sent = 0;
@@ -3712,10 +5144,16 @@ export const crmRouter = router({
         for (let i = 0; i < unopened.length; i++) {
           const s = unopened[i];
           try {
-            if ((campaign.audienceType === "agent" || s.recipientType === "agent") && s.recipientId != null) {
+            if (
+              (campaign.audienceType === "agent" ||
+                s.recipientType === "agent") &&
+              s.recipientId != null
+            ) {
               await assertAgentNotMerged(s.recipientId);
             }
-            const baseUrl = process.env.VITE_OAUTH_PORTAL_URL ?? "https://portal.thejltgroup.co.uk";
+            const baseUrl =
+              process.env.VITE_OAUTH_PORTAL_URL ??
+              "https://portal.thejltgroup.co.uk";
             const mergeValues = await getCampaignRecipientMergeValues({
               audienceType: campaign.audienceType as "prospect" | "agent",
               subject: campaign.subject,
@@ -3723,7 +5161,9 @@ export const crmRouter = router({
               recipientId: s.recipientId,
               recipientEmail: s.recipientEmail,
               baseUrl,
-              discoveryCallLink: getCampaignDiscoveryCallLink(campaign.segmentFilters),
+              discoveryCallLink: getCampaignDiscoveryCallLink(
+                campaign.segmentFilters
+              ),
             });
             const result = await sendMarketingEmail({
               to: s.recipientEmail,
@@ -3820,14 +5260,16 @@ export const crmRouter = router({
       }),
   }),
 
-   // ── Email Unsubscribes ─────────────────────────────────────────────────────────────────────────────
+  // ── Email Unsubscribes ─────────────────────────────────────────────────────────────────────────────
   emailUnsubscribes: router({
     list: adminProcedure
-      .input(z.object({
-        search: z.string().optional(),
-        limit: z.number().min(1).max(200).default(50),
-        offset: z.number().min(0).default(0),
-      }))
+      .input(
+        z.object({
+          search: z.string().optional(),
+          limit: z.number().min(1).max(200).default(50),
+          offset: z.number().min(0).default(0),
+        })
+      )
       .query(async ({ input }) => {
         const db = await (await import("./db")).getDb();
         if (!db) return { rows: [], total: 0 };
@@ -3838,8 +5280,17 @@ export const crmRouter = router({
           conditions.push(like(emailUnsubscribes.email, `%${input.search}%`));
         }
         const where = conditions.length > 0 ? or(...conditions) : undefined;
-        const [countRow] = await db.select({ count: sql<number>`count(*)` }).from(emailUnsubscribes).where(where);
-        const rows = await db.select().from(emailUnsubscribes).where(where).orderBy(desc(emailUnsubscribes.unsubscribedAt)).limit(input.limit).offset(input.offset);
+        const [countRow] = await db
+          .select({ count: sql<number>`count(*)` })
+          .from(emailUnsubscribes)
+          .where(where);
+        const rows = await db
+          .select()
+          .from(emailUnsubscribes)
+          .where(where)
+          .orderBy(desc(emailUnsubscribes.unsubscribedAt))
+          .limit(input.limit)
+          .offset(input.offset);
         return { rows, total: Number(countRow.count) };
       }),
     remove: adminProcedure
@@ -3849,7 +5300,9 @@ export const crmRouter = router({
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
         const { emailUnsubscribes } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
-        await db.delete(emailUnsubscribes).where(eq(emailUnsubscribes.id, input.id));
+        await db
+          .delete(emailUnsubscribes)
+          .where(eq(emailUnsubscribes.id, input.id));
         return { success: true };
       }),
   }),
@@ -3877,26 +5330,48 @@ export const crmRouter = router({
         if (!db) return null;
         const { agentEmails } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
-        const [row] = await db.select().from(agentEmails).where(eq(agentEmails.id, input.id)).limit(1);
+        const [row] = await db
+          .select()
+          .from(agentEmails)
+          .where(eq(agentEmails.id, input.id))
+          .limit(1);
         return row ?? null;
       }),
     resend: adminProcedure
-      .input(z.object({
-        // The original email log entry to resend
-        sourceEmailId: z.number().int(),
-        // User IDs of agents to resend to
-        recipientUserIds: z.array(z.number().int()).min(1).max(1000),
-      }))
+      .input(
+        z.object({
+          // The original email log entry to resend
+          sourceEmailId: z.number().int(),
+          // User IDs of agents to resend to
+          recipientUserIds: z.array(z.number().int()).min(1).max(1000),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const db = await (await import("./db")).getDb();
-        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
         const { agentEmails, users } = await import("../drizzle/schema");
         const { eq, inArray } = await import("drizzle-orm");
 
         // Fetch the original email
-        const [original] = await db.select().from(agentEmails).where(eq(agentEmails.id, input.sourceEmailId)).limit(1);
-        if (!original) throw new TRPCError({ code: "NOT_FOUND", message: "Email not found" });
-        if (!original.bodyHtml) throw new TRPCError({ code: "BAD_REQUEST", message: "Email has no HTML body to resend" });
+        const [original] = await db
+          .select()
+          .from(agentEmails)
+          .where(eq(agentEmails.id, input.sourceEmailId))
+          .limit(1);
+        if (!original)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Email not found",
+          });
+        if (!original.bodyHtml)
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Email has no HTML body to resend",
+          });
 
         // Fetch recipient agents
         const recipients = await db
@@ -3904,14 +5379,28 @@ export const crmRouter = router({
           .from(users)
           .where(inArray(users.id, input.recipientUserIds));
 
-        if (!recipients.length) throw new TRPCError({ code: "BAD_REQUEST", message: "No valid recipients found" });
+        if (!recipients.length)
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "No valid recipients found",
+          });
 
         const { sendDirectEmail } = await import("./email");
-        const results: Array<{ userId: number; email: string; success: boolean; error?: string }> = [];
+        const results: Array<{
+          userId: number;
+          email: string;
+          success: boolean;
+          error?: string;
+        }> = [];
 
         for (const recipient of recipients) {
           if (!recipient.email) {
-            results.push({ userId: recipient.id, email: "", success: false, error: "No email address" });
+            results.push({
+              userId: recipient.id,
+              email: "",
+              success: false,
+              error: "No email address",
+            });
             continue;
           }
           const result = await sendDirectEmail({
@@ -3924,11 +5413,16 @@ export const crmRouter = router({
               triggerKey: `resend:${original.triggerKey ?? "direct"}`,
             } as any),
           });
-          results.push({ userId: recipient.id, email: recipient.email, success: result.success, error: result.error });
+          results.push({
+            userId: recipient.id,
+            email: recipient.email,
+            success: result.success,
+            error: result.error,
+          });
         }
 
-        const sent = results.filter((r) => r.success).length;
-        const failed = results.filter((r) => !r.success).length;
+        const sent = results.filter(r => r.success).length;
+        const failed = results.filter(r => !r.success).length;
         return { sent, failed, results };
       }),
   }),

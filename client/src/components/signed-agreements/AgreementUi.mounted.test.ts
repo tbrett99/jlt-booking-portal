@@ -157,7 +157,25 @@ vi.mock("@/lib/trpc", () => ({
       },
       getPricing: {
         useQuery: () => ({
-          data: { tiers: [], joiningFeePence: 69700 },
+          data: {
+            feeSchedule: getCurrentAgreementFeeSchedule(),
+            feeScheduleVersion: CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
+            joiningFeePence: 69700,
+            joiningFees: { solo: 69700, duo: 99700, trio: 149700 },
+            tiers: (["business_class", "first_class"] as const).map(tier => ({
+              tier,
+              label: tier === "business_class" ? "Business Class" : "First Class",
+              types: getCurrentAgreementFeeSchedule().prices.map((row, index) => ({
+                type: row.membershipType,
+                label: row.membershipType,
+                memberCount: index + 1,
+                joiningFeePence: row.joiningFeePence,
+                monthlyPence: tier === "business_class"
+                  ? row.businessClassMonthlyPence
+                  : row.firstClassMonthlyPence,
+              })),
+            })),
+          },
           isLoading: false,
         }),
       },
@@ -1080,6 +1098,11 @@ const unsignedJoin = () => ({
   email: "synthetic@example.test",
   membershipTier: "business_class",
   membershipType: "solo",
+  feeSchedule: getCurrentAgreementFeeSchedule(),
+  joiningFeePence: 69700,
+  monthlyPence: 8700,
+  discountCode: null,
+  discountedFeePence: null,
   step: "contract",
   contractSignedAt: null,
   billingRequestFlowUrl: null,
@@ -1142,6 +1165,7 @@ describe("mounted top-level JoinFlow resume and back navigation", () => {
       email: "synthetic@example.test",
       membershipTier: "business_class",
       membershipType: "solo",
+      feeScheduleVersion: CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION,
     });
     expect(heading()).toBe("Payment");
     expect(localStorage.getItem(sessionKey)).toBe(mock.token);

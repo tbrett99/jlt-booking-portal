@@ -109,6 +109,18 @@ class MemoryDb {
   rows(table: any) {
     return (this.state[getTableName(table)] ??= []);
   }
+  async execute(statement: any) {
+    const query = dialect.sqlToQuery(statement);
+    expect(query.sql.replace(/\s+/g, " ").trim()).toBe(
+      "SELECT datasetId, mode, ownerUserId, stateVersion, OCTET_LENGTH(CAST(state AS CHAR CHARACTER SET utf8mb4)) AS stateBytes, CASE WHEN OCTET_LENGTH(CAST(state AS CHAR CHARACTER SET utf8mb4)) <= ? THEN state ELSE NULL END AS state FROM management_hq_datasets WHERE datasetId = ? LIMIT 2"
+    );
+    expect(query.params).toEqual([
+      512 * 1024,
+      "membership-fee-registry-v1:current",
+    ]);
+    // No published fee registry exists; evidence rows are a separate namespace.
+    return [[], []];
+  }
   select() {
     const db = this;
     let table: any, predicate: any;
@@ -271,7 +283,11 @@ beforeEach(() => {
   vi.stubEnv("JWT_SECRET", secret);
   db = new MemoryDb();
   db.rows(contractTemplates).push(template);
-  db.rows(prospectContracts).push({ id: 11, templateId: 7 });
+  db.rows(prospectContracts).push({
+    id: 11,
+    templateId: 7,
+    createdAt: new Date("2026-12-21T12:00:00.000Z"),
+  });
   storage = new Map([[template.pdfKey, original]]);
   external.db.mockResolvedValue(db);
   external.get.mockImplementation(async (key: string) => {
@@ -306,7 +322,7 @@ describe("server-owned immutable agreement fee evidence with real PDFs", () => {
       template.pdfKey,
       10 * 1024 * 1024
     );
-    expect(external.db).not.toHaveBeenCalled();
+    expect(external.db).toHaveBeenCalledTimes(1);
     expect(external.put).not.toHaveBeenCalled();
     expect(db.inserts).toBe(0);
   });

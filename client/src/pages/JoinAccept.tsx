@@ -62,11 +62,14 @@ export default function JoinAccept() {
     { token },
     { enabled: !!token, retry: false }
   );
-  const { data: template } = trpc.join.getContractTemplate.useQuery(undefined, {
-    enabled: !!invite,
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
+  const { data: template } = trpc.join.getContractTemplate.useQuery(
+    { inviteToken: token },
+    {
+      enabled: !!invite,
+      retry: false,
+      refetchOnWindowFocus: false,
+    }
+  );
 
   const pdfUrl = useSigningPdf(template, `${actor.key}:${token}`);
   const feeSchedule = readAgreementFeeSchedule(template?.feeSchedule);

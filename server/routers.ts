@@ -1,21 +1,50 @@
 import { testSigningInput } from "./terms-test-signing";
-import { businessIdentitySchema, businessIdentityEqual } from "../shared/agreement-business-identity";
-import { getCurrentAgreementFeeSchedule } from "../shared/agreement-fee-schedule";
+import {
+  businessIdentitySchema,
+  businessIdentityEqual,
+} from "../shared/agreement-business-identity";
+import { readMembershipFeeSchedule } from "./membership-fee-registry";
+import { termsFeesRouter } from "./terms-fees-router";
 import { parse as parseSupportCookies } from "cookie";
 import { assertMfaMutationOrigin } from "./mfa-login";
-import { clearImpersonationCookies, finishSupportFromCookie, newSupportClaim, supportImpersonationService, supportNoStore } from "./support-impersonation-service";
+import {
+  clearImpersonationCookies,
+  finishSupportFromCookie,
+  newSupportClaim,
+  supportImpersonationService,
+  supportNoStore,
+} from "./support-impersonation-service";
 import { sharedReimbursementAttachmentUrl } from "./booking-document-download-routes";
 import { commissionPrecheckProcedures } from "./commission-precheck-router";
-import { normaliseBookingReference, staffBookingReferenceError } from "./booking-reference-guard";
-import { bookingOrbitReference, orbitReferenceEmailParagraph, normaliseBookingReferenceTemplate } from "../shared/booking-email-reference";
+import {
+  normaliseBookingReference,
+  staffBookingReferenceError,
+} from "./booking-reference-guard";
+import {
+  bookingOrbitReference,
+  orbitReferenceEmailParagraph,
+  normaliseBookingReferenceTemplate,
+} from "../shared/booking-email-reference";
 import { getOwnAgentIdentity, getOwnAgentOwnerIds } from "./own-agent-identity";
 import { ownBookingsNewestFirst, readOwnAgentRows } from "./own-agent-data";
 import { writableAgentUser } from "./agent-merge-user-write";
 import { businessStaffRouter } from "./business-staff-management-router";
 import { businessStaffBookingsRouter } from "./business-staff-bookings";
 import { publicAuthIdentity } from "./public-auth-identity";
-import { isReadOnlyPortalAccount, READ_ONLY_MESSAGE } from "./read-only-account";
-import { assertSharedBookingAttachmentReferences, bookingDocumentDownloadUrl, canonicalBookingDocumentProvider, isEncryptedBookingDocument, isSharedMessageReceipt, sharedBookingNoteAttachments, SHARED_BOOKING_DOCUMENT_PREFIX, SHARED_BOOKING_MESSAGE_PREFIX } from "./booking-document-download-routes";
+import {
+  isReadOnlyPortalAccount,
+  READ_ONLY_MESSAGE,
+} from "./read-only-account";
+import {
+  assertSharedBookingAttachmentReferences,
+  bookingDocumentDownloadUrl,
+  canonicalBookingDocumentProvider,
+  isEncryptedBookingDocument,
+  isSharedMessageReceipt,
+  sharedBookingNoteAttachments,
+  SHARED_BOOKING_DOCUMENT_PREFIX,
+  SHARED_BOOKING_MESSAGE_PREFIX,
+} from "./booking-document-download-routes";
 import { mfaRouter } from "./mfa-router";
 import { passkeyRouter } from "./passkey-router";
 import { mfaSupportRouter } from "./mfa-support-router";
@@ -25,13 +54,32 @@ import { createPortalHandoffToken } from "./mfa-handoff";
 import { portalSessionRouter } from "./portal-session-router";
 import { revokeCurrentPortalSession } from "./portal-session-service";
 import { getBusinessStaffAuthority } from "./business-staff-access";
-import { getBookingActorScope as formalRequestScope, assertBookingActorAccess as assertFormalBookingAccess, withBookingActorWrite as withFormalBookingWrite } from "./business-staff-booking-scope";
-import { assertBookingActorAccess, getBookingActorScope, withBookingActorWrite, withoutStaffClaimFields } from "./business-staff-booking-scope";
+import {
+  getBookingActorScope as formalRequestScope,
+  assertBookingActorAccess as assertFormalBookingAccess,
+  withBookingActorWrite as withFormalBookingWrite,
+} from "./business-staff-booking-scope";
+import {
+  assertBookingActorAccess,
+  getBookingActorScope,
+  withBookingActorWrite,
+  withoutStaffClaimFields,
+} from "./business-staff-booking-scope";
 import { TRPCError } from "@trpc/server";
 import { COOKIE_NAME } from "@shared/const";
-import { assertNewAdminTaskAssignee, getEquivalentAdminTaskOwnerIds, listActiveAdminTaskOwners } from "./admin-task-identity";
-import { nextRecurringTaskDate, TASK_RECURRENCE_RULES } from "@shared/task-recurrence";
-import { canLinkGoCardlessMandate, parseGoCardlessMandateStatus } from "@shared/gocardless-mandate-status";
+import {
+  assertNewAdminTaskAssignee,
+  getEquivalentAdminTaskOwnerIds,
+  listActiveAdminTaskOwners,
+} from "./admin-task-identity";
+import {
+  nextRecurringTaskDate,
+  TASK_RECURRENCE_RULES,
+} from "@shared/task-recurrence";
+import {
+  canLinkGoCardlessMandate,
+  parseGoCardlessMandateStatus,
+} from "@shared/gocardless-mandate-status";
 import { pushClaimStatusToOrbit } from "./orbit-sync";
 import { canReconcileHistoricalCommissionClaim } from "./historical-commission-utils";
 import { getSessionCookieOptions } from "./_core/cookies";
@@ -172,10 +220,18 @@ import {
   encryptPassword,
   decryptPassword,
 } from "./imap";
-import { sendNotificationEmail, sendCredentialsEmail, sendPasswordResetEmail, sendDirectEmail } from "./email";
+import {
+  sendNotificationEmail,
+  sendCredentialsEmail,
+  sendPasswordResetEmail,
+  sendDirectEmail,
+} from "./email";
 import { isPreAuthorisedCommissionEligibleAfterDeparture } from "./commission-readiness-utils";
 import { sendOutstandingTopUpReminders } from "./commission-topup-reminders";
-import { isEligibleCommissionReminderAgent, sendAgentReadyCommissionReminders } from "./commission-agent-ready-reminders";
+import {
+  isEligibleCommissionReminderAgent,
+  sendAgentReadyCommissionReminders,
+} from "./commission-agent-ready-reminders";
 import { queueBookingForCommissionReview } from "./commission-review-queue";
 import {
   COMMISSION_REVIEW_STAGE,
@@ -184,7 +240,12 @@ import {
 import { storagePut } from "./storage";
 import { nanoid } from "nanoid";
 import { ENV } from "./_core/env";
-import { buildPtsBookingCsv, canExportPtsBooking, PTS_EXPORT_ELIGIBLE_STAGES, type PtsBookingExportSource } from "./pts-booking-export-utils";
+import {
+  buildPtsBookingCsv,
+  canExportPtsBooking,
+  PTS_EXPORT_ELIGIBLE_STAGES,
+  type PtsBookingExportSource,
+} from "./pts-booking-export-utils";
 import { crmRouter } from "./crm-router";
 import { remittanceRouter } from "./remittance-router";
 import { flightRequestsRouter } from "./flight-requests-router";
@@ -209,7 +270,11 @@ import { staffHandbookRouter } from "./staff-handbook-router";
 import { staffCallsRouter } from "./staff-calls-router";
 import { staffCalendarSettingsRouter } from "./staff-calendar-settings-router";
 import { staffHolidaysRouter } from "./staff-holidays-router";
-import { assertCalendarNonHoliday, calendarWriteId, requireLegacyHolidayCleanup } from "./calendar-leave-policy";
+import {
+  assertCalendarNonHoliday,
+  calendarWriteId,
+  requireLegacyHolidayCleanup,
+} from "./calendar-leave-policy";
 import { managementHqRouter } from "./management-hq-router";
 import { agentSupportRouter } from "./agent-support-router";
 import { membershipPaymentsRouter } from "./membership-payment-issues-router";
@@ -247,14 +312,20 @@ import { parseForecastCalendarDate } from "../shared/commission-workload-forecas
 
 const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
   if (ctx.user.role !== "admin" && ctx.user.role !== "super_admin") {
-    throw new TRPCError({ code: "FORBIDDEN", message: "Admin access required" });
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Admin access required",
+    });
   }
   return next({ ctx });
 });
 
 const superAdminProcedure = protectedProcedure.use(({ ctx, next }) => {
   if (ctx.user.role !== "super_admin") {
-    throw new TRPCError({ code: "FORBIDDEN", message: "Super admin access required" });
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Super admin access required",
+    });
   }
   return next({ ctx });
 });
@@ -263,11 +334,19 @@ function buildMentionTaskTitle(content: string, mentionedNames: string[]) {
   let withoutMentions = content;
   for (const name of mentionedNames.filter(Boolean)) {
     const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    withoutMentions = withoutMentions.replace(new RegExp(`@${escapedName}(?=\\s|$)`, "gi"), "");
+    withoutMentions = withoutMentions.replace(
+      new RegExp(`@${escapedName}(?=\\s|$)`, "gi"),
+      ""
+    );
   }
   const firstMeaningfulLine = withoutMentions
     .split(/\r?\n/)
-    .map((line) => line.replace(/@[A-Za-z][A-Za-z0-9_-]*/g, "").replace(/\s+/g, " ").trim())
+    .map(line =>
+      line
+        .replace(/@[A-Za-z][A-Za-z0-9_-]*/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+    )
     .find(Boolean);
   const title = firstMeaningfulLine || "Action requested from booking note";
   return title.length > 180 ? `${title.slice(0, 177)}...` : title;
@@ -281,7 +360,9 @@ const COMMISSION_PROCESSING_STAGES = new Set([
 ]);
 
 /** A departure is complete only after its recorded calendar date has passed. */
-function hasBookingDeparturePassed(departureDate: Date | string | null | undefined): boolean {
+function hasBookingDeparturePassed(
+  departureDate: Date | string | null | undefined
+): boolean {
   if (!departureDate) return false;
   const departure = new Date(departureDate);
   if (Number.isNaN(departure.getTime())) return false;
@@ -296,10 +377,17 @@ function hasBookingDeparturePassed(departureDate: Date | string | null | undefin
  * server-side rather than relying on a disabled button in a specific page. The
  * hold releases for a booking once its recorded departure date has passed.
  */
-async function assertAgentCanProgressCommission(agentId: number, departureDate: Date | string | null | undefined) {
+async function assertAgentCanProgressCommission(
+  agentId: number,
+  departureDate: Date | string | null | undefined
+) {
   const { getDb } = await import("./db");
   const db = await getDb();
-  if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Unable to verify the agent’s In Contract status." });
+  if (!db)
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: "Unable to verify the agent’s In Contract status.",
+    });
   const { agentCrmProfiles } = await import("../drizzle/schema");
   const { eq } = await import("drizzle-orm");
   const profile = await db
@@ -310,7 +398,8 @@ async function assertAgentCanProgressCommission(agentId: number, departureDate: 
   if (profile[0]?.inContract && !hasBookingDeparturePassed(departureDate)) {
     throw new TRPCError({
       code: "BAD_REQUEST",
-      message: "This agent is marked In Contract and this booking has not yet departed. Commission cannot be progressed until the booking's departure date has passed.",
+      message:
+        "This agent is marked In Contract and this booking has not yet departed. Commission cannot be progressed until the booking's departure date has passed.",
     });
   }
 }
@@ -318,24 +407,45 @@ async function assertAgentCanProgressCommission(agentId: number, departureDate: 
 async function getOutstandingCommissionReviewActions(bookingId: number) {
   const { getDb } = await import("./db");
   const db = await getDb();
-  if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Unable to check outstanding booking actions." });
-  const { amendments, refunds, reimbursementItems } = await import("../drizzle/schema");
+  if (!db)
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: "Unable to check outstanding booking actions.",
+    });
+  const { amendments, refunds, reimbursementItems } = await import(
+    "../drizzle/schema"
+  );
   const { and, eq, inArray, ne } = await import("drizzle-orm");
 
   const [refund, amendment, reimbursement] = await Promise.all([
-    db.select({ id: refunds.id }).from(refunds)
-      .where(and(eq(refunds.bookingId, bookingId), ne(refunds.status, "completed"))).limit(1),
-    db.select({ id: amendments.id }).from(amendments)
-      .where(and(
-        eq(amendments.bookingId, bookingId),
-        ne(amendments.status, "actioned"),
-        ne(amendments.status, "rejected"),
-      )).limit(1),
-    db.select({ id: reimbursementItems.id }).from(reimbursementItems)
-      .where(and(
-        eq(reimbursementItems.bookingId, bookingId),
-        inArray(reimbursementItems.status, ["pending", "awaiting_agent"]),
-      )).limit(1),
+    db
+      .select({ id: refunds.id })
+      .from(refunds)
+      .where(
+        and(eq(refunds.bookingId, bookingId), ne(refunds.status, "completed"))
+      )
+      .limit(1),
+    db
+      .select({ id: amendments.id })
+      .from(amendments)
+      .where(
+        and(
+          eq(amendments.bookingId, bookingId),
+          ne(amendments.status, "actioned"),
+          ne(amendments.status, "rejected")
+        )
+      )
+      .limit(1),
+    db
+      .select({ id: reimbursementItems.id })
+      .from(reimbursementItems)
+      .where(
+        and(
+          eq(reimbursementItems.bookingId, bookingId),
+          inArray(reimbursementItems.status, ["pending", "awaiting_agent"])
+        )
+      )
+      .limit(1),
   ]);
 
   return outstandingCommissionReviewLabels({
@@ -345,8 +455,12 @@ async function getOutstandingCommissionReviewActions(bookingId: number) {
   });
 }
 
-async function requireOutstandingActionsConfirmation(bookingId: number, confirmed: boolean | undefined) {
-  const outstandingActions = await getOutstandingCommissionReviewActions(bookingId);
+async function requireOutstandingActionsConfirmation(
+  bookingId: number,
+  confirmed: boolean | undefined
+) {
+  const outstandingActions =
+    await getOutstandingCommissionReviewActions(bookingId);
   if (outstandingActions.length > 0 && !confirmed) {
     throw new TRPCError({
       code: "BAD_REQUEST",
@@ -482,12 +596,20 @@ const DEFAULT_TEMPLATES = [
 
 // ─── Recruitment pipeline helper ─────────────────────────────────────────────
 /** Account creation alone never creates a Won enquiry or an automatic duplicate. */
-async function ensureProspectWon(_email: string, _name: string, userId: number): Promise<void> {
+async function ensureProspectWon(
+  _email: string,
+  _name: string,
+  userId: number
+): Promise<void> {
   try {
-    const { syncRecruitmentCompletedSignup } = await import("./recruitment-signup-conversion");
+    const { syncRecruitmentCompletedSignup } = await import(
+      "./recruitment-signup-conversion"
+    );
     await syncRecruitmentCompletedSignup(userId);
   } catch {
-    console.error("[Recruitment] Account created; completed signup conversion held for staff review.");
+    console.error(
+      "[Recruitment] Account created; completed signup conversion held for staff review."
+    );
   }
 }
 
@@ -519,7 +641,10 @@ export const appRouter = router({
   // ── Auth ──────────────────────────────────────────────────────────────────
   auth: router({
     me: publicProcedure.query(async ({ ctx }) => {
-      const session = await sdk.verifySession(parseSupportCookies(ctx.req.headers.cookie ?? "")[COOKIE_NAME], { allowExpiredForLifecycle: true });
+      const session = await sdk.verifySession(
+        parseSupportCookies(ctx.req.headers.cookie ?? "")[COOKIE_NAME],
+        { allowExpiredForLifecycle: true }
+      );
       if (session?.supportImpersonation) supportNoStore(ctx.res);
       if (!ctx.user) return null;
       const authority = await getBusinessStaffAuthority(ctx.user);
@@ -529,39 +654,65 @@ export const appRouter = router({
         try {
           const fresh = await sdk.authenticateRequest(ctx.req);
           if (fresh.id !== ctx.user.id) return null;
-          return { ...identity, supportImpersonation: await supportImpersonationService.validate(fresh.id, session) };
-        } catch { return null; }
+          return {
+            ...identity,
+            supportImpersonation: await supportImpersonationService.validate(
+              fresh.id,
+              session
+            ),
+          };
+        } catch {
+          return null;
+        }
       }
       return identity;
     }),
     logout: publicProcedure.mutation(async ({ ctx }) => {
       supportNoStore(ctx.res);
       assertMfaMutationOrigin(ctx.req);
-      try { await revokeCurrentPortalSession(ctx.req); }
-      finally { clearImpersonationCookies(ctx.req, ctx.res); }
+      try {
+        await revokeCurrentPortalSession(ctx.req);
+      } finally {
+        clearImpersonationCookies(ctx.req, ctx.res);
+      }
       return { success: true } as const;
     }),
     // Self-registration for new agents (post-GoCardless onboarding flow)
     selfRegister: publicProcedure
-      .input(z.object({
-        name: z.string().min(1).max(255),
-        email: z.string().email(),
-        password: z.string().min(8, "Password must be at least 8 characters"),
-      }))
+      .input(
+        z.object({
+          name: z.string().min(1).max(255),
+          email: z.string().email(),
+          password: z.string().min(8, "Password must be at least 8 characters"),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
-        if (isReadOnlyPortalAccount(input)) throw new TRPCError({ code: "FORBIDDEN", message: READ_ONLY_MESSAGE });
+        if (isReadOnlyPortalAccount(input))
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: READ_ONLY_MESSAGE,
+          });
         // Check if email already exists
         const existing = await getUserByEmail(input.email);
         if (existing) {
-          throw new TRPCError({ code: "CONFLICT", message: "An account with this email already exists. Please sign in instead." });
+          throw new TRPCError({
+            code: "CONFLICT",
+            message:
+              "An account with this email already exists. Please sign in instead.",
+          });
         }
         const hashed = await bcrypt.hash(input.password, 12);
-        const newUser = await createAgentUser({ name: input.name, email: input.email, hashedPassword: hashed });
+        const newUser = await createAgentUser({
+          name: input.name,
+          email: input.email,
+          hashedPassword: hashed,
+        });
         // Ensure recruitment pipeline is updated to 'won'
         await ensureProspectWon(input.email, input.name, newUser.id);
         // Immediately log them in
         const login = await beginPortalLogin(newUser, ctx.req, ctx.res);
-        if (login.mfaRequired) return { success: false as const, mfaRequired: true as const };
+        if (login.mfaRequired)
+          return { success: false as const, mfaRequired: true as const };
         return { success: true };
       }),
 
@@ -570,19 +721,35 @@ export const appRouter = router({
       .input(z.object({ email: z.string().email(), password: z.string() }))
       .mutation(async ({ input, ctx }) => {
         const user = await getUserForLoginByEmail(input.email);
-        const blockedStatuses = ['cancelled', 'paused', 'suspended'];
-        if (!user || !user.tempPassword || !user.isActive || blockedStatuses.includes((user as any).portalStatus)) {
-          throw new TRPCError({ code: "UNAUTHORIZED", message: "Invalid credentials" });
+        const blockedStatuses = ["cancelled", "paused", "suspended"];
+        if (
+          !user ||
+          !user.tempPassword ||
+          !user.isActive ||
+          blockedStatuses.includes((user as any).portalStatus)
+        ) {
+          throw new TRPCError({
+            code: "UNAUTHORIZED",
+            message: "Invalid credentials",
+          });
         }
         const valid = await bcrypt.compare(input.password, user.tempPassword);
         if (!valid) {
-          throw new TRPCError({ code: "UNAUTHORIZED", message: "Invalid email or password" });
+          throw new TRPCError({
+            code: "UNAUTHORIZED",
+            message: "Invalid email or password",
+          });
         }
         const authority = await getBusinessStaffAuthority(user);
         // Issue JWT session cookie using the SDK so the token format matches verifySession
         const login = await beginPortalLogin(user, ctx.req, ctx.res);
-        if (login.mfaRequired) return { success: false as const, mfaRequired: true as const };
-        return { success: true as const, mustChangePassword: user.mustChangePassword, user: publicAuthIdentity(user, authority.managed) };
+        if (login.mfaRequired)
+          return { success: false as const, mfaRequired: true as const };
+        return {
+          success: true as const,
+          mustChangePassword: user.mustChangePassword,
+          user: publicAuthIdentity(user, authority.managed),
+        };
       }),
     changePassword: protectedProcedure
       .input(z.object({ newPassword: z.string().min(8) }))
@@ -624,11 +791,27 @@ export const appRouter = router({
       .input(z.object({ token: z.string(), newPassword: z.string().min(8) }))
       .mutation(async ({ input }) => {
         const record = await getPasswordResetToken(input.token);
-        if (!record) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid or expired reset link" });
-        if (record.usedAt) throw new TRPCError({ code: "BAD_REQUEST", message: "This reset link has already been used" });
-        if (new Date() > record.expiresAt) throw new TRPCError({ code: "BAD_REQUEST", message: "This reset link has expired" });
+        if (!record)
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Invalid or expired reset link",
+          });
+        if (record.usedAt)
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "This reset link has already been used",
+          });
+        if (new Date() > record.expiresAt)
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "This reset link has expired",
+          });
         const resetUser = await getUserById(record.userId);
-        if (isReadOnlyPortalAccount(resetUser)) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid or expired reset link" });
+        if (isReadOnlyPortalAccount(resetUser))
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Invalid or expired reset link",
+          });
         const hashed = await bcrypt.hash(input.newPassword, 12);
         await updateUserPassword(record.userId, hashed);
         await markPasswordResetTokenUsed(record.id);
@@ -636,12 +819,14 @@ export const appRouter = router({
       }),
     // Update own profile (name, email, phone)
     updateProfile: protectedProcedure
-      .input(z.object({
-        name: z.string().min(1).optional(),
-        email: z.string().email().optional(),
-        phone: z.string().optional(),
-        crmEmail: z.string().email().nullable().optional(),
-      }))
+      .input(
+        z.object({
+          name: z.string().min(1).optional(),
+          email: z.string().email().optional(),
+          phone: z.string().optional(),
+          crmEmail: z.string().email().nullable().optional(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         await updateUserProfile(ctx.user.id, input);
         return { success: true };
@@ -651,21 +836,26 @@ export const appRouter = router({
   // ── Users ─────────────────────────────────────────────────────────────────
   users: router({
     list: adminProcedure
-      .input(z.object({
-        search: z.string().optional(),
-        role: z.enum(["super_admin", "admin", "agent"]).optional(),
-        page: z.number().min(1).default(1),
-        pageSize: z.number().min(1).max(200).default(50),
-      }).optional())
+      .input(
+        z
+          .object({
+            search: z.string().optional(),
+            role: z.enum(["super_admin", "admin", "agent"]).optional(),
+            page: z.number().min(1).default(1),
+            pageSize: z.number().min(1).max(200).default(50),
+          })
+          .optional()
+      )
       .query(async ({ input }) => {
         const all = await getAllUsers();
         let filtered = all;
-        if (input?.role) filtered = filtered.filter((u) => u.role === input.role);
+        if (input?.role) filtered = filtered.filter(u => u.role === input.role);
         if (input?.search) {
           const q = input.search.toLowerCase();
-          filtered = filtered.filter((u) =>
-            (u.name ?? "").toLowerCase().includes(q) ||
-            (u.email ?? "").toLowerCase().includes(q)
+          filtered = filtered.filter(
+            u =>
+              (u.name ?? "").toLowerCase().includes(q) ||
+              (u.email ?? "").toLowerCase().includes(q)
           );
         }
         const page = input?.page ?? 1;
@@ -673,7 +863,7 @@ export const appRouter = router({
         const total = filtered.length;
         const items = filtered.slice((page - 1) * pageSize, page * pageSize);
         return {
-          items: items.map((u) => ({ ...u, tempPassword: undefined })),
+          items: items.map(u => ({ ...u, tempPassword: undefined })),
           total,
           page,
           pageSize,
@@ -683,12 +873,27 @@ export const appRouter = router({
     // Lightweight list of all bookable users for dropdowns/matching (agents + admins + super_admins)
     listAgents: adminProcedure.query(async () => {
       const all = await getAllUsers();
-      const { getRetainedBusinessStaffIds } = await import("./business-staff-identity-protection");
+      const { getRetainedBusinessStaffIds } = await import(
+        "./business-staff-identity-protection"
+      );
       const staffIds = await getRetainedBusinessStaffIds();
       // Include all roles that can register bookings: agent, admin, super_admin
       return all
-        .filter((u) => !staffIds.has(u.id) && (u.role === "agent" || u.role === "admin" || u.role === "super_admin"))
-        .map((u) => ({ id: u.id, name: u.name ?? "", email: u.email ?? "", role: u.role, phone: (u as any).phone ?? "", credentialsSentAt: (u as any).credentialsSentAt ?? null }));
+        .filter(
+          u =>
+            !staffIds.has(u.id) &&
+            (u.role === "agent" ||
+              u.role === "admin" ||
+              u.role === "super_admin")
+        )
+        .map(u => ({
+          id: u.id,
+          name: u.name ?? "",
+          email: u.email ?? "",
+          role: u.role,
+          phone: (u as any).phone ?? "",
+          credentialsSentAt: (u as any).credentialsSentAt ?? null,
+        }));
     }),
     listAdmins: protectedProcedure.query(() => listActiveAdminTaskOwners()),
     create: adminProcedure
@@ -727,14 +932,23 @@ export const appRouter = router({
       )
       .mutation(async ({ input, ctx }) => {
         const target = await getUserById(input.userId);
-        if (!target) throw new TRPCError({ code: "NOT_FOUND", message: "User not found" });
+        if (!target)
+          throw new TRPCError({ code: "NOT_FOUND", message: "User not found" });
         if (target.id === ctx.user.id) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "A Super Admin cannot change their own role" });
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "A Super Admin cannot change their own role",
+          });
         }
         if (target.role === "super_admin" && input.role !== "super_admin") {
-          const superAdminCount = (await getAllUsers()).filter((user) => user.role === "super_admin").length;
+          const superAdminCount = (await getAllUsers()).filter(
+            user => user.role === "super_admin"
+          ).length;
           if (superAdminCount <= 1) {
-            throw new TRPCError({ code: "BAD_REQUEST", message: "At least one Super Admin must remain" });
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "At least one Super Admin must remain",
+            });
           }
         }
         await updateUserRole(input.userId, input.role);
@@ -750,22 +964,41 @@ export const appRouter = router({
       .input(z.object({ userId: z.number(), crmAccess: z.boolean() }))
       .mutation(async ({ input }) => {
         await assertAgentNotMerged(input.userId);
-        const db = await import("./db").then((m) => m.getDb());
-        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
+        const db = await import("./db").then(m => m.getDb());
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
         const { users: usersTable } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
-        await db.update(usersTable).set({ crmAccess: input.crmAccess } as any).where(writableAgentUser(input.userId));
+        await db
+          .update(usersTable)
+          .set({ crmAccess: input.crmAccess } as any)
+          .where(writableAgentUser(input.userId));
         return { success: true };
       }),
     setPortalStatus: adminProcedure
-      .input(z.object({ userId: z.number(), status: z.enum(['onboarding', 'active', 'cancelled']) }))
+      .input(
+        z.object({
+          userId: z.number(),
+          status: z.enum(["onboarding", "active", "cancelled"]),
+        })
+      )
       .mutation(async ({ input }) => {
         await assertAgentNotMerged(input.userId);
-        const db = await import('./db').then((m) => m.getDb());
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'DB unavailable' });
-        const { users: usersTable } = await import('../drizzle/schema');
-        const { eq } = await import('drizzle-orm');
-        await db.update(usersTable).set({ portalStatus: input.status } as any).where(writableAgentUser(input.userId));
+        const db = await import("./db").then(m => m.getDb());
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
+        const { users: usersTable } = await import("../drizzle/schema");
+        const { eq } = await import("drizzle-orm");
+        await db
+          .update(usersTable)
+          .set({ portalStatus: input.status } as any)
+          .where(writableAgentUser(input.userId));
         return { success: true };
       }),
 
@@ -774,30 +1007,50 @@ export const appRouter = router({
       .mutation(async ({ input, ctx }) => {
         // Prevent deleting yourself
         if (input.userId === ctx.user.id) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "You cannot delete your own account" });
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "You cannot delete your own account",
+          });
         }
         await assertAgentNotMerged(input.userId);
         // Look up the target user before deleting to log and guard
-        const db = await import('./db').then((m) => m.getDb());
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'DB unavailable' });
-        const { users: usersTable, userDeletions } = await import('../drizzle/schema');
-        const { eq } = await import('drizzle-orm');
-        const [target] = await db.select().from(usersTable).where(eq(usersTable.id, input.userId)).limit(1);
-        if (!target) throw new TRPCError({ code: 'NOT_FOUND', message: 'User not found' });
+        const db = await import("./db").then(m => m.getDb());
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
+        const { users: usersTable, userDeletions } = await import(
+          "../drizzle/schema"
+        );
+        const { eq } = await import("drizzle-orm");
+        const [target] = await db
+          .select()
+          .from(usersTable)
+          .where(eq(usersTable.id, input.userId))
+          .limit(1);
+        if (!target)
+          throw new TRPCError({ code: "NOT_FOUND", message: "User not found" });
         // Only super admins can delete admin or super_admin accounts
-        if ((target.role === 'admin' || target.role === 'super_admin') && ctx.user.role !== 'super_admin') {
-          throw new TRPCError({ code: 'FORBIDDEN', message: 'Only super admins can delete admin accounts' });
+        if (
+          (target.role === "admin" || target.role === "super_admin") &&
+          ctx.user.role !== "super_admin"
+        ) {
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "Only super admins can delete admin accounts",
+          });
         }
         // Log the deletion before deleting
         await db.insert(userDeletions).values({
           deletedUserId: target.id,
-          deletedUserEmail: target.email ?? '',
+          deletedUserEmail: target.email ?? "",
           deletedUserName: target.name ?? undefined,
           deletedUserRole: target.role,
           deletedByUserId: ctx.user.id,
           deletedByEmail: ctx.user.email ?? undefined,
           deletedByName: ctx.user.name ?? undefined,
-          deletedFrom: 'users.delete',
+          deletedFrom: "users.delete",
         } as any);
         await deleteUser(input.userId);
         return { success: true };
@@ -816,14 +1069,25 @@ export const appRouter = router({
       )
       .mutation(async ({ input }) => {
         const agentsWithPasswords = await Promise.all(
-          input.map(async (agent) => {
+          input.map(async agent => {
             const tempPassword = nanoid(12);
             const hashed = await bcrypt.hash(tempPassword, 12);
-            return { name: agent.name, email: agent.email, phone: agent.phone, hashedPassword: hashed, tempPassword };
+            return {
+              name: agent.name,
+              email: agent.email,
+              phone: agent.phone,
+              hashedPassword: hashed,
+              tempPassword,
+            };
           })
         );
         const results = await bulkCreateAgentUsers(
-          agentsWithPasswords.map(({ name, email, phone, hashedPassword }) => ({ name, email, phone, hashedPassword }))
+          agentsWithPasswords.map(({ name, email, phone, hashedPassword }) => ({
+            name,
+            email,
+            phone,
+            hashedPassword,
+          }))
         );
         return { results };
       }),
@@ -834,13 +1098,22 @@ export const appRouter = router({
       .mutation(async ({ input }) => {
         const user = await getUserById(input.userId);
         if (!user) throw new TRPCError({ code: "NOT_FOUND" });
-        if (!user.email) throw new TRPCError({ code: "BAD_REQUEST", message: "User has no email" });
+        if (!user.email)
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "User has no email",
+          });
         // Generate a fresh temp password and re-hash
         const tempPassword = nanoid(12);
         const hashed = await bcrypt.hash(tempPassword, 12);
         // updateUserPassword sets mustChangePassword=false, so we set it back manually
         await updateUserPassword(user.id, hashed);
-        await sendCredentialsEmail({ toEmail: user.email, toName: user.name ?? user.email, tempPassword, userId: user.id });
+        await sendCredentialsEmail({
+          toEmail: user.email,
+          toName: user.name ?? user.email,
+          tempPassword,
+          userId: user.id,
+        });
         await markCredentialsSent(user.id);
         return { success: true };
       }),
@@ -849,14 +1122,18 @@ export const appRouter = router({
     bulkSendCredentials: adminProcedure
       .input(z.object({ userIds: z.array(z.number()) }))
       .mutation(async ({ input }) => {
-        const results: Array<{ userId: number; success: boolean; error?: string }> = [];
+        const results: Array<{
+          userId: number;
+          success: boolean;
+          error?: string;
+        }> = [];
         // Batch size 50 — large enough to be fast, small enough not to overwhelm SMTP
         const BATCH_SIZE = 50;
 
         for (let i = 0; i < input.userIds.length; i += BATCH_SIZE) {
           const batch = input.userIds.slice(i, i + BATCH_SIZE);
           const batchResults = await Promise.all(
-            batch.map(async (userId) => {
+            batch.map(async userId => {
               try {
                 const user = await getUserById(userId);
                 if (!user || !user.email) {
@@ -870,11 +1147,20 @@ export const appRouter = router({
                 // bcrypt cost 8: ~60ms per hash (vs 400ms at cost 12) — still secure for temp passwords
                 const hashed = await bcrypt.hash(tempPassword, 8);
                 await updateUserPassword(user.id, hashed);
-                await sendCredentialsEmail({ toEmail: user.email, toName: user.name ?? user.email, tempPassword, userId: user.id });
+                await sendCredentialsEmail({
+                  toEmail: user.email,
+                  toName: user.name ?? user.email,
+                  tempPassword,
+                  userId: user.id,
+                });
                 await markCredentialsSent(user.id);
                 return { userId, success: true };
               } catch (err: any) {
-                return { userId, success: false, error: err?.message ?? "unknown" };
+                return {
+                  userId,
+                  success: false,
+                  error: err?.message ?? "unknown",
+                };
               }
             })
           );
@@ -889,26 +1175,83 @@ export const appRouter = router({
       .mutation(async ({ input, ctx }) => {
         supportNoStore(ctx.res);
         assertMfaMutationOrigin(ctx.req);
-        const originalToken = parseSupportCookies(ctx.req.headers.cookie ?? "")[COOKIE_NAME];
+        const originalToken = parseSupportCookies(ctx.req.headers.cookie ?? "")[
+          COOKIE_NAME
+        ];
         const original = await sdk.verifySession(originalToken);
-        if (!original || original.impersonatedBy !== undefined || original.supportImpersonation !== undefined) throw new TRPCError({ code: "FORBIDDEN", message: "Sign in as yourself before starting support." });
+        if (
+          !original ||
+          original.impersonatedBy !== undefined ||
+          original.supportImpersonation !== undefined
+        )
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "Sign in as yourself before starting support.",
+          });
         const actor = await sdk.authenticateRequest(ctx.req);
-        if (actor.id !== ctx.user.id || actor.role !== "super_admin" || !actor.isActive || actor.mustChangePassword || isReadOnlyPortalAccount(actor)) throw new TRPCError({ code: "FORBIDDEN", message: "Administrator session unavailable." });
+        if (
+          actor.id !== ctx.user.id ||
+          actor.role !== "super_admin" ||
+          !actor.isActive ||
+          actor.mustChangePassword ||
+          isReadOnlyPortalAccount(actor)
+        )
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "Administrator session unavailable.",
+          });
         const target = await getUserById(input.userId);
-        if (!target) throw new TRPCError({ code: "NOT_FOUND", message: "User not found" });
-        if (target.id === actor.id || target.role === "super_admin") throw new TRPCError({ code: "FORBIDDEN", message: "Cannot impersonate this administrator" });
+        if (!target)
+          throw new TRPCError({ code: "NOT_FOUND", message: "User not found" });
+        if (target.id === actor.id || target.role === "super_admin")
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "Cannot impersonate this administrator",
+          });
         const targetMfa = await readMfaState(target.id);
         const adminMfa = await readMfaState(actor.id);
-        if (targetMfa.recoveryRequired || (target.role !== "agent" && targetMfa.enabled)) throw new TRPCError({ code: "FORBIDDEN", message: "Authenticator-protected accounts cannot be impersonated." });
-        const support = target.role === "agent" ? newSupportClaim(original) : undefined;
-        const impersonationToken = await sdk.createSessionToken(target.openId, { name: target.name ?? "", expiresInMs: 4 * 60 * 60_000, mfaVersion: targetMfa.version, mfaVerified: false, impersonatedBy: actor.id, impersonatorMfaVersion: adminMfa.version, ...(support ? { supportImpersonation: support, supportParentSession: original } : {}) });
+        if (
+          targetMfa.recoveryRequired ||
+          (target.role !== "agent" && targetMfa.enabled)
+        )
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "Authenticator-protected accounts cannot be impersonated.",
+          });
+        const support =
+          target.role === "agent" ? newSupportClaim(original) : undefined;
+        const impersonationToken = await sdk.createSessionToken(target.openId, {
+          name: target.name ?? "",
+          expiresInMs: 4 * 60 * 60_000,
+          mfaVersion: targetMfa.version,
+          mfaVerified: false,
+          impersonatedBy: actor.id,
+          impersonatorMfaVersion: adminMfa.version,
+          ...(support
+            ? { supportImpersonation: support, supportParentSession: original }
+            : {}),
+        });
         const child = await sdk.verifySession(impersonationToken);
-        if (!child?.exp) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Support issuance unavailable." });
+        if (!child?.exp)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "Support issuance unavailable.",
+          });
         const maxAge = Math.max(0, child.exp * 1000 - Date.now());
         const cookieOpts = getSessionCookieOptions(ctx.req);
-        ctx.res.cookie(COOKIE_NAME, impersonationToken, { ...cookieOpts, maxAge });
-        ctx.res.cookie("app_session_admin_backup", originalToken, { ...cookieOpts, maxAge });
-        ctx.res.cookie("is_impersonating", "1", { ...cookieOpts, httpOnly: false, maxAge });
+        ctx.res.cookie(COOKIE_NAME, impersonationToken, {
+          ...cookieOpts,
+          maxAge,
+        });
+        ctx.res.cookie("app_session_admin_backup", originalToken, {
+          ...cookieOpts,
+          maxAge,
+        });
+        ctx.res.cookie("is_impersonating", "1", {
+          ...cookieOpts,
+          httpOnly: false,
+          maxAge,
+        });
         return { success: true, targetName: target.name ?? target.email };
       }),
 
@@ -919,12 +1262,16 @@ export const appRouter = router({
         await activatePortalAccess(input.userId);
         // Auto-assign 2 F&F vouchers if the agent doesn't already have an allocation
         try {
-          const { getDb } = await import('./db');
+          const { getDb } = await import("./db");
           const db = await getDb();
           if (db) {
-            const { fnfVoucherAllocations } = await import('../drizzle/schema');
-            const { eq } = await import('drizzle-orm');
-            const existing = await db.select({ id: fnfVoucherAllocations.id }).from(fnfVoucherAllocations).where(eq(fnfVoucherAllocations.agentId, input.userId)).limit(1);
+            const { fnfVoucherAllocations } = await import("../drizzle/schema");
+            const { eq } = await import("drizzle-orm");
+            const existing = await db
+              .select({ id: fnfVoucherAllocations.id })
+              .from(fnfVoucherAllocations)
+              .where(eq(fnfVoucherAllocations.agentId, input.userId))
+              .limit(1);
             if (existing.length === 0) {
               // Renewal date = 1 year from today
               const renewsAt = new Date();
@@ -934,12 +1281,15 @@ export const appRouter = router({
                 totalGranted: 2,
                 renewsAt,
                 createdById: ctx.user.id,
-                note: 'Auto-assigned on portal activation',
+                note: "Auto-assigned on portal activation",
               });
             }
           }
         } catch (fnfErr: any) {
-          console.error('[activatePortalAccess] F&F voucher auto-assign failed:', fnfErr?.message);
+          console.error(
+            "[activatePortalAccess] F&F voucher auto-assign failed:",
+            fnfErr?.message
+          );
         }
         // Send portal access welcome email via editable notification template
         try {
@@ -954,7 +1304,10 @@ export const appRouter = router({
           }
         } catch (emailErr) {
           // Non-blocking: log but don't fail the activation
-          console.error("[activatePortalAccess] Failed to send welcome email:", emailErr);
+          console.error(
+            "[activatePortalAccess] Failed to send welcome email:",
+            emailErr
+          );
         }
         return { success: true };
       }),
@@ -967,16 +1320,45 @@ export const appRouter = router({
       try {
         const result = await finishSupportFromCookie(ctx.req, "exited");
         if (result.support) {
-          if (result.restore) { restoredToken = result.token; expiresAt = result.expiresAt; }
+          if (result.restore) {
+            restoredToken = result.token;
+            expiresAt = result.expiresAt;
+          }
         } else {
           const cookies = parseSupportCookies(ctx.req.headers.cookie ?? "");
-          const current = await sdk.verifySession(cookies[COOKIE_NAME], { allowExpiredForLifecycle: true });
-          const backup = await sdk.verifySession(cookies.app_session_admin_backup);
-          if (current?.impersonatedBy && !current.supportImpersonation && backup && !backup.impersonatedBy && !backup.supportImpersonation && backup.exp && backup.mfaVersion === current.impersonatorMfaVersion) {
-            const restored = await sdk.authenticateRequest({ ...ctx.req, headers: { ...ctx.req.headers, cookie: `${COOKIE_NAME}=${cookies.app_session_admin_backup}` } } as any);
-            if (restored.id === current.impersonatedBy && restored.role === "super_admin" && !restored.mustChangePassword && !isReadOnlyPortalAccount(restored)) {
-              restoredToken = cookies.app_session_admin_backup; expiresAt = backup.exp;
-              const { portalSessionService } = await import("./portal-session-service");
+          const current = await sdk.verifySession(cookies[COOKIE_NAME], {
+            allowExpiredForLifecycle: true,
+          });
+          const backup = await sdk.verifySession(
+            cookies.app_session_admin_backup
+          );
+          if (
+            current?.impersonatedBy &&
+            !current.supportImpersonation &&
+            backup &&
+            !backup.impersonatedBy &&
+            !backup.supportImpersonation &&
+            backup.exp &&
+            backup.mfaVersion === current.impersonatorMfaVersion
+          ) {
+            const restored = await sdk.authenticateRequest({
+              ...ctx.req,
+              headers: {
+                ...ctx.req.headers,
+                cookie: `${COOKIE_NAME}=${cookies.app_session_admin_backup}`,
+              },
+            } as any);
+            if (
+              restored.id === current.impersonatedBy &&
+              restored.role === "super_admin" &&
+              !restored.mustChangePassword &&
+              !isReadOnlyPortalAccount(restored)
+            ) {
+              restoredToken = cookies.app_session_admin_backup;
+              expiresAt = backup.exp;
+              const { portalSessionService } = await import(
+                "./portal-session-service"
+              );
               await portalSessionService.revoke(current);
             }
           }
@@ -986,8 +1368,15 @@ export const appRouter = router({
         restoredToken = null;
       }
       clearImpersonationCookies(ctx.req, ctx.res);
-      if (!restoredToken || !expiresAt || expiresAt * 1000 <= Date.now()) throw new TRPCError({ code: "UNAUTHORIZED", message: "Administrator session unavailable. Sign in again." });
-      ctx.res.cookie(COOKIE_NAME, restoredToken, { ...getSessionCookieOptions(ctx.req), maxAge: expiresAt * 1000 - Date.now() });
+      if (!restoredToken || !expiresAt || expiresAt * 1000 <= Date.now())
+        throw new TRPCError({
+          code: "UNAUTHORIZED",
+          message: "Administrator session unavailable. Sign in again.",
+        });
+      ctx.res.cookie(COOKIE_NAME, restoredToken, {
+        ...getSessionCookieOptions(ctx.req),
+        maxAge: expiresAt * 1000 - Date.now(),
+      });
       return { success: true };
     }),
   }),
@@ -998,46 +1387,74 @@ export const appRouter = router({
       const scope = await getBookingActorScope(ctx);
       const rows = scope.managed
         ? await getBookingsByAgent(scope.ownerUserId, undefined, scope.managed)
-        : ownBookingsNewestFirst(await readOwnAgentRows(ctx.user, ownerId => getBookingsByAgent(ownerId)));
+        : ownBookingsNewestFirst(
+            await readOwnAgentRows(ctx.user, ownerId =>
+              getBookingsByAgent(ownerId)
+            )
+          );
       return scope.managed ? rows.map(withoutStaffClaimFields) : rows;
     }),
     reassignmentAgents: adminProcedure
       .input(z.object({ query: z.string().trim().min(2).max(100) }).strict())
       .query(async ({ input, ctx }) => {
-        const { searchBookingReassignmentAgents } = await import("./booking-reassignment");
+        const { searchBookingReassignmentAgents } = await import(
+          "./booking-reassignment"
+        );
         return searchBookingReassignmentAgents(input, ctx.user);
       }),
     reassignmentHistory: adminProcedure
-      .input(z.object({ bookingId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }).strict())
+      .input(
+        z
+          .object({
+            bookingId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+          })
+          .strict()
+      )
       .query(async ({ input, ctx }) => {
-        const { getBookingReassignmentHistory } = await import("./booking-reassignment");
+        const { getBookingReassignmentHistory } = await import(
+          "./booking-reassignment"
+        );
         return getBookingReassignmentHistory(input.bookingId, ctx.user);
       }),
     reassignAgent: adminProcedure
-      .input(z.object({
-        bookingId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-        newAgentId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-        expectedAgentId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-        reason: z.string().trim().min(3).max(500),
-      }).strict())
+      .input(
+        z
+          .object({
+            bookingId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+            newAgentId: z
+              .number()
+              .int()
+              .positive()
+              .max(Number.MAX_SAFE_INTEGER),
+            expectedAgentId: z
+              .number()
+              .int()
+              .positive()
+              .max(Number.MAX_SAFE_INTEGER),
+            reason: z.string().trim().min(3).max(500),
+          })
+          .strict()
+      )
       .mutation(async ({ input, ctx }) => {
         const { reassignBookingAgent } = await import("./booking-reassignment");
         return reassignBookingAgent(input, ctx.user);
       }),
     all: adminProcedure
       .input(
-        z.object({
-          agentId: z.number().optional(),
-          fromDate: z.date().optional(),
-          toDate: z.date().optional(),
-          stages: z.array(z.string()).optional(),
-        }).optional()
+        z
+          .object({
+            agentId: z.number().optional(),
+            fromDate: z.date().optional(),
+            toDate: z.date().optional(),
+            stages: z.array(z.string()).optional(),
+          })
+          .optional()
       )
       .query(async ({ input }) => {
         const rows = await getAllBookings(input);
         const allUsers = await getAllUsers();
-        const userMap = new Map(allUsers.map((u) => [u.id, u]));
-        return (rows as any[]).map((b) => ({
+        const userMap = new Map(allUsers.map(u => [u.id, u]));
+        return (rows as any[]).map(b => ({
           ...b,
           agentName: userMap.get(b.agentId)?.name ?? null,
         }));
@@ -1052,17 +1469,25 @@ export const appRouter = router({
       .input(z.object({ query: z.string().min(1).max(100) }))
       .query(async ({ input, ctx }) => {
         const scope = await getBookingActorScope(ctx);
-        const all = ctx.user.role === 'agent'
-          ? await getBookingsByAgent(scope.ownerUserId, undefined, scope.managed)
-          : await getAllBookings();
+        const all =
+          ctx.user.role === "agent"
+            ? await getBookingsByAgent(
+                scope.ownerUserId,
+                undefined,
+                scope.managed
+              )
+            : await getAllBookings();
         const q = input.query.toLowerCase();
-        const results = (all as any[]).filter((b) =>
-          (b.clientName ?? '').toLowerCase().includes(q) ||
-          (b.ptsRef ?? '').toLowerCase().includes(q) ||
-          (b.topdogRef ?? '').toLowerCase().includes(q) ||
-          String(b.id).includes(q)
+        const results = (all as any[]).filter(
+          b =>
+            (b.clientName ?? "").toLowerCase().includes(q) ||
+            (b.ptsRef ?? "").toLowerCase().includes(q) ||
+            (b.topdogRef ?? "").toLowerCase().includes(q) ||
+            String(b.id).includes(q)
         );
-        return scope.managed ? results.slice(0, 10).map(withoutStaffClaimFields) : results.slice(0, 10);
+        return scope.managed
+          ? results.slice(0, 10).map(withoutStaffClaimFields)
+          : results.slice(0, 10);
       }),
     byId: protectedProcedure
       .input(z.object({ id: z.number() }))
@@ -1091,59 +1516,166 @@ export const appRouter = router({
           expectedCommission: z.number().min(0).optional(),
           grossCost: z.number().min(0.01, "Gross cost is required"),
           destination: z.string().optional(),
-          passengers: z.number().int().min(1, "At least 1 passenger is required"),
-          numberOfNights: z.number().int().min(0, "Number of nights is required"),
+          passengers: z
+            .number()
+            .int()
+            .min(1, "At least 1 passenger is required"),
+          numberOfNights: z
+            .number()
+            .int()
+            .min(0, "Number of nights is required"),
           isPersonalBooking: z.boolean().optional(),
           isHistoricBooking: z.boolean().optional(),
-          reimbursementItems: z.array(z.object({
-            supplierName: z.string().min(1),
-            amount: z.number().positive(),
-            jltCompanyCard: z.boolean().optional().default(false),
-          })).optional(),
+          reimbursementItems: z
+            .array(
+              z.object({
+                supplierName: z.string().min(1),
+                amount: z.number().positive(),
+                jltCompanyCard: z.boolean().optional().default(false),
+              })
+            )
+            .optional(),
           useFnfVoucher: z.boolean().optional(),
         })
       )
       .mutation(async ({ input, ctx }) => {
         const actorScope = await getBookingActorScope(ctx, "operate");
-        if (actorScope.managed && input.isPersonalBooking) throw new TRPCError({ code: "FORBIDDEN", message: "Business staff cannot register a personal booking." });
-        if (actorScope.managed && input.useFnfVoucher) throw new TRPCError({ code: "FORBIDDEN", message: "Register the business booking first before applying an authorised voucher." });
-        const booking = await withBookingActorWrite(ctx, null, async (writer, scope) => {
-          // The business owner, not the submitting employee, is the durable owner.
-          const recentBookings = await getBookingsByAgent(scope.ownerUserId, writer, scope.managed);
-          const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
-          const inputDeparture = input.departureDate.toISOString().slice(0, 10);
-          const duplicate = recentBookings.find((b) => {
-            const bDeparture = b.departureDate ? new Date(b.departureDate).toISOString().slice(0, 10) : null;
-            const bCreated = b.createdAt ? new Date(b.createdAt as any) : null;
-            return b.clientName?.trim().toLowerCase() === input.clientName.trim().toLowerCase() && bDeparture === inputDeparture && bCreated !== null && bCreated > tenMinutesAgo;
+        if (actorScope.managed && input.isPersonalBooking)
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "Business staff cannot register a personal booking.",
           });
-          if (duplicate) {
-            const minsAgo = Math.round((Date.now() - new Date(duplicate.createdAt as any).getTime()) / 60000);
-            throw new TRPCError({ code: "CONFLICT", message: `A booking for "${input.clientName}" with that departure date was already submitted ${minsAgo} minute(s) ago (Booking #${duplicate.id}). If this is a different booking, please wait a few minutes before resubmitting.` });
-          }
-          const created = await createBooking({ ...input, agentId: scope.ownerUserId }, writer);
-          if (scope.managed && !created?.id) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "The booking could not be verified." });
-          if (created?.id && input.reimbursementItems?.length) {
-            await createReimbursementItems(input.reimbursementItems.map(item => ({ bookingId: created.id, agentId: scope.ownerUserId, supplierName: item.supplierName, amount: item.amount, isLate: false, jltCompanyCard: item.jltCompanyCard ?? false })), writer, ctx.user);
-          }
-          if (input.isHistoricBooking && created?.id) {
-            await updateBookingStage(created.id, "Added to PTS", ctx.user.id, writer);
-            await createNote({ bookingId: created.id, authorId: ctx.user.id, content: `[System] Historic booking — automatically moved to "Added to PTS" by ${ctx.user.name ?? "Agent"}.`, isInternal: false }, writer);
-          }
-          if (created?.id) await createNote({ bookingId: created.id, authorId: ctx.user.id, content: `[System] Booking created by ${ctx.user.name ?? "Agent"}${scope.managed ? " on behalf of the business owner" : ""}.`, isInternal: false }, writer);
-          return created;
-        }, "operate", { operation: "booking_created" });
+        if (actorScope.managed && input.useFnfVoucher)
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message:
+              "Register the business booking first before applying an authorised voucher.",
+          });
+        const booking = await withBookingActorWrite(
+          ctx,
+          null,
+          async (writer, scope) => {
+            // The business owner, not the submitting employee, is the durable owner.
+            const recentBookings = await getBookingsByAgent(
+              scope.ownerUserId,
+              writer,
+              scope.managed
+            );
+            const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
+            const inputDeparture = input.departureDate
+              .toISOString()
+              .slice(0, 10);
+            const duplicate = recentBookings.find(b => {
+              const bDeparture = b.departureDate
+                ? new Date(b.departureDate).toISOString().slice(0, 10)
+                : null;
+              const bCreated = b.createdAt
+                ? new Date(b.createdAt as any)
+                : null;
+              return (
+                b.clientName?.trim().toLowerCase() ===
+                  input.clientName.trim().toLowerCase() &&
+                bDeparture === inputDeparture &&
+                bCreated !== null &&
+                bCreated > tenMinutesAgo
+              );
+            });
+            if (duplicate) {
+              const minsAgo = Math.round(
+                (Date.now() - new Date(duplicate.createdAt as any).getTime()) /
+                  60000
+              );
+              throw new TRPCError({
+                code: "CONFLICT",
+                message: `A booking for "${input.clientName}" with that departure date was already submitted ${minsAgo} minute(s) ago (Booking #${duplicate.id}). If this is a different booking, please wait a few minutes before resubmitting.`,
+              });
+            }
+            const created = await createBooking(
+              { ...input, agentId: scope.ownerUserId },
+              writer
+            );
+            if (scope.managed && !created?.id)
+              throw new TRPCError({
+                code: "INTERNAL_SERVER_ERROR",
+                message: "The booking could not be verified.",
+              });
+            if (created?.id && input.reimbursementItems?.length) {
+              await createReimbursementItems(
+                input.reimbursementItems.map(item => ({
+                  bookingId: created.id,
+                  agentId: scope.ownerUserId,
+                  supplierName: item.supplierName,
+                  amount: item.amount,
+                  isLate: false,
+                  jltCompanyCard: item.jltCompanyCard ?? false,
+                })),
+                writer,
+                ctx.user
+              );
+            }
+            if (input.isHistoricBooking && created?.id) {
+              await updateBookingStage(
+                created.id,
+                "Added to PTS",
+                ctx.user.id,
+                writer
+              );
+              await createNote(
+                {
+                  bookingId: created.id,
+                  authorId: ctx.user.id,
+                  content: `[System] Historic booking — automatically moved to "Added to PTS" by ${ctx.user.name ?? "Agent"}.`,
+                  isInternal: false,
+                },
+                writer
+              );
+            }
+            if (created?.id)
+              await createNote(
+                {
+                  bookingId: created.id,
+                  authorId: ctx.user.id,
+                  content: `[System] Booking created by ${ctx.user.name ?? "Agent"}${scope.managed ? " on behalf of the business owner" : ""}.`,
+                  isInternal: false,
+                },
+                writer
+              );
+            return created;
+          },
+          "operate",
+          { operation: "booking_created" }
+        );
         // Notifications happen only after a successfully committed registration.
         const allUsers = await getAllUsers();
-        const admins = allUsers.filter(u => u.role === "admin" || u.role === "super_admin");
-        for (const admin of admins) await createInAppNotification({ userId: admin.id, bookingId: booking?.id, message: `New booking registered by ${ctx.user.name}: ${input.clientName}`, linkUrl: `/bookings/${booking?.id}` });
+        const admins = allUsers.filter(
+          u => u.role === "admin" || u.role === "super_admin"
+        );
+        for (const admin of admins)
+          await createInAppNotification({
+            userId: admin.id,
+            bookingId: booking?.id,
+            message: `New booking registered by ${ctx.user.name}: ${input.clientName}`,
+            linkUrl: `/bookings/${booking?.id}`,
+          });
         if (input.useFnfVoucher && booking?.id && !input.isPersonalBooking) {
           try {
             const { applyFnfVoucherToBooking } = await import("./fnf-router");
-            await applyFnfVoucherToBooking(booking.id, ctx.user.id, ctx.user.name ?? "Agent", booking.agentId);
-          } catch (fnfErr: any) { console.error("[create booking] F&F voucher apply failed:", fnfErr?.message); }
+            await applyFnfVoucherToBooking(
+              booking.id,
+              ctx.user.id,
+              ctx.user.name ?? "Agent",
+              booking.agentId
+            );
+          } catch (fnfErr: any) {
+            console.error(
+              "[create booking] F&F voucher apply failed:",
+              fnfErr?.message
+            );
+          }
         }
-        return actorScope.managed && booking ? withoutStaffClaimFields(booking) : booking;
+        return actorScope.managed && booking
+          ? withoutStaffClaimFields(booking)
+          : booking;
       }),
     uploadReimbDoc: protectedProcedure
       .input(
@@ -1155,59 +1687,98 @@ export const appRouter = router({
         })
       )
       .mutation(async ({ input, ctx }) => {
-        const { isAllowedMimeType, ALLOWED_TYPES_LABEL } = await import("../shared/uploadValidation");
+        const { isAllowedMimeType, ALLOWED_TYPES_LABEL } = await import(
+          "../shared/uploadValidation"
+        );
         if (!isAllowedMimeType(input.mimeType, input.fileName)) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: `Only ${ALLOWED_TYPES_LABEL} files are allowed.` });
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `Only ${ALLOWED_TYPES_LABEL} files are allowed.`,
+          });
         }
         const booking = await getBookingById(input.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         const scope = await assertBookingActorAccess(ctx, booking, "operate");
         let url: string;
         if (scope.managed) {
-          const { uploadPrivateStaffBookingDocument } = await import("./booking-document-download-routes");
-          const result = await uploadPrivateStaffBookingDocument(ctx, input, async (writer, doc) => {
-            await addReimbursementDoc({ bookingId: input.bookingId, uploadedById: ctx.user.id, fileUrl: doc.url, fileName: input.fileName, mimeType: input.mimeType }, writer);
-            await uploadReimbursementDoc(input.bookingId, doc.url, false, writer);
-            await createNote({ bookingId: input.bookingId, authorId: ctx.user.id, content: `[System] Reimbursement document uploaded by ${ctx.user.name ?? "Agent"}: ${input.fileName}.`, isInternal: false }, writer);
-            return doc;
-          });
+          const { uploadPrivateStaffBookingDocument } = await import(
+            "./booking-document-download-routes"
+          );
+          const result = await uploadPrivateStaffBookingDocument(
+            ctx,
+            input,
+            async (writer, doc) => {
+              await addReimbursementDoc(
+                {
+                  bookingId: input.bookingId,
+                  uploadedById: ctx.user.id,
+                  fileUrl: doc.url,
+                  fileName: input.fileName,
+                  mimeType: input.mimeType,
+                },
+                writer
+              );
+              await uploadReimbursementDoc(
+                input.bookingId,
+                doc.url,
+                false,
+                writer
+              );
+              await createNote(
+                {
+                  bookingId: input.bookingId,
+                  authorId: ctx.user.id,
+                  content: `[System] Reimbursement document uploaded by ${ctx.user.name ?? "Agent"}: ${input.fileName}.`,
+                  isInternal: false,
+                },
+                writer
+              );
+              return doc;
+            }
+          );
           url = result.url;
         } else {
-        // Upload to S3 and store in reimbursement_docs table (multi-doc support)
-        const buffer = Buffer.from(input.fileBase64, "base64");
-        const key = `reimb-docs/${input.bookingId}-${nanoid(8)}-${input.fileName}`;
-        try {
-          ({ url } = await storagePut(key, buffer, input.mimeType));
-        } catch (storageErr: any) {
-          console.error("[uploadReimbDoc] storagePut failed:", storageErr?.message);
-          throw new TRPCError({
-            code: "INTERNAL_SERVER_ERROR",
-            message: storageErr?.message ?? "Failed to upload document — please try again or contact support",
+          // Upload to S3 and store in reimbursement_docs table (multi-doc support)
+          const buffer = Buffer.from(input.fileBase64, "base64");
+          const key = `reimb-docs/${input.bookingId}-${nanoid(8)}-${input.fileName}`;
+          try {
+            ({ url } = await storagePut(key, buffer, input.mimeType));
+          } catch (storageErr: any) {
+            console.error(
+              "[uploadReimbDoc] storagePut failed:",
+              storageErr?.message
+            );
+            throw new TRPCError({
+              code: "INTERNAL_SERVER_ERROR",
+              message:
+                storageErr?.message ??
+                "Failed to upload document — please try again or contact support",
+            });
+          }
+          await addReimbursementDoc({
+            bookingId: input.bookingId,
+            uploadedById: ctx.user.id,
+            fileUrl: url,
+            fileName: input.fileName,
+            mimeType: input.mimeType,
           });
-        }
-        await addReimbursementDoc({
-          bookingId: input.bookingId,
-          uploadedById: ctx.user.id,
-          fileUrl: url,
-          fileName: input.fileName,
-          mimeType: input.mimeType,
-        });
-        // Also update the legacy reimbursementDocUrl field for backwards compatibility
-        await uploadReimbursementDoc(input.bookingId, url, false);
+          // Also update the legacy reimbursementDocUrl field for backwards compatibility
+          await uploadReimbursementDoc(input.bookingId, url, false);
 
-        // Create a system audit note for the doc upload (no amendment record — docs are tracked in reimbursement_docs table)
-        await createNote({
-          bookingId: input.bookingId,
-          authorId: ctx.user.id,
-          content: `[System] Reimbursement document uploaded by ${ctx.user.name ?? "Agent"}: ${input.fileName}.`,
-          isInternal: false,
-        });
-
+          // Create a system audit note for the doc upload (no amendment record — docs are tracked in reimbursement_docs table)
+          await createNote({
+            bookingId: input.bookingId,
+            authorId: ctx.user.id,
+            content: `[System] Reimbursement document uploaded by ${ctx.user.name ?? "Agent"}: ${input.fileName}.`,
+            isInternal: false,
+          });
         }
 
         // Notify all admins in-app about the doc upload
         const allUsers = await getAllUsers();
-        const admins = allUsers.filter((u) => u.role === "admin" || u.role === "super_admin");
+        const admins = allUsers.filter(
+          u => u.role === "admin" || u.role === "super_admin"
+        );
         for (const admin of admins) {
           await createInAppNotification({
             userId: admin.id,
@@ -1236,13 +1807,15 @@ export const appRouter = router({
         return getReimbursementDocs(input.bookingId);
       }),
     moveStage: adminProcedure
-      .input(z.object({
-        bookingId: z.number(),
-        toStage: z.string(),
-        queryMessage: z.string().optional(),
-        vatAmount: z.number().nullable().optional(),
-        confirmOutstandingActions: z.boolean().optional(),
-      }))
+      .input(
+        z.object({
+          bookingId: z.number(),
+          toStage: z.string(),
+          queryMessage: z.string().optional(),
+          vatAmount: z.number().nullable().optional(),
+          confirmOutstandingActions: z.boolean().optional(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const booking = await getBookingById(input.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
@@ -1250,13 +1823,21 @@ export const appRouter = router({
         if (input.toStage === COMMISSION_REVIEW_STAGE) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: "Commission Ready for Review is set automatically when the final supplier payment date is due.",
+            message:
+              "Commission Ready for Review is set automatically when the final supplier payment date is due.",
           });
         }
-        if (["Commission Claimed", "Commission Due for Payment", "Commission Paid"].includes(input.toStage)) {
+        if (
+          [
+            "Commission Claimed",
+            "Commission Due for Payment",
+            "Commission Paid",
+          ].includes(input.toStage)
+        ) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: "Use the dedicated Commission Management payment actions for this financial stage so the booking and commission claim stay aligned.",
+            message:
+              "Use the dedicated Commission Management payment actions for this financial stage so the booking and commission claim stay aligned.",
           });
         }
 
@@ -1269,29 +1850,47 @@ export const appRouter = router({
           "Commission Paid",
           "Holding Accounts",
         ];
-        if (STAGES_REQUIRING_PAYMENT_DATE.includes(input.toStage) && !booking.finalSupplierPaymentDate) {
+        if (
+          STAGES_REQUIRING_PAYMENT_DATE.includes(input.toStage) &&
+          !booking.finalSupplierPaymentDate
+        ) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: "A Final Supplier Payment Date must be set on this booking before it can be moved to \"" + input.toStage + "\". Please open the booking, add the date, then try again.",
+            message:
+              'A Final Supplier Payment Date must be set on this booking before it can be moved to "' +
+              input.toStage +
+              '". Please open the booking, add the date, then try again.',
           });
         }
 
         if (COMMISSION_PROCESSING_STAGES.has(input.toStage)) {
-          await assertAgentCanProgressCommission(booking.agentId, booking.departureDate);
+          await assertAgentCanProgressCommission(
+            booking.agentId,
+            booking.departureDate
+          );
         }
 
         if (input.toStage === "Commission Claimable") {
-          await requireOutstandingActionsConfirmation(input.bookingId, input.confirmOutstandingActions);
+          await requireOutstandingActionsConfirmation(
+            input.bookingId,
+            input.confirmOutstandingActions
+          );
         }
 
         if (
-          ["Commission Claimable", "Commission Claimed"].includes(input.toStage) &&
+          ["Commission Claimable", "Commission Claimed"].includes(
+            input.toStage
+          ) &&
           (booking as any).commissionPreAuthorised &&
-          !isPreAuthorisedCommissionEligibleAfterDeparture((booking as any).departureDate, new Date())
+          !isPreAuthorisedCommissionEligibleAfterDeparture(
+            (booking as any).departureDate,
+            new Date()
+          )
         ) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: "This booking is pre-authorised for commission. It can only enter the commission workflow seven full days after the departure date.",
+            message:
+              "This booking is pre-authorised for commission. It can only enter the commission workflow seven full days after the departure date.",
           });
         }
 
@@ -1299,25 +1898,33 @@ export const appRouter = router({
         // updated first, so a VAT write failure could leave the booking/claim in a
         // later stage without its entered VAT amount. Re-read and verify the value
         // so the admin receives an error instead of a silent data loss.
-        if (input.toStage === "Commission Claimable" && input.vatAmount !== undefined) {
-          await updateBookingAdminFields(input.bookingId, { commissionVat: input.vatAmount });
+        if (
+          input.toStage === "Commission Claimable" &&
+          input.vatAmount !== undefined
+        ) {
+          await updateBookingAdminFields(input.bookingId, {
+            commissionVat: input.vatAmount,
+          });
           const vatVerifiedBooking = await getBookingById(input.bookingId);
           const savedVat = (vatVerifiedBooking as any)?.commissionVat;
-          const vatSavedCorrectly = input.vatAmount === null
-            ? savedVat === null
-            : Number(savedVat) === Number(input.vatAmount);
+          const vatSavedCorrectly =
+            input.vatAmount === null
+              ? savedVat === null
+              : Number(savedVat) === Number(input.vatAmount);
           if (!vatSavedCorrectly) {
             throw new TRPCError({
               code: "INTERNAL_SERVER_ERROR",
-              message: "The VAT figure could not be saved. The booking has not been moved — please try again or contact support.",
+              message:
+                "The VAT figure could not be saved. The booking has not been moved — please try again or contact support.",
             });
           }
           await createNote({
             bookingId: input.bookingId,
             authorId: ctx.user.id,
-            content: input.vatAmount === null
-              ? `[System] No VAT recorded when commission was marked claimable by ${ctx.user.name ?? "Admin"}.`
-              : `[System] VAT of £${Number(input.vatAmount).toFixed(2)} recorded when commission was marked claimable by ${ctx.user.name ?? "Admin"}.`,
+            content:
+              input.vatAmount === null
+                ? `[System] No VAT recorded when commission was marked claimable by ${ctx.user.name ?? "Admin"}.`
+                : `[System] VAT of £${Number(input.vatAmount).toFixed(2)} recorded when commission was marked claimable by ${ctx.user.name ?? "Admin"}.`,
             isInternal: true,
           });
         }
@@ -1346,7 +1953,8 @@ export const appRouter = router({
         if (
           input.toStage === "Commission Claimable" &&
           existingClaim &&
-          (existingClaim.status === "paid" || existingClaim.status === "awaiting_payment")
+          (existingClaim.status === "paid" ||
+            existingClaim.status === "awaiting_payment")
         ) {
           throw new TRPCError({
             code: "BAD_REQUEST",
@@ -1357,19 +1965,39 @@ export const appRouter = router({
           input.toStage === "Commission Claimable" &&
           (booking as any).commissionPreAuthorised &&
           paymentDatePassed &&
-          isPreAuthorisedCommissionEligibleAfterDeparture((booking as any).departureDate, new Date()) &&
+          isPreAuthorisedCommissionEligibleAfterDeparture(
+            (booking as any).departureDate,
+            new Date()
+          ) &&
           !existingClaim &&
           !alreadyClaimed
         ) {
           // Auto-create the commission claim as processed and due for the next payment run.
-          const grossAmount = (booking as any).expectedCommission ? parseFloat((booking as any).expectedCommission) : undefined;
+          const grossAmount = (booking as any).expectedCommission
+            ? parseFloat((booking as any).expectedCommission)
+            : undefined;
           const claimNow = new Date();
-          const claim = await createCommissionClaim(booking.id, booking.agentId, "other", grossAmount, "awaiting_payment", { paidAt: claimNow, paidById: ctx.user.id });
-          if (claim && input.vatAmount !== undefined && input.vatAmount !== null) {
+          const claim = await createCommissionClaim(
+            booking.id,
+            booking.agentId,
+            "other",
+            grossAmount,
+            "awaiting_payment",
+            { paidAt: claimNow, paidById: ctx.user.id }
+          );
+          if (
+            claim &&
+            input.vatAmount !== undefined &&
+            input.vatAmount !== null
+          ) {
             await updateCommissionVat(claim.id, input.vatAmount);
           }
           // The internal claim is processed, but the booking remains visible until payment is confirmed.
-          const updated = await updateBookingStage(input.bookingId, "Commission Due for Payment", ctx.user.id);
+          const updated = await updateBookingStage(
+            input.bookingId,
+            "Commission Due for Payment",
+            ctx.user.id
+          );
           // Notify agent that commission has entered the payment run.
           const agent = await getUserById(booking.agentId);
           if (agent?.email) {
@@ -1377,7 +2005,11 @@ export const appRouter = router({
               triggerKey: "commission_due_for_payment",
               toEmail: agent.email,
               toName: agent.name ?? "Agent",
-              variables: { clientName: booking.clientName, ptsRef: (booking as any).ptsRef ?? "", bookingId: String(booking.id) },
+              variables: {
+                clientName: booking.clientName,
+                ptsRef: (booking as any).ptsRef ?? "",
+                bookingId: String(booking.id),
+              },
               bookingId: booking.id,
             });
             await createInAppNotification({
@@ -1396,7 +2028,11 @@ export const appRouter = router({
           return updated;
         }
 
-        const updated = await updateBookingStage(input.bookingId, input.toStage, ctx.user.id);
+        const updated = await updateBookingStage(
+          input.bookingId,
+          input.toStage,
+          ctx.user.id
+        );
 
         // Trigger notifications based on stage
         const agent = await getUserById(booking.agentId);
@@ -1464,7 +2100,8 @@ export const appRouter = router({
         if (booking.currentStage !== "Commission Due for Payment") {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: "Only a booking currently marked Commission Due for Payment can be returned to review.",
+            message:
+              "Only a booking currently marked Commission Due for Payment can be returned to review.",
           });
         }
 
@@ -1472,11 +2109,16 @@ export const appRouter = router({
         if (claim) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: "This booking already has a commission claim. Use Commission Management to continue the existing financial workflow.",
+            message:
+              "This booking already has a commission claim. Use Commission Management to continue the existing financial workflow.",
           });
         }
 
-        const updated = await updateBookingStage(input.bookingId, COMMISSION_REVIEW_STAGE, ctx.user.id);
+        const updated = await updateBookingStage(
+          input.bookingId,
+          COMMISSION_REVIEW_STAGE,
+          ctx.user.id
+        );
         await createNote({
           bookingId: input.bookingId,
           authorId: ctx.user.id,
@@ -1494,54 +2136,87 @@ export const appRouter = router({
         if (ctx.user.role === "agent" && booking.agentId !== ctx.user.id) {
           throw new TRPCError({ code: "FORBIDDEN" });
         }
-        const db = await import("./db").then((m) => m.getDb());
+        const db = await import("./db").then(m => m.getDb());
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
         const { bookings: bookingsTable } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
-        const { withCurrentBookingOwner } = await import("./booking-owner-write-guard");
-        await withCurrentBookingOwner(db, booking.id, booking.agentId, async (writer) => {
-          await writer.update(bookingsTable).set({ commissionPreAuthorised: input.preAuthorised }).where(eq(bookingsTable.id, input.bookingId));
-          await createNote({
-            bookingId: input.bookingId,
-            authorId: ctx.user.id,
-            content: `[System] Commission pre-authorisation ${input.preAuthorised ? 'enabled' : 'disabled'} by ${ctx.user.name ?? 'Agent'}.`,
-            isInternal: false,
-          }, writer);
-        });
+        const { withCurrentBookingOwner } = await import(
+          "./booking-owner-write-guard"
+        );
+        await withCurrentBookingOwner(
+          db,
+          booking.id,
+          booking.agentId,
+          async writer => {
+            await writer
+              .update(bookingsTable)
+              .set({ commissionPreAuthorised: input.preAuthorised })
+              .where(eq(bookingsTable.id, input.bookingId));
+            await createNote(
+              {
+                bookingId: input.bookingId,
+                authorId: ctx.user.id,
+                content: `[System] Commission pre-authorisation ${input.preAuthorised ? "enabled" : "disabled"} by ${ctx.user.name ?? "Agent"}.`,
+                isInternal: false,
+              },
+              writer
+            );
+          }
+        );
         return { success: true };
       }),
     updateCommission: protectedProcedure
-      .input(z.object({ bookingId: z.number(), expectedCommission: z.number().min(0) }))
+      .input(
+        z.object({
+          bookingId: z.number(),
+          expectedCommission: z.number().min(0),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
-        return withBookingActorWrite(ctx, input.bookingId, async (writer, scope) => {
-        const booking = await getBookingById(input.bookingId, writer);
-        if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
-        await assertBookingActorAccess(ctx, booking, "operate");
-        await updateBookingAdminFields(input.bookingId, { expectedCommission: input.expectedCommission }, writer);
-        await createNote({
-          bookingId: input.bookingId,
-          authorId: ctx.user.id,
-          content: `[System] Expected commission set to £${input.expectedCommission.toFixed(2)} by ${ctx.user.name ?? "Agent"}.`,
-          isInternal: false,
-        }, writer);
-        return { success: true };
-
-        }, "operate", { operation: "booking_figures_updated" });
+        return withBookingActorWrite(
+          ctx,
+          input.bookingId,
+          async (writer, scope) => {
+            const booking = await getBookingById(input.bookingId, writer);
+            if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
+            await assertBookingActorAccess(ctx, booking, "operate");
+            await updateBookingAdminFields(
+              input.bookingId,
+              { expectedCommission: input.expectedCommission },
+              writer
+            );
+            await createNote(
+              {
+                bookingId: input.bookingId,
+                authorId: ctx.user.id,
+                content: `[System] Expected commission set to £${input.expectedCommission.toFixed(2)} by ${ctx.user.name ?? "Agent"}.`,
+                isInternal: false,
+              },
+              writer
+            );
+            return { success: true };
+          },
+          "operate",
+          { operation: "booking_figures_updated" }
+        );
       }),
     toggleSuppliersAndDocs: adminProcedure
       .input(z.object({ bookingId: z.number(), value: z.boolean() }))
       .mutation(async ({ input, ctx }) => {
         const booking = await getBookingById(input.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
-        const db = await import("./db").then((m) => m.getDb());
+        const db = await import("./db").then(m => m.getDb());
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
         const { bookings: bookingsTable } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
-        await db.update(bookingsTable).set({ suppliersAndDocsAddedToPts: input.value } as any).where(eq(bookingsTable.id, input.bookingId));
+        await db
+          .update(bookingsTable)
+          .set({ suppliersAndDocsAddedToPts: input.value } as any)
+          .where(eq(bookingsTable.id, input.bookingId));
         await createNote({
           bookingId: input.bookingId,
           authorId: ctx.user.id,
-          content: `[System] "Suppliers & Docs Added to PTS" ${input.value ? 'marked complete' : 'unmarked'} by ${ctx.user.name ?? 'Admin'}.`,
+          content: `[System] "Suppliers & Docs Added to PTS" ${input.value ? "marked complete" : "unmarked"} by ${ctx.user.name ?? "Admin"}.`,
           isInternal: true,
         });
         return { success: true };
@@ -1584,17 +2259,23 @@ export const appRouter = router({
         const booking = await getBookingById(bookingId);
         if (booking) {
           // Auto-move from "Creating own PTS file" to "Added to PTS" when ptsRef is set
-          if (input.ptsRef && booking.currentStage === 'Creating own PTS file') {
-            await updateBookingStage(bookingId, 'Added to PTS', ctx.user.id);
+          if (
+            input.ptsRef &&
+            booking.currentStage === "Creating own PTS file"
+          ) {
+            await updateBookingStage(bookingId, "Added to PTS", ctx.user.id);
           }
           const changes: string[] = [];
-          if (input.ptsRef !== undefined) changes.push(`PTS Ref set to "${input.ptsRef}"`);
-          if (input.topdogRef !== undefined) changes.push(`Topdog Ref set to "${input.topdogRef}"`);
-          if (input.crmRef !== undefined) changes.push(`Orbit Ref set to "${input.crmRef}"`);
+          if (input.ptsRef !== undefined)
+            changes.push(`PTS Ref set to "${input.ptsRef}"`);
+          if (input.topdogRef !== undefined)
+            changes.push(`Topdog Ref set to "${input.topdogRef}"`);
+          if (input.crmRef !== undefined)
+            changes.push(`Orbit Ref set to "${input.crmRef}"`);
           if (input.finalSupplierPaymentDate !== undefined) {
             const dateStr = input.finalSupplierPaymentDate
-              ? input.finalSupplierPaymentDate.toLocaleDateString('en-GB')
-              : 'cleared';
+              ? input.finalSupplierPaymentDate.toLocaleDateString("en-GB")
+              : "cleared";
             changes.push(`Final Supplier Payment Date set to ${dateStr}`);
             if (input.finalSupplierPaymentDate) {
               await createInAppNotification({
@@ -1604,17 +2285,29 @@ export const appRouter = router({
               });
             }
           }
-          if (input.destination !== undefined) changes.push(`Destination set to "${input.destination}"`);
-          if (input.expectedCommission !== undefined) changes.push(`Expected Commission set to £${input.expectedCommission}`);
-          if (input.grossCost !== undefined) changes.push(`Gross Cost set to £${input.grossCost}`);
-          if (input.clientName !== undefined) changes.push(`Client Name updated to "${input.clientName}"`);
-          if (input.departureDate !== undefined) changes.push(`Departure Date updated to ${input.departureDate.toLocaleDateString('en-GB')}`);
-          if (input.bookedDate !== undefined) changes.push(`Booked Date updated to ${input.bookedDate ? input.bookedDate.toLocaleDateString('en-GB') : 'cleared'}`);
+          if (input.destination !== undefined)
+            changes.push(`Destination set to "${input.destination}"`);
+          if (input.expectedCommission !== undefined)
+            changes.push(
+              `Expected Commission set to £${input.expectedCommission}`
+            );
+          if (input.grossCost !== undefined)
+            changes.push(`Gross Cost set to £${input.grossCost}`);
+          if (input.clientName !== undefined)
+            changes.push(`Client Name updated to "${input.clientName}"`);
+          if (input.departureDate !== undefined)
+            changes.push(
+              `Departure Date updated to ${input.departureDate.toLocaleDateString("en-GB")}`
+            );
+          if (input.bookedDate !== undefined)
+            changes.push(
+              `Booked Date updated to ${input.bookedDate ? input.bookedDate.toLocaleDateString("en-GB") : "cleared"}`
+            );
           if (changes.length > 0) {
             await createNote({
               bookingId,
               authorId: ctx.user.id,
-              content: `[System] Admin updated booking details: ${changes.join('; ')}.`,
+              content: `[System] Admin updated booking details: ${changes.join("; ")}.`,
               isInternal: true,
             });
           }
@@ -1622,7 +2315,9 @@ export const appRouter = router({
         if (input.finalSupplierPaymentDate) {
           // A past or current payment date creates a staff review task only;
           // it never makes the booking claimable without a human review.
-          result = (await queueBookingForCommissionReview(bookingId, ctx.user.id)) ?? result;
+          result =
+            (await queueBookingForCommissionReview(bookingId, ctx.user.id)) ??
+            result;
         }
         return result;
       }),
@@ -1635,107 +2330,179 @@ export const appRouter = router({
     // Agent-only: update PTS ref and final supplier payment date
     // Only allowed when booking is in "Creating own PTS file" stage
     updatePtsDetails: protectedProcedure
-      .input(z.object({
-        bookingId: z.number(),
-        ptsRef: z.string().min(1).optional(),
-        finalSupplierPaymentDate: z.date().nullable().optional(),
-      }))
+      .input(
+        z.object({
+          bookingId: z.number(),
+          ptsRef: z.string().min(1).optional(),
+          finalSupplierPaymentDate: z.date().nullable().optional(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
-        const result = await withBookingActorWrite(ctx, input.bookingId, async (writer, scope) => {
-        const booking = await getBookingById(input.bookingId, writer);
-        if (!booking) throw new TRPCError({ code: 'NOT_FOUND' });
-        // Agents can only update their own bookings
-        await assertBookingActorAccess(ctx, booking, "operate");
-        // Allowed in "Creating own PTS file" stage, OR when ptsRef has not been set yet (e.g. historic imports)
-        const ptsRefMissing = !booking.ptsRef;
-        if (booking.currentStage !== 'Creating own PTS file' && !ptsRefMissing) {
-          throw new TRPCError({ code: 'FORBIDDEN', message: 'PTS details can only be edited when the booking is in "Creating own PTS file" stage.' });
-        }
-        try {
-          await updateBookingAdminFields(input.bookingId, {
-            ...(input.ptsRef !== undefined ? { ptsRef: input.ptsRef } : {}),
-            ...(input.finalSupplierPaymentDate !== undefined ? { finalSupplierPaymentDate: input.finalSupplierPaymentDate } : {}),
-          }, writer);
-        } catch (error) {
-          if (ctx.user.role !== "agent") staffBookingReferenceError(error);
-          throw error;
-        }
-        // Auto-move from "Creating own PTS file" to "Added to PTS" when ptsRef is provided
-        if (input.ptsRef && booking.currentStage === 'Creating own PTS file') {
-          await updateBookingStage(input.bookingId, 'Added to PTS', ctx.user.id, writer);
-        }
-        const changes: string[] = [];
-        if (input.ptsRef) changes.push(`PTS Ref set to "${input.ptsRef}"`);
-        if (input.finalSupplierPaymentDate) changes.push(`Final Supplier Payment Date set to ${input.finalSupplierPaymentDate.toLocaleDateString('en-GB')}`);
-        if (changes.length > 0) {
-          await createNote({
-            bookingId: input.bookingId,
-            authorId: ctx.user.id,
-            content: `[System] Agent updated PTS details: ${changes.join('; ')}.`,
-            isInternal: false,
-          }, writer);
-        }
-        return { success: true };
-
-        }, "operate", { operation: "booking_pts_updated", referenceLock: true });
-        if (input.finalSupplierPaymentDate) await queueBookingForCommissionReview(input.bookingId, ctx.user.id);
+        const result = await withBookingActorWrite(
+          ctx,
+          input.bookingId,
+          async (writer, scope) => {
+            const booking = await getBookingById(input.bookingId, writer);
+            if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
+            // Agents can only update their own bookings
+            await assertBookingActorAccess(ctx, booking, "operate");
+            // Allowed in "Creating own PTS file" stage, OR when ptsRef has not been set yet (e.g. historic imports)
+            const ptsRefMissing = !booking.ptsRef;
+            if (
+              booking.currentStage !== "Creating own PTS file" &&
+              !ptsRefMissing
+            ) {
+              throw new TRPCError({
+                code: "FORBIDDEN",
+                message:
+                  'PTS details can only be edited when the booking is in "Creating own PTS file" stage.',
+              });
+            }
+            try {
+              await updateBookingAdminFields(
+                input.bookingId,
+                {
+                  ...(input.ptsRef !== undefined
+                    ? { ptsRef: input.ptsRef }
+                    : {}),
+                  ...(input.finalSupplierPaymentDate !== undefined
+                    ? {
+                        finalSupplierPaymentDate:
+                          input.finalSupplierPaymentDate,
+                      }
+                    : {}),
+                },
+                writer
+              );
+            } catch (error) {
+              if (ctx.user.role !== "agent") staffBookingReferenceError(error);
+              throw error;
+            }
+            // Auto-move from "Creating own PTS file" to "Added to PTS" when ptsRef is provided
+            if (
+              input.ptsRef &&
+              booking.currentStage === "Creating own PTS file"
+            ) {
+              await updateBookingStage(
+                input.bookingId,
+                "Added to PTS",
+                ctx.user.id,
+                writer
+              );
+            }
+            const changes: string[] = [];
+            if (input.ptsRef) changes.push(`PTS Ref set to "${input.ptsRef}"`);
+            if (input.finalSupplierPaymentDate)
+              changes.push(
+                `Final Supplier Payment Date set to ${input.finalSupplierPaymentDate.toLocaleDateString("en-GB")}`
+              );
+            if (changes.length > 0) {
+              await createNote(
+                {
+                  bookingId: input.bookingId,
+                  authorId: ctx.user.id,
+                  content: `[System] Agent updated PTS details: ${changes.join("; ")}.`,
+                  isInternal: false,
+                },
+                writer
+              );
+            }
+            return { success: true };
+          },
+          "operate",
+          { operation: "booking_pts_updated", referenceLock: true }
+        );
+        if (input.finalSupplierPaymentDate)
+          await queueBookingForCommissionReview(input.bookingId, ctx.user.id);
         return result;
       }),
 
     // Agent: set Topdog ref (only allowed once — when topdogRef is currently blank)
     setTopdogRef: protectedProcedure
-      .input(z.object({
-        bookingId: z.number(),
-        topdogRef: z.string().min(1, "TD reference cannot be empty").max(100),
-      }))
+      .input(
+        z.object({
+          bookingId: z.number(),
+          topdogRef: z.string().min(1, "TD reference cannot be empty").max(100),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
-        return withBookingActorWrite(ctx, input.bookingId, async (writer, scope) => {
-        const booking = await getBookingById(input.bookingId, writer);
-        if (!booking) throw new TRPCError({ code: 'NOT_FOUND' });
-        // Agents can only update their own bookings
-        await assertBookingActorAccess(ctx, booking, "operate");
-        // Only allow setting if currently blank — once set, must go via admin amendment
-        if ((booking as any).topdogRef) {
-          throw new TRPCError({ code: 'FORBIDDEN', message: 'TD reference is already set. Please contact an admin to amend it.' });
-        }
-        await updateBookingAdminFields(input.bookingId, { topdogRef: input.topdogRef }, writer);
-        await createNote({
-          bookingId: input.bookingId,
-          authorId: ctx.user.id,
-          content: `[System] Agent set Topdog reference to "${input.topdogRef}".`,
-          isInternal: false,
-        }, writer);
-        return { success: true };
-
-        }, "operate", { operation: "booking_td_ref_updated" });
+        return withBookingActorWrite(
+          ctx,
+          input.bookingId,
+          async (writer, scope) => {
+            const booking = await getBookingById(input.bookingId, writer);
+            if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
+            // Agents can only update their own bookings
+            await assertBookingActorAccess(ctx, booking, "operate");
+            // Only allow setting if currently blank — once set, must go via admin amendment
+            if ((booking as any).topdogRef) {
+              throw new TRPCError({
+                code: "FORBIDDEN",
+                message:
+                  "TD reference is already set. Please contact an admin to amend it.",
+              });
+            }
+            await updateBookingAdminFields(
+              input.bookingId,
+              { topdogRef: input.topdogRef },
+              writer
+            );
+            await createNote(
+              {
+                bookingId: input.bookingId,
+                authorId: ctx.user.id,
+                content: `[System] Agent set Topdog reference to "${input.topdogRef}".`,
+                isInternal: false,
+              },
+              writer
+            );
+            return { success: true };
+          },
+          "operate",
+          { operation: "booking_td_ref_updated" }
+        );
       }),
 
     setCrmRef: protectedProcedure
-      .input(z.object({
-        bookingId: z.number(),
-        crmRef: z.string().min(1, "Orbit reference cannot be empty").max(100),
-      }))
+      .input(
+        z.object({
+          bookingId: z.number(),
+          crmRef: z.string().min(1, "Orbit reference cannot be empty").max(100),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
-        return withBookingActorWrite(ctx, input.bookingId, async (writer, scope) => {
-        const booking = await getBookingById(input.bookingId, writer);
-        if (!booking) throw new TRPCError({ code: 'NOT_FOUND' });
-        // Agents can only update their own bookings
-        await assertBookingActorAccess(ctx, booking, "operate");
-        try {
-          await updateBookingAdminFields(input.bookingId, { crmRef: input.crmRef }, writer);
-        } catch (error) {
-          if (ctx.user.role !== "agent") staffBookingReferenceError(error);
-          throw error;
-        }
-        await createNote({
-          bookingId: input.bookingId,
-          authorId: ctx.user.id,
-          content: `[System] ${ctx.user.role === 'agent' ? 'Agent' : 'Admin'} set Orbit reference to "${input.crmRef}".`,
-          isInternal: false,
-        }, writer);
-        return { success: true };
-
-        }, "operate", { operation: "booking_orbit_ref_updated", referenceLock: true });
+        return withBookingActorWrite(
+          ctx,
+          input.bookingId,
+          async (writer, scope) => {
+            const booking = await getBookingById(input.bookingId, writer);
+            if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
+            // Agents can only update their own bookings
+            await assertBookingActorAccess(ctx, booking, "operate");
+            try {
+              await updateBookingAdminFields(
+                input.bookingId,
+                { crmRef: input.crmRef },
+                writer
+              );
+            } catch (error) {
+              if (ctx.user.role !== "agent") staffBookingReferenceError(error);
+              throw error;
+            }
+            await createNote(
+              {
+                bookingId: input.bookingId,
+                authorId: ctx.user.id,
+                content: `[System] ${ctx.user.role === "agent" ? "Agent" : "Admin"} set Orbit reference to "${input.crmRef}".`,
+                isInternal: false,
+              },
+              writer
+            );
+            return { success: true };
+          },
+          "operate",
+          { operation: "booking_orbit_ref_updated", referenceLock: true }
+        );
       }),
 
     // Bulk import bookings from CSV (admin only)
@@ -1757,26 +2524,55 @@ export const appRouter = router({
         )
       )
       .mutation(async ({ input, ctx }) => {
-        const results: Array<{ clientName: string; success: boolean; bookingId?: number; error?: string; skipped?: boolean }> = [];
+        const results: Array<{
+          clientName: string;
+          success: boolean;
+          bookingId?: number;
+          error?: string;
+          skipped?: boolean;
+        }> = [];
         // Load all existing bookings once for deduplication
         const existingBookings = await getAllBookings({});
-        const existingTopdogRefs = new Set(existingBookings.map((b) => b.topdogRef).filter(Boolean));
-        const existingPtsRefs = new Set(existingBookings.map((b) => normaliseBookingReference(b.ptsRef)).filter(Boolean));
+        const existingTopdogRefs = new Set(
+          existingBookings.map(b => b.topdogRef).filter(Boolean)
+        );
+        const existingPtsRefs = new Set(
+          existingBookings
+            .map(b => normaliseBookingReference(b.ptsRef))
+            .filter(Boolean)
+        );
         for (const row of input) {
           try {
             // Deduplication: skip if topdogRef or ptsRef already exists
             if (row.topdogRef && existingTopdogRefs.has(row.topdogRef)) {
-              results.push({ clientName: row.clientName, success: true, skipped: true, error: `duplicate_topdog_ref:${row.topdogRef}` });
+              results.push({
+                clientName: row.clientName,
+                success: true,
+                skipped: true,
+                error: `duplicate_topdog_ref:${row.topdogRef}`,
+              });
               continue;
             }
-            if (row.ptsRef && existingPtsRefs.has(normaliseBookingReference(row.ptsRef))) {
-              results.push({ clientName: row.clientName, success: true, skipped: true, error: `duplicate_pts_ref:${row.ptsRef}` });
+            if (
+              row.ptsRef &&
+              existingPtsRefs.has(normaliseBookingReference(row.ptsRef))
+            ) {
+              results.push({
+                clientName: row.clientName,
+                success: true,
+                skipped: true,
+                error: `duplicate_pts_ref:${row.ptsRef}`,
+              });
               continue;
             }
             // Security: validate agentId is a real agent account
             const agentUser = await getUserById(row.agentId);
             if (!agentUser || agentUser.role !== "agent") {
-              results.push({ clientName: row.clientName, success: false, error: "invalid_agent_id" });
+              results.push({
+                clientName: row.clientName,
+                success: false,
+                error: "invalid_agent_id",
+              });
               continue;
             }
             const booking = await createBooking({
@@ -1790,13 +2586,18 @@ export const appRouter = router({
             if (!booking?.id) throw new Error("Insert failed");
             // Track new refs for within-batch deduplication
             if (row.topdogRef) existingTopdogRefs.add(row.topdogRef);
-            if (row.ptsRef) existingPtsRefs.add(normaliseBookingReference(row.ptsRef));
+            if (row.ptsRef)
+              existingPtsRefs.add(normaliseBookingReference(row.ptsRef));
             // Apply extra fields (stage, ptsRef, commission, gross cost, payment date)
             const adminUpdates: Record<string, unknown> = {};
             // PTS reference is validated and inserted atomically by createBooking.
-            if (row.expectedCommission !== undefined) adminUpdates.expectedCommission = row.expectedCommission;
-            if (row.grossCost !== undefined) adminUpdates.grossCost = row.grossCost;
-            if (row.finalSupplierPaymentDate) adminUpdates.finalSupplierPaymentDate = row.finalSupplierPaymentDate;
+            if (row.expectedCommission !== undefined)
+              adminUpdates.expectedCommission = row.expectedCommission;
+            if (row.grossCost !== undefined)
+              adminUpdates.grossCost = row.grossCost;
+            if (row.finalSupplierPaymentDate)
+              adminUpdates.finalSupplierPaymentDate =
+                row.finalSupplierPaymentDate;
             if (Object.keys(adminUpdates).length > 0) {
               await updateBookingAdminFields(booking.id, adminUpdates as any);
             }
@@ -1812,31 +2613,48 @@ export const appRouter = router({
               content: `[System] Booking imported from CSV by ${ctx.user.name ?? "Admin"}.`,
               isInternal: true,
             });
-            results.push({ clientName: row.clientName, success: true, bookingId: booking.id });
+            results.push({
+              clientName: row.clientName,
+              success: true,
+              bookingId: booking.id,
+            });
           } catch (err: any) {
-            results.push({ clientName: row.clientName, success: false, error: err?.message ?? "unknown" });
+            results.push({
+              clientName: row.clientName,
+              success: false,
+              error: err?.message ?? "unknown",
+            });
           }
         }
-        return { results, total: input.length, succeeded: results.filter((r) => r.success).length };
+        return {
+          results,
+          total: input.length,
+          succeeded: results.filter(r => r.success).length,
+        };
       }),
 
     // Bulk move multiple bookings to a given stage (admin only)
     bulkMoveStage: adminProcedure
-      .input(z.object({
-        bookingIds: z.array(z.number()).min(1),
-        toStage: z.string(),
-      }))
+      .input(
+        z.object({
+          bookingIds: z.array(z.number()).min(1),
+          toStage: z.string(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
-        if ([
-          COMMISSION_REVIEW_STAGE,
-          "Commission Claimable",
-          "Commission Claimed",
-          "Commission Due for Payment",
-          "Commission Paid",
-        ].includes(input.toStage)) {
+        if (
+          [
+            COMMISSION_REVIEW_STAGE,
+            "Commission Claimable",
+            "Commission Claimed",
+            "Commission Due for Payment",
+            "Commission Paid",
+          ].includes(input.toStage)
+        ) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: "Commission stages must be progressed through the individual Commission Due and Commission Management actions so each file is reviewed and audited.",
+            message:
+              "Commission stages must be progressed through the individual Commission Due and Commission Management actions so each file is reviewed and audited.",
           });
         }
         const STAGES_REQUIRING_PAYMENT_DATE = [
@@ -1845,22 +2663,41 @@ export const appRouter = router({
           "Commission Claimed",
           "Holding Accounts",
         ];
-        const results: Array<{ bookingId: number; success: boolean; error?: string }> = [];
+        const results: Array<{
+          bookingId: number;
+          success: boolean;
+          error?: string;
+        }> = [];
         for (const bookingId of input.bookingIds) {
           try {
             const booking = await getBookingById(bookingId);
-            if (!booking) { results.push({ bookingId, success: false, error: "not_found" }); continue; }
+            if (!booking) {
+              results.push({ bookingId, success: false, error: "not_found" });
+              continue;
+            }
             if (COMMISSION_PROCESSING_STAGES.has(input.toStage)) {
               try {
-                await assertAgentCanProgressCommission(booking.agentId, booking.departureDate);
+                await assertAgentCanProgressCommission(
+                  booking.agentId,
+                  booking.departureDate
+                );
               } catch (error) {
-                const message = error instanceof TRPCError ? error.message : "in_contract";
+                const message =
+                  error instanceof TRPCError ? error.message : "in_contract";
                 results.push({ bookingId, success: false, error: message });
                 continue;
               }
             }
-            if (STAGES_REQUIRING_PAYMENT_DATE.includes(input.toStage) && !booking.finalSupplierPaymentDate) {
-              results.push({ bookingId, success: false, error: "missing_payment_date" }); continue;
+            if (
+              STAGES_REQUIRING_PAYMENT_DATE.includes(input.toStage) &&
+              !booking.finalSupplierPaymentDate
+            ) {
+              results.push({
+                bookingId,
+                success: false,
+                error: "missing_payment_date",
+              });
+              continue;
             }
             await updateBookingStage(bookingId, input.toStage, ctx.user.id);
             await createNote({
@@ -1881,7 +2718,10 @@ export const appRouter = router({
                 triggerKey,
                 toEmail: agent.email,
                 toName: agent.name ?? "Agent",
-                variables: { clientName: booking.clientName, ptsRef: (booking as any).ptsRef ?? "" },
+                variables: {
+                  clientName: booking.clientName,
+                  ptsRef: (booking as any).ptsRef ?? "",
+                },
                 bookingId: booking.id,
               });
               await createInAppNotification({
@@ -1893,18 +2733,24 @@ export const appRouter = router({
             }
             results.push({ bookingId, success: true });
           } catch (err: any) {
-            results.push({ bookingId, success: false, error: err?.message ?? "unknown" });
+            results.push({
+              bookingId,
+              success: false,
+              error: err?.message ?? "unknown",
+            });
           }
         }
-         const succeeded = results.filter((r) => r.success).length;
+        const succeeded = results.filter(r => r.success).length;
         return { results, total: input.bookingIds.length, succeeded };
       }),
     // Admin: toggle reduced margin approval on a booking
     setReducedMarginApproved: adminProcedure
-      .input(z.object({
-        bookingId: z.number(),
-        approved: z.boolean(),
-      }))
+      .input(
+        z.object({
+          bookingId: z.number(),
+          approved: z.boolean(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const booking = await getBookingById(input.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
@@ -1913,11 +2759,14 @@ export const appRouter = router({
         const { getDb } = await import("./db");
         const db = await getDb();
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-        await db.update(bookingsTable).set({
-          reducedMarginApproved: input.approved,
-          reducedMarginApprovedAt: input.approved ? new Date() : null,
-          reducedMarginApprovedById: input.approved ? ctx.user.id : null,
-        } as any).where(eq(bookingsTable.id, input.bookingId));
+        await db
+          .update(bookingsTable)
+          .set({
+            reducedMarginApproved: input.approved,
+            reducedMarginApprovedAt: input.approved ? new Date() : null,
+            reducedMarginApprovedById: input.approved ? ctx.user.id : null,
+          } as any)
+          .where(eq(bookingsTable.id, input.bookingId));
         await createNote({
           bookingId: input.bookingId,
           authorId: ctx.user.id,
@@ -1931,16 +2780,23 @@ export const appRouter = router({
 
     // Admin: upload evidence for a reduced margin approval
     uploadReducedMarginEvidence: adminProcedure
-      .input(z.object({
-        bookingId: z.number(),
-        fileBase64: z.string(),
-        fileName: z.string(),
-        mimeType: z.string(),
-      }))
+      .input(
+        z.object({
+          bookingId: z.number(),
+          fileBase64: z.string(),
+          fileName: z.string(),
+          mimeType: z.string(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
-        const { isAllowedMimeType, ALLOWED_TYPES_LABEL } = await import("../shared/uploadValidation");
+        const { isAllowedMimeType, ALLOWED_TYPES_LABEL } = await import(
+          "../shared/uploadValidation"
+        );
         if (!isAllowedMimeType(input.mimeType, input.fileName)) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: `Only ${ALLOWED_TYPES_LABEL} files are allowed.` });
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `Only ${ALLOWED_TYPES_LABEL} files are allowed.`,
+          });
         }
         const booking = await getBookingById(input.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
@@ -1952,7 +2808,9 @@ export const appRouter = router({
         } catch (storageErr: any) {
           throw new TRPCError({
             code: "INTERNAL_SERVER_ERROR",
-            message: storageErr?.message ?? "Failed to upload evidence — please try again",
+            message:
+              storageErr?.message ??
+              "Failed to upload evidence — please try again",
           });
         }
         const { bookings: bookingsTable } = await import("../drizzle/schema");
@@ -1960,7 +2818,10 @@ export const appRouter = router({
         const { getDb } = await import("./db");
         const db = await getDb();
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-        await db.update(bookingsTable).set({ reducedMarginEvidenceUrl: url } as any).where(eq(bookingsTable.id, input.bookingId));
+        await db
+          .update(bookingsTable)
+          .set({ reducedMarginEvidenceUrl: url } as any)
+          .where(eq(bookingsTable.id, input.bookingId));
         await createNote({
           bookingId: input.bookingId,
           authorId: ctx.user.id,
@@ -1977,19 +2838,34 @@ export const appRouter = router({
         const booking = await getBookingById(input.id);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         await deleteBooking(input.id, ctx.user);
-        return { success: true, deletedId: input.id, clientName: booking.clientName };
+        return {
+          success: true,
+          deletedId: input.id,
+          clientName: booking.clientName,
+        };
       }),
     // Admin: merge source booking into target booking
     merge: adminProcedure
       .input(z.object({ sourceId: z.number(), targetId: z.number() }))
       .mutation(async ({ input, ctx }) => {
         if (input.sourceId === input.targetId) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "Source and target must be different bookings" });
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Source and target must be different bookings",
+          });
         }
         const source = await getBookingById(input.sourceId);
         const target = await getBookingById(input.targetId);
-        if (!source) throw new TRPCError({ code: "NOT_FOUND", message: "Source booking not found" });
-        if (!target) throw new TRPCError({ code: "NOT_FOUND", message: "Target booking not found" });
+        if (!source)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Source booking not found",
+          });
+        if (!target)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Target booking not found",
+          });
         await mergeBookings(input.sourceId, input.targetId);
         // Add audit note to target booking
         await createNote({
@@ -1998,7 +2874,11 @@ export const appRouter = router({
           content: `[System] Booking #${input.sourceId} (${source.clientName}) was merged into this booking by ${ctx.user.name ?? "Super Admin"}. All documents, notes, amendments, refunds, and cancellations have been moved here.`,
           isInternal: true,
         });
-        return { success: true, mergedId: input.sourceId, targetId: input.targetId };
+        return {
+          success: true,
+          mergedId: input.sourceId,
+          targetId: input.targetId,
+        };
       }),
     // Delete a single reimbursement document
     deleteReimbDoc: protectedProcedure
@@ -2015,23 +2895,34 @@ export const appRouter = router({
       }),
     // Agent/Admin: upload a document to attach to a message (not a reimbursement doc)
     uploadMessageDoc: protectedProcedure
-      .input(z.object({
-        bookingId: z.number(),
-        fileBase64: z.string(),
-        fileName: z.string(),
-        mimeType: z.string(),
-      }))
+      .input(
+        z.object({
+          bookingId: z.number(),
+          fileBase64: z.string(),
+          fileName: z.string(),
+          mimeType: z.string(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
-        const { isAllowedMimeType, ALLOWED_TYPES_LABEL } = await import("../shared/uploadValidation");
+        const { isAllowedMimeType, ALLOWED_TYPES_LABEL } = await import(
+          "../shared/uploadValidation"
+        );
         if (!isAllowedMimeType(input.mimeType, input.fileName)) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: `Only ${ALLOWED_TYPES_LABEL} files are allowed.` });
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `Only ${ALLOWED_TYPES_LABEL} files are allowed.`,
+          });
         }
         await getBookingActorScope(ctx, "operate");
         const booking = await getBookingById(input.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         const scope = await assertBookingActorAccess(ctx, booking, "operate");
         const buffer = Buffer.from(input.fileBase64, "base64");
-        if (buffer.length > 20 * 1024 * 1024 || !buffer.length) throw new TRPCError({ code: "BAD_REQUEST", message: "Attachment must contain 1 byte to 20 MB." });
+        if (buffer.length > 20 * 1024 * 1024 || !buffer.length)
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Attachment must contain 1 byte to 20 MB.",
+          });
         if (scope.managed) {
           const { storagePutEncrypted } = await import("./storage");
           const { bookingDocuments } = await import("../drizzle/schema");
@@ -2039,18 +2930,44 @@ export const appRouter = router({
           const { getDb } = await import("./db");
           const key = `${SHARED_BOOKING_MESSAGE_PREFIX}/${input.bookingId}/${nanoid(24)}.enc`;
           await storagePutEncrypted(key, buffer);
-          return withBookingActorWrite(ctx, input.bookingId, async (writer) => {
+          return withBookingActorWrite(ctx, input.bookingId, async writer => {
             const lockedBooking = await getBookingById(input.bookingId, writer);
             if (!lockedBooking) throw new TRPCError({ code: "NOT_FOUND" });
             await assertBookingActorAccess(ctx, lockedBooking, "operate");
-            const db = writer ?? await getDb();
+            const db = writer ?? (await getDb());
             if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-            const result = await db.insert(bookingDocuments).values({ bookingId: input.bookingId, uploadedById: ctx.user.id, uploadedByName: ctx.user.name ?? null, docType: "other", displayName: input.fileName.slice(0, 255), fileKey: key, fileUrl: "", mimeType: input.mimeType, fileSize: buffer.length });
-            const id = Number((result as any)[0]?.insertId ?? (result as any).insertId);
-            if (!Number.isSafeInteger(id) || id < 1) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+            const result = await db
+              .insert(bookingDocuments)
+              .values({
+                bookingId: input.bookingId,
+                uploadedById: ctx.user.id,
+                uploadedByName: ctx.user.name ?? null,
+                docType: "other",
+                displayName: input.fileName.slice(0, 255),
+                fileKey: key,
+                fileUrl: "",
+                mimeType: input.mimeType,
+                fileSize: buffer.length,
+              });
+            const id = Number(
+              (result as any)[0]?.insertId ?? (result as any).insertId
+            );
+            if (!Number.isSafeInteger(id) || id < 1)
+              throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
             const url = bookingDocumentDownloadUrl(id);
-            await db.update(bookingDocuments).set({ fileUrl: url }).where(eq(bookingDocuments.id, id));
-            await createNote({ bookingId: input.bookingId, authorId: ctx.user.id, content: `[System] ${ctx.user.name ?? "User"} uploaded message attachment "${input.fileName}".`, isInternal: false }, writer);
+            await db
+              .update(bookingDocuments)
+              .set({ fileUrl: url })
+              .where(eq(bookingDocuments.id, id));
+            await createNote(
+              {
+                bookingId: input.bookingId,
+                authorId: ctx.user.id,
+                content: `[System] ${ctx.user.name ?? "User"} uploaded message attachment "${input.fileName}".`,
+                isInternal: false,
+              },
+              writer
+            );
             return { url, fileName: input.fileName };
           });
         }
@@ -2059,78 +2976,121 @@ export const appRouter = router({
         try {
           ({ url } = await storagePut(key, buffer, input.mimeType));
         } catch (storageErr: any) {
-          console.error("[uploadMessageDoc] storagePut failed:", storageErr?.message);
+          console.error(
+            "[uploadMessageDoc] storagePut failed:",
+            storageErr?.message
+          );
           throw new TRPCError({
             code: "INTERNAL_SERVER_ERROR",
-            message: storageErr?.message ?? "Failed to upload attachment — please try again or contact support",
+            message:
+              storageErr?.message ??
+              "Failed to upload attachment — please try again or contact support",
           });
         }
         return { url, fileName: input.fileName };
       }),
     // Agent: set gross selling price + expected commission (only if not yet locked)
     updateGrossData: protectedProcedure
-      .input(z.object({
-        bookingId: z.number(),
-        grossCost: z.number().positive(),
-        expectedCommission: z.number().min(0),
-      }))
+      .input(
+        z.object({
+          bookingId: z.number(),
+          grossCost: z.number().positive(),
+          expectedCommission: z.number().min(0),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
-        return withBookingActorWrite(ctx, input.bookingId, async (writer, scope) => {
-        const booking = await getBookingById(input.bookingId, writer);
-        if (!booking) throw new TRPCError({ code: 'NOT_FOUND' });
-        await assertBookingActorAccess(ctx, booking, "operate");
-        if (ctx.user.role === 'agent' && booking.grossCostLockedAt != null) {
-          throw new TRPCError({ code: 'FORBIDDEN', message: 'Gross selling price is locked. Contact an admin to make changes.' });
-        }
-        const { getDb } = await import('./db');
-        const { bookings: bookingsTable } = await import('../drizzle/schema');
-        const { eq } = await import('drizzle-orm');
-        const db = writer ?? await getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'DB unavailable' });
-        const now = new Date();
-        await db.update(bookingsTable)
-          .set({
-            grossCost: String(input.grossCost),
-            expectedCommission: String(input.expectedCommission),
-            grossCostLockedAt: booking.grossCostLockedAt ?? now,
-          })
-          .where(eq(bookingsTable.id, input.bookingId));
-        const updated = await getBookingById(input.bookingId, writer);
-        return scope.managed && updated ? withoutStaffClaimFields(updated) : updated;
-
-        }, "operate", { operation: "booking_gross_updated" });
+        return withBookingActorWrite(
+          ctx,
+          input.bookingId,
+          async (writer, scope) => {
+            const booking = await getBookingById(input.bookingId, writer);
+            if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
+            await assertBookingActorAccess(ctx, booking, "operate");
+            if (
+              ctx.user.role === "agent" &&
+              booking.grossCostLockedAt != null
+            ) {
+              throw new TRPCError({
+                code: "FORBIDDEN",
+                message:
+                  "Gross selling price is locked. Contact an admin to make changes.",
+              });
+            }
+            const { getDb } = await import("./db");
+            const { bookings: bookingsTable } = await import(
+              "../drizzle/schema"
+            );
+            const { eq } = await import("drizzle-orm");
+            const db = writer ?? (await getDb());
+            if (!db)
+              throw new TRPCError({
+                code: "INTERNAL_SERVER_ERROR",
+                message: "DB unavailable",
+              });
+            const now = new Date();
+            await db
+              .update(bookingsTable)
+              .set({
+                grossCost: String(input.grossCost),
+                expectedCommission: String(input.expectedCommission),
+                grossCostLockedAt: booking.grossCostLockedAt ?? now,
+              })
+              .where(eq(bookingsTable.id, input.bookingId));
+            const updated = await getBookingById(input.bookingId, writer);
+            return scope.managed && updated
+              ? withoutStaffClaimFields(updated)
+              : updated;
+          },
+          "operate",
+          { operation: "booking_gross_updated" }
+        );
       }),
     // Admin: override gross selling price + expected commission (bypasses lock)
     adminUpdateGrossData: adminProcedure
-      .input(z.object({
-        bookingId: z.number(),
-        grossCost: z.number().positive().nullable(),
-        expectedCommission: z.number().min(0).nullable(),
-      }))
+      .input(
+        z.object({
+          bookingId: z.number(),
+          grossCost: z.number().positive().nullable(),
+          expectedCommission: z.number().min(0).nullable(),
+        })
+      )
       .mutation(async ({ input }) => {
         const booking = await getBookingById(input.bookingId);
-        if (!booking) throw new TRPCError({ code: 'NOT_FOUND' });
-        const { getDb } = await import('./db');
-        const { bookings: bookingsTable } = await import('../drizzle/schema');
-        const { eq } = await import('drizzle-orm');
+        if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
+        const { getDb } = await import("./db");
+        const { bookings: bookingsTable } = await import("../drizzle/schema");
+        const { eq } = await import("drizzle-orm");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'DB unavailable' });
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
         const updates: Record<string, unknown> = {};
-        if (input.grossCost !== undefined) updates.grossCost = input.grossCost !== null ? String(input.grossCost) : null;
-        if (input.expectedCommission !== undefined) updates.expectedCommission = input.expectedCommission !== null ? String(input.expectedCommission) : null;
+        if (input.grossCost !== undefined)
+          updates.grossCost =
+            input.grossCost !== null ? String(input.grossCost) : null;
+        if (input.expectedCommission !== undefined)
+          updates.expectedCommission =
+            input.expectedCommission !== null
+              ? String(input.expectedCommission)
+              : null;
         if (input.grossCost === null && input.expectedCommission === null) {
           updates.grossCostLockedAt = null;
         } else if (booking.grossCostLockedAt == null) {
           updates.grossCostLockedAt = new Date();
         }
-        await db.update(bookingsTable).set(updates as any).where(eq(bookingsTable.id, input.bookingId));
+        await db
+          .update(bookingsTable)
+          .set(updates as any)
+          .where(eq(bookingsTable.id, input.bookingId));
         return getBookingById(input.bookingId);
       }),
     // Agent: count own bookings missing gross selling price (for dashboard alert)
     countMissingGrossData: protectedProcedure.query(async ({ ctx }) => {
-      const { getDb } = await import('./db');
-      const { bookings: bookingsTable } = await import('../drizzle/schema');
-      const { inArray, isNull, and, ne } = await import('drizzle-orm');
+      const { getDb } = await import("./db");
+      const { bookings: bookingsTable } = await import("../drizzle/schema");
+      const { inArray, isNull, and, ne } = await import("drizzle-orm");
       const db = await getDb();
       if (!db) return { count: 0 };
       const ownerIds = await getOwnAgentOwnerIds(ctx.user);
@@ -2141,7 +3101,7 @@ export const appRouter = router({
           and(
             inArray(bookingsTable.agentId, ownerIds),
             isNull(bookingsTable.grossCost),
-            ne(bookingsTable.currentStage, 'Cancelled'),
+            ne(bookingsTable.currentStage, "Cancelled")
           )
         );
       return { count: rows.length };
@@ -2155,7 +3115,10 @@ export const appRouter = router({
         SELECT COUNT(*) AS count
         FROM bookings b
         LEFT JOIN pts_booking_export_items i ON i.bookingId = b.id
-        WHERE b.currentStage IN (${sql.join(PTS_EXPORT_ELIGIBLE_STAGES.map((stage) => sql`${stage}`), sql`, `)})
+        WHERE b.currentStage IN (${sql.join(
+          PTS_EXPORT_ELIGIBLE_STAGES.map(stage => sql`${stage}`),
+          sql`, `
+        )})
           AND i.bookingId IS NULL
           AND (b.ptsRef IS NULL OR TRIM(b.ptsRef) = '')
       `);
@@ -2165,11 +3128,17 @@ export const appRouter = router({
     // ledger entry ensure concurrent or repeated exports cannot duplicate a booking.
     exportNewPtsBookings: adminProcedure.mutation(async ({ ctx }) => {
       const db = await (await import("./db")).getDb();
-      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+      if (!db)
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database unavailable",
+        });
       const { sql } = await import("drizzle-orm");
-      const { ptsBookingExportBatches, ptsBookingExportItems } = await import("../drizzle/schema");
+      const { ptsBookingExportBatches, ptsBookingExportItems } = await import(
+        "../drizzle/schema"
+      );
 
-      const batch = await db.transaction(async (tx) => {
+      const batch = await db.transaction(async tx => {
         const [rows] = await tx.execute(sql`
           SELECT
             b.id AS bookingId,
@@ -2185,13 +3154,18 @@ export const appRouter = router({
           FROM bookings b
           LEFT JOIN users u ON u.id = b.agentId
           LEFT JOIN pts_booking_export_items i ON i.bookingId = b.id
-          WHERE b.currentStage IN (${sql.join(PTS_EXPORT_ELIGIBLE_STAGES.map((stage) => sql`${stage}`), sql`, `)})
+          WHERE b.currentStage IN (${sql.join(
+            PTS_EXPORT_ELIGIBLE_STAGES.map(stage => sql`${stage}`),
+            sql`, `
+          )})
             AND i.bookingId IS NULL
             AND (b.ptsRef IS NULL OR TRIM(b.ptsRef) = '')
           ORDER BY b.createdAt ASC, b.id ASC
           FOR UPDATE
         `);
-        const candidates = (rows as unknown as PtsBookingExportSource[]).filter(canExportPtsBooking);
+        const candidates = (rows as unknown as PtsBookingExportSource[]).filter(
+          canExportPtsBooking
+        );
         if (!candidates.length) return null;
 
         const csvContent = buildPtsBookingCsv(candidates);
@@ -2200,8 +3174,14 @@ export const appRouter = router({
           rowCount: candidates.length,
           csvContent,
         });
-        const batchId = Number((inserted as any)[0]?.insertId ?? (inserted as any).insertId);
-        if (!batchId) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Could not create PTS export batch" });
+        const batchId = Number(
+          (inserted as any)[0]?.insertId ?? (inserted as any).insertId
+        );
+        if (!batchId)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "Could not create PTS export batch",
+          });
 
         const recorded: PtsBookingExportSource[] = [];
         for (const candidate of candidates) {
@@ -2209,17 +3189,24 @@ export const appRouter = router({
             INSERT IGNORE INTO pts_booking_export_items (exportBatchId, bookingId)
             VALUES (${batchId}, ${candidate.bookingId})
           `);
-          if (Number((result as any)?.affectedRows ?? 0) === 1) recorded.push(candidate);
+          if (Number((result as any)?.affectedRows ?? 0) === 1)
+            recorded.push(candidate);
         }
 
         if (!recorded.length) {
-          await tx.execute(sql`DELETE FROM pts_booking_export_batches WHERE id = ${batchId}`);
+          await tx.execute(
+            sql`DELETE FROM pts_booking_export_batches WHERE id = ${batchId}`
+          );
           return null;
         }
 
-        const finalCsv = recorded.length === candidates.length ? csvContent : buildPtsBookingCsv(recorded);
+        const finalCsv =
+          recorded.length === candidates.length
+            ? csvContent
+            : buildPtsBookingCsv(recorded);
         if (recorded.length !== candidates.length) {
-          await tx.update(ptsBookingExportBatches)
+          await tx
+            .update(ptsBookingExportBatches)
             .set({ rowCount: recorded.length, csvContent: finalCsv })
             .where(sql`${ptsBookingExportBatches.id} = ${batchId}`);
         }
@@ -2232,16 +3219,22 @@ export const appRouter = router({
     ptsExportHistory: adminProcedure.query(async () => {
       const db = await (await import("./db")).getDb();
       if (!db) return [];
-      const { ptsBookingExportBatches, users: usersTable } = await import("../drizzle/schema");
+      const { ptsBookingExportBatches, users: usersTable } = await import(
+        "../drizzle/schema"
+      );
       const { desc, eq } = await import("drizzle-orm");
-      return db.select({
-        id: ptsBookingExportBatches.id,
-        rowCount: ptsBookingExportBatches.rowCount,
-        createdAt: ptsBookingExportBatches.createdAt,
-        exportedByName: usersTable.name,
-      })
+      return db
+        .select({
+          id: ptsBookingExportBatches.id,
+          rowCount: ptsBookingExportBatches.rowCount,
+          createdAt: ptsBookingExportBatches.createdAt,
+          exportedByName: usersTable.name,
+        })
         .from(ptsBookingExportBatches)
-        .leftJoin(usersTable, eq(ptsBookingExportBatches.exportedById, usersTable.id))
+        .leftJoin(
+          usersTable,
+          eq(ptsBookingExportBatches.exportedById, usersTable.id)
+        )
         .orderBy(desc(ptsBookingExportBatches.createdAt))
         .limit(12);
     }),
@@ -2249,16 +3242,30 @@ export const appRouter = router({
       .input(z.object({ batchId: z.number().int().positive() }))
       .mutation(async ({ input }) => {
         const db = await (await import("./db")).getDb();
-        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "Database unavailable",
+          });
         const { ptsBookingExportBatches } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
-        const batch = (await db.select({
-          id: ptsBookingExportBatches.id,
-          rowCount: ptsBookingExportBatches.rowCount,
-          csvContent: ptsBookingExportBatches.csvContent,
-          createdAt: ptsBookingExportBatches.createdAt,
-        }).from(ptsBookingExportBatches).where(eq(ptsBookingExportBatches.id, input.batchId)).limit(1))[0];
-        if (!batch) throw new TRPCError({ code: "NOT_FOUND", message: "PTS export batch not found" });
+        const batch = (
+          await db
+            .select({
+              id: ptsBookingExportBatches.id,
+              rowCount: ptsBookingExportBatches.rowCount,
+              csvContent: ptsBookingExportBatches.csvContent,
+              createdAt: ptsBookingExportBatches.createdAt,
+            })
+            .from(ptsBookingExportBatches)
+            .where(eq(ptsBookingExportBatches.id, input.batchId))
+            .limit(1)
+        )[0];
+        if (!batch)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "PTS export batch not found",
+          });
         return batch;
       }),
   }),
@@ -2267,10 +3274,14 @@ export const appRouter = router({
     // Agent: get threads on my bookings where the latest shared note came from admin (unanswered)
     myUnansweredThreads: protectedProcedure.query(async ({ ctx }) => {
       const scope = await getBookingActorScope(ctx, "read");
-      const db = await (await import('./db')).getDb();
+      const db = await (await import("./db")).getDb();
       if (!db) return [];
-      const { notes: notesTable, users: usersTable, bookings: bookingsTable } = await import('../drizzle/schema');
-      const { eq, and, not, like, desc } = await import('drizzle-orm');
+      const {
+        notes: notesTable,
+        users: usersTable,
+        bookings: bookingsTable,
+      } = await import("../drizzle/schema");
+      const { eq, and, not, like, desc } = await import("drizzle-orm");
       const allRows = await db
         .select({
           noteId: notesTable.id,
@@ -2289,19 +3300,34 @@ export const appRouter = router({
         .from(notesTable)
         .innerJoin(usersTable, eq(notesTable.authorId, usersTable.id))
         .innerJoin(bookingsTable, eq(notesTable.bookingId, bookingsTable.id))
-        .where(and(
-          eq(notesTable.isInternal, false),
-          eq(bookingsTable.agentId, scope.ownerUserId),
-          scope.managed ? eq(bookingsTable.isPersonalBooking, false) : undefined,
-          not(like(notesTable.content, '[System]%')),
-        ))
+        .where(
+          and(
+            eq(notesTable.isInternal, false),
+            eq(bookingsTable.agentId, scope.ownerUserId),
+            scope.managed
+              ? eq(bookingsTable.isPersonalBooking, false)
+              : undefined,
+            not(like(notesTable.content, "[System]%"))
+          )
+        )
         .orderBy(desc(notesTable.createdAt));
       // Group by bookingId, keep only threads where latest note is from admin/super_admin
-      const threadMap = new Map<number, {
-        bookingId: number; clientName: string; topdogRef: string | null; ptsRef: string | null;
-        latestMessage: string; latestMessageAt: Date; latestAuthorName: string; latestAuthorRole: string; latestAuthorId: number;
-        totalMessages: number; isReadByAgent: boolean;
-      }>();
+      const threadMap = new Map<
+        number,
+        {
+          bookingId: number;
+          clientName: string;
+          topdogRef: string | null;
+          ptsRef: string | null;
+          latestMessage: string;
+          latestMessageAt: Date;
+          latestAuthorName: string;
+          latestAuthorRole: string;
+          latestAuthorId: number;
+          totalMessages: number;
+          isReadByAgent: boolean;
+        }
+      >();
       for (const row of allRows) {
         if (!threadMap.has(row.bookingId)) {
           threadMap.set(row.bookingId, {
@@ -2312,29 +3338,43 @@ export const appRouter = router({
             latestMessage: row.content,
             latestMessageAt: row.createdAt,
             latestAuthorId: row.authorId,
-            latestAuthorName: row.authorName ?? 'JLT Team',
-            latestAuthorRole: row.authorRole ?? 'agent',
+            latestAuthorName: row.authorName ?? "JLT Team",
+            latestAuthorRole: row.authorRole ?? "agent",
             totalMessages: 1,
             isReadByAgent: row.isReadByAgent,
           });
         } else {
           threadMap.get(row.bookingId)!.totalMessages++;
           // If any note is unread, the thread is unread
-          if (!row.isReadByAgent) threadMap.get(row.bookingId)!.isReadByAgent = false;
+          if (!row.isReadByAgent)
+            threadMap.get(row.bookingId)!.isReadByAgent = false;
         }
       }
       // Only return threads where the latest message came from admin/super_admin AND is not yet read by agent
       return Array.from(threadMap.values())
-        .filter((t) => (t.latestAuthorRole === 'admin' || t.latestAuthorRole === 'super_admin') && !t.isReadByAgent)
-        .sort((a, b) => new Date(b.latestMessageAt).getTime() - new Date(a.latestMessageAt).getTime());
+        .filter(
+          t =>
+            (t.latestAuthorRole === "admin" ||
+              t.latestAuthorRole === "super_admin") &&
+            !t.isReadByAgent
+        )
+        .sort(
+          (a, b) =>
+            new Date(b.latestMessageAt).getTime() -
+            new Date(a.latestMessageAt).getTime()
+        );
     }),
     // Agent: get ALL message threads on my bookings (for the full messages page)
     myAllThreads: protectedProcedure.query(async ({ ctx }) => {
       const scope = await getBookingActorScope(ctx, "read");
-      const db = await (await import('./db')).getDb();
+      const db = await (await import("./db")).getDb();
       if (!db) return [];
-      const { notes: notesTable, users: usersTable, bookings: bookingsTable } = await import('../drizzle/schema');
-      const { eq, and, not, like, desc } = await import('drizzle-orm');
+      const {
+        notes: notesTable,
+        users: usersTable,
+        bookings: bookingsTable,
+      } = await import("../drizzle/schema");
+      const { eq, and, not, like, desc } = await import("drizzle-orm");
       const allRows = await db
         .select({
           noteId: notesTable.id,
@@ -2352,18 +3392,32 @@ export const appRouter = router({
         .from(notesTable)
         .innerJoin(usersTable, eq(notesTable.authorId, usersTable.id))
         .innerJoin(bookingsTable, eq(notesTable.bookingId, bookingsTable.id))
-        .where(and(
-          eq(notesTable.isInternal, false),
-          eq(bookingsTable.agentId, scope.ownerUserId),
-          scope.managed ? eq(bookingsTable.isPersonalBooking, false) : undefined,
-          not(like(notesTable.content, '[System]%')),
-        ))
+        .where(
+          and(
+            eq(notesTable.isInternal, false),
+            eq(bookingsTable.agentId, scope.ownerUserId),
+            scope.managed
+              ? eq(bookingsTable.isPersonalBooking, false)
+              : undefined,
+            not(like(notesTable.content, "[System]%"))
+          )
+        )
         .orderBy(desc(notesTable.createdAt));
-      const threadMap = new Map<number, {
-        bookingId: number; clientName: string; topdogRef: string | null; ptsRef: string | null;
-        latestMessage: string; latestMessageAt: Date; latestAuthorName: string; latestAuthorRole: string; latestAuthorId: number;
-        totalMessages: number;
-      }>();
+      const threadMap = new Map<
+        number,
+        {
+          bookingId: number;
+          clientName: string;
+          topdogRef: string | null;
+          ptsRef: string | null;
+          latestMessage: string;
+          latestMessageAt: Date;
+          latestAuthorName: string;
+          latestAuthorRole: string;
+          latestAuthorId: number;
+          totalMessages: number;
+        }
+      >();
       for (const row of allRows) {
         if (!threadMap.has(row.bookingId)) {
           threadMap.set(row.bookingId, {
@@ -2374,16 +3428,19 @@ export const appRouter = router({
             latestMessage: row.content,
             latestMessageAt: row.createdAt,
             latestAuthorId: row.authorId,
-            latestAuthorName: row.authorName ?? 'JLT Team',
-            latestAuthorRole: row.authorRole ?? 'agent',
+            latestAuthorName: row.authorName ?? "JLT Team",
+            latestAuthorRole: row.authorRole ?? "agent",
             totalMessages: 1,
           });
         } else {
           threadMap.get(row.bookingId)!.totalMessages++;
         }
       }
-      return Array.from(threadMap.values())
-        .sort((a, b) => new Date(b.latestMessageAt).getTime() - new Date(a.latestMessageAt).getTime());
+      return Array.from(threadMap.values()).sort(
+        (a, b) =>
+          new Date(b.latestMessageAt).getTime() -
+          new Date(a.latestMessageAt).getTime()
+      );
     }),
     // Agent: mark all admin notes on a booking thread as read (removes from "Needs Reply" tab)
     markThreadRead: protectedProcedure
@@ -2393,17 +3450,29 @@ export const appRouter = router({
         const booking = await getBookingById(input.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         await assertBookingActorAccess(ctx, booking, "read");
-        const { notes: notesTable } = await import('../drizzle/schema');
-        const { eq, and } = await import('drizzle-orm');
-        await withBookingActorWrite(ctx, input.bookingId, async (writer) => {
-          const lockedBooking = await getBookingById(input.bookingId, writer);
-          if (!lockedBooking) throw new TRPCError({ code: "NOT_FOUND" });
-          await assertBookingActorAccess(ctx, lockedBooking, "read");
-          const db = writer ?? await (await import('./db')).getDb();
-          if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-          await db.update(notesTable).set({ isReadByAgent: true })
-            .where(and(eq(notesTable.bookingId, input.bookingId), eq(notesTable.isInternal, false)));
-        }, "read");
+        const { notes: notesTable } = await import("../drizzle/schema");
+        const { eq, and } = await import("drizzle-orm");
+        await withBookingActorWrite(
+          ctx,
+          input.bookingId,
+          async writer => {
+            const lockedBooking = await getBookingById(input.bookingId, writer);
+            if (!lockedBooking) throw new TRPCError({ code: "NOT_FOUND" });
+            await assertBookingActorAccess(ctx, lockedBooking, "read");
+            const db = writer ?? (await (await import("./db")).getDb());
+            if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+            await db
+              .update(notesTable)
+              .set({ isReadByAgent: true })
+              .where(
+                and(
+                  eq(notesTable.bookingId, input.bookingId),
+                  eq(notesTable.isInternal, false)
+                )
+              );
+          },
+          "read"
+        );
         return { success: true };
       }),
 
@@ -2425,19 +3494,36 @@ export const appRouter = router({
     }),
     // Admin: set department tag on a booking thread (latest note in thread)
     setThreadTag: adminProcedure
-      .input(z.object({
-        bookingId: z.number(),
-        tag: z.enum(["Commissions", "Refunds", "Amendments", "Reimbursements", "New Booking", "Support"]).nullable(),
-      }))
+      .input(
+        z.object({
+          bookingId: z.number(),
+          tag: z
+            .enum([
+              "Commissions",
+              "Refunds",
+              "Amendments",
+              "Reimbursements",
+              "New Booking",
+              "Support",
+            ])
+            .nullable(),
+        })
+      )
       .mutation(async ({ input }) => {
-        const db = await (await import('./db')).getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
-        const { notes: notesTable } = await import('../drizzle/schema');
-        const { eq, and, not, like } = await import('drizzle-orm');
+        const db = await (await import("./db")).getDb();
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+        const { notes: notesTable } = await import("../drizzle/schema");
+        const { eq, and, not, like } = await import("drizzle-orm");
         // Update ALL notes on this booking thread with the new tag
-        await db.update(notesTable)
+        await db
+          .update(notesTable)
           .set({ tag: input.tag as any })
-          .where(and(eq(notesTable.bookingId, input.bookingId), not(like(notesTable.content, '[System]%'))));
+          .where(
+            and(
+              eq(notesTable.bookingId, input.bookingId),
+              not(like(notesTable.content, "[System]%"))
+            )
+          );
         return { success: true };
       }),
 
@@ -2466,11 +3552,14 @@ export const appRouter = router({
     markLatestAgentNoteUnread: adminProcedure
       .input(z.object({ bookingId: z.number() }))
       .mutation(async ({ input }) => {
-        const restored = await markLatestAgentNoteUnreadByAdmin(input.bookingId);
+        const restored = await markLatestAgentNoteUnreadByAdmin(
+          input.bookingId
+        );
         if (!restored) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: "Only a thread whose newest shared message is from an agent can be restored to unread.",
+            message:
+              "Only a thread whose newest shared message is from an agent can be restored to unread.",
           });
         }
         return { success: true };
@@ -2483,11 +3572,19 @@ export const appRouter = router({
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         const scope = await assertBookingActorAccess(ctx, booking, "read");
         const includeInternal = !scope.managed && ctx.user.role !== "agent";
-        const rawNotes = await getNotesByBooking(input.bookingId, includeInternal);
-        const noteRows = scope.managed ? await sharedBookingNoteAttachments(rawNotes.filter(note => !note.isInternal), input.bookingId) : rawNotes;
+        const rawNotes = await getNotesByBooking(
+          input.bookingId,
+          includeInternal
+        );
+        const noteRows = scope.managed
+          ? await sharedBookingNoteAttachments(
+              rawNotes.filter(note => !note.isInternal),
+              input.bookingId
+            )
+          : rawNotes;
         // Enrich with author info
         const enriched = await Promise.all(
-          noteRows.map(async (n) => {
+          noteRows.map(async n => {
             const author = await getUserById(n.authorId);
             return {
               ...n,
@@ -2504,21 +3601,45 @@ export const appRouter = router({
         await getBookingActorScope(ctx, "read");
         const db = await (await import("./db")).getDb();
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-        const { amendments: amendmentsTable } = await import("../drizzle/schema");
+        const { amendments: amendmentsTable } = await import(
+          "../drizzle/schema"
+        );
         const { eq } = await import("drizzle-orm");
-        const rows = await db.select().from(amendmentsTable).where(eq(amendmentsTable.id, input.amendmentId)).limit(1);
+        const rows = await db
+          .select()
+          .from(amendmentsTable)
+          .where(eq(amendmentsTable.id, input.amendmentId))
+          .limit(1);
         const amendment = rows[0];
-        if (!amendment) throw new TRPCError({ code: "NOT_FOUND", message: "Amendment not found" });
+        if (!amendment)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Amendment not found",
+          });
         const booking = await getBookingById(amendment.bookingId);
-        if (!booking) throw new TRPCError({ code: "NOT_FOUND", message: "Booking not found" });
+        if (!booking)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Booking not found",
+          });
         const scope = await assertBookingActorAccess(ctx, booking, "read");
         const { getNotesByAmendment } = await import("./db");
-        const rawNotes = (await getNotesByAmendment(input.amendmentId)).filter(note => !note.isInternal && note.bookingId === booking.id);
-        const noteRows = scope.managed ? await sharedBookingNoteAttachments(rawNotes, booking.id) : rawNotes;
-        return Promise.all(noteRows.map(async (note) => {
-          const author = await getUserById(note.authorId);
-          return { ...note, authorName: author?.name ?? "JLT Team", authorRole: author?.role ?? "admin" };
-        }));
+        const rawNotes = (await getNotesByAmendment(input.amendmentId)).filter(
+          note => !note.isInternal && note.bookingId === booking.id
+        );
+        const noteRows = scope.managed
+          ? await sharedBookingNoteAttachments(rawNotes, booking.id)
+          : rawNotes;
+        return Promise.all(
+          noteRows.map(async note => {
+            const author = await getUserById(note.authorId);
+            return {
+              ...note,
+              authorName: author?.name ?? "JLT Team",
+              authorRole: author?.role ?? "admin",
+            };
+          })
+        );
       }),
     add: protectedProcedure
       .input(
@@ -2527,86 +3648,169 @@ export const appRouter = router({
           amendmentId: z.number().optional(),
           content: z.string().min(1),
           isInternal: z.boolean().default(false),
-          mentionUserIds: z.array(z.number().int().positive()).max(20).optional(),
+          mentionUserIds: z
+            .array(z.number().int().positive())
+            .max(20)
+            .optional(),
           createActionTasks: z.boolean().default(false),
         })
       )
       .mutation(async ({ input, ctx }) => {
         const actorScope = await getBookingActorScope(ctx, "operate");
-        if (actorScope.managed && (input.isInternal || input.amendmentId !== undefined || input.createActionTasks || (input.mentionUserIds?.length ?? 0) > 0)) {
-          throw new TRPCError({ code: "FORBIDDEN", message: "Business staff can send shared booking messages only." });
+        if (
+          actorScope.managed &&
+          (input.isInternal ||
+            input.amendmentId !== undefined ||
+            input.createActionTasks ||
+            (input.mentionUserIds?.length ?? 0) > 0)
+        ) {
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "Business staff can send shared booking messages only.",
+          });
         }
         // Agents cannot post internal notes
         if (input.isInternal && ctx.user.role === "agent") {
-          throw new TRPCError({ code: "FORBIDDEN", message: "Agents cannot post internal notes" });
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "Agents cannot post internal notes",
+          });
         }
         const booking = await getBookingById(input.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         await assertBookingActorAccess(ctx, booking, "operate");
         if (input.amendmentId) {
           if (ctx.user.role === "agent") {
-            throw new TRPCError({ code: "FORBIDDEN", message: "Only admins can send a message directly from an amendment" });
+            throw new TRPCError({
+              code: "FORBIDDEN",
+              message:
+                "Only admins can send a message directly from an amendment",
+            });
           }
-          const linkedAmendments = await getAmendmentsByBooking(input.bookingId);
-          if (!linkedAmendments.some((amendment) => amendment.id === input.amendmentId)) {
-            throw new TRPCError({ code: "BAD_REQUEST", message: "This amendment does not belong to the selected booking" });
+          const linkedAmendments = await getAmendmentsByBooking(
+            input.bookingId
+          );
+          if (
+            !linkedAmendments.some(
+              amendment => amendment.id === input.amendmentId
+            )
+          ) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "This amendment does not belong to the selected booking",
+            });
           }
         }
         if (input.isInternal && input.createActionTasks) {
           // Stale action-task mention selections must fail before the note or any notification is written.
-          const names = Array.from(input.content.matchAll(/@([A-Za-z][A-Za-z0-9 ]*?)(?=\s+[a-z]|\s*$|[^A-Za-z0-9 ])/g)).map((match) => match[1].trim().toLowerCase());
+          const names = Array.from(
+            input.content.matchAll(
+              /@([A-Za-z][A-Za-z0-9 ]*?)(?=\s+[a-z]|\s*$|[^A-Za-z0-9 ])/g
+            )
+          ).map(match => match[1].trim().toLowerCase());
           const recipientIds = input.mentionUserIds?.length
             ? input.mentionUserIds
-            : (await listActiveAdminTaskOwners()).filter((owner) => names.includes(owner.name.toLowerCase())).map((owner) => owner.id);
+            : (await listActiveAdminTaskOwners())
+                .filter(owner => names.includes(owner.name.toLowerCase()))
+                .map(owner => owner.id);
           for (const recipientId of recipientIds) {
-            if (recipientId !== ctx.user.id) await assertNewAdminTaskAssignee(recipientId);
+            if (recipientId !== ctx.user.id)
+              await assertNewAdminTaskAssignee(recipientId);
           }
         }
-        const createdNote = await withBookingActorWrite(ctx, input.bookingId, async (writer, scope) => {
-          const lockedBooking = await getBookingById(input.bookingId, writer);
-          if (!lockedBooking) throw new TRPCError({ code: "NOT_FOUND" });
-          await assertBookingActorAccess(ctx, lockedBooking, "operate");
-          if (scope.managed) await assertSharedBookingAttachmentReferences(input.content, input.bookingId, writer);
-          return createNote({
-            bookingId: input.bookingId,
-            amendmentId: input.amendmentId,
-            authorId: ctx.user.id,
-            content: input.content,
-            isInternal: input.isInternal,
-          }, writer);
-        });
-
+        const createdNote = await withBookingActorWrite(
+          ctx,
+          input.bookingId,
+          async (writer, scope) => {
+            const lockedBooking = await getBookingById(input.bookingId, writer);
+            if (!lockedBooking) throw new TRPCError({ code: "NOT_FOUND" });
+            await assertBookingActorAccess(ctx, lockedBooking, "operate");
+            if (scope.managed)
+              await assertSharedBookingAttachmentReferences(
+                input.content,
+                input.bookingId,
+                writer
+              );
+            return createNote(
+              {
+                bookingId: input.bookingId,
+                amendmentId: input.amendmentId,
+                authorId: ctx.user.id,
+                content: input.content,
+                isInternal: input.isInternal,
+              },
+              writer
+            );
+          }
+        );
 
         // Selected mention recipients are passed as IDs by the internal-note
         // composer and always verified server-side. The legacy name parser stays
         // as a fallback for callers that only send the note text.
         const createdActionTaskIds: number[] = [];
         if (input.isInternal) {
-          const mentionRegex = /@([A-Za-z][A-Za-z0-9 ]*?)(?=\s+[a-z]|\s*$|[^A-Za-z0-9 ])/g;
-          const mentionedNames = Array.from(input.content.matchAll(mentionRegex)).map((m) => m[1].trim());
+          const mentionRegex =
+            /@([A-Za-z][A-Za-z0-9 ]*?)(?=\s+[a-z]|\s*$|[^A-Za-z0-9 ])/g;
+          const mentionedNames = Array.from(
+            input.content.matchAll(mentionRegex)
+          ).map(m => m[1].trim());
           const allUsers = await getAllUsers();
           const admins = input.createActionTasks
             ? input.mentionUserIds?.length
-              ? allUsers.filter((u) => (u.role === "admin" || u.role === "super_admin") && u.isActive)
+              ? allUsers.filter(
+                  u =>
+                    (u.role === "admin" || u.role === "super_admin") &&
+                    u.isActive
+                )
               : await listActiveAdminTaskOwners()
-            : allUsers.filter((u) => u.role === "admin" || u.role === "super_admin");
-          const recipients = (input.mentionUserIds?.length
-            ? admins.filter((candidate) => input.mentionUserIds!.includes(candidate.id))
-            : admins.filter((candidate) => mentionedNames.some((name) => (candidate.name ?? "").toLowerCase() === name.toLowerCase()))
-          ).filter((candidate, index, all) => candidate.id !== ctx.user.id && all.findIndex((other) => other.id === candidate.id) === index);
+            : allUsers.filter(
+                u => u.role === "admin" || u.role === "super_admin"
+              );
+          const recipients = (
+            input.mentionUserIds?.length
+              ? admins.filter(candidate =>
+                  input.mentionUserIds!.includes(candidate.id)
+                )
+              : admins.filter(candidate =>
+                  mentionedNames.some(
+                    name =>
+                      (candidate.name ?? "").toLowerCase() ===
+                      name.toLowerCase()
+                  )
+                )
+          ).filter(
+            (candidate, index, all) =>
+              candidate.id !== ctx.user.id &&
+              all.findIndex(other => other.id === candidate.id) === index
+          );
 
-          const requestedRecipientIds = new Set((input.mentionUserIds ?? []).filter((id) => id !== ctx.user.id));
-          if (requestedRecipientIds.size > 0 && recipients.length !== requestedRecipientIds.size) {
-            throw new TRPCError({ code: "BAD_REQUEST", message: "One or more selected colleagues are no longer available for task assignment." });
+          const requestedRecipientIds = new Set(
+            (input.mentionUserIds ?? []).filter(id => id !== ctx.user.id)
+          );
+          if (
+            requestedRecipientIds.size > 0 &&
+            recipients.length !== requestedRecipientIds.size
+          ) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message:
+                "One or more selected colleagues are no longer available for task assignment.",
+            });
           }
 
           for (const mentioned of recipients) {
             const isActionTask = input.createActionTasks;
             if (isActionTask && createdNote?.id) {
-              const existingTask = await getAdminTaskBySourceNoteAndAssignee(createdNote.id, mentioned.id);
+              const existingTask = await getAdminTaskBySourceNoteAndAssignee(
+                createdNote.id,
+                mentioned.id
+              );
               if (!existingTask) {
                 const task = await createAdminTask({
-                  title: buildMentionTaskTitle(input.content, recipients.map((recipient) => recipient.name ?? "")),
+                  title: buildMentionTaskTitle(
+                    input.content,
+                    recipients.map(recipient => recipient.name ?? "")
+                  ),
                   description: input.content,
                   priority: "medium",
                   assigneeId: mentioned.id,
@@ -2621,21 +3825,34 @@ export const appRouter = router({
             }
 
             const mentionerName = ctx.user.name ?? "An admin";
-            const notePreview = input.content.length > 300 ? `${input.content.slice(0, 300)}...` : input.content;
-            const notificationLabel = isActionTask ? "assigned you an action task" : "mentioned you in a note";
+            const notePreview =
+              input.content.length > 300
+                ? `${input.content.slice(0, 300)}...`
+                : input.content;
+            const notificationLabel = isActionTask
+              ? "assigned you an action task"
+              : "mentioned you in a note";
             await createInAppNotification({
               userId: mentioned.id,
               bookingId: input.bookingId,
               message: `${mentionerName} ${notificationLabel} on booking "${booking.clientName}"`,
-              linkUrl: isActionTask ? "/admin/tasks" : `/bookings/${input.bookingId}`,
+              linkUrl: isActionTask
+                ? "/admin/tasks"
+                : `/bookings/${input.bookingId}`,
             });
             if (mentioned.email) {
-              const heading = isActionTask ? "New action task from a booking note" : "You were mentioned in a note";
+              const heading = isActionTask
+                ? "New action task from a booking note"
+                : "You were mentioned in a note";
               const intro = isActionTask
                 ? `<strong>${mentionerName}</strong> has assigned you an action task from an internal note on booking <strong>${booking.clientName}</strong>.`
                 : `<strong>${mentionerName}</strong> mentioned you in an internal note on booking <strong>${booking.clientName}</strong>.`;
-              const destination = isActionTask ? "Open My Tasks" : "View Booking";
-              const destinationUrl = isActionTask ? "https://portal.thejltgroup.co.uk/admin/tasks" : `https://portal.thejltgroup.co.uk/bookings/${input.bookingId}`;
+              const destination = isActionTask
+                ? "Open My Tasks"
+                : "View Booking";
+              const destinationUrl = isActionTask
+                ? "https://portal.thejltgroup.co.uk/admin/tasks"
+                : `https://portal.thejltgroup.co.uk/bookings/${input.bookingId}`;
               void sendDirectEmail({
                 toEmail: mentioned.email,
                 toName: mentioned.name ?? mentioned.email,
@@ -2668,7 +3885,9 @@ export const appRouter = router({
           if (ctx.user.role === "agent") {
             // Agent sent a message — notify all admins in-app, but only email the last admin who replied
             const allUsers = await getAllUsers();
-            const admins = allUsers.filter((u) => u.role === "admin" || u.role === "super_admin");
+            const admins = allUsers.filter(
+              u => u.role === "admin" || u.role === "super_admin"
+            );
             for (const admin of admins) {
               await createInAppNotification({
                 userId: admin.id,
@@ -2678,8 +3897,11 @@ export const appRouter = router({
               });
             }
             // Email only the last admin who replied on this booking (or support@ as fallback) — fire-and-forget
-            const lastAdminReply = await getLastAdminNoteAuthor(input.bookingId);
-            const replyToEmail = lastAdminReply?.email ?? "support@thejltgroup.co.uk";
+            const lastAdminReply = await getLastAdminNoteAuthor(
+              input.bookingId
+            );
+            const replyToEmail =
+              lastAdminReply?.email ?? "support@thejltgroup.co.uk";
             const replyToName = lastAdminReply?.name ?? "JLT Support";
             void sendDirectEmail({
               toEmail: replyToEmail,
@@ -2690,7 +3912,7 @@ export const appRouter = router({
                   <h2 style="color:#1a1a2e;">New Agent Message</h2>
                   <p><strong>${ctx.user.name}</strong> has left a message on booking <strong>${booking.clientName}</strong> (Booking #${input.bookingId}).</p>
                   <div style="background:#f5f5f5;border-left:4px solid #70FFE8;padding:12px 16px;margin:16px 0;border-radius:4px;">
-                    <p style="margin:0;color:#333;">${input.content.replace(/\n/g, '<br>')}</p>
+                    <p style="margin:0;color:#333;">${input.content.replace(/\n/g, "<br>")}</p>
                   </div>
                   <a href="https://portal.thejltgroup.co.uk/bookings/${input.bookingId}" style="display:inline-block;background:#70FFE8;color:#1a1a2e;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold;margin-top:8px;">View Booking &amp; Reply</a>
                   <p style="color:#888;font-size:12px;margin-top:24px;">JLT Group Booking Portal</p>
@@ -2708,77 +3930,117 @@ export const appRouter = router({
             // Email the agent (fire-and-forget)
             const agent = await getUserById(booking.agentId);
             if (agent?.email) {
-            void sendDirectEmail({
-              toEmail: agent.email,
-              toName: agent.name ?? "Agent",
-              userId: booking.agentId,
-              subject: `New message on your booking: ${booking.clientName}`,
-              injectPortalFooter: true,
-              bookingId: input.bookingId,
-              html: `
+              void sendDirectEmail({
+                toEmail: agent.email,
+                toName: agent.name ?? "Agent",
+                userId: booking.agentId,
+                subject: `New message on your booking: ${booking.clientName}`,
+                injectPortalFooter: true,
+                bookingId: input.bookingId,
+                html: `
                   <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">
                     <h2 style="color:#1a1a2e;">New Message from JLT Group</h2>
                     <p>There is a new message on your booking for <strong>${booking.clientName}</strong> (Booking #${input.bookingId}).</p>
                     <div style="background:#f5f5f5;border-left:4px solid #70FFE8;padding:12px 16px;margin:16px 0;border-radius:4px;">
-                      <p style="margin:0;color:#333;">${input.content.replace(/\n/g, '<br>')}</p>
+                      <p style="margin:0;color:#333;">${input.content.replace(/\n/g, "<br>")}</p>
                     </div>
                   </div>
                 `,
-            });
+              });
             }
             // Mark existing unread agent notes as read (fire-and-forget)
             void markNotesReadByAdmin(input.bookingId);
           }
         }
-        return { success: true, noteId: createdNote?.id ?? null, actionTaskIds: createdActionTaskIds };
+        return {
+          success: true,
+          noteId: createdNote?.id ?? null,
+          actionTaskIds: createdActionTaskIds,
+        };
       }),
   }),
 
   // ── Amendments ────────────────────────────────────────────────────────────
   amendments: router({
     submit: protectedProcedure
-      .input(z.object({
-        bookingId: z.number(),
-        details: z.string().min(1),
-        lineItems: z.array(z.object({
-          type: z.enum(["add_supplier", "remove_supplier", "change_cost", "other"]),
-          supplierName: z.string().optional().nullable(),
-          cost: z.string().optional().nullable(),
-          oldCost: z.string().optional().nullable(),
-          notes: z.string().optional().nullable(),
-        })).optional(),
-      }))
+      .input(
+        z.object({
+          bookingId: z.number(),
+          details: z.string().min(1),
+          lineItems: z
+            .array(
+              z.object({
+                type: z.enum([
+                  "add_supplier",
+                  "remove_supplier",
+                  "change_cost",
+                  "other",
+                ]),
+                supplierName: z.string().optional().nullable(),
+                cost: z.string().optional().nullable(),
+                oldCost: z.string().optional().nullable(),
+                notes: z.string().optional().nullable(),
+              })
+            )
+            .optional(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const booking = await getBookingById(input.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         await assertFormalBookingAccess(ctx, booking, "operate");
         // System audit note — show structured summary if line items present
-        const summaryLines = (input.lineItems ?? []).map((li) => {
-          const typeLabel = li.type === "add_supplier" ? "Add" : li.type === "remove_supplier" ? "Remove" : li.type === "change_cost" ? "Change Cost" : "Other";
+        const summaryLines = (input.lineItems ?? []).map(li => {
+          const typeLabel =
+            li.type === "add_supplier"
+              ? "Add"
+              : li.type === "remove_supplier"
+                ? "Remove"
+                : li.type === "change_cost"
+                  ? "Change Cost"
+                  : "Other";
           const parts = [typeLabel];
           if (li.supplierName) parts.push(li.supplierName);
           if (li.cost) parts.push(`£${li.cost}`);
           return parts.join(": ");
         });
-        const auditContent = summaryLines.length > 0
-          ? `[System] Amendment submitted by ${ctx.user.name ?? "Agent"}: ${summaryLines.join(" | ")}.`
-          : `[System] Amendment submitted by ${ctx.user.name ?? "Agent"}: ${input.details.slice(0, 120)}.`;
-        const amendmentId = await withFormalBookingWrite(ctx, input.bookingId, async (writer, scope) => {
-          const current = await getBookingById(input.bookingId, writer);
-          if (!current) throw new TRPCError({ code: "NOT_FOUND" });
-          await assertFormalBookingAccess(ctx, current, "operate");
-          const requestId = await createAmendment({ ...input, agentId: current.agentId, lineItems: input.lineItems }, writer, ctx.user);
-          await createNote({
-            bookingId: input.bookingId,
-            authorId: ctx.user.id,
-            content: `${auditContent} Amendment #${requestId}.`,
-            isInternal: false,
-          }, writer);
-          return requestId;
-        });
+        const auditContent =
+          summaryLines.length > 0
+            ? `[System] Amendment submitted by ${ctx.user.name ?? "Agent"}: ${summaryLines.join(" | ")}.`
+            : `[System] Amendment submitted by ${ctx.user.name ?? "Agent"}: ${input.details.slice(0, 120)}.`;
+        const amendmentId = await withFormalBookingWrite(
+          ctx,
+          input.bookingId,
+          async (writer, scope) => {
+            const current = await getBookingById(input.bookingId, writer);
+            if (!current) throw new TRPCError({ code: "NOT_FOUND" });
+            await assertFormalBookingAccess(ctx, current, "operate");
+            const requestId = await createAmendment(
+              {
+                ...input,
+                agentId: current.agentId,
+                lineItems: input.lineItems,
+              },
+              writer,
+              ctx.user
+            );
+            await createNote(
+              {
+                bookingId: input.bookingId,
+                authorId: ctx.user.id,
+                content: `${auditContent} Amendment #${requestId}.`,
+                isInternal: false,
+              },
+              writer
+            );
+            return requestId;
+          }
+        );
         // Notify admins in-app + email support@ for workflow events
         const allUsers = await getAllUsers();
-        const admins = allUsers.filter((u) => u.role === "admin" || u.role === "super_admin");
+        const admins = allUsers.filter(
+          u => u.role === "admin" || u.role === "super_admin"
+        );
         for (const admin of admins) {
           await createInAppNotification({
             userId: admin.id,
@@ -2800,10 +4062,12 @@ export const appRouter = router({
         const amendments = await getAmendmentsByBooking(input.bookingId);
         // Enrich with assignee name
         const allUsers = await getAllUsers();
-        const userMap = new Map(allUsers.map((u) => [u.id, u]));
-        return amendments.map((a) => ({
+        const userMap = new Map(allUsers.map(u => [u.id, u]));
+        return amendments.map(a => ({
           ...a,
-          assignedToName: a.assignedToId ? (userMap.get(a.assignedToId)?.name ?? null) : null,
+          assignedToName: a.assignedToId
+            ? (userMap.get(a.assignedToId)?.name ?? null)
+            : null,
         }));
       }),
     getLineItems: protectedProcedure
@@ -2814,12 +4078,17 @@ export const appRouter = router({
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
         const { amendments } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
-        const [amendment] = await db.select().from(amendments).where(eq(amendments.id, input.amendmentId)).limit(1);
+        const [amendment] = await db
+          .select()
+          .from(amendments)
+          .where(eq(amendments.id, input.amendmentId))
+          .limit(1);
         if (!amendment) throw new TRPCError({ code: "NOT_FOUND" });
         const booking = await getBookingById(amendment.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         await assertFormalBookingAccess(ctx, booking);
-        if (amendment.agentId !== booking.agentId) throw new TRPCError({ code: "FORBIDDEN" });
+        if (amendment.agentId !== booking.agentId)
+          throw new TRPCError({ code: "FORBIDDEN" });
         return getLineItemsByAmendment(input.amendmentId);
       }),
     all: adminProcedure.query(async () => {
@@ -2828,7 +4097,12 @@ export const appRouter = router({
     action: adminProcedure
       .input(z.object({ amendmentId: z.number(), bookingId: z.number() }))
       .mutation(async ({ input, ctx }) => {
-        await actionAmendment(input.amendmentId, ctx.user.id, input.bookingId, ctx.user);
+        await actionAmendment(
+          input.amendmentId,
+          ctx.user.id,
+          input.bookingId,
+          ctx.user
+        );
         const booking = await getBookingById(input.bookingId);
         if (booking) {
           const agent = await getUserById(booking.agentId);
@@ -2858,14 +4132,22 @@ export const appRouter = router({
         return { success: true };
       }),
     reject: adminProcedure
-      .input(z.object({
-        amendmentId: z.number(),
-        bookingId: z.number(),
-        reason: z.string().min(1, "Rejection reason is required"),
-      }))
+      .input(
+        z.object({
+          amendmentId: z.number(),
+          bookingId: z.number(),
+          reason: z.string().min(1, "Rejection reason is required"),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const { rejectAmendment } = await import("./db");
-        await rejectAmendment(input.amendmentId, ctx.user.id, input.reason, input.bookingId, ctx.user);
+        await rejectAmendment(
+          input.amendmentId,
+          ctx.user.id,
+          input.reason,
+          input.bookingId,
+          ctx.user
+        );
         const booking = await getBookingById(input.bookingId);
         if (booking) {
           const agent = await getUserById(booking.agentId);
@@ -2903,15 +4185,24 @@ export const appRouter = router({
       }),
 
     updatePipeline: adminProcedure
-      .input(z.object({
-        amendmentId: z.number(),
-        bookingId: z.number().optional(),
-        pipelineStage: z.enum(["To Do", "In Progress", "Actioned"]).optional(),
-        assignedToId: z.number().nullable().optional(),
-      }))
+      .input(
+        z.object({
+          amendmentId: z.number(),
+          bookingId: z.number().optional(),
+          pipelineStage: z
+            .enum(["To Do", "In Progress", "Actioned"])
+            .optional(),
+          assignedToId: z.number().nullable().optional(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const { amendmentId, bookingId: bId, ...data } = input;
-        const updated = await updateAmendmentPipeline(amendmentId, { ...data, actionedById: ctx.user.id }, ctx.user, bId);
+        const updated = await updateAmendmentPipeline(
+          amendmentId,
+          { ...data, actionedById: ctx.user.id },
+          ctx.user,
+          bId
+        );
         // Notify agent when assigned or actioned
         const resolvedBookingId = bId ?? updated?.bookingId;
         if (resolvedBookingId) {
@@ -2943,36 +4234,56 @@ export const appRouter = router({
   // ── Cancellations ─────────────────────────────────────────────────────────
   cancellations: router({
     submit: protectedProcedure
-      .input(z.object({
-        bookingId: z.number(),
-        reason: z.string().optional(),
-        supplierCancellationConfirmed: z.boolean().refine((value) => value, {
-          message: "You must confirm that you have cancelled directly with the supplier before submitting this request.",
-        }),
-      }))
+      .input(
+        z.object({
+          bookingId: z.number(),
+          reason: z.string().optional(),
+          supplierCancellationConfirmed: z.boolean().refine(value => value, {
+            message:
+              "You must confirm that you have cancelled directly with the supplier before submitting this request.",
+          }),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const booking = await getBookingById(input.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         await assertFormalBookingAccess(ctx, booking, "operate");
         // System audit note
         const reasonText = input.reason ? ` Reason: ${input.reason}` : "";
-        const cancellationId = await withFormalBookingWrite(ctx, input.bookingId, async (writer, scope) => {
-          const current = await getBookingById(input.bookingId, writer);
-          if (!current) throw new TRPCError({ code: "NOT_FOUND" });
-          await assertFormalBookingAccess(ctx, current, "operate");
-          const requestId = await createCancellation({ bookingId: input.bookingId, agentId: current.agentId }, writer);
-          await updateBookingStage(input.bookingId, "Cancellation Requested", ctx.user.id, writer);
-          await createNote({
-            bookingId: input.bookingId,
-            authorId: ctx.user.id,
-            content: `[System] Cancellation #${requestId} requested by ${ctx.user.name ?? "Agent"}. Agent confirmed they have cancelled directly with the supplier.${reasonText} Booking moved to "Cancellation Requested" stage pending admin review so JLT can update PTS and cancel any pending supplier payments.`,
-            isInternal: false,
-          }, writer);
-          return requestId;
-        });
+        const cancellationId = await withFormalBookingWrite(
+          ctx,
+          input.bookingId,
+          async (writer, scope) => {
+            const current = await getBookingById(input.bookingId, writer);
+            if (!current) throw new TRPCError({ code: "NOT_FOUND" });
+            await assertFormalBookingAccess(ctx, current, "operate");
+            const requestId = await createCancellation(
+              { bookingId: input.bookingId, agentId: current.agentId },
+              writer
+            );
+            await updateBookingStage(
+              input.bookingId,
+              "Cancellation Requested",
+              ctx.user.id,
+              writer
+            );
+            await createNote(
+              {
+                bookingId: input.bookingId,
+                authorId: ctx.user.id,
+                content: `[System] Cancellation #${requestId} requested by ${ctx.user.name ?? "Agent"}. Agent confirmed they have cancelled directly with the supplier.${reasonText} Booking moved to "Cancellation Requested" stage pending admin review so JLT can update PTS and cancel any pending supplier payments.`,
+                isInternal: false,
+              },
+              writer
+            );
+            return requestId;
+          }
+        );
         // Notify all admins in-app
         const allUsers = await getAllUsers();
-        const admins = allUsers.filter((u) => u.role === "admin" || u.role === "super_admin");
+        const admins = allUsers.filter(
+          u => u.role === "admin" || u.role === "super_admin"
+        );
         for (const admin of admins) {
           await createInAppNotification({
             userId: admin.id,
@@ -3010,22 +4321,40 @@ export const appRouter = router({
         return getCancellationsByBooking(input.bookingId);
       }),
     markActioned: adminProcedure
-      .input(z.object({ cancellationId: z.number(), moveToCancelled: z.boolean().optional() }))
+      .input(
+        z.object({
+          cancellationId: z.number(),
+          moveToCancelled: z.boolean().optional(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
-        const db = await import("./db").then((m) => m.getDb());
+        const db = await import("./db").then(m => m.getDb());
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-        const { cancellations: cancellationsTable } = await import("../drizzle/schema");
+        const { cancellations: cancellationsTable } = await import(
+          "../drizzle/schema"
+        );
         const { eq } = await import("drizzle-orm");
         // Fetch the cancellation to get bookingId
-        const [cancellation] = await db.select().from(cancellationsTable).where(eq(cancellationsTable.id, input.cancellationId));
+        const [cancellation] = await db
+          .select()
+          .from(cancellationsTable)
+          .where(eq(cancellationsTable.id, input.cancellationId));
         if (!cancellation) throw new TRPCError({ code: "NOT_FOUND" });
         await db
           .update(cancellationsTable)
-          .set({ status: "actioned", processedById: ctx.user.id, processedAt: new Date() })
+          .set({
+            status: "actioned",
+            processedById: ctx.user.id,
+            processedAt: new Date(),
+          })
           .where(eq(cancellationsTable.id, input.cancellationId));
         // Optionally move the booking to the Cancelled stage
         if (input.moveToCancelled) {
-          await updateBookingStage(cancellation.bookingId, "Cancelled", ctx.user.id);
+          await updateBookingStage(
+            cancellation.bookingId,
+            "Cancelled",
+            ctx.user.id
+          );
           // Notify the agent
           const booking = await getBookingById(cancellation.bookingId);
           if (booking) {
@@ -3080,28 +4409,43 @@ export const appRouter = router({
         const booking = await getBookingById(input.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         await assertFormalBookingAccess(ctx, booking, "operate");
-        const refundId = await withFormalBookingWrite(ctx, input.bookingId, async (writer, scope) => {
-          const current = await getBookingById(input.bookingId, writer);
-          if (!current) throw new TRPCError({ code: "NOT_FOUND" });
-          await assertFormalBookingAccess(ctx, current, "operate");
-          const requestId = await createRefund({
-            ...input,
-            agentId: current.agentId,
-            clientBankName: encryptOptional(input.clientBankName) ?? undefined,
-            clientSortCode: encryptOptional(input.clientSortCode) ?? undefined,
-            clientAccountNumber: encryptOptional(input.clientAccountNumber) ?? undefined,
-          }, writer);
-          await createNote({
-            bookingId: input.bookingId,
-            authorId: ctx.user.id,
-            content: `[System] Refund request #${requestId} submitted by ${ctx.user.name ?? "Agent"} (type: ${input.refundType}, reason: ${input.refundReason.slice(0, 80)}).`,
-            isInternal: false,
-          }, writer);
-          return requestId;
-        });
+        const refundId = await withFormalBookingWrite(
+          ctx,
+          input.bookingId,
+          async (writer, scope) => {
+            const current = await getBookingById(input.bookingId, writer);
+            if (!current) throw new TRPCError({ code: "NOT_FOUND" });
+            await assertFormalBookingAccess(ctx, current, "operate");
+            const requestId = await createRefund(
+              {
+                ...input,
+                agentId: current.agentId,
+                clientBankName:
+                  encryptOptional(input.clientBankName) ?? undefined,
+                clientSortCode:
+                  encryptOptional(input.clientSortCode) ?? undefined,
+                clientAccountNumber:
+                  encryptOptional(input.clientAccountNumber) ?? undefined,
+              },
+              writer
+            );
+            await createNote(
+              {
+                bookingId: input.bookingId,
+                authorId: ctx.user.id,
+                content: `[System] Refund request #${requestId} submitted by ${ctx.user.name ?? "Agent"} (type: ${input.refundType}, reason: ${input.refundReason.slice(0, 80)}).`,
+                isInternal: false,
+              },
+              writer
+            );
+            return requestId;
+          }
+        );
         // Notify admins in-app + email support@ for workflow events
         const allUsers = await getAllUsers();
-        const admins = allUsers.filter((u) => u.role === "admin" || u.role === "super_admin");
+        const admins = allUsers.filter(
+          u => u.role === "admin" || u.role === "super_admin"
+        );
         for (const admin of admins) {
           await createInAppNotification({
             userId: admin.id,
@@ -3111,17 +4455,25 @@ export const appRouter = router({
         }
         // Send confirmation email to the agent with refund process information
         try {
-          const supplierList = input.suppliers.length > 0
-            ? input.suppliers.map(s => `<li><strong>${s.supplierName}</strong> — £${Number(s.amountDue).toFixed(2)}</li>`).join('')
-            : '';
+          const supplierList =
+            input.suppliers.length > 0
+              ? input.suppliers
+                  .map(
+                    s =>
+                      `<li><strong>${s.supplierName}</strong> — £${Number(s.amountDue).toFixed(2)}</li>`
+                  )
+                  .join("")
+              : "";
           const supplierSection = supplierList
             ? `<p><strong>Suppliers to contact for refund:</strong></p><ul>${supplierList}</ul>`
-            : '';
+            : "";
           // Load the editable notification template (falls back to hardcoded default)
-          const refundTemplate = await getNotificationTemplate('refund_confirmation');
+          const refundTemplate = await getNotificationTemplate(
+            "refund_confirmation"
+          );
           const defaultSubject = `Refund Request Submitted — ${booking.clientName} (Booking #${input.bookingId})`;
           const defaultBody = `
-              <p>Hi ${ctx.user.name ?? 'there'},</p>
+              <p>Hi ${ctx.user.name ?? "there"},</p>
               <p>Your refund request for <strong>${booking.clientName}</strong> (Booking #${input.bookingId}) has been successfully submitted. Here's what happens next:</p>
               <hr style="margin:16px 0;border:none;border-top:1px solid #e5e7eb;" />
               <h3 style="margin:0 0 8px;">Your Responsibilities</h3>
@@ -3148,17 +4500,30 @@ export const appRouter = router({
               <p style="margin-top:16px;">If you have any questions, please contact the JLT support team.</p>
             `;
           await sendDirectEmail({
-            toEmail: ctx.user.email ?? '',
-            toName: ctx.user.name ?? 'Agent',
-            subject: refundTemplate ? refundTemplate.subject.replace('{{clientName}}', booking.clientName ?? '').replace('{{bookingId}}', String(input.bookingId)) : defaultSubject,
+            toEmail: ctx.user.email ?? "",
+            toName: ctx.user.name ?? "Agent",
+            subject: refundTemplate
+              ? refundTemplate.subject
+                  .replace("{{clientName}}", booking.clientName ?? "")
+                  .replace("{{bookingId}}", String(input.bookingId))
+              : defaultSubject,
             userId: ctx.user.id,
             triggerKey: `refund_confirmation_${refundId}`,
             injectPortalFooter: true,
             bookingId: input.bookingId,
-            html: refundTemplate ? refundTemplate.bodyHtml.replace('{{agentName}}', ctx.user.name ?? 'there').replace('{{clientName}}', booking.clientName ?? '').replace('{{bookingId}}', String(input.bookingId)).replace('{{supplierSection}}', supplierSection) : defaultBody,
+            html: refundTemplate
+              ? refundTemplate.bodyHtml
+                  .replace("{{agentName}}", ctx.user.name ?? "there")
+                  .replace("{{clientName}}", booking.clientName ?? "")
+                  .replace("{{bookingId}}", String(input.bookingId))
+                  .replace("{{supplierSection}}", supplierSection)
+              : defaultBody,
           });
         } catch (emailErr) {
-          console.error('[Refund] Failed to send confirmation email to agent:', emailErr);
+          console.error(
+            "[Refund] Failed to send confirmation email to agent:",
+            emailErr
+          );
           // Non-fatal — refund was still created successfully
         }
         return { success: true, refundId };
@@ -3171,15 +4536,27 @@ export const appRouter = router({
         await assertFormalBookingAccess(ctx, booking);
         const refundRows = await getRefundsByBooking(input.bookingId);
         const allUsers = await getAllUsers();
-        const userMap = new Map(allUsers.map((u) => [u.id, u]));
-        return refundRows.map((r) => ({
+        const userMap = new Map(allUsers.map(u => [u.id, u]));
+        return refundRows.map(r => ({
           // Only expose bank details to admins
           ...r,
-          clientBankName: ctx.user.role !== "agent" ? decryptOptional(r.clientBankName) : undefined,
-          clientSortCode: ctx.user.role !== "agent" ? decryptOptional(r.clientSortCode) : undefined,
-          clientAccountNumber: ctx.user.role !== "agent" ? decryptOptional(r.clientAccountNumber) : undefined,
-          expectedRefundDate: ctx.user.role !== "agent" ? r.expectedRefundDate : undefined,
-          assignedToName: r.assignedToId ? (userMap.get(r.assignedToId)?.name ?? null) : null,
+          clientBankName:
+            ctx.user.role !== "agent"
+              ? decryptOptional(r.clientBankName)
+              : undefined,
+          clientSortCode:
+            ctx.user.role !== "agent"
+              ? decryptOptional(r.clientSortCode)
+              : undefined,
+          clientAccountNumber:
+            ctx.user.role !== "agent"
+              ? decryptOptional(r.clientAccountNumber)
+              : undefined,
+          expectedRefundDate:
+            ctx.user.role !== "agent" ? r.expectedRefundDate : undefined,
+          assignedToName: r.assignedToId
+            ? (userMap.get(r.assignedToId)?.name ?? null)
+            : null,
         }));
       }),
     byBookingAdmin: adminProcedure
@@ -3187,7 +4564,7 @@ export const appRouter = router({
       .query(async ({ input }) => {
         const refundRows = await getRefundsByBooking(input.bookingId);
         // Decrypt bank details for admin
-        return refundRows.map((r) => ({
+        return refundRows.map(r => ({
           ...r,
           clientBankName: decryptOptional(r.clientBankName),
           clientSortCode: decryptOptional(r.clientSortCode),
@@ -3205,13 +4582,24 @@ export const appRouter = router({
       return refunds;
     }),
     updatePipeline: adminProcedure
-      .input(z.object({
-        refundId: z.number(),
-        pipelineStage: z.enum(["New Refund Request", "Query", "Acknowledged by Supplier", "Refund Sent to PTS", "Refund Received in JLT", "Refund Processed"]).optional(),
-        assignedToId: z.number().nullable().optional(),
-        expectedRefundDate: z.date().nullable().optional(),
-        queryMessage: z.string().optional(), // message to send to agent when moving to Query
-      }))
+      .input(
+        z.object({
+          refundId: z.number(),
+          pipelineStage: z
+            .enum([
+              "New Refund Request",
+              "Query",
+              "Acknowledged by Supplier",
+              "Refund Sent to PTS",
+              "Refund Received in JLT",
+              "Refund Processed",
+            ])
+            .optional(),
+          assignedToId: z.number().nullable().optional(),
+          expectedRefundDate: z.date().nullable().optional(),
+          queryMessage: z.string().optional(), // message to send to agent when moving to Query
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const { refundId, queryMessage, ...data } = input;
         const updated = await updateRefundPipeline(refundId, data as any);
@@ -3305,7 +4693,7 @@ export const appRouter = router({
             });
           }
         }
-                return updated;
+        return updated;
       }),
     delete: adminProcedure
       .input(z.object({ refundId: z.number() }))
@@ -3313,14 +4701,18 @@ export const appRouter = router({
         // Fetch refund first so we can log which booking it belonged to
         const allRefunds = await getAllRefunds();
         const refund = allRefunds.find((r: any) => r.id === input.refundId);
-        if (!refund) throw new TRPCError({ code: 'NOT_FOUND', message: 'Refund not found' });
+        if (!refund)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Refund not found",
+          });
         await deleteRefundById(input.refundId);
         // Audit note on the booking
         if (refund.bookingId) {
           await createNote({
             bookingId: refund.bookingId,
             authorId: ctx.user.id,
-            content: `[System] Refund deleted by ${ctx.user.name ?? 'Admin'}.`,
+            content: `[System] Refund deleted by ${ctx.user.name ?? "Admin"}.`,
             isInternal: true,
           });
         }
@@ -3331,33 +4723,53 @@ export const appRouter = router({
   commissionDue: router({
     ...commissionPrecheckProcedures,
     forecast: adminProcedure
-      .input(z.object({
-        startDate: z.string().refine((value) => Boolean(parseForecastCalendarDate(value)), "Choose a valid start date"),
-        endDate: z.string().refine((value) => Boolean(parseForecastCalendarDate(value)), "Choose a valid end date"),
-        groupBy: z.enum(["week", "month"]),
-      }).refine((value) => {
-        const start = parseForecastCalendarDate(value.startDate);
-        const end = parseForecastCalendarDate(value.endDate);
-        return Boolean(start && end && end >= start && end.getTime() - start.getTime() < 730 * 86400000);
-      }, "Choose an ordered date range of up to 730 days"))
+      .input(
+        z
+          .object({
+            startDate: z
+              .string()
+              .refine(
+                value => Boolean(parseForecastCalendarDate(value)),
+                "Choose a valid start date"
+              ),
+            endDate: z
+              .string()
+              .refine(
+                value => Boolean(parseForecastCalendarDate(value)),
+                "Choose a valid end date"
+              ),
+            groupBy: z.enum(["week", "month"]),
+          })
+          .refine(value => {
+            const start = parseForecastCalendarDate(value.startDate);
+            const end = parseForecastCalendarDate(value.endDate);
+            return Boolean(
+              start &&
+                end &&
+                end >= start &&
+                end.getTime() - start.getTime() < 730 * 86400000
+            );
+          }, "Choose an ordered date range of up to 730 days")
+      )
       .query(async ({ input }) => {
         try {
           return await getCommissionWorkloadForecast(input);
         } catch {
           throw new TRPCError({
             code: "INTERNAL_SERVER_ERROR",
-            message: "Commission forecast could not be loaded. No complete forecast is shown; please retry.",
+            message:
+              "Commission forecast could not be loaded. No complete forecast is shown; please retry.",
           });
         }
       }),
     list: adminProcedure.query(async () => {
       const dueBookings = await getCommissionDueBookings();
       const allUsers = await getAllUsers();
-      const userMap = new Map(allUsers.map((u) => [u.id, u]));
+      const userMap = new Map(allUsers.map(u => [u.id, u]));
 
       // Fetch outstanding refunds and amendments for these bookings
-      const bookingIds = dueBookings.map((b) => b.id);
-      const dueAgentIds = Array.from(new Set(dueBookings.map((b) => b.agentId)));
+      const bookingIds = dueBookings.map(b => b.id);
+      const dueAgentIds = Array.from(new Set(dueBookings.map(b => b.agentId)));
       const outstandingRefundBookingIds = new Set<number>();
       const outstandingAmendmentBookingIds = new Set<number>();
       const outstandingReimbursementBookingIds = new Set<number>();
@@ -3365,20 +4777,26 @@ export const appRouter = router({
       const commissionClaimByBookingId = new Map<number, any>();
       const orbitFinancialSnapshotByBookingId = new Map<number, any>();
       if (dueAgentIds.length > 0) {
-        const { getDb } = await import('./db');
+        const { getDb } = await import("./db");
         const db = await getDb();
         if (db) {
-          const { agentCrmProfiles } = await import('../drizzle/schema');
-          const { and, eq, inArray } = await import('drizzle-orm');
+          const { agentCrmProfiles } = await import("../drizzle/schema");
+          const { and, eq, inArray } = await import("drizzle-orm");
           const inContractProfiles = await db
             .select({ userId: agentCrmProfiles.userId })
             .from(agentCrmProfiles)
-            .where(and(inArray(agentCrmProfiles.userId, dueAgentIds), eq(agentCrmProfiles.inContract, true)));
-          for (const profile of inContractProfiles) inContractAgentIds.add(profile.userId);
+            .where(
+              and(
+                inArray(agentCrmProfiles.userId, dueAgentIds),
+                eq(agentCrmProfiles.inContract, true)
+              )
+            );
+          for (const profile of inContractProfiles)
+            inContractAgentIds.add(profile.userId);
         }
       }
       if (bookingIds.length > 0) {
-        const { getDb } = await import('./db');
+        const { getDb } = await import("./db");
         const db = await getDb();
         if (db) {
           const {
@@ -3387,33 +4805,45 @@ export const appRouter = router({
             reimbursementItems,
             commissionClaims,
             orbitFinancialSnapshots,
-          } = await import('../drizzle/schema');
-          const { inArray, and, ne } = await import('drizzle-orm');
+          } = await import("../drizzle/schema");
+          const { inArray, and, ne } = await import("drizzle-orm");
           const outstandingRefunds = await db
             .select({ bookingId: refundsTable.bookingId })
             .from(refundsTable)
-            .where(and(
-              inArray(refundsTable.bookingId, bookingIds),
-              ne(refundsTable.status, 'completed'),
-            ));
-          for (const r of outstandingRefunds) outstandingRefundBookingIds.add(r.bookingId);
+            .where(
+              and(
+                inArray(refundsTable.bookingId, bookingIds),
+                ne(refundsTable.status, "completed")
+              )
+            );
+          for (const r of outstandingRefunds)
+            outstandingRefundBookingIds.add(r.bookingId);
           const outstandingAmendments = await db
             .select({ bookingId: amendmentsTable.bookingId })
             .from(amendmentsTable)
-            .where(and(
-              inArray(amendmentsTable.bookingId, bookingIds),
-              ne(amendmentsTable.status, 'actioned'),
-              ne(amendmentsTable.status, 'rejected'),
-            ));
-          for (const a of outstandingAmendments) outstandingAmendmentBookingIds.add(a.bookingId);
+            .where(
+              and(
+                inArray(amendmentsTable.bookingId, bookingIds),
+                ne(amendmentsTable.status, "actioned"),
+                ne(amendmentsTable.status, "rejected")
+              )
+            );
+          for (const a of outstandingAmendments)
+            outstandingAmendmentBookingIds.add(a.bookingId);
           const outstandingReimbursements = await db
             .select({ bookingId: reimbursementItems.bookingId })
             .from(reimbursementItems)
-            .where(and(
-              inArray(reimbursementItems.bookingId, bookingIds),
-              inArray(reimbursementItems.status, ['pending', 'awaiting_agent']),
-            ));
-          for (const reimbursement of outstandingReimbursements) outstandingReimbursementBookingIds.add(reimbursement.bookingId);
+            .where(
+              and(
+                inArray(reimbursementItems.bookingId, bookingIds),
+                inArray(reimbursementItems.status, [
+                  "pending",
+                  "awaiting_agent",
+                ])
+              )
+            );
+          for (const reimbursement of outstandingReimbursements)
+            outstandingReimbursementBookingIds.add(reimbursement.bookingId);
           const commissionClaimsForDueBookings = await db
             .select()
             .from(commissionClaims)
@@ -3431,17 +4861,22 @@ export const appRouter = router({
         }
       }
 
-      return dueBookings.map((b) => ({
+      return dueBookings.map(b => ({
         ...b,
         agentName: userMap.get(b.agentId)?.name ?? "Unknown",
         agentEmail: userMap.get(b.agentId)?.email ?? "",
         inContract: inContractAgentIds.has(b.agentId),
-        inContractHold: inContractAgentIds.has(b.agentId) && !hasBookingDeparturePassed(b.departureDate),
+        inContractHold:
+          inContractAgentIds.has(b.agentId) &&
+          !hasBookingDeparturePassed(b.departureDate),
         hasOutstandingRefund: outstandingRefundBookingIds.has(b.id),
         hasOutstandingAmendment: outstandingAmendmentBookingIds.has(b.id),
-        hasOutstandingReimbursement: outstandingReimbursementBookingIds.has(b.id),
+        hasOutstandingReimbursement: outstandingReimbursementBookingIds.has(
+          b.id
+        ),
         commissionClaim: commissionClaimByBookingId.get(b.id) ?? null,
-        orbitFinancialSnapshot: orbitFinancialSnapshotByBookingId.get(b.id) ?? null,
+        orbitFinancialSnapshot:
+          orbitFinancialSnapshotByBookingId.get(b.id) ?? null,
       }));
     }),
     // Previously approved files are monitored separately from action-required
@@ -3449,8 +4884,8 @@ export const appRouter = router({
     agentReadyUnclaimed: adminProcedure.query(async () => {
       const bookings = await getAgentReadyUnclaimedBookings();
       const allUsers = await getAllUsers();
-      const userMap = new Map(allUsers.map((user) => [user.id, user]));
-      return bookings.map((booking) => {
+      const userMap = new Map(allUsers.map(user => [user.id, user]));
+      return bookings.map(booking => {
         const agent = userMap.get(booking.agentId);
         return {
           ...booking,
@@ -3468,63 +4903,107 @@ export const appRouter = router({
       return sendAgentReadyCommissionReminders();
     }),
     requestTopUp: adminProcedure
-      .input(z.object({
-        bookingId: z.number(),
-        amountPence: z.number().int().positive(),
-        note: z.string().optional(),
-        agentReadyUnclaimedOnly: z.literal(true).optional(),
-        expectedAgentId: z.number().int().positive().optional(),
-      }).refine((input) => !input.agentReadyUnclaimedOnly || input.expectedAgentId !== undefined, {
-        message: "Refresh the file before requesting a top-up.",
-      }))
+      .input(
+        z
+          .object({
+            bookingId: z.number(),
+            amountPence: z.number().int().positive(),
+            note: z.string().optional(),
+            agentReadyUnclaimedOnly: z.literal(true).optional(),
+            expectedAgentId: z.number().int().positive().optional(),
+          })
+          .refine(
+            input =>
+              !input.agentReadyUnclaimedOnly ||
+              input.expectedAgentId !== undefined,
+            {
+              message: "Refresh the file before requesting a top-up.",
+            }
+          )
+      )
       .mutation(async ({ input, ctx }) => {
         const booking = await getBookingById(input.bookingId);
-        if (!booking) throw new TRPCError({ code: 'NOT_FOUND' });
+        if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         const allUsers = await getAllUsers();
-        const agent = allUsers.find((u) => u.id === booking.agentId);
-        if (!agent) throw new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found' });
+        const agent = allUsers.find(u => u.id === booking.agentId);
+        if (!agent)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Agent not found",
+          });
         const amountFormatted = `£${(input.amountPence / 100).toFixed(2)}`;
         // Find or create a commission claim for this booking
-        const { getDb } = await import('./db');
+        const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
-        const { commissionClaims: claimsTable } = await import('../drizzle/schema');
-        const { eq } = await import('drizzle-orm');
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+        const { commissionClaims: claimsTable } = await import(
+          "../drizzle/schema"
+        );
+        const { eq } = await import("drizzle-orm");
         let claim: Awaited<ReturnType<typeof getCommissionClaimByBooking>>;
         if (input.agentReadyUnclaimedOnly) {
-          const { createAgentReadyTopUp } = await import("./commission-agent-ready-actions");
-          claim = await createAgentReadyTopUp({ bookingId: input.bookingId, expectedAgentId: input.expectedAgentId!, actorId: ctx.user.id, amountPence: input.amountPence, note: input.note });
+          const { createAgentReadyTopUp } = await import(
+            "./commission-agent-ready-actions"
+          );
+          claim = await createAgentReadyTopUp({
+            bookingId: input.bookingId,
+            expectedAgentId: input.expectedAgentId!,
+            actorId: ctx.user.id,
+            amountPence: input.amountPence,
+            note: input.note,
+          });
         } else {
           const allClaims = await getAllCommissionClaims();
-          claim = allClaims.find((c) => c.bookingId === input.bookingId && c.status !== 'paid');
+          claim = allClaims.find(
+            c => c.bookingId === input.bookingId && c.status !== "paid"
+          );
           if (!claim) {
             // Create a new claim — status will be set to top_up_required immediately after
-            const { createCommissionClaim } = await import('./db');
-            await createCommissionClaim(input.bookingId, booking.agentId, 'other');
+            const { createCommissionClaim } = await import("./db");
+            await createCommissionClaim(
+              input.bookingId,
+              booking.agentId,
+              "other"
+            );
             const freshClaims = await getAllCommissionClaims();
-            claim = freshClaims.find((c) => c.bookingId === input.bookingId && c.status !== 'paid') ?? undefined;
+            claim =
+              freshClaims.find(
+                c => c.bookingId === input.bookingId && c.status !== "paid"
+              ) ?? undefined;
           }
         }
-        if (!claim) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Could not create claim' });
+        if (!claim)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "Could not create claim",
+          });
         // Move directly to the distinct Top-Up Required queue. This deliberately
         // does not change finalSupplierPaymentDate: a file in minus must not be
         // artificially deferred in the normal payment-date workflow.
         const now = new Date();
         if (!input.agentReadyUnclaimedOnly) {
-          await db.update(claimsTable).set({
-            status: 'top_up_required',
-            topUpAmountPence: input.amountPence,
-            topUpNote: input.note?.trim() || null,
-            topUpRequestedAt: now,
-            topUpRequestedById: ctx.user.id,
-            topUpNotifiedAt: null,
-          }).where(eq(claimsTable.id, (claim as any).id));
+          await db
+            .update(claimsTable)
+            .set({
+              status: "top_up_required",
+              topUpAmountPence: input.amountPence,
+              topUpNote: input.note?.trim() || null,
+              topUpRequestedAt: now,
+              topUpRequestedById: ctx.user.id,
+              topUpNotifiedAt: null,
+            })
+            .where(eq(claimsTable.id, (claim as any).id));
         }
         // Add visible note on booking
         const noteContent = input.note
-          ? `[System] Top-up of ${amountFormatted} requested by ${ctx.user.name ?? 'Admin'}. Note: ${input.note}`
-          : `[System] Top-up of ${amountFormatted} requested by ${ctx.user.name ?? 'Admin'}. File is in minus — agent needs to top up their account.`;
-        await createNote({ bookingId: input.bookingId, authorId: ctx.user.id, content: noteContent, isInternal: false });
+          ? `[System] Top-up of ${amountFormatted} requested by ${ctx.user.name ?? "Admin"}. Note: ${input.note}`
+          : `[System] Top-up of ${amountFormatted} requested by ${ctx.user.name ?? "Admin"}. File is in minus — agent needs to top up their account.`;
+        await createNote({
+          bookingId: input.bookingId,
+          authorId: ctx.user.id,
+          content: noteContent,
+          isInternal: false,
+        });
         // In-app notification to agent
         await createInAppNotification({
           userId: agent.id,
@@ -3533,65 +5012,125 @@ export const appRouter = router({
           linkUrl: `/my-files-in-minus`,
         });
         // Email to agent
-        const topUpEmailText = (value: string) => input.agentReadyUnclaimedOnly
-          ? value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;")
-          : value;
-        if (agent.email && (!input.agentReadyUnclaimedOnly || isEligibleCommissionReminderAgent(agent))) {
+        const topUpEmailText = (value: string) =>
+          input.agentReadyUnclaimedOnly
+            ? value
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;")
+            : value;
+        if (
+          agent.email &&
+          (!input.agentReadyUnclaimedOnly ||
+            isEligibleCommissionReminderAgent(agent))
+        ) {
           const emailResult = await sendDirectEmail({
             toEmail: agent.email,
-            toName: agent.name ?? 'Agent',
+            toName: agent.name ?? "Agent",
             subject: `Action Required — File in Minus: ${booking.clientName} (Orbit ref: ${bookingOrbitReference(booking) ?? "not recorded"}; Booking #${booking.id})`,
-            html: `<p>Hi ${topUpEmailText(agent.name ?? 'there')},</p>
+            html: `<p>Hi ${topUpEmailText(agent.name ?? "there")},</p>
 <p>Your commission file for booking <strong>${topUpEmailText(booking.clientName)} (#${booking.id})</strong> is currently in minus.</p>
 <p>Please top up your account by <strong>${amountFormatted}</strong> and then notify us via your portal dashboard once done.</p>
 ${orbitReferenceEmailParagraph(booking, true)}
-${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).replace(/\n/g, '<br/>')}</p>` : ''}
+${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).replace(/\n/g, "<br/>")}</p>` : ""}
 <p style="margin-top:20px;padding:14px 18px;background:#f0fffe;border-top:3px solid #02E6D2;border-radius:6px;"><a href="https://portal.thejltgroup.co.uk/my-files-in-minus" style="display:inline-block;background:#02E6D2;color:#1a1a2e;padding:10px 22px;border-radius:6px;text-decoration:none;font-weight:700;">View My Files in Minus &rarr;</a></p>`,
             userId: agent.id,
             triggerKey: "commission_top_up_initial",
           });
           if (emailResult.success) {
-            await db.update(claimsTable).set({ topUpNotifiedAt: now }).where(eq(claimsTable.id, (claim as any).id));
+            await db
+              .update(claimsTable)
+              .set({ topUpNotifiedAt: now })
+              .where(eq(claimsTable.id, (claim as any).id));
           }
         }
         return { success: true };
       }),
 
     adminClaimAgentReady: adminProcedure
-      .input(z.object({
-        bookingId: z.number().int().positive(),
-        expectedAgentId: z.number().int().positive(),
-        vatAmount: z.number().finite().min(0).max(99999999.99).refine((value) => Number(value.toFixed(2)) === value, "Enter VAT with at most two decimal places.").nullable(),
-        bookingCompleteConfirmed: z.literal(true),
-        hasKeyTransferSupplier: z.boolean(),
-        confirmOutstandingActions: z.literal(true),
-      }))
+      .input(
+        z.object({
+          bookingId: z.number().int().positive(),
+          expectedAgentId: z.number().int().positive(),
+          vatAmount: z
+            .number()
+            .finite()
+            .min(0)
+            .max(99999999.99)
+            .refine(
+              value => Number(value.toFixed(2)) === value,
+              "Enter VAT with at most two decimal places."
+            )
+            .nullable(),
+          bookingCompleteConfirmed: z.literal(true),
+          hasKeyTransferSupplier: z.boolean(),
+          confirmOutstandingActions: z.literal(true),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const booking = await getBookingById(input.bookingId);
-        if (!booking) throw new TRPCError({ code: "NOT_FOUND", message: "Booking not found." });
-        if (booking.agentId !== input.expectedAgentId || booking.currentStage !== "Commission Claimable") {
-          throw new TRPCError({ code: "CONFLICT", message: "The file or agent has changed. Refresh the queue before claiming." });
+        if (!booking)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Booking not found.",
+          });
+        if (
+          booking.agentId !== input.expectedAgentId ||
+          booking.currentStage !== "Commission Claimable"
+        ) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message:
+              "The file or agent has changed. Refresh the queue before claiming.",
+          });
         }
-        await assertAgentCanProgressCommission(booking.agentId, booking.departureDate);
-        await requireOutstandingActionsConfirmation(booking.id, input.confirmOutstandingActions);
-        const { createAgentReadyAdminClaim } = await import("./commission-agent-ready-actions");
-        const claim = await createAgentReadyAdminClaim({ bookingId: booking.id, expectedAgentId: input.expectedAgentId, actorId: ctx.user.id, vatAmount: input.vatAmount, hasKeyTransferSupplier: input.hasKeyTransferSupplier, bookingCompleteConfirmed: true });
+        await assertAgentCanProgressCommission(
+          booking.agentId,
+          booking.departureDate
+        );
+        await requireOutstandingActionsConfirmation(
+          booking.id,
+          input.confirmOutstandingActions
+        );
+        const { createAgentReadyAdminClaim } = await import(
+          "./commission-agent-ready-actions"
+        );
+        const claim = await createAgentReadyAdminClaim({
+          bookingId: booking.id,
+          expectedAgentId: input.expectedAgentId,
+          actorId: ctx.user.id,
+          vatAmount: input.vatAmount,
+          hasKeyTransferSupplier: input.hasKeyTransferSupplier,
+          bookingCompleteConfirmed: true,
+        });
         // Existing Orbit status sync only; this is not payment processing or email.
-        void import("./orbit-sync").then(({ pushClaimStatusToOrbit }) => pushClaimStatusToOrbit(booking.id)).catch(() => {});
+        void import("./orbit-sync")
+          .then(({ pushClaimStatusToOrbit }) =>
+            pushClaimStatusToOrbit(booking.id)
+          )
+          .catch(() => {});
         return claim;
       }),
 
     sendShortFundsMessage: adminProcedure
-      .input(z.object({
-        bookingId: z.number(),
-        message: z.string().min(1),
-      }))
+      .input(
+        z.object({
+          bookingId: z.number(),
+          message: z.string().min(1),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const booking = await getBookingById(input.bookingId);
-        if (!booking) throw new TRPCError({ code: 'NOT_FOUND' });
+        if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         const allUsers = await getAllUsers();
-        const agent = allUsers.find((u) => u.id === booking.agentId);
-        if (!agent) throw new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found' });
+        const agent = allUsers.find(u => u.id === booking.agentId);
+        if (!agent)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Agent not found",
+          });
         // Post as a visible note on the booking (agent can see it)
         await createNote({
           bookingId: input.bookingId,
@@ -3603,18 +5142,18 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
         await createInAppNotification({
           userId: agent.id,
           bookingId: input.bookingId,
-          message: `Action required on booking #${input.bookingId} (${booking.clientName}): ${input.message.slice(0, 120)}${input.message.length > 120 ? '...' : ''}`,
+          message: `Action required on booking #${input.bookingId} (${booking.clientName}): ${input.message.slice(0, 120)}${input.message.length > 120 ? "..." : ""}`,
           linkUrl: `/bookings/${input.bookingId}`,
         });
         // Send email to agent
         if (agent.email) {
           await sendDirectEmail({
             toEmail: agent.email,
-            toName: agent.name ?? 'Agent',
+            toName: agent.name ?? "Agent",
             userId: agent.id,
             subject: `Action required — Booking #${input.bookingId} (${booking.clientName})`,
-            html: `<p>Hi ${agent.name ?? 'there'},</p>
-<p>${input.message.replace(/\n/g, '<br/>')}</p>
+            html: `<p>Hi ${agent.name ?? "there"},</p>
+<p>${input.message.replace(/\n/g, "<br/>")}</p>
 <p style="margin-top:20px;padding:14px 18px;background:#f0fffe;border-top:3px solid #02E6D2;border-radius:6px;"><strong>&#128274; Please reply in the portal — not by email.</strong><br/>All communication should be kept inside the portal so nothing gets missed.<br/><a href="https://portal.thejltgroup.co.uk/bookings/${input.bookingId}" style="display:inline-block;margin-top:10px;background:#02E6D2;color:#1a1a2e;padding:10px 22px;border-radius:6px;text-decoration:none;font-weight:700;">Open in Portal &rarr;</a></p>`,
           });
         }
@@ -3635,7 +5174,11 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
       return { success: true };
     }),
     templates: router({
-      list: adminProcedure.query(async () => (await getNotificationTemplates()).map(normaliseBookingReferenceTemplate)),
+      list: adminProcedure.query(async () =>
+        (await getNotificationTemplates()).map(
+          normaliseBookingReferenceTemplate
+        )
+      ),
       update: superAdminProcedure
         .input(
           z.object({
@@ -3647,7 +5190,10 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
           })
         )
         .mutation(async ({ input, ctx }) => {
-          await upsertNotificationTemplate({ ...normaliseBookingReferenceTemplate(input), updatedById: ctx.user.id });
+          await upsertNotificationTemplate({
+            ...normaliseBookingReferenceTemplate(input),
+            updatedById: ctx.user.id,
+          });
           return { success: true };
         }),
     }),
@@ -3657,62 +5203,93 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
   commissionClaims: router({
     // Agent: claim commission on a claimable booking
     claim: protectedProcedure
-      .input(z.object({
-        bookingId: z.number(),
-        bookingType: z.enum(["lapland", "cruise", "disney", "other"]).default("other"),
-        grossAmount: z.number().min(0, { message: "Enter the expected gross commission amount, or £0 where no commission is due" }),
-        bookingCompleteConfirmed: z.boolean().refine((value) => value, {
-          message: "Confirm that the booking is complete before claiming commission",
-        }),
-        hasKeyTransferSupplier: z.boolean(),
-      }))
+      .input(
+        z.object({
+          bookingId: z.number(),
+          bookingType: z
+            .enum(["lapland", "cruise", "disney", "other"])
+            .default("other"),
+          grossAmount: z
+            .number()
+            .min(0, {
+              message:
+                "Enter the expected gross commission amount, or £0 where no commission is due",
+            }),
+          bookingCompleteConfirmed: z.boolean().refine(value => value, {
+            message:
+              "Confirm that the booking is complete before claiming commission",
+          }),
+          hasKeyTransferSupplier: z.boolean(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const booking = await getBookingById(input.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         const ownIdentity = await getOwnAgentIdentity(ctx.user);
-        if (ownIdentity.linkedOwner && !ownIdentity.ownerIds.includes(booking.agentId)) {
+        if (
+          ownIdentity.linkedOwner &&
+          !ownIdentity.ownerIds.includes(booking.agentId)
+        ) {
           throw new TRPCError({ code: "FORBIDDEN" });
         }
         if (ctx.user.role === "agent" && booking.agentId !== ctx.user.id) {
           throw new TRPCError({ code: "FORBIDDEN" });
         }
         if (booking.currentStage !== "Commission Claimable") {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "Booking is not in Commission Claimable stage" });
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Booking is not in Commission Claimable stage",
+          });
         }
 
         if (
           (booking as any).commissionPreAuthorised &&
-          !isPreAuthorisedCommissionEligibleAfterDeparture((booking as any).departureDate, new Date())
+          !isPreAuthorisedCommissionEligibleAfterDeparture(
+            (booking as any).departureDate,
+            new Date()
+          )
         ) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: "Pre-authorised commission can only be claimed seven full days after the departure date.",
+            message:
+              "Pre-authorised commission can only be claimed seven full days after the departure date.",
           });
         }
 
         // ── 12-week departure rule ──────────────────────────────────────────────
         // Agents cannot claim commission if departure is more than 12 weeks away.
         const TWELVE_WEEKS_MS = 12 * 7 * 24 * 60 * 60 * 1000;
-        const depDate = booking.departureDate ? new Date(booking.departureDate) : null;
+        const depDate = booking.departureDate
+          ? new Date(booking.departureDate)
+          : null;
         if (depDate && depDate.getTime() - Date.now() > TWELVE_WEEKS_MS) {
-          const weeksLeft = Math.ceil((depDate.getTime() - Date.now()) / (7 * 24 * 60 * 60 * 1000));
+          const weeksLeft = Math.ceil(
+            (depDate.getTime() - Date.now()) / (7 * 24 * 60 * 60 * 1000)
+          );
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: `Commission cannot be claimed more than 12 weeks before departure. This booking departs in approximately ${weeksLeft} weeks (${depDate.toLocaleDateString('en-GB')}). Please try again closer to the departure date.`,
+            message: `Commission cannot be claimed more than 12 weeks before departure. This booking departs in approximately ${weeksLeft} weeks (${depDate.toLocaleDateString("en-GB")}). Please try again closer to the departure date.`,
           });
         }
 
         // ── Notice-period routing ───────────────────────────────────────────────
         // Claims from agents in notice are held separately — they cannot receive
         // commission until after their clients have departed.
-        const claimOwner = ownIdentity.linkedOwner && booking.agentId === ownIdentity.linkedOwner.id
-          ? ownIdentity.linkedOwner : ctx.user;
+        const claimOwner =
+          ownIdentity.linkedOwner &&
+          booking.agentId === ownIdentity.linkedOwner.id
+            ? ownIdentity.linkedOwner
+            : ctx.user;
         const agentInNotice = claimOwner.portalStatus === "in_notice";
         const claimStatus = agentInNotice ? "notice_hold" : "processing";
 
         const claimNow = new Date();
-        const claimAgentId = ownIdentity.linkedOwner ? booking.agentId : ctx.user.id;
-        const { createUnclaimedAgentCommissionClaim } = await import("./commission-agent-ready-actions");
+        const claimAgentId = ownIdentity.linkedOwner
+          ? booking.agentId
+          : ctx.user.id;
+        const { createUnclaimedAgentCommissionClaim } = await import(
+          "./commission-agent-ready-actions"
+        );
         const claim = await createUnclaimedAgentCommissionClaim({
           bookingId: input.bookingId,
           expectedAgentId: claimAgentId,
@@ -3724,11 +5301,21 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
         });
         // A competing claim rejects before this continuation; VAT is inherited
         // from the helper's freshly locked booking, never the preflight snapshot.
-        import("./orbit-sync").then(({ pushClaimStatusToOrbit }) => pushClaimStatusToOrbit(booking.id)).catch(() => {});
+        import("./orbit-sync")
+          .then(({ pushClaimStatusToOrbit }) =>
+            pushClaimStatusToOrbit(booking.id)
+          )
+          .catch(() => {});
         // Sync the booking's expectedCommission with the gross amount the agent declared
-        await updateBookingAdminFields(input.bookingId, { expectedCommission: input.grossAmount });
+        await updateBookingAdminFields(input.bookingId, {
+          expectedCommission: input.grossAmount,
+        });
         // Move booking to Commission Claimed
-        await updateBookingStage(input.bookingId, "Commission Claimed", ctx.user.id);
+        await updateBookingStage(
+          input.bookingId,
+          "Commission Claimed",
+          ctx.user.id
+        );
         // System audit note
         await createNote({
           bookingId: input.bookingId,
@@ -3744,7 +5331,9 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
         });
         // Notify admins
         const allUsers = await getAllUsers();
-        const admins = allUsers.filter((u) => u.role === "admin" || u.role === "super_admin");
+        const admins = allUsers.filter(
+          u => u.role === "admin" || u.role === "super_admin"
+        );
         for (const admin of admins) {
           await createInAppNotification({
             userId: admin.id,
@@ -3758,28 +5347,49 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
 
     byBooking: adminProcedure
       .input(z.object({ bookingId: z.number() }))
-      .query(async ({ input }) => getCommissionClaimByBooking(input.bookingId) ?? null),
+      .query(
+        async ({ input }) =>
+          getCommissionClaimByBooking(input.bookingId) ?? null
+      ),
 
     // Admin: backfill a legacy commission which was paid before the Portal had
     // a commission claim record. This is separate from the normal payment-run
     // flow and deliberately does not contact the agent.
     recordHistoricalPaid: adminProcedure
-      .input(z.object({
-        bookingId: z.number(),
-        grossAmount: z.number().finite().min(0).max(1_000_000),
-        vatAmount: z.number().finite().min(0).max(1_000_000).nullable(),
-        paidAt: z.coerce.date(),
-        sourceNote: z.string().trim().min(3).max(1_000),
-      }))
+      .input(
+        z.object({
+          bookingId: z.number(),
+          grossAmount: z.number().finite().min(0).max(1_000_000),
+          vatAmount: z.number().finite().min(0).max(1_000_000).nullable(),
+          paidAt: z.coerce.date(),
+          sourceNote: z.string().trim().min(3).max(1_000),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         if (input.paidAt.getTime() > Date.now()) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "The historical payment date cannot be in the future." });
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "The historical payment date cannot be in the future.",
+          });
         }
         const booking = await getBookingById(input.bookingId);
-        if (!booking) throw new TRPCError({ code: "NOT_FOUND", message: "Booking not found" });
-        const existingClaim = await getCommissionClaimByBooking(input.bookingId);
-        if (existingClaim && !canReconcileHistoricalCommissionClaim(existingClaim)) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "This booking already has a commission claim. Use Commission Management for its existing financial history." });
+        if (!booking)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Booking not found",
+          });
+        const existingClaim = await getCommissionClaimByBooking(
+          input.bookingId
+        );
+        if (
+          existingClaim &&
+          !canReconcileHistoricalCommissionClaim(existingClaim)
+        ) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "This booking already has a commission claim. Use Commission Management for its existing financial history.",
+          });
         }
 
         const paymentDateLabel = input.paidAt.toLocaleDateString("en-GB", {
@@ -3801,8 +5411,15 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
             auditNote,
           });
         } catch (error: any) {
-          if (error?.code === "ER_DUP_ENTRY" || /commission claim already exists/i.test(error?.message ?? "")) {
-            throw new TRPCError({ code: "BAD_REQUEST", message: "This booking already has a financial commission claim. Refresh the booking before making another change." });
+          if (
+            error?.code === "ER_DUP_ENTRY" ||
+            /commission claim already exists/i.test(error?.message ?? "")
+          ) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message:
+                "This booking already has a financial commission claim. Refresh the booking before making another change.",
+            });
           }
           throw error;
         }
@@ -3813,10 +5430,14 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
     // Agent: get own commission claims with booking info
     myCommissions: protectedProcedure.query(async ({ ctx }) => {
       const ownerIds = await getOwnAgentOwnerIds(ctx.user);
-      const agentBookings = ownBookingsNewestFirst((await Promise.all(ownerIds.map(id => getBookingsByAgent(id)))).flat());
-      const claims = (await Promise.all(ownerIds.map(id => getCommissionClaimsByAgent(id)))).flat();
-      const claimMap = new Map(claims.map((c) => [c.bookingId, c]));
-      return agentBookings.map((b) => ({
+      const agentBookings = ownBookingsNewestFirst(
+        (await Promise.all(ownerIds.map(id => getBookingsByAgent(id)))).flat()
+      );
+      const claims = (
+        await Promise.all(ownerIds.map(id => getCommissionClaimsByAgent(id)))
+      ).flat();
+      const claimMap = new Map(claims.map(c => [c.bookingId, c]));
+      return agentBookings.map(b => ({
         ...b,
         claim: claimMap.get(b.id) ?? null,
       }));
@@ -3824,42 +5445,59 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
     // Agent: earnings summary for dashboard
     myEarningsSummary: protectedProcedure.query(async ({ ctx }) => {
       const ownerIds = await getOwnAgentOwnerIds(ctx.user);
-      const claims = (await Promise.all(ownerIds.map(id => getCommissionClaimsByAgent(id)))).flat();
-      const agentBookings = (await Promise.all(ownerIds.map(id => getBookingsByAgent(id)))).flat();
-      const bookingMap = new Map(agentBookings.map((b) => [b.id, b]));
+      const claims = (
+        await Promise.all(ownerIds.map(id => getCommissionClaimsByAgent(id)))
+      ).flat();
+      const agentBookings = (
+        await Promise.all(ownerIds.map(id => getBookingsByAgent(id)))
+      ).flat();
+      const bookingMap = new Map(agentBookings.map(b => [b.id, b]));
       let paidTotal = 0;
       let awaitingPaymentTotal = 0;
       let processingTotal = 0;
       let claimableTotal = 0;
       let pendingTotal = 0;
-      const claimedBookingIds = new Set(claims.map((c) => c.bookingId));
+      const claimedBookingIds = new Set(claims.map(c => c.bookingId));
       for (const claim of claims) {
         const booking = bookingMap.get(claim.bookingId);
         const amount = Number(booking?.expectedCommission ?? 0);
-        if (claim.status === 'paid') {
+        if (claim.status === "paid") {
           paidTotal += amount;
-        } else if (claim.status === 'awaiting_payment') {
+        } else if (claim.status === "awaiting_payment") {
           awaitingPaymentTotal += amount;
-        } else if (claim.status === 'processing') {
+        } else if (claim.status === "processing") {
           processingTotal += amount;
         }
       }
       // Bookings with no claim record
       for (const b of agentBookings) {
-        if (claimedBookingIds.has(b.id) || b.currentStage === 'Cancelled') continue;
+        if (claimedBookingIds.has(b.id) || b.currentStage === "Cancelled")
+          continue;
         const amount = Number(b.expectedCommission ?? 0);
         if (!amount) continue;
-        if (b.currentStage === 'Commission Claimable') {
+        if (b.currentStage === "Commission Claimable") {
           claimableTotal += amount;
-        } else if (b.currentStage === 'Commission Claimed') {
+        } else if (b.currentStage === "Commission Claimed") {
           // Claimed stage but no claim record — treat as paid/processed
           paidTotal += amount;
         } else {
           pendingTotal += amount;
         }
       }
-      const grandTotal = paidTotal + awaitingPaymentTotal + processingTotal + claimableTotal + pendingTotal;
-      return { paidTotal, awaitingPaymentTotal, processingTotal, claimableTotal, pendingTotal, grandTotal };
+      const grandTotal =
+        paidTotal +
+        awaitingPaymentTotal +
+        processingTotal +
+        claimableTotal +
+        pendingTotal;
+      return {
+        paidTotal,
+        awaitingPaymentTotal,
+        processingTotal,
+        claimableTotal,
+        pendingTotal,
+        grandTotal,
+      };
     }),
 
     // Admin: get all commission claims with booking and agent info
@@ -3870,23 +5508,45 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
       // Scope all supporting reads to the displayed claims. The former use of
       // getAllBookings() also loaded pipeline history for every booking in the
       // portal, which could leave Commission Management loading indefinitely.
-      const bookingIds = Array.from(new Set(claims.map((claim) => claim.bookingId)));
-      const uniqueAgentIds = Array.from(new Set(claims.map((c) => c.agentId)));
-      const referencedUserIds = Array.from(new Set([
-        ...uniqueAgentIds,
-        ...claims.flatMap((claim) => [claim.paidById, (claim as any).agentPaymentReceivedById])
-          .filter((id): id is number => typeof id === "number"),
-      ]));
-      const bankDetailsMap = new Map<number, { bankAccountName: string | null; bankSortCode: string | null; bankAccountNumber: string | null }>();
+      const bookingIds = Array.from(
+        new Set(claims.map(claim => claim.bookingId))
+      );
+      const uniqueAgentIds = Array.from(new Set(claims.map(c => c.agentId)));
+      const referencedUserIds = Array.from(
+        new Set([
+          ...uniqueAgentIds,
+          ...claims
+            .flatMap(claim => [
+              claim.paidById,
+              (claim as any).agentPaymentReceivedById,
+            ])
+            .filter((id): id is number => typeof id === "number"),
+        ])
+      );
+      const bankDetailsMap = new Map<
+        number,
+        {
+          bankAccountName: string | null;
+          bankSortCode: string | null;
+          bankAccountNumber: string | null;
+        }
+      >();
       const inContractAgentIds = new Set<number>();
-      const membershipArrearsByAgentId = new Map<number, { consecutiveFailures: number; lastFailedAt: Date | null }>();
+      const membershipArrearsByAgentId = new Map<
+        number,
+        { consecutiveFailures: number; lastFailedAt: Date | null }
+      >();
       const outstandingRefundBookingIds = new Set<number>();
       const outstandingAmendmentBookingIds = new Set<number>();
       const outstandingReimbursementBookingIds = new Set<number>();
       const orbitFinancialSnapshotByBookingId = new Map<number, any>();
-      const { getDb } = await import('./db');
+      const { getDb } = await import("./db");
       const db = await getDb();
-      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+      if (!db)
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database unavailable",
+        });
       const {
         agentCrmProfiles,
         amendments: amendmentsTable,
@@ -3896,49 +5556,96 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
         reimbursementItems,
         refunds: refundsTable,
         users: usersTable,
-      } = await import('../drizzle/schema');
-      const { and, eq, inArray, ne } = await import('drizzle-orm');
+      } = await import("../drizzle/schema");
+      const { and, eq, inArray, ne } = await import("drizzle-orm");
 
-      const [claimBookings, claimUsers, profiles, membershipFailures, outstandingRefunds, outstandingAmendments, outstandingReimbursements, orbitFinancialSnapshotsForClaims] = await Promise.all([
-        db.select().from(bookingsTable).where(inArray(bookingsTable.id, bookingIds)),
+      const [
+        claimBookings,
+        claimUsers,
+        profiles,
+        membershipFailures,
+        outstandingRefunds,
+        outstandingAmendments,
+        outstandingReimbursements,
+        orbitFinancialSnapshotsForClaims,
+      ] = await Promise.all([
+        db
+          .select()
+          .from(bookingsTable)
+          .where(inArray(bookingsTable.id, bookingIds)),
         referencedUserIds.length > 0
-          ? db.select().from(usersTable).where(inArray(usersTable.id, referencedUserIds))
+          ? db
+              .select()
+              .from(usersTable)
+              .where(inArray(usersTable.id, referencedUserIds))
           : Promise.resolve([]),
         uniqueAgentIds.length > 0
-          ? db.select({
-              userId: agentCrmProfiles.userId,
-              inContract: agentCrmProfiles.inContract,
-              bankAccountName: agentCrmProfiles.bankAccountName,
-              bankSortCode: agentCrmProfiles.bankSortCode,
-              bankAccountNumber: agentCrmProfiles.bankAccountNumber,
-            }).from(agentCrmProfiles).where(inArray(agentCrmProfiles.userId, uniqueAgentIds))
+          ? db
+              .select({
+                userId: agentCrmProfiles.userId,
+                inContract: agentCrmProfiles.inContract,
+                bankAccountName: agentCrmProfiles.bankAccountName,
+                bankSortCode: agentCrmProfiles.bankSortCode,
+                bankAccountNumber: agentCrmProfiles.bankAccountNumber,
+              })
+              .from(agentCrmProfiles)
+              .where(inArray(agentCrmProfiles.userId, uniqueAgentIds))
           : Promise.resolve([]),
         uniqueAgentIds.length > 0
-          ? db.select({ userId: gcPaymentFailures.userId, consecutiveFailures: gcPaymentFailures.consecutiveFailures, lastFailedAt: gcPaymentFailures.lastFailedAt })
-              .from(gcPaymentFailures).where(inArray(gcPaymentFailures.userId, uniqueAgentIds))
+          ? db
+              .select({
+                userId: gcPaymentFailures.userId,
+                consecutiveFailures: gcPaymentFailures.consecutiveFailures,
+                lastFailedAt: gcPaymentFailures.lastFailedAt,
+              })
+              .from(gcPaymentFailures)
+              .where(inArray(gcPaymentFailures.userId, uniqueAgentIds))
           : Promise.resolve([]),
-        db.select({ bookingId: refundsTable.bookingId }).from(refundsTable).where(and(
-          inArray(refundsTable.bookingId, bookingIds), ne(refundsTable.status, 'completed'),
-        )),
-        db.select({ bookingId: amendmentsTable.bookingId }).from(amendmentsTable).where(and(
-          inArray(amendmentsTable.bookingId, bookingIds),
-          ne(amendmentsTable.status, 'actioned'),
-          ne(amendmentsTable.status, 'rejected'),
-        )),
-        db.select({ bookingId: reimbursementItems.bookingId }).from(reimbursementItems).where(and(
-          inArray(reimbursementItems.bookingId, bookingIds),
-          inArray(reimbursementItems.status, ['pending', 'awaiting_agent']),
-        )),
-        db.select().from(orbitFinancialSnapshots).where(inArray(orbitFinancialSnapshots.bookingId, bookingIds)),
+        db
+          .select({ bookingId: refundsTable.bookingId })
+          .from(refundsTable)
+          .where(
+            and(
+              inArray(refundsTable.bookingId, bookingIds),
+              ne(refundsTable.status, "completed")
+            )
+          ),
+        db
+          .select({ bookingId: amendmentsTable.bookingId })
+          .from(amendmentsTable)
+          .where(
+            and(
+              inArray(amendmentsTable.bookingId, bookingIds),
+              ne(amendmentsTable.status, "actioned"),
+              ne(amendmentsTable.status, "rejected")
+            )
+          ),
+        db
+          .select({ bookingId: reimbursementItems.bookingId })
+          .from(reimbursementItems)
+          .where(
+            and(
+              inArray(reimbursementItems.bookingId, bookingIds),
+              inArray(reimbursementItems.status, ["pending", "awaiting_agent"])
+            )
+          ),
+        db
+          .select()
+          .from(orbitFinancialSnapshots)
+          .where(inArray(orbitFinancialSnapshots.bookingId, bookingIds)),
       ]);
 
-      const bookingMap = new Map(claimBookings.map((booking) => [booking.id, booking]));
-      const userMap = new Map(claimUsers.map((user) => [user.id, user]));
-      const { decryptAgentBankDetails } = await import('./agent-crm-db');
-      const decryptedProfiles = await Promise.all(profiles.map(async (profile) => ({
-        profile,
-        decrypted: await decryptAgentBankDetails(profile as any),
-      })));
+      const bookingMap = new Map(
+        claimBookings.map(booking => [booking.id, booking])
+      );
+      const userMap = new Map(claimUsers.map(user => [user.id, user]));
+      const { decryptAgentBankDetails } = await import("./agent-crm-db");
+      const decryptedProfiles = await Promise.all(
+        profiles.map(async profile => ({
+          profile,
+          decrypted: await decryptAgentBankDetails(profile as any),
+        }))
+      );
       for (const { profile, decrypted } of decryptedProfiles) {
         if (profile.inContract) inContractAgentIds.add(profile.userId);
         bankDetailsMap.set(profile.userId, {
@@ -3955,43 +5662,64 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
           });
         }
       }
-      for (const refund of outstandingRefunds) outstandingRefundBookingIds.add(refund.bookingId);
-      for (const amendment of outstandingAmendments) outstandingAmendmentBookingIds.add(amendment.bookingId);
-      for (const reimbursement of outstandingReimbursements) outstandingReimbursementBookingIds.add(reimbursement.bookingId);
+      for (const refund of outstandingRefunds)
+        outstandingRefundBookingIds.add(refund.bookingId);
+      for (const amendment of outstandingAmendments)
+        outstandingAmendmentBookingIds.add(amendment.bookingId);
+      for (const reimbursement of outstandingReimbursements)
+        outstandingReimbursementBookingIds.add(reimbursement.bookingId);
       for (const snapshot of orbitFinancialSnapshotsForClaims) {
         orbitFinancialSnapshotByBookingId.set(snapshot.bookingId, snapshot);
       }
 
-      return claims.map((c) => {
+      return claims.map(c => {
         const baseBooking = bookingMap.get(c.bookingId) ?? null;
         const booking = baseBooking
-          ? { ...baseBooking, orbitFinancialSnapshot: orbitFinancialSnapshotByBookingId.get(c.bookingId) ?? null }
+          ? {
+              ...baseBooking,
+              orbitFinancialSnapshot:
+                orbitFinancialSnapshotByBookingId.get(c.bookingId) ?? null,
+            }
           : null;
         return {
-        ...c,
-        // A claim must display only its own recorded VAT. Booking-level VAT is
-        // a pre-claim review value and can be edited later, so using it as a
-        // fallback made historical claim figures appear incorrectly changed.
-        vatAmount: (c as any).vatAmount ?? null,
-        agentName: userMap.get(c.agentId)?.name ?? "Unknown",
-        agentEmail: userMap.get(c.agentId)?.email ?? "",
-        agentPortalStatus: (userMap.get(c.agentId) as any)?.portalStatus ?? null,
-        inContract: inContractAgentIds.has(c.agentId),
-        inContractHold: inContractAgentIds.has(c.agentId) && !hasBookingDeparturePassed(booking?.departureDate),
-        membershipArrearsHold: membershipArrearsByAgentId.has(c.agentId),
-        membershipFailureCount: membershipArrearsByAgentId.get(c.agentId)?.consecutiveFailures ?? 0,
-        membershipLastFailedAt: membershipArrearsByAgentId.get(c.agentId)?.lastFailedAt ?? null,
-        booking,
-        paidByName: c.paidById ? (userMap.get(c.paidById)?.name ?? "Admin") : null,
-        agentPaymentReceivedByName: (c as any).agentPaymentReceivedById
-          ? (userMap.get((c as any).agentPaymentReceivedById)?.name ?? "Agent")
-          : null,
-        bankAccountName: bankDetailsMap.get(c.agentId)?.bankAccountName ?? null,
-        bankSortCode: bankDetailsMap.get(c.agentId)?.bankSortCode ?? null,
-        bankAccountNumber: bankDetailsMap.get(c.agentId)?.bankAccountNumber ?? null,
-        hasOutstandingRefund: outstandingRefundBookingIds.has(c.bookingId),
-        hasOutstandingAmendment: outstandingAmendmentBookingIds.has(c.bookingId),
-        hasOutstandingReimbursement: outstandingReimbursementBookingIds.has(c.bookingId),
+          ...c,
+          // A claim must display only its own recorded VAT. Booking-level VAT is
+          // a pre-claim review value and can be edited later, so using it as a
+          // fallback made historical claim figures appear incorrectly changed.
+          vatAmount: (c as any).vatAmount ?? null,
+          agentName: userMap.get(c.agentId)?.name ?? "Unknown",
+          agentEmail: userMap.get(c.agentId)?.email ?? "",
+          agentPortalStatus:
+            (userMap.get(c.agentId) as any)?.portalStatus ?? null,
+          inContract: inContractAgentIds.has(c.agentId),
+          inContractHold:
+            inContractAgentIds.has(c.agentId) &&
+            !hasBookingDeparturePassed(booking?.departureDate),
+          membershipArrearsHold: membershipArrearsByAgentId.has(c.agentId),
+          membershipFailureCount:
+            membershipArrearsByAgentId.get(c.agentId)?.consecutiveFailures ?? 0,
+          membershipLastFailedAt:
+            membershipArrearsByAgentId.get(c.agentId)?.lastFailedAt ?? null,
+          booking,
+          paidByName: c.paidById
+            ? (userMap.get(c.paidById)?.name ?? "Admin")
+            : null,
+          agentPaymentReceivedByName: (c as any).agentPaymentReceivedById
+            ? (userMap.get((c as any).agentPaymentReceivedById)?.name ??
+              "Agent")
+            : null,
+          bankAccountName:
+            bankDetailsMap.get(c.agentId)?.bankAccountName ?? null,
+          bankSortCode: bankDetailsMap.get(c.agentId)?.bankSortCode ?? null,
+          bankAccountNumber:
+            bankDetailsMap.get(c.agentId)?.bankAccountNumber ?? null,
+          hasOutstandingRefund: outstandingRefundBookingIds.has(c.bookingId),
+          hasOutstandingAmendment: outstandingAmendmentBookingIds.has(
+            c.bookingId
+          ),
+          hasOutstandingReimbursement: outstandingReimbursementBookingIds.has(
+            c.bookingId
+          ),
         };
       });
     }),
@@ -4000,30 +5728,47 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
     releaseNoticeClaim: adminProcedure
       .input(z.object({ claimId: z.number() }))
       .mutation(async ({ input, ctx }) => {
-        const { getDb } = await import('./db');
+        const { getDb } = await import("./db");
         const dbInst = await getDb();
-        if (!dbInst) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
-        const { agentCrmProfiles, commissionClaims: claimsTable } = await import('../drizzle/schema');
-        const { eq } = await import('drizzle-orm');
-        const claim = (await getAllCommissionClaims()).find((c) => c.id === input.claimId);
-        if (!claim) throw new TRPCError({ code: 'NOT_FOUND', message: 'Commission claim not found' });
+        if (!dbInst) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+        const { agentCrmProfiles, commissionClaims: claimsTable } =
+          await import("../drizzle/schema");
+        const { eq } = await import("drizzle-orm");
+        const claim = (await getAllCommissionClaims()).find(
+          c => c.id === input.claimId
+        );
+        if (!claim)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Commission claim not found",
+          });
         const booking = await getBookingById(claim.bookingId);
         const inContractProfile = await dbInst
-          .select({ userId: agentCrmProfiles.userId, inContract: agentCrmProfiles.inContract })
+          .select({
+            userId: agentCrmProfiles.userId,
+            inContract: agentCrmProfiles.inContract,
+          })
           .from(agentCrmProfiles)
           .where(eq(agentCrmProfiles.userId, claim.agentId))
           .limit(1);
-        if (inContractProfile[0]?.inContract && !hasBookingDeparturePassed(booking?.departureDate)) {
+        if (
+          inContractProfile[0]?.inContract &&
+          !hasBookingDeparturePassed(booking?.departureDate)
+        ) {
           throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: "This agent is marked In Contract and this booking has not yet departed. Keep the commission on hold until the booking's departure date has passed.",
+            code: "BAD_REQUEST",
+            message:
+              "This agent is marked In Contract and this booking has not yet departed. Keep the commission on hold until the booking's departure date has passed.",
           });
         }
-        await dbInst.update(claimsTable).set({ status: 'processing' }).where(eq(claimsTable.id, input.claimId));
+        await dbInst
+          .update(claimsTable)
+          .set({ status: "processing" })
+          .where(eq(claimsTable.id, input.claimId));
         await createNote({
           bookingId: claim.bookingId,
           authorId: ctx.user.id,
-          content: `[System] Notice period hold released — claim moved to Processing by ${ctx.user.name ?? 'Admin'}.`,
+          content: `[System] Notice period hold released — claim moved to Processing by ${ctx.user.name ?? "Admin"}.`,
           isInternal: true,
         });
         return { success: true };
@@ -4035,7 +5780,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
       .mutation(async ({ input }) => {
         // Also revert the booking back to Commission Claimable so the agent can re-claim if needed
         const allClaims = await getAllCommissionClaims();
-        const claim = allClaims.find((c) => c.id === input.claimId);
+        const claim = allClaims.find(c => c.id === input.claimId);
         if (claim) {
           await updateBookingStage(claim.bookingId, "Commission Claimable", 0);
         }
@@ -4045,7 +5790,12 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
 
     // Admin: update VAT amount on a claim
     updateVat: adminProcedure
-      .input(z.object({ claimId: z.number(), vatAmount: z.number().nonnegative().nullable() }))
+      .input(
+        z.object({
+          claimId: z.number(),
+          vatAmount: z.number().nonnegative().nullable(),
+        })
+      )
       .mutation(async ({ input }) => {
         await updateCommissionVat(input.claimId, input.vatAmount);
         return { success: true };
@@ -4056,56 +5806,103 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
       .input(z.object({ claimIds: z.array(z.number()).min(1) }))
       .mutation(async ({ input, ctx }) => {
         const allClaims = await getAllCommissionClaims();
-        const selectedClaims = allClaims.filter((claim) => input.claimIds.includes(claim.id));
+        const selectedClaims = allClaims.filter(claim =>
+          input.claimIds.includes(claim.id)
+        );
         if (selectedClaims.length !== input.claimIds.length) {
-          throw new TRPCError({ code: 'NOT_FOUND', message: 'One or more commission claims could not be found.' });
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "One or more commission claims could not be found.",
+          });
         }
-        if (selectedClaims.some((claim) => claim.status !== 'processing')) {
-          throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only claims in Processing can be marked as processed in PTS and moved to the payment run.' });
+        if (selectedClaims.some(claim => claim.status !== "processing")) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "Only claims in Processing can be marked as processed in PTS and moved to the payment run.",
+          });
         }
-        const selectedAgentIds = Array.from(new Set(selectedClaims.map((claim) => claim.agentId)));
+        const selectedAgentIds = Array.from(
+          new Set(selectedClaims.map(claim => claim.agentId))
+        );
         if (selectedAgentIds.length > 0) {
-          const { getDb } = await import('./db');
+          const { getDb } = await import("./db");
           const dbInst = await getDb();
-          if (!dbInst) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
-          const { agentCrmProfiles, bookings: bookingsTable, gcPaymentFailures } = await import('../drizzle/schema');
-          const { and, eq, inArray } = await import('drizzle-orm');
-          const [inContractProfiles, selectedBookings, membershipFailures] = await Promise.all([
-            dbInst
-              .select({ userId: agentCrmProfiles.userId })
-              .from(agentCrmProfiles)
-              .where(and(inArray(agentCrmProfiles.userId, selectedAgentIds), eq(agentCrmProfiles.inContract, true))),
-            dbInst
-              .select({ id: bookingsTable.id, departureDate: bookingsTable.departureDate })
-              .from(bookingsTable)
-              .where(inArray(bookingsTable.id, selectedClaims.map((claim) => claim.bookingId))),
-            dbInst
-              .select({ userId: gcPaymentFailures.userId, consecutiveFailures: gcPaymentFailures.consecutiveFailures })
-              .from(gcPaymentFailures)
-              .where(and(inArray(gcPaymentFailures.userId, selectedAgentIds), sql`${gcPaymentFailures.consecutiveFailures} > 0`)),
-          ]);
-          const inContractAgentIds = new Set(inContractProfiles.map((profile) => profile.userId));
-          const departureByBookingId = new Map(selectedBookings.map((booking) => [booking.id, booking.departureDate]));
-          const heldClaimExists = selectedClaims.some((claim) =>
-            inContractAgentIds.has(claim.agentId) && !hasBookingDeparturePassed(departureByBookingId.get(claim.bookingId))
+          if (!dbInst) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+          const {
+            agentCrmProfiles,
+            bookings: bookingsTable,
+            gcPaymentFailures,
+          } = await import("../drizzle/schema");
+          const { and, eq, inArray } = await import("drizzle-orm");
+          const [inContractProfiles, selectedBookings, membershipFailures] =
+            await Promise.all([
+              dbInst
+                .select({ userId: agentCrmProfiles.userId })
+                .from(agentCrmProfiles)
+                .where(
+                  and(
+                    inArray(agentCrmProfiles.userId, selectedAgentIds),
+                    eq(agentCrmProfiles.inContract, true)
+                  )
+                ),
+              dbInst
+                .select({
+                  id: bookingsTable.id,
+                  departureDate: bookingsTable.departureDate,
+                })
+                .from(bookingsTable)
+                .where(
+                  inArray(
+                    bookingsTable.id,
+                    selectedClaims.map(claim => claim.bookingId)
+                  )
+                ),
+              dbInst
+                .select({
+                  userId: gcPaymentFailures.userId,
+                  consecutiveFailures: gcPaymentFailures.consecutiveFailures,
+                })
+                .from(gcPaymentFailures)
+                .where(
+                  and(
+                    inArray(gcPaymentFailures.userId, selectedAgentIds),
+                    sql`${gcPaymentFailures.consecutiveFailures} > 0`
+                  )
+                ),
+            ]);
+          const inContractAgentIds = new Set(
+            inContractProfiles.map(profile => profile.userId)
+          );
+          const departureByBookingId = new Map(
+            selectedBookings.map(booking => [booking.id, booking.departureDate])
+          );
+          const heldClaimExists = selectedClaims.some(
+            claim =>
+              inContractAgentIds.has(claim.agentId) &&
+              !hasBookingDeparturePassed(
+                departureByBookingId.get(claim.bookingId)
+              )
           );
           if (heldClaimExists) {
             throw new TRPCError({
-              code: 'BAD_REQUEST',
-              message: "One or more selected claims belong to an In Contract agent whose booking has not yet departed. Only claims with a passed departure date can be processed.",
+              code: "BAD_REQUEST",
+              message:
+                "One or more selected claims belong to an In Contract agent whose booking has not yet departed. Only claims with a passed departure date can be processed.",
             });
           }
           if (membershipFailures.length > 0) {
             throw new TRPCError({
-              code: 'BAD_REQUEST',
-              message: "Commission processing is on hold because one or more selected agents have outstanding monthly membership arrears. Resolve the Direct Debit failure in the agent CRM record before processing their commission.",
+              code: "BAD_REQUEST",
+              message:
+                "Commission processing is on hold because one or more selected agents have outstanding monthly membership arrears. Resolve the Direct Debit failure in the agent CRM record before processing their commission.",
             });
           }
         }
         await markCommissionPaid(input.claimIds, ctx.user.id);
         // Notify each affected agent
         for (const claimId of input.claimIds) {
-          const claim = allClaims.find((c) => c.id === claimId);
+          const claim = allClaims.find(c => c.id === claimId);
           if (!claim) continue;
           const booking = await getBookingById(claim.bookingId);
           if (!booking) continue;
@@ -4141,24 +5938,29 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
 
     // Admin: preview VAT backfill from a CSV (match by topdogRef/ptsRef → booking → claim)
     previewVatFromCsv: adminProcedure
-      .input(z.object({
-        rows: z.array(z.object({
-          ref: z.string(),
-          clientName: z.string(),
-          vat: z.number(),
-        })),
-      }))
+      .input(
+        z.object({
+          rows: z.array(
+            z.object({
+              ref: z.string(),
+              clientName: z.string(),
+              vat: z.number(),
+            })
+          ),
+        })
+      )
       .query(async ({ input }) => {
-        const { getDb } = await import('./db');
-        const { bookings: bookingsTable, commissionClaims: claimsTable } = await import('../drizzle/schema');
-        const { eq } = await import('drizzle-orm');
+        const { getDb } = await import("./db");
+        const { bookings: bookingsTable, commissionClaims: claimsTable } =
+          await import("../drizzle/schema");
+        const { eq } = await import("drizzle-orm");
         const db = await getDb();
         if (!db) return [];
         const results: Array<{
           ref: string;
           csvClient: string;
           vat: number;
-          status: 'matched' | 'no_booking' | 'no_claim';
+          status: "matched" | "no_booking" | "no_claim";
           claimId: number | null;
           claimStatus: string | null;
           currentVat: number | null;
@@ -4169,53 +5971,99 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
           if (!ref) continue;
           // Match booking by topdogRef first, then ptsRef
           let bookingRows = await db
-            .select({ id: bookingsTable.id, clientName: bookingsTable.clientName })
+            .select({
+              id: bookingsTable.id,
+              clientName: bookingsTable.clientName,
+            })
             .from(bookingsTable)
             .where(eq(bookingsTable.topdogRef, ref))
             .limit(1);
           if (bookingRows.length === 0) {
             bookingRows = await db
-              .select({ id: bookingsTable.id, clientName: bookingsTable.clientName })
+              .select({
+                id: bookingsTable.id,
+                clientName: bookingsTable.clientName,
+              })
               .from(bookingsTable)
               .where(eq(bookingsTable.ptsRef, ref))
               .limit(1);
           }
           if (bookingRows.length === 0) {
-            results.push({ ref, csvClient: row.clientName, vat: row.vat, status: 'no_booking', claimId: null, claimStatus: null, currentVat: null, bookingClient: null });
+            results.push({
+              ref,
+              csvClient: row.clientName,
+              vat: row.vat,
+              status: "no_booking",
+              claimId: null,
+              claimStatus: null,
+              currentVat: null,
+              bookingClient: null,
+            });
             continue;
           }
           const booking = bookingRows[0];
           const claimRows = await db
-            .select({ id: claimsTable.id, vatAmount: claimsTable.vatAmount, status: claimsTable.status })
+            .select({
+              id: claimsTable.id,
+              vatAmount: claimsTable.vatAmount,
+              status: claimsTable.status,
+            })
             .from(claimsTable)
             .where(eq(claimsTable.bookingId, booking.id))
             .orderBy(claimsTable.createdAt)
             .limit(1);
           if (claimRows.length === 0) {
-            results.push({ ref, csvClient: row.clientName, vat: row.vat, status: 'no_claim', claimId: null, claimStatus: null, currentVat: null, bookingClient: booking.clientName });
+            results.push({
+              ref,
+              csvClient: row.clientName,
+              vat: row.vat,
+              status: "no_claim",
+              claimId: null,
+              claimStatus: null,
+              currentVat: null,
+              bookingClient: booking.clientName,
+            });
             continue;
           }
           const claim = claimRows[0];
-          const currentVat = claim.vatAmount !== null ? parseFloat(String(claim.vatAmount)) : null;
-          results.push({ ref, csvClient: row.clientName, vat: row.vat, status: 'matched', claimId: claim.id, claimStatus: claim.status, currentVat, bookingClient: booking.clientName });
+          const currentVat =
+            claim.vatAmount !== null
+              ? parseFloat(String(claim.vatAmount))
+              : null;
+          results.push({
+            ref,
+            csvClient: row.clientName,
+            vat: row.vat,
+            status: "matched",
+            claimId: claim.id,
+            claimStatus: claim.status,
+            currentVat,
+            bookingClient: booking.clientName,
+          });
         }
         return results;
       }),
 
     // Admin: apply VAT figures from CSV to matched commission claims
     applyVatFromCsv: adminProcedure
-      .input(z.object({
-        updates: z.array(z.object({
-          claimId: z.number(),
-          vat: z.number(),
-        })),
-      }))
+      .input(
+        z.object({
+          updates: z.array(
+            z.object({
+              claimId: z.number(),
+              vat: z.number(),
+            })
+          ),
+        })
+      )
       .mutation(async ({ input }) => {
-        const { getDb } = await import('./db');
-        const { commissionClaims: claimsTable } = await import('../drizzle/schema');
-        const { eq } = await import('drizzle-orm');
+        const { getDb } = await import("./db");
+        const { commissionClaims: claimsTable } = await import(
+          "../drizzle/schema"
+        );
+        const { eq } = await import("drizzle-orm");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
         let updated = 0;
         for (const u of input.updates) {
           await db
@@ -4229,36 +6077,59 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
 
     // Admin: mark a pending claim as claimable (moves it to processing)
     markClaimable: adminProcedure
-      .input(z.object({ claimId: z.number(), confirmOutstandingActions: z.boolean().optional() }))
+      .input(
+        z.object({
+          claimId: z.number(),
+          confirmOutstandingActions: z.boolean().optional(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
-        const { getDb } = await import('./db');
+        const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
-        const { agentCrmProfiles, commissionClaims: claimsTable } = await import('../drizzle/schema');
-        const { eq } = await import('drizzle-orm');
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+        const { agentCrmProfiles, commissionClaims: claimsTable } =
+          await import("../drizzle/schema");
+        const { eq } = await import("drizzle-orm");
         const allClaims = await getAllCommissionClaims();
-        const claim = allClaims.find((c) => c.id === input.claimId);
-        if (!claim) throw new TRPCError({ code: 'NOT_FOUND' });
-        if (claim.status !== 'pending') throw new TRPCError({ code: 'BAD_REQUEST', message: 'Claim is not in pending status' });
+        const claim = allClaims.find(c => c.id === input.claimId);
+        if (!claim) throw new TRPCError({ code: "NOT_FOUND" });
+        if (claim.status !== "pending")
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Claim is not in pending status",
+          });
         const booking = await getBookingById(claim.bookingId);
-        await requireOutstandingActionsConfirmation(claim.bookingId, input.confirmOutstandingActions);
+        await requireOutstandingActionsConfirmation(
+          claim.bookingId,
+          input.confirmOutstandingActions
+        );
         const inContractProfile = await db
-          .select({ userId: agentCrmProfiles.userId, inContract: agentCrmProfiles.inContract })
+          .select({
+            userId: agentCrmProfiles.userId,
+            inContract: agentCrmProfiles.inContract,
+          })
           .from(agentCrmProfiles)
           .where(eq(agentCrmProfiles.userId, claim.agentId))
           .limit(1);
-        if (inContractProfile[0]?.inContract && !hasBookingDeparturePassed(booking?.departureDate)) {
+        if (
+          inContractProfile[0]?.inContract &&
+          !hasBookingDeparturePassed(booking?.departureDate)
+        ) {
           throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: "This agent is marked In Contract and this booking has not yet departed. Commission cannot be progressed until the booking's departure date has passed.",
+            code: "BAD_REQUEST",
+            message:
+              "This agent is marked In Contract and this booking has not yet departed. Commission cannot be progressed until the booking's departure date has passed.",
           });
         }
-        await db.update(claimsTable).set({ status: 'processing' }).where(eq(claimsTable.id, input.claimId));
+        await db
+          .update(claimsTable)
+          .set({ status: "processing" })
+          .where(eq(claimsTable.id, input.claimId));
         // Add audit note to the booking
         await createNote({
           bookingId: claim.bookingId,
           authorId: ctx.user.id,
-          content: `[System] Commission claim marked as claimable and moved to processing by ${ctx.user.name ?? 'Admin'}.`,
+          content: `[System] Commission claim marked as claimable and moved to processing by ${ctx.user.name ?? "Admin"}.`,
           isInternal: true,
         });
         return { success: true };
@@ -4266,42 +6137,54 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
 
     // Admin: request a top-up from the agent (file in minus)
     requestTopUp: adminProcedure
-      .input(z.object({
-        claimId: z.number(),
-        amountPence: z.number().int().positive(),
-        note: z.string().optional(),
-      }))
+      .input(
+        z.object({
+          claimId: z.number(),
+          amountPence: z.number().int().positive(),
+          note: z.string().optional(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
-        const { getDb } = await import('./db');
+        const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
-        const { commissionClaims: claimsTable } = await import('../drizzle/schema');
-        const { eq } = await import('drizzle-orm');
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+        const { commissionClaims: claimsTable } = await import(
+          "../drizzle/schema"
+        );
+        const { eq } = await import("drizzle-orm");
         const allClaims = await getAllCommissionClaims();
-        const claim = allClaims.find((c) => c.id === input.claimId);
-        if (!claim) throw new TRPCError({ code: 'NOT_FOUND' });
+        const claim = allClaims.find(c => c.id === input.claimId);
+        if (!claim) throw new TRPCError({ code: "NOT_FOUND" });
         const booking = await getBookingById(claim.bookingId);
-        if (!booking) throw new TRPCError({ code: 'NOT_FOUND' });
+        if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         const agent = await getUserById(claim.agentId);
-        if (!agent) throw new TRPCError({ code: 'NOT_FOUND' });
+        if (!agent) throw new TRPCError({ code: "NOT_FOUND" });
         const now = new Date();
         const amountFormatted = `£${(input.amountPence / 100).toFixed(2)}`;
         // Move directly to the distinct Top-Up Required queue. This deliberately
         // does not change finalSupplierPaymentDate: a file in minus must not be
         // artificially deferred in the normal payment-date workflow.
-        await db.update(claimsTable).set({
-          status: 'top_up_required',
-          topUpAmountPence: input.amountPence,
-          topUpNote: input.note?.trim() || null,
-          topUpRequestedAt: now,
-          topUpRequestedById: ctx.user.id,
-          topUpNotifiedAt: null,
-        }).where(eq(claimsTable.id, input.claimId));
+        await db
+          .update(claimsTable)
+          .set({
+            status: "top_up_required",
+            topUpAmountPence: input.amountPence,
+            topUpNote: input.note?.trim() || null,
+            topUpRequestedAt: now,
+            topUpRequestedById: ctx.user.id,
+            topUpNotifiedAt: null,
+          })
+          .where(eq(claimsTable.id, input.claimId));
         // Add note to booking
         const noteContent = input.note
-          ? `[System] Top-up of ${amountFormatted} requested by ${ctx.user.name ?? 'Admin'}. Note: ${input.note}`
-          : `[System] Top-up of ${amountFormatted} requested by ${ctx.user.name ?? 'Admin'}. File is in minus — agent needs to top up their account.`;
-        await createNote({ bookingId: claim.bookingId, authorId: ctx.user.id, content: noteContent, isInternal: false });
+          ? `[System] Top-up of ${amountFormatted} requested by ${ctx.user.name ?? "Admin"}. Note: ${input.note}`
+          : `[System] Top-up of ${amountFormatted} requested by ${ctx.user.name ?? "Admin"}. File is in minus — agent needs to top up their account.`;
+        await createNote({
+          bookingId: claim.bookingId,
+          authorId: ctx.user.id,
+          content: noteContent,
+          isInternal: false,
+        });
         // In-app notification to agent
         await createInAppNotification({
           userId: agent.id,
@@ -4313,19 +6196,22 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${topUpEmailText(input.note).
         if (agent.email) {
           const emailResult = await sendDirectEmail({
             toEmail: agent.email,
-            toName: agent.name ?? 'Agent',
+            toName: agent.name ?? "Agent",
             subject: `Action Required — File in Minus: ${booking.clientName} (Orbit ref: ${bookingOrbitReference(booking) ?? "not recorded"}; Booking #${booking.id})`,
-            html: `<p>Hi ${agent.name ?? 'there'},</p>
+            html: `<p>Hi ${agent.name ?? "there"},</p>
 <p>Your commission file for booking <strong>${booking.clientName} (#${booking.id})</strong> is currently in minus.</p>
 <p>Please top up your account by <strong>${amountFormatted}</strong> and then notify us via your portal dashboard once done.</p>
 ${orbitReferenceEmailParagraph(booking, true)}
-${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '<br/>')}</p>` : ''}
+${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, "<br/>")}</p>` : ""}
 <p style="margin-top:20px;padding:14px 18px;background:#f0fffe;border-top:3px solid #02E6D2;border-radius:6px;"><a href="https://portal.thejltgroup.co.uk/my-files-in-minus" style="display:inline-block;background:#02E6D2;color:#1a1a2e;padding:10px 22px;border-radius:6px;text-decoration:none;font-weight:700;">View My Files in Minus &rarr;</a></p>`,
             userId: agent.id,
             triggerKey: "commission_top_up_initial",
           });
           if (emailResult.success) {
-            await db.update(claimsTable).set({ topUpNotifiedAt: now }).where(eq(claimsTable.id, input.claimId));
+            await db
+              .update(claimsTable)
+              .set({ topUpNotifiedAt: now })
+              .where(eq(claimsTable.id, input.claimId));
           }
         }
         return { success: true };
@@ -4342,40 +6228,56 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     agentNotifyTopUpComplete: protectedProcedure
       .input(z.object({ claimId: z.number() }))
       .mutation(async ({ input, ctx }) => {
-        const { getDb } = await import('./db');
+        const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
-        const { commissionClaims: claimsTable } = await import('../drizzle/schema');
-        const { eq } = await import('drizzle-orm');
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+        const { commissionClaims: claimsTable } = await import(
+          "../drizzle/schema"
+        );
+        const { eq } = await import("drizzle-orm");
         const allClaims = await getAllCommissionClaims();
-        const claim = allClaims.find((c) => c.id === input.claimId);
-        if (!claim) throw new TRPCError({ code: 'NOT_FOUND' });
+        const claim = allClaims.find(c => c.id === input.claimId);
+        if (!claim) throw new TRPCError({ code: "NOT_FOUND" });
         const ownIdentity = await getOwnAgentIdentity(ctx.user);
-        if (ownIdentity.linkedOwner && !ownIdentity.ownerIds.includes(claim.agentId)) throw new TRPCError({ code: 'FORBIDDEN' });
-        if (ctx.user.role === 'agent' && claim.agentId !== ctx.user.id) throw new TRPCError({ code: 'FORBIDDEN' });
-        if (claim.status !== 'top_up_required') throw new TRPCError({ code: 'BAD_REQUEST', message: 'No top-up is pending for this claim' });
+        if (
+          ownIdentity.linkedOwner &&
+          !ownIdentity.ownerIds.includes(claim.agentId)
+        )
+          throw new TRPCError({ code: "FORBIDDEN" });
+        if (ctx.user.role === "agent" && claim.agentId !== ctx.user.id)
+          throw new TRPCError({ code: "FORBIDDEN" });
+        if (claim.status !== "top_up_required")
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "No top-up is pending for this claim",
+          });
         const booking = await getBookingById(claim.bookingId);
-        if (!booking) throw new TRPCError({ code: 'NOT_FOUND' });
+        if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         // Move back to pending — booking stays in Commission Due for admin to re-review and mark claimable
-        await db.update(claimsTable).set({
-          status: 'pending',
-          topUpResolvedAt: new Date(),
-        }).where(eq(claimsTable.id, input.claimId));
+        await db
+          .update(claimsTable)
+          .set({
+            status: "pending",
+            topUpResolvedAt: new Date(),
+          })
+          .where(eq(claimsTable.id, input.claimId));
         // Add note to booking
         await createNote({
           bookingId: claim.bookingId,
           authorId: ctx.user.id,
-          content: `[System] Agent ${ctx.user.name ?? 'Agent'} has confirmed their file has been topped up. Claim returned to Commission Due for review.`,
+          content: `[System] Agent ${ctx.user.name ?? "Agent"} has confirmed their file has been topped up. Claim returned to Commission Due for review.`,
           isInternal: false,
         });
         // Notify admins
         const allUsers = await getAllUsers();
-        const admins = allUsers.filter((u) => u.role === 'admin' || u.role === 'super_admin');
+        const admins = allUsers.filter(
+          u => u.role === "admin" || u.role === "super_admin"
+        );
         for (const admin of admins) {
           await createInAppNotification({
             userId: admin.id,
             bookingId: claim.bookingId,
-            message: `${ctx.user.name ?? 'Agent'} has confirmed top-up for booking "${booking.clientName}" — claim is back in Commission Due.`,
+            message: `${ctx.user.name ?? "Agent"} has confirmed top-up for booking "${booking.clientName}" — claim is back in Commission Due.`,
             linkUrl: `/commissions/due`,
           });
         }
@@ -4384,16 +6286,23 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
 
     // Agent: get own open top-up requests
     myTopUpRequests: protectedProcedure.query(async ({ ctx }) => {
-      const { getDb } = await import('./db');
+      const { getDb } = await import("./db");
       const db = await getDb();
       if (!db) return [];
-      const { commissionClaims: claimsTable } = await import('../drizzle/schema');
-      const { eq, and, inArray } = await import('drizzle-orm');
+      const { commissionClaims: claimsTable } = await import(
+        "../drizzle/schema"
+      );
+      const { eq, and, inArray } = await import("drizzle-orm");
       const ownerIds = await getOwnAgentOwnerIds(ctx.user);
       const claims = await db
         .select()
         .from(claimsTable)
-        .where(and(inArray(claimsTable.agentId, ownerIds), eq(claimsTable.status, 'top_up_required')));
+        .where(
+          and(
+            inArray(claimsTable.agentId, ownerIds),
+            eq(claimsTable.status, "top_up_required")
+          )
+        );
       // Enrich with booking info
       const enriched = [];
       for (const claim of claims) {
@@ -4410,26 +6319,42 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       const allUsers = await getAllUsers();
       const allClaims = await getAllCommissionClaims();
       // Filter to this agent's bookings that have a finalSupplierPaymentDate and are not terminal
-      const terminalStages = ['Commission Claimed', 'Commission Due for Payment', 'Commission Paid', 'Cancelled', 'Paid'];
-      const agentBookings = allBookings.filter((b) =>
-        ownerIds.includes(b.agentId) &&
-        (b as any).finalSupplierPaymentDate &&
-        !terminalStages.includes(b.currentStage)
+      const terminalStages = [
+        "Commission Claimed",
+        "Commission Due for Payment",
+        "Commission Paid",
+        "Cancelled",
+        "Paid",
+      ];
+      const agentBookings = allBookings.filter(
+        b =>
+          ownerIds.includes(b.agentId) &&
+          (b as any).finalSupplierPaymentDate &&
+          !terminalStages.includes(b.currentStage)
       );
-      return agentBookings.map((b) => {
-        const claim = allClaims.find((c) => c.bookingId === b.id && c.status !== 'paid');
-        return {
-          id: b.id,
-          clientName: b.clientName,
-          currentStage: b.currentStage,
-          departureDate: b.departureDate,
-          finalSupplierPaymentDate: (b as any).finalSupplierPaymentDate as Date,
-          expectedCommission: (b as any).expectedCommission ?? null,
-          ptsRef: (b as any).ptsRef ?? null,
-          topdogRef: (b as any).topdogRef ?? null,
-          claimStatus: claim?.status ?? null,
-        };
-      }).sort((a, b) => new Date(a.finalSupplierPaymentDate).getTime() - new Date(b.finalSupplierPaymentDate).getTime());
+      return agentBookings
+        .map(b => {
+          const claim = allClaims.find(
+            c => c.bookingId === b.id && c.status !== "paid"
+          );
+          return {
+            id: b.id,
+            clientName: b.clientName,
+            currentStage: b.currentStage,
+            departureDate: b.departureDate,
+            finalSupplierPaymentDate: (b as any)
+              .finalSupplierPaymentDate as Date,
+            expectedCommission: (b as any).expectedCommission ?? null,
+            ptsRef: (b as any).ptsRef ?? null,
+            topdogRef: (b as any).topdogRef ?? null,
+            claimStatus: claim?.status ?? null,
+          };
+        })
+        .sort(
+          (a, b) =>
+            new Date(a.finalSupplierPaymentDate).getTime() -
+            new Date(b.finalSupplierPaymentDate).getTime()
+        );
     }),
 
     // Receiving payee: optional receipt acknowledgement, including settled commissions.
@@ -4438,22 +6363,37 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       .mutation(async ({ input, ctx }) => {
         const ownIdentity = await getOwnAgentIdentity(ctx.user);
         if (ctx.user.role !== "agent" && !ownIdentity.linkedOwner) {
-          throw new TRPCError({ code: "FORBIDDEN", message: "Only the receiving agent can confirm commission payment receipt." });
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message:
+              "Only the receiving agent can confirm commission payment receipt.",
+          });
         }
         const { markCommissionAgentPaid } = await import("./db");
         const allClaims = await getAllCommissionClaims();
         for (const claimId of input.claimIds) {
-          const claim = allClaims.find((c) => c.id === claimId);
-          if (!claim) throw new TRPCError({ code: "NOT_FOUND", message: "Commission claim not found." });
+          const claim = allClaims.find(c => c.id === claimId);
+          if (!claim)
+            throw new TRPCError({
+              code: "NOT_FOUND",
+              message: "Commission claim not found.",
+            });
           // Staff privilege and booking ownership never grant another payee's receipt rights.
           if (!ownIdentity.ownerIds.includes(claim.agentId)) {
             throw new TRPCError({ code: "FORBIDDEN" });
           }
           if (claim.status !== "awaiting_payment" && claim.status !== "paid") {
-            throw new TRPCError({ code: "BAD_REQUEST", message: "Claim is not paid or awaiting payment" });
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "Claim is not paid or awaiting payment",
+            });
           }
         }
-        await markCommissionAgentPaid(input.claimIds, ctx.user.id, ownIdentity.ownerIds);
+        await markCommissionAgentPaid(
+          input.claimIds,
+          ctx.user.id,
+          ownIdentity.ownerIds
+        );
         return { success: true };
       }),
   }),
@@ -4462,17 +6402,19 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
   reports: router({
     bookings: adminProcedure
       .input(
-        z.object({
-          agentId: z.number().optional(),
-          fromDate: z.date().optional(),
-          toDate: z.date().optional(),
-        }).optional()
+        z
+          .object({
+            agentId: z.number().optional(),
+            fromDate: z.date().optional(),
+            toDate: z.date().optional(),
+          })
+          .optional()
       )
       .query(async ({ input }) => {
         const allBookings = await getAllBookings(input);
         const allUsers = await getAllUsers();
-        const userMap = new Map(allUsers.map((u) => [u.id, u]));
-        return allBookings.map((b) => ({
+        const userMap = new Map(allUsers.map(u => [u.id, u]));
+        return allBookings.map(b => ({
           ...b,
           agentName: userMap.get(b.agentId)?.name ?? "Unknown",
           agentEmail: userMap.get(b.agentId)?.email ?? "",
@@ -4482,11 +6424,13 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     // ── Commission Margin Report (admin) ──────────────────────────────────
     commissionMargin: adminProcedure
       .input(
-        z.object({
-          agentId: z.number().optional(),
-          fromDate: z.date().optional(),
-          toDate: z.date().optional(),
-        }).optional()
+        z
+          .object({
+            agentId: z.number().optional(),
+            fromDate: z.date().optional(),
+            toDate: z.date().optional(),
+          })
+          .optional()
       )
       .query(async ({ input }) => {
         const allBookings = await getAllBookings({
@@ -4495,16 +6439,27 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           toDate: input?.toDate,
         });
         const allUsers = await getAllUsers();
-        const userMap = new Map(allUsers.map((u) => [u.id, u]));
+        const userMap = new Map(allUsers.map(u => [u.id, u]));
 
         const enriched = allBookings
-          .filter((b) => !b.isPersonalBooking)
-          .map((b) => {
-            const gross = b.grossCost != null ? parseFloat(String(b.grossCost)) : null;
-            const commission = b.expectedCommission != null ? parseFloat(String(b.expectedCommission)) : null;
-            const hasData = gross != null && gross > 0 && commission != null && commission >= 0;
+          .filter(b => !b.isPersonalBooking)
+          .map(b => {
+            const gross =
+              b.grossCost != null ? parseFloat(String(b.grossCost)) : null;
+            const commission =
+              b.expectedCommission != null
+                ? parseFloat(String(b.expectedCommission))
+                : null;
+            const hasData =
+              gross != null &&
+              gross > 0 &&
+              commission != null &&
+              commission >= 0;
             // Use Orbit-supplied margin directly — no portal-side recalculation
-            const orbitMargin = (b as any).orbitMarginPct != null ? parseFloat(String((b as any).orbitMarginPct)) : null;
+            const orbitMargin =
+              (b as any).orbitMarginPct != null
+                ? parseFloat(String((b as any).orbitMarginPct))
+                : null;
             const marginPct = orbitMargin;
             return {
               id: b.id,
@@ -4524,30 +6479,43 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           });
 
         // Per-agent summaries (always over all bookings, not filtered)
-        const agentMap = new Map<number, { agentId: number; agentName: string; bookings: typeof enriched }>();
+        const agentMap = new Map<
+          number,
+          { agentId: number; agentName: string; bookings: typeof enriched }
+        >();
         for (const b of enriched) {
-          if (!agentMap.has(b.agentId)) agentMap.set(b.agentId, { agentId: b.agentId, agentName: b.agentName, bookings: [] });
+          if (!agentMap.has(b.agentId))
+            agentMap.set(b.agentId, {
+              agentId: b.agentId,
+              agentName: b.agentName,
+              bookings: [],
+            });
           agentMap.get(b.agentId)!.bookings.push(b);
         }
-        const agentSummaries = Array.from(agentMap.values()).map((a) => {
-          const withData = a.bookings.filter((b) => b.hasData);
-          const avgMargin = withData.length > 0
-            ? withData.reduce((sum, b) => sum + b.marginPct!, 0) / withData.length
-            : null;
-          return {
-            agentId: a.agentId,
-            agentName: a.agentName,
-            totalBookings: a.bookings.length,
-            bookingsWithData: withData.length,
-            bookingsMissingData: a.bookings.length - withData.length,
-            avgMarginPct: avgMargin,
-            belowThresholdCount: withData.filter((b) => !b.meetsThreshold).length,
-          };
-        }).sort((a, b) => (b.avgMarginPct ?? -1) - (a.avgMarginPct ?? -1));
+        const agentSummaries = Array.from(agentMap.values())
+          .map(a => {
+            const withData = a.bookings.filter(b => b.hasData);
+            const avgMargin =
+              withData.length > 0
+                ? withData.reduce((sum, b) => sum + b.marginPct!, 0) /
+                  withData.length
+                : null;
+            return {
+              agentId: a.agentId,
+              agentName: a.agentName,
+              totalBookings: a.bookings.length,
+              bookingsWithData: withData.length,
+              bookingsMissingData: a.bookings.length - withData.length,
+              avgMarginPct: avgMargin,
+              belowThresholdCount: withData.filter(b => !b.meetsThreshold)
+                .length,
+            };
+          })
+          .sort((a, b) => (b.avgMarginPct ?? -1) - (a.avgMarginPct ?? -1));
 
         const allAgents = allUsers
-          .filter((u) => u.role === "agent")
-          .map((u) => ({ id: u.id, name: u.name }));
+          .filter(u => u.role === "agent")
+          .map(u => ({ id: u.id, name: u.name }));
 
         return { bookings: enriched, agentSummaries, allAgents };
       }),
@@ -4555,27 +6523,42 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     // ── Agent own commission margin report (protected) ───────────────────
     myCommissionMargin: protectedProcedure
       .input(
-        z.object({
-          fromDate: z.date().optional(),
-          toDate: z.date().optional(),
-        }).optional()
+        z
+          .object({
+            fromDate: z.date().optional(),
+            toDate: z.date().optional(),
+          })
+          .optional()
       )
       .query(async ({ ctx, input }) => {
-        const myBookings = ownBookingsNewestFirst(await readOwnAgentRows(ctx.user, ownerId => getBookingsByAgent(ownerId)));
+        const myBookings = ownBookingsNewestFirst(
+          await readOwnAgentRows(ctx.user, ownerId =>
+            getBookingsByAgent(ownerId)
+          )
+        );
         const filtered = myBookings
-          .filter((b) => !b.isPersonalBooking)
-          .filter((b) => {
-            if (input?.fromDate && b.departureDate < input.fromDate) return false;
+          .filter(b => !b.isPersonalBooking)
+          .filter(b => {
+            if (input?.fromDate && b.departureDate < input.fromDate)
+              return false;
             if (input?.toDate && b.departureDate > input.toDate) return false;
             return true;
           });
 
-        const enriched = filtered.map((b) => {
-          const gross = b.grossCost != null ? parseFloat(String(b.grossCost)) : null;
-          const commission = b.expectedCommission != null ? parseFloat(String(b.expectedCommission)) : null;
-          const hasData = gross != null && gross > 0 && commission != null && commission >= 0;
+        const enriched = filtered.map(b => {
+          const gross =
+            b.grossCost != null ? parseFloat(String(b.grossCost)) : null;
+          const commission =
+            b.expectedCommission != null
+              ? parseFloat(String(b.expectedCommission))
+              : null;
+          const hasData =
+            gross != null && gross > 0 && commission != null && commission >= 0;
           // Use Orbit-supplied margin directly — no portal-side recalculation
-          const orbitMargin = (b as any).orbitMarginPct != null ? parseFloat(String((b as any).orbitMarginPct)) : null;
+          const orbitMargin =
+            (b as any).orbitMarginPct != null
+              ? parseFloat(String((b as any).orbitMarginPct))
+              : null;
           const marginPct = orbitMargin;
           return {
             id: b.id,
@@ -4592,16 +6575,18 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           };
         });
 
-        const withData = enriched.filter((b) => b.hasData);
-        const avgMarginPct = withData.length > 0
-          ? withData.reduce((sum, b) => sum + b.marginPct!, 0) / withData.length
-          : null;
+        const withData = enriched.filter(b => b.hasData);
+        const avgMarginPct =
+          withData.length > 0
+            ? withData.reduce((sum, b) => sum + b.marginPct!, 0) /
+              withData.length
+            : null;
 
         return {
           bookings: enriched,
           avgMarginPct,
-          missingDataCount: enriched.filter((b) => !b.hasData).length,
-          belowThresholdCount: withData.filter((b) => !b.meetsThreshold).length,
+          missingDataCount: enriched.filter(b => !b.hasData).length,
+          belowThresholdCount: withData.filter(b => !b.meetsThreshold).length,
         };
       }),
   }),
@@ -4614,7 +6599,10 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     setNotificationsPaused: adminProcedure
       .input(z.object({ paused: z.boolean() }))
       .mutation(async ({ input }) => {
-        await setSystemSetting("notifications_paused", input.paused ? "true" : "false");
+        await setSystemSetting(
+          "notifications_paused",
+          input.paused ? "true" : "false"
+        );
         return { paused: input.paused };
       }),
   }),
@@ -4628,7 +6616,11 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     update: adminProcedure
       .input(z.object({ triggerKey: z.string(), emailEnabled: z.boolean() }))
       .mutation(async ({ input, ctx }) => {
-        await upsertAdminNotifPref(ctx.user.id, input.triggerKey, input.emailEnabled);
+        await upsertAdminNotifPref(
+          ctx.user.id,
+          input.triggerKey,
+          input.emailEnabled
+        );
         return { success: true };
       }),
   }),
@@ -4636,13 +6628,17 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
   tasks: router({
     list: adminProcedure.query(async () => {
       const tasks = await getAllAdminTasks();
-      const usersById = new Map((await getAllUsers()).map((user) => [user.id, user]));
+      const usersById = new Map(
+        (await getAllUsers()).map(user => [user.id, user])
+      );
 
       // A task must remain visible even if an old linked booking can no longer be
       // read. Resolve those optional display names separately and fail safely.
-      const bookingTasks = tasks.filter((task) => task.linkedType === "booking" && task.linkedId);
+      const bookingTasks = tasks.filter(
+        task => task.linkedType === "booking" && task.linkedId
+      );
       const bookingResults = await Promise.allSettled(
-        bookingTasks.map((task) => getBookingById(task.linkedId!)),
+        bookingTasks.map(task => getBookingById(task.linkedId!))
       );
       const bookingNameByTaskId = new Map<number, string | null>();
       bookingResults.forEach((result, index) => {
@@ -4654,16 +6650,23 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         console.error("[Tasks] Linked booking enrichment failed", {
           taskId: task.id,
           bookingId: task.linkedId,
-          error: result.reason instanceof Error ? result.reason.message : String(result.reason),
+          error:
+            result.reason instanceof Error
+              ? result.reason.message
+              : String(result.reason),
         });
         bookingNameByTaskId.set(task.id, null);
       });
 
-      return tasks.map((t) => {
+      return tasks.map(t => {
         const assignee = t.assigneeId ? usersById.get(t.assigneeId) : null;
         const creator = usersById.get(t.createdById);
-        const acknowledgedBy = t.acknowledgedById ? usersById.get(t.acknowledgedById) : null;
-        const completedBy = t.completedById ? usersById.get(t.completedById) : null;
+        const acknowledgedBy = t.acknowledgedById
+          ? usersById.get(t.acknowledgedById)
+          : null;
+        const completedBy = t.completedById
+          ? usersById.get(t.completedById)
+          : null;
         return {
           ...t,
           assigneeName: assignee?.name ?? null,
@@ -4678,42 +6681,65 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       .input(z.object({ bookingId: z.number().int().positive() }))
       .query(async ({ input }) => {
         const tasks = await getAdminTasksByBooking(input.bookingId);
-        const enriched = await Promise.all(tasks.map(async (task) => {
-          const [assignee, creator, acknowledgedBy, completedBy] = await Promise.all([
-            task.assigneeId ? getUserById(task.assigneeId) : null,
-            getUserById(task.createdById),
-            task.acknowledgedById ? getUserById(task.acknowledgedById) : null,
-            task.completedById ? getUserById(task.completedById) : null,
-          ]);
-          return {
-            ...task,
-            assigneeName: assignee?.name ?? null,
-            creatorName: creator?.name ?? null,
-            acknowledgedByName: acknowledgedBy?.name ?? null,
-            completedByName: completedBy?.name ?? null,
-          };
-        }));
+        const enriched = await Promise.all(
+          tasks.map(async task => {
+            const [assignee, creator, acknowledgedBy, completedBy] =
+              await Promise.all([
+                task.assigneeId ? getUserById(task.assigneeId) : null,
+                getUserById(task.createdById),
+                task.acknowledgedById
+                  ? getUserById(task.acknowledgedById)
+                  : null,
+                task.completedById ? getUserById(task.completedById) : null,
+              ]);
+            return {
+              ...task,
+              assigneeName: assignee?.name ?? null,
+              creatorName: creator?.name ?? null,
+              acknowledgedByName: acknowledgedBy?.name ?? null,
+              completedByName: completedBy?.name ?? null,
+            };
+          })
+        );
         return enriched;
       }),
     create: adminProcedure
-      .input(z.object({
-        title: z.string().min(1),
-        description: z.string().optional(),
-        priority: z.enum(["low", "medium", "high", "urgent"]).optional(),
-        assigneeId: z.number().optional(),
-        dueDate: z.date().optional(),
-        recurrenceRule: z.enum(TASK_RECURRENCE_RULES).optional(),
-        recurrenceInterval: z.number().int().min(1).max(12).optional(),
-        linkedType: z.enum(["booking", "amendment", "refund", "cancellation", "none"]).optional(),
-        linkedId: z.number().optional(),
-      }).superRefine((input, context) => {
-        if (input.recurrenceRule && input.recurrenceRule !== "none" && !input.dueDate) {
-          context.addIssue({ code: z.ZodIssueCode.custom, path: ["dueDate"], message: "Recurring tasks need a due date." });
-        }
-      }))
+      .input(
+        z
+          .object({
+            title: z.string().min(1),
+            description: z.string().optional(),
+            priority: z.enum(["low", "medium", "high", "urgent"]).optional(),
+            assigneeId: z.number().optional(),
+            dueDate: z.date().optional(),
+            recurrenceRule: z.enum(TASK_RECURRENCE_RULES).optional(),
+            recurrenceInterval: z.number().int().min(1).max(12).optional(),
+            linkedType: z
+              .enum(["booking", "amendment", "refund", "cancellation", "none"])
+              .optional(),
+            linkedId: z.number().optional(),
+          })
+          .superRefine((input, context) => {
+            if (
+              input.recurrenceRule &&
+              input.recurrenceRule !== "none" &&
+              !input.dueDate
+            ) {
+              context.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["dueDate"],
+                message: "Recurring tasks need a due date.",
+              });
+            }
+          })
+      )
       .mutation(async ({ input, ctx }) => {
         const assigneeId = input.assigneeId ?? ctx.user.id;
-        const task = await createAdminTask({ ...input, assigneeId, createdById: ctx.user.id });
+        const task = await createAdminTask({
+          ...input,
+          assigneeId,
+          createdById: ctx.user.id,
+        });
         // Notify assignee if different from creator
         if (assigneeId !== ctx.user.id) {
           await createInAppNotification({
@@ -4725,35 +6751,53 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         return task;
       }),
     update: adminProcedure
-      .input(z.object({
-        id: z.number(),
-        title: z.string().min(1).optional(),
-        description: z.string().optional(),
-        status: z.enum(["open", "in_progress", "done"]).optional(),
-        priority: z.enum(["low", "medium", "high", "urgent"]).optional(),
-        assigneeId: z.number().nullable().optional(),
-        dueDate: z.date().nullable().optional(),
-        recurrenceRule: z.enum(TASK_RECURRENCE_RULES).optional(),
-        recurrenceInterval: z.number().int().min(1).max(12).optional(),
-        linkedType: z.enum(["booking", "amendment", "refund", "cancellation", "none"]).optional(),
-        linkedId: z.number().nullable().optional(),
-      }))
+      .input(
+        z.object({
+          id: z.number(),
+          title: z.string().min(1).optional(),
+          description: z.string().optional(),
+          status: z.enum(["open", "in_progress", "done"]).optional(),
+          priority: z.enum(["low", "medium", "high", "urgent"]).optional(),
+          assigneeId: z.number().nullable().optional(),
+          dueDate: z.date().nullable().optional(),
+          recurrenceRule: z.enum(TASK_RECURRENCE_RULES).optional(),
+          recurrenceInterval: z.number().int().min(1).max(12).optional(),
+          linkedType: z
+            .enum(["booking", "amendment", "refund", "cancellation", "none"])
+            .optional(),
+          linkedId: z.number().nullable().optional(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const { id, ...data } = input;
         const existing = await getAdminTaskById(id);
-        if (!existing) throw new TRPCError({ code: "NOT_FOUND", message: "Task not found" });
+        if (!existing)
+          throw new TRPCError({ code: "NOT_FOUND", message: "Task not found" });
         // Before recurrence inserts or notifications; unchanged historical owners remain editable.
-        if (data.assigneeId !== undefined && data.assigneeId !== null && data.assigneeId !== existing.assigneeId) {
+        if (
+          data.assigneeId !== undefined &&
+          data.assigneeId !== null &&
+          data.assigneeId !== existing.assigneeId
+        ) {
           await assertNewAdminTaskAssignee(data.assigneeId);
         }
-        const effectiveRecurrenceRule = data.recurrenceRule ?? existing.recurrenceRule;
-        const effectiveDueDate = data.dueDate === undefined ? existing.dueDate : data.dueDate;
+        const effectiveRecurrenceRule =
+          data.recurrenceRule ?? existing.recurrenceRule;
+        const effectiveDueDate =
+          data.dueDate === undefined ? existing.dueDate : data.dueDate;
         if (effectiveRecurrenceRule !== "none" && !effectiveDueDate) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "Recurring tasks need a due date." });
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Recurring tasks need a due date.",
+          });
         }
         const now = new Date();
         const lifecycleData: Record<string, unknown> = {};
-        if (data.status === "in_progress" && existing.status === "open" && !existing.acknowledgedAt) {
+        if (
+          data.status === "in_progress" &&
+          existing.status === "open" &&
+          !existing.acknowledgedAt
+        ) {
           lifecycleData.acknowledgedAt = now;
           lifecycleData.acknowledgedById = ctx.user.id;
         }
@@ -4767,8 +6811,11 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           if (existing.recurrenceRule !== "none" && existing.dueDate) {
             const nextDueDate = nextRecurringTaskDate(
               existing.dueDate,
-              existing.recurrenceRule as Exclude<typeof existing.recurrenceRule, "none">,
-              existing.recurrenceInterval ?? 1,
+              existing.recurrenceRule as Exclude<
+                typeof existing.recurrenceRule,
+                "none"
+              >,
+              existing.recurrenceInterval ?? 1
             );
             await createAdminTask({
               title: existing.title,
@@ -4789,9 +6836,16 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           lifecycleData.completedAt = null;
           lifecycleData.completedById = null;
         }
-        const updated = await updateAdminTask(id, { ...data, ...lifecycleData } as any);
+        const updated = await updateAdminTask(id, {
+          ...data,
+          ...lifecycleData,
+        } as any);
         // Notify new assignee if changed
-        if (data.assigneeId && data.assigneeId !== existing?.assigneeId && data.assigneeId !== ctx.user.id) {
+        if (
+          data.assigneeId &&
+          data.assigneeId !== existing?.assigneeId &&
+          data.assigneeId !== ctx.user.id
+        ) {
           await createInAppNotification({
             userId: data.assigneeId,
             message: `You have been assigned task: "${updated?.title ?? input.title}" by ${ctx.user.name ?? "Admin"}`,
@@ -4810,10 +6864,12 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       .input(z.object({ taskId: z.number() }))
       .query(async ({ input }) => {
         const comments = await getAdminTaskComments(input.taskId);
-        const enriched = await Promise.all(comments.map(async (c) => {
-          const author = await getUserById(c.authorId);
-          return { ...c, authorName: author?.name ?? "Admin" };
-        }));
+        const enriched = await Promise.all(
+          comments.map(async c => {
+            const author = await getUserById(c.authorId);
+            return { ...c, authorName: author?.name ?? "Admin" };
+          })
+        );
         return enriched;
       }),
     addComment: adminProcedure
@@ -4821,7 +6877,11 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       .mutation(async ({ input, ctx }) => {
         const task = await getAdminTaskById(input.taskId);
         if (!task) throw new TRPCError({ code: "NOT_FOUND" });
-        await addAdminTaskComment({ taskId: input.taskId, authorId: ctx.user.id, content: input.content });
+        await addAdminTaskComment({
+          taskId: input.taskId,
+          authorId: ctx.user.id,
+          content: input.content,
+        });
         // Auto-mirror to booking notes if task is linked to a booking
         if (task.linkedType === "booking" && task.linkedId) {
           await createNote({
@@ -4840,7 +6900,10 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           });
         }
         // Notify creator of new comment (if not the commenter and not the assignee)
-        if (task.createdById !== ctx.user.id && task.createdById !== task.assigneeId) {
+        if (
+          task.createdById !== ctx.user.id &&
+          task.createdById !== task.assigneeId
+        ) {
           await createInAppNotification({
             userId: task.createdById,
             message: `New comment on your task "${task.title}" by ${ctx.user.name ?? "Admin"}`,
@@ -4852,8 +6915,13 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     // Count of open tasks assigned to the current user (for sidebar badge)
     myOpenCount: adminProcedure.query(async ({ ctx }) => {
       const tasks = await getAllAdminTasks();
-      const equivalentIds = new Set(await getEquivalentAdminTaskOwnerIds(ctx.user));
-      return tasks.filter((task) => equivalentIds.has(task.assigneeId ?? -1) && task.status !== "done").length;
+      const equivalentIds = new Set(
+        await getEquivalentAdminTaskOwnerIds(ctx.user)
+      );
+      return tasks.filter(
+        task =>
+          equivalentIds.has(task.assigneeId ?? -1) && task.status !== "done"
+      ).length;
     }),
   }),
   // ─── Calendar ──────────────────────────────────────────────────────────────
@@ -4879,20 +6947,28 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           endDate: z.date(),
           allDay: z.boolean().default(true),
           assigneeId: calendarWriteId.nullable().optional(),
-          recurrenceRule: z.enum(["none", "daily", "weekly", "monthly", "yearly"]).default("none"),
+          recurrenceRule: z
+            .enum(["none", "daily", "weekly", "monthly", "yearly"])
+            .default("none"),
           recurrenceEndDate: z.date().nullable().optional(),
           dueDate: z.date().nullable().optional(),
           // Agent-facing fields
           agentFacing: z.boolean().default(false).optional(),
           eventUrl: z.string().url().nullable().optional(),
-          eventCategory: z.enum(["training", "webinar", "supplier_event"]).nullable().optional(),
+          eventCategory: z
+            .enum(["training", "webinar", "supplier_event"])
+            .nullable()
+            .optional(),
           duration: z.number().int().min(1).nullable().optional(),
           registrationEnabled: z.boolean().default(false).optional(),
         })
       )
       .mutation(async ({ input, ctx }) => {
         assertCalendarNonHoliday(input.type);
-        const event = await createCalendarEvent({ ...input, createdById: ctx.user.id });
+        const event = await createCalendarEvent({
+          ...input,
+          createdById: ctx.user.id,
+        });
         // Auto-create a community post when the event is agent-facing
         if (input.agentFacing && input.type === "event") {
           try {
@@ -4902,12 +6978,31 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
               webinar: "training_webinars",
               supplier_event: "events",
             };
-            const communityCategory = input.eventCategory ? (categoryMap[input.eventCategory] ?? "events") : "events";
+            const communityCategory = input.eventCategory
+              ? (categoryMap[input.eventCategory] ?? "events")
+              : "events";
             const dateStr = input.allDay
-              ? new Date(input.startDate).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })
-              : new Date(input.startDate).toLocaleString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
-            const durationStr = input.duration ? ` (${input.duration} min)` : "";
-            const urlLine = input.eventUrl ? `\n\n<a href="${input.eventUrl}">Join / Register here</a>` : "";
+              ? new Date(input.startDate).toLocaleDateString("en-GB", {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                })
+              : new Date(input.startDate).toLocaleString("en-GB", {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  timeZone: "Europe/London",
+                });
+            const durationStr = input.duration
+              ? ` (${input.duration} min)`
+              : "";
+            const urlLine = input.eventUrl
+              ? `\n\n<a href="${input.eventUrl}">Join / Register here</a>`
+              : "";
             const bodyHtml = `<p><strong>${input.title}</strong></p><p>📅 ${dateStr}${durationStr}</p>${input.description ? `<p>${input.description}</p>` : ""}${urlLine}`;
             await createCommunityPost({
               authorId: ctx.user.id,
@@ -4920,7 +7015,10 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
               requiresConfirmation: false,
             });
           } catch (e: any) {
-            console.error("[Calendar] Failed to auto-create community post:", e?.message);
+            console.error(
+              "[Calendar] Failed to auto-create community post:",
+              e?.message
+            );
           }
         }
         return event;
@@ -4937,13 +7035,18 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           endDate: z.date().optional(),
           allDay: z.boolean().optional(),
           assigneeId: calendarWriteId.nullable().optional(),
-          recurrenceRule: z.enum(["none", "daily", "weekly", "monthly", "yearly"]).optional(),
+          recurrenceRule: z
+            .enum(["none", "daily", "weekly", "monthly", "yearly"])
+            .optional(),
           recurrenceEndDate: z.date().nullable().optional(),
           dueDate: z.date().nullable().optional(),
           // Agent-facing fields
           agentFacing: z.boolean().optional(),
           eventUrl: z.string().url().nullable().optional(),
-          eventCategory: z.enum(["training", "webinar", "supplier_event"]).nullable().optional(),
+          eventCategory: z
+            .enum(["training", "webinar", "supplier_event"])
+            .nullable()
+            .optional(),
           duration: z.number().int().min(1).nullable().optional(),
           registrationEnabled: z.boolean().optional(),
         })
@@ -4952,7 +7055,11 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         const { id, ...data } = input;
         assertCalendarNonHoliday(data.type);
         const existing = await getCalendarEventById(id);
-        if (!existing) throw new TRPCError({ code: "NOT_FOUND", message: "Event not found" });
+        if (!existing)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Event not found",
+          });
         assertCalendarNonHoliday(existing.type);
         await updateCalendarEvent(id, data);
         return { success: true };
@@ -4962,7 +7069,11 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       .input(z.object({ id: calendarWriteId }))
       .mutation(async ({ input, ctx }) => {
         const existing = await getCalendarEventById(input.id);
-        if (!existing) throw new TRPCError({ code: "NOT_FOUND", message: "Event not found" });
+        if (!existing)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Event not found",
+          });
         if (existing.type === "holiday") {
           await requireLegacyHolidayCleanup(ctx.user.id);
           await deleteCalendarEvent(input.id, { allowLegacyHoliday: true });
@@ -4977,12 +7088,25 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       .input(z.object({ id: calendarWriteId }))
       .mutation(async ({ input }) => {
         const db = await (await import("./db")).getDb();
-        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
-        const { calendarEvents: calEventsTable, users: usersTable } = await import("../drizzle/schema");
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
+        const { calendarEvents: calEventsTable, users: usersTable } =
+          await import("../drizzle/schema");
         const { eq, and } = await import("drizzle-orm");
         // Fetch event details before deletion
-        const [ev] = await db.select().from(calEventsTable).where(eq(calEventsTable.id, input.id)).limit(1);
-        if (!ev) throw new TRPCError({ code: "NOT_FOUND", message: "Event not found" });
+        const [ev] = await db
+          .select()
+          .from(calEventsTable)
+          .where(eq(calEventsTable.id, input.id))
+          .limit(1);
+        if (!ev)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Event not found",
+          });
         assertCalendarNonHoliday(ev.type);
         // Delete the event
         await deleteCalendarEvent(input.id);
@@ -4990,19 +7114,37 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         let notified = 0;
         if (ev.agentFacing) {
           const agents = await db
-            .select({ id: usersTable.id, name: usersTable.name, email: usersTable.email })
+            .select({
+              id: usersTable.id,
+              name: usersTable.name,
+              email: usersTable.email,
+            })
             .from(usersTable)
-            .where(and(eq(usersTable.role, "agent"), eq(usersTable.isActive, true)));
+            .where(
+              and(eq(usersTable.role, "agent"), eq(usersTable.isActive, true))
+            );
           const eventDateStr = ev.startDate
-            ? new Date(ev.startDate).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })
+            ? new Date(ev.startDate).toLocaleDateString("en-GB", {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+              })
             : "";
-          const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"/></head><body style="margin:0;padding:0;background:#f5f5f5;font-family:'Poppins',Arial,sans-serif;"><div style="max-width:600px;margin:20px auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,0.08);"><div style="background:#70FFE8;padding:24px 40px;text-align:center;"><span style="font-size:22px;font-weight:700;color:#414141;">JLT Group</span></div><div style="padding:32px 40px;color:#414141;font-size:15px;line-height:1.7;"><p>Hi there,</p><p>We wanted to let you know that the following event has been <strong>cancelled</strong>:</p><p style="background:#FFF3CD;border-left:4px solid #FFC107;padding:12px 16px;border-radius:4px;margin:16px 0;"><strong>${ev.title}</strong>${eventDateStr ? `<br/><span style="font-size:13px;color:#666;">${eventDateStr}</span>` : ""}</p><p>We apologise for any inconvenience. Please check the Events Calendar for upcoming events.</p><p style="text-align:center;margin:28px 0;"><a href="${process.env.PORTAL_BASE_URL ?? 'https://portal.thejltgroup.co.uk'}/events" style="background:#70FFE8;color:#414141;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;">View Events Calendar</a></p></div><div style="padding:20px 40px;text-align:center;background:#fafafa;font-size:12px;color:#888;">&copy; ${new Date().getFullYear()} JLT Group. All rights reserved.</div></div></body></html>`;
+          const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"/></head><body style="margin:0;padding:0;background:#f5f5f5;font-family:'Poppins',Arial,sans-serif;"><div style="max-width:600px;margin:20px auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,0.08);"><div style="background:#70FFE8;padding:24px 40px;text-align:center;"><span style="font-size:22px;font-weight:700;color:#414141;">JLT Group</span></div><div style="padding:32px 40px;color:#414141;font-size:15px;line-height:1.7;"><p>Hi there,</p><p>We wanted to let you know that the following event has been <strong>cancelled</strong>:</p><p style="background:#FFF3CD;border-left:4px solid #FFC107;padding:12px 16px;border-radius:4px;margin:16px 0;"><strong>${ev.title}</strong>${eventDateStr ? `<br/><span style="font-size:13px;color:#666;">${eventDateStr}</span>` : ""}</p><p>We apologise for any inconvenience. Please check the Events Calendar for upcoming events.</p><p style="text-align:center;margin:28px 0;"><a href="${process.env.PORTAL_BASE_URL ?? "https://portal.thejltgroup.co.uk"}/events" style="background:#70FFE8;color:#414141;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;">View Events Calendar</a></p></div><div style="padding:20px 40px;text-align:center;background:#fafafa;font-size:12px;color:#888;">&copy; ${new Date().getFullYear()} JLT Group. All rights reserved.</div></div></body></html>`;
           for (const agent of agents) {
             if (!agent.email) continue;
             try {
-              await sendDirectEmail({ toEmail: agent.email, toName: agent.name ?? "Agent", subject: `Event Cancelled: ${ev.title}`, html });
+              await sendDirectEmail({
+                toEmail: agent.email,
+                toName: agent.name ?? "Agent",
+                subject: `Event Cancelled: ${ev.title}`,
+                html,
+              });
               notified++;
-            } catch { /* continue */ }
+            } catch {
+              /* continue */
+            }
           }
         }
         return { success: true, notified };
@@ -5015,7 +7157,11 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       for (const task of tasks) {
         if (task.assigneeId) {
           const dueDateStr = task.dueDate
-            ? new Date(task.dueDate).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+            ? new Date(task.dueDate).toLocaleDateString("en-GB", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              })
             : "tomorrow";
           await createInAppNotification({
             userId: task.assigneeId,
@@ -5064,7 +7210,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     generateIcs: protectedProcedure
       .input(z.object({ eventId: z.number() }))
       .query(async ({ input }) => {
-        const db = await import("./db").then((m) => m.getDb());
+        const db = await import("./db").then(m => m.getDb());
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
         const { calendarEvents: ce } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
@@ -5072,7 +7218,10 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         if (!ev) throw new TRPCError({ code: "NOT_FOUND" });
 
         const dtFormat = (d: Date) =>
-          d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+          d
+            .toISOString()
+            .replace(/[-:]/g, "")
+            .replace(/\.\d{3}/, "");
 
         const start = new Date(ev.startDate);
         const end = ev.duration
@@ -5084,7 +7233,9 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         const description = [
           ev.description ?? "",
           ev.eventUrl ? `Join: ${ev.eventUrl}` : "",
-        ].filter(Boolean).join("\n");
+        ]
+          .filter(Boolean)
+          .join("\n");
 
         const ics = [
           "BEGIN:VCALENDAR",
@@ -5102,7 +7253,9 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           location ? `LOCATION:${location}` : "",
           "END:VEVENT",
           "END:VCALENDAR",
-        ].filter(Boolean).join("\r\n");
+        ]
+          .filter(Boolean)
+          .join("\r\n");
 
         return { ics, filename: `${ev.title.replace(/[^a-z0-9]/gi, "_")}.ics` };
       }),
@@ -5110,19 +7263,27 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     // Admin: send day-of reminders for today's agent events (also called by scheduler)
     sendAgentEventReminders: adminProcedure.mutation(async () => {
       const events = await getAgentEventsTodayForReminder();
-      const db = await import("./db").then((m) => m.getDb());
+      const db = await import("./db").then(m => m.getDb());
       if (!db) return { sent: 0 };
       const { users: usersTable } = await import("../drizzle/schema");
       const { eq, and } = await import("drizzle-orm");
       const agents = await db
-        .select({ id: usersTable.id, name: usersTable.name, email: usersTable.email })
+        .select({
+          id: usersTable.id,
+          name: usersTable.name,
+          email: usersTable.email,
+        })
         .from(usersTable)
-        .where(and(eq(usersTable.role, "agent"), eq(usersTable.isActive, true)));
+        .where(
+          and(eq(usersTable.role, "agent"), eq(usersTable.isActive, true))
+        );
 
       let sent = 0;
       for (const ev of events) {
         const timeStr = new Date(ev.startDate).toLocaleTimeString("en-GB", {
-          hour: "2-digit", minute: "2-digit", timeZone: "Europe/London",
+          hour: "2-digit",
+          minute: "2-digit",
+          timeZone: "Europe/London",
         });
         const durationStr = ev.duration ? ` (${ev.duration} min)` : "";
         const urlLine = ev.eventUrl
@@ -5147,7 +7308,9 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
               html,
             });
             sent++;
-          } catch { /* continue */ }
+          } catch {
+            /* continue */
+          }
         }
         await markAgentEventReminderSent(ev.id);
       }
@@ -5166,13 +7329,23 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         // Historical reimbursement payees do not change with booking ownership.
         // Admins retain the full workspace; agents see only the current payee's
         // items, with documents filtered before any download URLs are created.
-        const isAdmin = ctx.user.role === "admin" || ctx.user.role === "super_admin";
-        return getReimbursementsByBooking(input.bookingId, isAdmin ? undefined : booking.agentId);
+        const isAdmin =
+          ctx.user.role === "admin" || ctx.user.role === "super_admin";
+        return getReimbursementsByBooking(
+          input.bookingId,
+          isAdmin ? undefined : booking.agentId
+        );
       }),
 
     // Admin: list all reimbursements with optional status filter
     list: adminProcedure
-      .input(z.object({ status: z.enum(["pending", "awaiting_agent", "scheduled", "paid"]).optional() }))
+      .input(
+        z.object({
+          status: z
+            .enum(["pending", "awaiting_agent", "scheduled", "paid"])
+            .optional(),
+        })
+      )
       .query(async ({ input }) => {
         return getReimbursementsAdmin(input);
       }),
@@ -5184,12 +7357,19 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
 
     // Admin: update status (pending→scheduled or scheduled→paid)
     updateStatus: adminProcedure
-      .input(z.object({
-        id: z.number(),
-        status: z.enum(["pending", "scheduled", "paid"]),
-      }))
+      .input(
+        z.object({
+          id: z.number(),
+          status: z.enum(["pending", "scheduled", "paid"]),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
-        const item = await updateReimbursementStatus(input.id, input.status, ctx.user.id, ctx.user);
+        const item = await updateReimbursementStatus(
+          input.id,
+          input.status,
+          ctx.user.id,
+          ctx.user
+        );
         // If a late reimbursement is moved to scheduled, notify the agent
         if (item && item.isLate && input.status === "scheduled") {
           await createInAppNotification({
@@ -5200,7 +7380,9 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           // Also send email notification
           try {
             const agent = await getUserById(item.agentId);
-            const { getBookingById: _getBookingForEmail } = await import("./db");
+            const { getBookingById: _getBookingForEmail } = await import(
+              "./db"
+            );
             const bookingForEmail = await _getBookingForEmail(item.bookingId);
             if (agent?.email) {
               await sendNotificationEmail({
@@ -5215,35 +7397,48 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
                 },
               });
             }
-          } catch { /* email failure is non-fatal */ }
+          } catch {
+            /* email failure is non-fatal */
+          }
         }
         return { success: true };
       }),
 
     // Admin: record a request for information or evidence from the agent.
     awaitAgent: adminProcedure
-      .input(z.object({
-        id: z.number(),
-        note: z.string().trim().min(3).max(3000),
-        nextFollowUpAt: z.date(),
-      }))
+      .input(
+        z.object({
+          id: z.number(),
+          note: z.string().trim().min(3).max(3000),
+          nextFollowUpAt: z.date(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         if (input.nextFollowUpAt.getTime() < Date.now() - 60_000) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "The follow-up date must be today or later." });
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "The follow-up date must be today or later.",
+          });
         }
         const item = await setReimbursementAwaitingAgent(
           input.id,
           ctx.user.id,
           input.note,
           input.nextFollowUpAt,
-          ctx.user,
+          ctx.user
         );
         if (!item) {
-          throw new TRPCError({ code: "NOT_FOUND", message: "Reimbursement item not found" });
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Reimbursement item not found",
+          });
         }
         const booking = await getBookingById(item.bookingId);
         if (!booking) {
-          throw new TRPCError({ code: "NOT_FOUND", message: "Booking not found" });
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Booking not found",
+          });
         }
         const messageContent = [
           `Reimbursement information needed — ${item.supplierName}`,
@@ -5294,14 +7489,20 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
 
     // Agent: add late reimbursement items to an existing booking
     addLate: protectedProcedure
-      .input(z.object({
-        bookingId: z.number(),
-        items: z.array(z.object({
-          supplierName: z.string().min(1),
-          amount: z.number().positive(),
-          jltCompanyCard: z.boolean().optional().default(false),
-        })).min(1),
-      }))
+      .input(
+        z.object({
+          bookingId: z.number(),
+          items: z
+            .array(
+              z.object({
+                supplierName: z.string().min(1),
+                amount: z.number().positive(),
+                jltCompanyCard: z.boolean().optional().default(false),
+              })
+            )
+            .min(1),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         // Verify booking belongs to this agent
         const { getBookingById: getBooking } = await import("./db");
@@ -5309,33 +7510,52 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         await assertFormalBookingAccess(ctx, booking, "operate");
         // Determine if this is late (booking already at Added to PTS or later)
-        const lateStages = ["Added to PTS", "Commission Claimable", "Commission Claimed", "Commission Due for Payment", "Commission Paid", "Cancelled", "Holding Accounts"];
-        const { created, isLate } = await withFormalBookingWrite(ctx, input.bookingId, async (writer) => {
-          const current = await getBooking(input.bookingId, writer);
-          if (!current) throw new TRPCError({ code: "NOT_FOUND" });
-          await assertFormalBookingAccess(ctx, current, "operate");
-          const isLate = lateStages.includes(current.currentStage);
-          const created = await createReimbursementItems(
-            input.items.map((item) => ({
-              bookingId: input.bookingId,
-              agentId: current.agentId,
-              supplierName: item.supplierName,
-              amount: item.amount,
-              isLate,
-              jltCompanyCard: item.jltCompanyCard ?? false,
-            })), writer, ctx.user
-          );
-          await createNote({
-            bookingId: input.bookingId,
-            authorId: ctx.user.id,
-            content: `[System] Reimbursement items ${created.map((item) => `#${item.id}`).join(", ")} added by ${ctx.user.name ?? "Agent"}.`,
-            isInternal: false,
-          }, writer);
-          return { created, isLate };
-        });
+        const lateStages = [
+          "Added to PTS",
+          "Commission Claimable",
+          "Commission Claimed",
+          "Commission Due for Payment",
+          "Commission Paid",
+          "Cancelled",
+          "Holding Accounts",
+        ];
+        const { created, isLate } = await withFormalBookingWrite(
+          ctx,
+          input.bookingId,
+          async writer => {
+            const current = await getBooking(input.bookingId, writer);
+            if (!current) throw new TRPCError({ code: "NOT_FOUND" });
+            await assertFormalBookingAccess(ctx, current, "operate");
+            const isLate = lateStages.includes(current.currentStage);
+            const created = await createReimbursementItems(
+              input.items.map(item => ({
+                bookingId: input.bookingId,
+                agentId: current.agentId,
+                supplierName: item.supplierName,
+                amount: item.amount,
+                isLate,
+                jltCompanyCard: item.jltCompanyCard ?? false,
+              })),
+              writer,
+              ctx.user
+            );
+            await createNote(
+              {
+                bookingId: input.bookingId,
+                authorId: ctx.user.id,
+                content: `[System] Reimbursement items ${created.map(item => `#${item.id}`).join(", ")} added by ${ctx.user.name ?? "Agent"}.`,
+                isInternal: false,
+              },
+              writer
+            );
+            return { created, isLate };
+          }
+        );
         // Notify admins of late reimbursement
         if (isLate) {
-          const admins = (await getAllUsers()).filter((u) => u.role === "admin" || u.role === "super_admin");
+          const admins = (await getAllUsers()).filter(
+            u => u.role === "admin" || u.role === "super_admin"
+          );
           for (const admin of admins) {
             await createInAppNotification({
               userId: admin.id,
@@ -5349,103 +7569,212 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
 
     // Agent/Admin: upload a document for a specific reimbursement item
     uploadItemDoc: protectedProcedure
-      .input(z.object({
-        reimbursementItemId: z.number(),
-        bookingId: z.number(),
-        // Accept either a full URL (already uploaded) or a base64 data URL
-        fileUrl: z.string().min(1),
-        fileKey: z.string(),
-        fileName: z.string(),
-      }))
+      .input(
+        z.object({
+          reimbursementItemId: z.number(),
+          bookingId: z.number(),
+          // Accept either a full URL (already uploaded) or a base64 data URL
+          fileUrl: z.string().min(1),
+          fileKey: z.string(),
+          fileName: z.string(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
-        const { addReimbursementItemDoc, getReimbursementItemById } = await import("./db");
+        const { addReimbursementItemDoc, getReimbursementItemById } =
+          await import("./db");
         // Resolve the actual item and booking before reading docs or touching storage.
         const item = await getReimbursementItemById(input.reimbursementItemId);
         if (!item) throw new TRPCError({ code: "NOT_FOUND" });
-        if (item.bookingId !== input.bookingId) throw new TRPCError({ code: "FORBIDDEN" });
+        if (item.bookingId !== input.bookingId)
+          throw new TRPCError({ code: "FORBIDDEN" });
         const booking = await getBookingById(item.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         const scope = await assertFormalBookingAccess(ctx, booking, "operate");
-        const isAdmin = ctx.user.role === "admin" || ctx.user.role === "super_admin";
-        if (!isAdmin && item.agentId !== booking.agentId) throw new TRPCError({ code: "FORBIDDEN" });
+        const isAdmin =
+          ctx.user.role === "admin" || ctx.user.role === "super_admin";
+        if (!isAdmin && item.agentId !== booking.agentId)
+          throw new TRPCError({ code: "FORBIDDEN" });
         if (scope.managed) {
           const match = /^data:([^;]+);base64,(.+)$/.exec(input.fileUrl);
-          if (!match) throw new TRPCError({ code: "FORBIDDEN", message: "Business staff must upload the document itself, not an existing file URL or storage key." });
-          const { uploadPrivateStaffBookingDocument } = await import("./booking-document-download-routes");
-          const privateDocs = await uploadPrivateStaffBookingDocument(ctx, { bookingId: input.bookingId, fileName: input.fileName, mimeType: match[1], fileBase64: match[2] }, async (writer, doc) => {
-            const currentItem = await getReimbursementItemById(input.reimbursementItemId, writer, true);
-            if (!currentItem || currentItem.bookingId !== input.bookingId || currentItem.agentId !== scope.ownerUserId) throw new TRPCError({ code: "FORBIDDEN", message: "Reimbursement item has changed." });
-            const docs = await addReimbursementItemDoc({ reimbursementItemId: currentItem.id, bookingId: currentItem.bookingId, fileUrl: doc.url, fileKey: doc.fileKey, fileName: input.fileName, uploadedById: ctx.user.id }, writer);
-            await uploadReimbursementDoc(currentItem.bookingId, doc.url, false, writer);
-            await createNote({ bookingId: currentItem.bookingId, authorId: ctx.user.id, content: `[System] Document uploaded for reimbursement #${currentItem.id} by ${ctx.user.name ?? "Agent"}.`, isInternal: false }, writer);
-            return docs;
-          });
-          const admins = (await getAllUsers()).filter(user => user.role === "admin" || user.role === "super_admin");
-          for (const admin of admins) await createInAppNotification({ userId: admin.id, message: `Document uploaded for reimbursement "${item.supplierName}" on booking #${input.bookingId}.`, linkUrl: `/bookings/${input.bookingId}` });
+          if (!match)
+            throw new TRPCError({
+              code: "FORBIDDEN",
+              message:
+                "Business staff must upload the document itself, not an existing file URL or storage key.",
+            });
+          const { uploadPrivateStaffBookingDocument } = await import(
+            "./booking-document-download-routes"
+          );
+          const privateDocs = await uploadPrivateStaffBookingDocument(
+            ctx,
+            {
+              bookingId: input.bookingId,
+              fileName: input.fileName,
+              mimeType: match[1],
+              fileBase64: match[2],
+            },
+            async (writer, doc) => {
+              const currentItem = await getReimbursementItemById(
+                input.reimbursementItemId,
+                writer,
+                true
+              );
+              if (
+                !currentItem ||
+                currentItem.bookingId !== input.bookingId ||
+                currentItem.agentId !== scope.ownerUserId
+              )
+                throw new TRPCError({
+                  code: "FORBIDDEN",
+                  message: "Reimbursement item has changed.",
+                });
+              const docs = await addReimbursementItemDoc(
+                {
+                  reimbursementItemId: currentItem.id,
+                  bookingId: currentItem.bookingId,
+                  fileUrl: doc.url,
+                  fileKey: doc.fileKey,
+                  fileName: input.fileName,
+                  uploadedById: ctx.user.id,
+                },
+                writer
+              );
+              await uploadReimbursementDoc(
+                currentItem.bookingId,
+                doc.url,
+                false,
+                writer
+              );
+              await createNote(
+                {
+                  bookingId: currentItem.bookingId,
+                  authorId: ctx.user.id,
+                  content: `[System] Document uploaded for reimbursement #${currentItem.id} by ${ctx.user.name ?? "Agent"}.`,
+                  isInternal: false,
+                },
+                writer
+              );
+              return docs;
+            }
+          );
+          const admins = (await getAllUsers()).filter(
+            user => user.role === "admin" || user.role === "super_admin"
+          );
+          for (const admin of admins)
+            await createInAppNotification({
+              userId: admin.id,
+              message: `Document uploaded for reimbursement "${item.supplierName}" on booking #${input.bookingId}.`,
+              linkUrl: `/bookings/${input.bookingId}`,
+            });
           return privateDocs;
         }
         // If the client sent a base64 data URL, upload it to S3 first
         let finalUrl = input.fileUrl;
         if (input.fileUrl.startsWith("data:")) {
           const { storagePut } = await import("./storage");
-          const { isAllowedMimeType, ALLOWED_TYPES_LABEL } = await import("../shared/uploadValidation");
+          const { isAllowedMimeType, ALLOWED_TYPES_LABEL } = await import(
+            "../shared/uploadValidation"
+          );
           const matches = input.fileUrl.match(/^data:([^;]+);base64,(.+)$/);
-          if (!matches) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid file data" });
+          if (!matches)
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "Invalid file data",
+            });
           const [, mimeType, b64] = matches;
           if (!isAllowedMimeType(mimeType, input.fileName)) {
-            throw new TRPCError({ code: "BAD_REQUEST", message: `Only ${ALLOWED_TYPES_LABEL} files are allowed.` });
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: `Only ${ALLOWED_TYPES_LABEL} files are allowed.`,
+            });
           }
           const buffer = Buffer.from(b64, "base64");
           try {
             const { url } = await storagePut(input.fileKey, buffer, mimeType);
             finalUrl = url;
           } catch (storageErr: any) {
-            console.error("[uploadItemDoc] storagePut failed:", storageErr?.message);
+            console.error(
+              "[uploadItemDoc] storagePut failed:",
+              storageErr?.message
+            );
             throw new TRPCError({
               code: "INTERNAL_SERVER_ERROR",
-              message: storageErr?.message ?? "Failed to upload document — please try again or contact support",
+              message:
+                storageErr?.message ??
+                "Failed to upload document — please try again or contact support",
             });
           }
         }
         // Storage can await external I/O: recheck current authority, booking and
         // locked item before registration, never rely on the pre-upload snapshot.
-        const docs = await withFormalBookingWrite(ctx, item.bookingId, async (writer) => {
-          const currentBooking = await getBookingById(item.bookingId, writer);
-          if (!currentBooking) throw new TRPCError({ code: "NOT_FOUND" });
-          await assertFormalBookingAccess(ctx, currentBooking, "operate");
-          const currentItem = await getReimbursementItemById(input.reimbursementItemId, writer, !!writer);
-          if (!currentItem || currentItem.bookingId !== input.bookingId || (!isAdmin && currentItem.agentId !== currentBooking.agentId)) {
-            throw new TRPCError({ code: "FORBIDDEN", message: "Reimbursement item has changed." });
+        const docs = await withFormalBookingWrite(
+          ctx,
+          item.bookingId,
+          async writer => {
+            const currentBooking = await getBookingById(item.bookingId, writer);
+            if (!currentBooking) throw new TRPCError({ code: "NOT_FOUND" });
+            await assertFormalBookingAccess(ctx, currentBooking, "operate");
+            const currentItem = await getReimbursementItemById(
+              input.reimbursementItemId,
+              writer,
+              !!writer
+            );
+            if (
+              !currentItem ||
+              currentItem.bookingId !== input.bookingId ||
+              (!isAdmin && currentItem.agentId !== currentBooking.agentId)
+            ) {
+              throw new TRPCError({
+                code: "FORBIDDEN",
+                message: "Reimbursement item has changed.",
+              });
+            }
+            const docs = await addReimbursementItemDoc(
+              {
+                reimbursementItemId: currentItem.id,
+                bookingId: currentItem.bookingId,
+                fileUrl: finalUrl,
+                fileKey: input.fileKey,
+                fileName: input.fileName,
+                uploadedById: ctx.user.id,
+              },
+              writer
+            );
+            // Keep legacy badges in sync on the same writer, not the global DB.
+            if (writer) {
+              await updateBookingAdminFields(
+                currentItem.bookingId,
+                {
+                  reimbursementDocUrl: finalUrl,
+                  reimbursementDocUploadedAt: new Date(),
+                  reimbursementDocLateUpload: false,
+                },
+                writer
+              );
+            } else {
+              await uploadReimbursementDoc(
+                currentItem.bookingId,
+                finalUrl,
+                false
+              );
+            }
+            await createNote(
+              {
+                bookingId: currentItem.bookingId,
+                authorId: ctx.user.id,
+                content: `[System] Document uploaded for reimbursement #${currentItem.id} by ${ctx.user.name ?? "Agent"}.`,
+                isInternal: false,
+              },
+              writer
+            );
+            return docs;
           }
-          const docs = await addReimbursementItemDoc({
-            reimbursementItemId: currentItem.id,
-            bookingId: currentItem.bookingId,
-            fileUrl: finalUrl,
-            fileKey: input.fileKey,
-            fileName: input.fileName,
-            uploadedById: ctx.user.id,
-          }, writer);
-          // Keep legacy badges in sync on the same writer, not the global DB.
-          if (writer) {
-            await updateBookingAdminFields(currentItem.bookingId, {
-              reimbursementDocUrl: finalUrl,
-              reimbursementDocUploadedAt: new Date(),
-              reimbursementDocLateUpload: false,
-            }, writer);
-          } else {
-            await uploadReimbursementDoc(currentItem.bookingId, finalUrl, false);
-          }
-          await createNote({
-            bookingId: currentItem.bookingId,
-            authorId: ctx.user.id,
-            content: `[System] Document uploaded for reimbursement #${currentItem.id} by ${ctx.user.name ?? "Agent"}.`,
-            isInternal: false,
-          }, writer);
-          return docs;
-        });
+        );
         // Notify admins when an agent uploads a doc
         if (ctx.user.role === "agent") {
-          const admins = (await getAllUsers()).filter((u) => u.role === "admin" || u.role === "super_admin");
+          const admins = (await getAllUsers()).filter(
+            u => u.role === "admin" || u.role === "super_admin"
+          );
           for (const admin of admins) {
             await createInAppNotification({
               userId: admin.id,
@@ -5459,36 +7788,55 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
 
     // Agent/Admin: get docs for a specific reimbursement item
     getItemDocs: protectedProcedure
-      .input(z.object({ reimbursementItemId: z.number(), bookingId: z.number() }))
+      .input(
+        z.object({ reimbursementItemId: z.number(), bookingId: z.number() })
+      )
       .query(async ({ input, ctx }) => {
-        const { getReimbursementItemDocs, getReimbursementItemById } = await import("./db");
+        const { getReimbursementItemDocs, getReimbursementItemById } =
+          await import("./db");
         const item = await getReimbursementItemById(input.reimbursementItemId);
-        if (!item || item.bookingId !== input.bookingId) throw new TRPCError({ code: "FORBIDDEN" });
+        if (!item || item.bookingId !== input.bookingId)
+          throw new TRPCError({ code: "FORBIDDEN" });
         const booking = await getBookingById(item.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         const scope = await assertFormalBookingAccess(ctx, booking);
-        const isAdmin = ctx.user.role === "admin" || ctx.user.role === "super_admin";
-        if (!isAdmin && item.agentId !== booking.agentId) throw new TRPCError({ code: "FORBIDDEN" });
+        const isAdmin =
+          ctx.user.role === "admin" || ctx.user.role === "super_admin";
+        if (!isAdmin && item.agentId !== booking.agentId)
+          throw new TRPCError({ code: "FORBIDDEN" });
         const docs = await getReimbursementItemDocs(item.id, item.bookingId);
-        return scope.managed ? docs.map(doc => ({ ...doc, fileUrl: sharedReimbursementAttachmentUrl(doc) })) : docs;
+        return scope.managed
+          ? docs.map(doc => ({
+              ...doc,
+              fileUrl: sharedReimbursementAttachmentUrl(doc),
+            }))
+          : docs;
       }),
     // Admin: correct a document linked to the wrong reimbursement item on the
     // same booking. This preserves the file and creates activity on both items.
     moveItemDoc: adminProcedure
-      .input(z.object({
-        documentId: z.number().int().positive(),
-        bookingId: z.number().int().positive(),
-        fromReimbursementItemId: z.number().int().positive(),
-        toReimbursementItemId: z.number().int().positive(),
-      }))
+      .input(
+        z.object({
+          documentId: z.number().int().positive(),
+          bookingId: z.number().int().positive(),
+          fromReimbursementItemId: z.number().int().positive(),
+          toReimbursementItemId: z.number().int().positive(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const { moveReimbursementItemDoc } = await import("./db");
         try {
-          return await moveReimbursementItemDoc({ ...input, actedById: ctx.user.id });
+          return await moveReimbursementItemDoc({
+            ...input,
+            actedById: ctx.user.id,
+          });
         } catch (error) {
           throw new TRPCError({
             code: "PRECONDITION_FAILED",
-            message: error instanceof Error ? error.message : "The document could not be reassigned safely",
+            message:
+              error instanceof Error
+                ? error.message
+                : "The document could not be reassigned safely",
           });
         }
       }),
@@ -5505,7 +7853,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           // Chase notes and staff follow-up dates are internal. Agents see only the
           // established payment-status history for their own reimbursements.
           return (await getReimbursementAuditLog(input.bookingId))
-            .filter((entry) => entry.action === "status_changed")
+            .filter(entry => entry.action === "status_changed")
             .map(({ note: _note, ...entry }) => entry);
         }
         return getReimbursementAuditLog(input.bookingId);
@@ -5516,7 +7864,11 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       .input(z.object({ id: z.number(), assignedToId: z.number().nullable() }))
       .mutation(async ({ input, ctx }) => {
         const { updateReimbursementAssignee } = await import("./db");
-        await updateReimbursementAssignee(input.id, input.assignedToId, ctx.user);
+        await updateReimbursementAssignee(
+          input.id,
+          input.assignedToId,
+          ctx.user
+        );
         return { success: true };
       }),
 
@@ -5532,19 +7884,38 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     // Admin: get all admin users for assignee dropdown
     listAdminsForAssign: adminProcedure.query(async () => {
       const owners = await listActiveAdminTaskOwners();
-      return owners.map((owner) => ({ id: owner.id, name: owner.name || owner.email }));
+      return owners.map(owner => ({
+        id: owner.id,
+        name: owner.name || owner.email,
+      }));
     }),
 
     // Agent: get bookings that have at least one reimbursement item with no docs
     // Agent: comprehensive outstanding items summary for the dashboard
     agentOutstandingSummary: protectedProcedure.query(async ({ ctx }) => {
       const scope = await formalRequestScope(ctx);
-      const ownerIds = scope.managed ? [scope.ownerUserId] : await getOwnAgentOwnerIds(ctx.user);
+      const ownerIds = scope.managed
+        ? [scope.ownerUserId]
+        : await getOwnAgentOwnerIds(ctx.user);
       const { getDb } = await import("./db");
       const db = await getDb();
-      if (!db) return { reimbursements: [], amendments: [], refunds: [], flightRequests: [], cancellations: [] };
+      if (!db)
+        return {
+          reimbursements: [],
+          amendments: [],
+          refunds: [],
+          flightRequests: [],
+          cancellations: [],
+        };
 
-      const { reimbursementItems, amendments, refunds, flightRequests, cancellations, bookings } = await import("../drizzle/schema");
+      const {
+        reimbursementItems,
+        amendments,
+        refunds,
+        flightRequests,
+        cancellations,
+        bookings,
+      } = await import("../drizzle/schema");
       const { and, desc, eq, ne, inArray } = await import("drizzle-orm");
 
       // 1. Reimbursement items that are pending or scheduled (not yet paid) for this agent's bookings
@@ -5556,47 +7927,65 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           ptsRef: bookings.ptsRef,
         })
         .from(bookings)
-        .where(and(inArray(bookings.agentId, ownerIds), scope.managed ? eq(bookings.isPersonalBooking, false) : undefined));
-      const agentBookingIds = agentBookingRows.map((b) => b.id);
-      const bookingNameMap = new Map(agentBookingRows.map((b) => [b.id, b.clientName]));
-      const bookingReferenceMap = new Map(agentBookingRows.map((b) => [b.id, b.ptsRef ?? b.topdogRef ?? null]));
+        .where(
+          and(
+            inArray(bookings.agentId, ownerIds),
+            scope.managed ? eq(bookings.isPersonalBooking, false) : undefined
+          )
+        );
+      const agentBookingIds = agentBookingRows.map(b => b.id);
+      const bookingNameMap = new Map(
+        agentBookingRows.map(b => [b.id, b.clientName])
+      );
+      const bookingReferenceMap = new Map(
+        agentBookingRows.map(b => [b.id, b.ptsRef ?? b.topdogRef ?? null])
+      );
 
-      const reimbRows = agentBookingIds.length > 0
-        ? await db
-            .select()
-            .from(reimbursementItems)
-            .where(and(
-              inArray(reimbursementItems.bookingId, agentBookingIds),
-              inArray(reimbursementItems.agentId, ownerIds),
-              ne(reimbursementItems.status, "paid")
-            ))
-        : [];
+      const reimbRows =
+        agentBookingIds.length > 0
+          ? await db
+              .select()
+              .from(reimbursementItems)
+              .where(
+                and(
+                  inArray(reimbursementItems.bookingId, agentBookingIds),
+                  inArray(reimbursementItems.agentId, ownerIds),
+                  ne(reimbursementItems.status, "paid")
+                )
+              )
+          : [];
 
       // 2. Pending amendments for this agent's bookings
-      const amendmentRows = agentBookingIds.length > 0
-        ? await db
-            .select()
-            .from(amendments)
-            .where(and(
-              inArray(amendments.bookingId, agentBookingIds),
-              inArray(amendments.agentId, ownerIds),
-              ne(amendments.pipelineStage, "Actioned"),
-              ne(amendments.status, "actioned"),
-              ne(amendments.status, "rejected"),
-            ))
-        : [];
+      const amendmentRows =
+        agentBookingIds.length > 0
+          ? await db
+              .select()
+              .from(amendments)
+              .where(
+                and(
+                  inArray(amendments.bookingId, agentBookingIds),
+                  inArray(amendments.agentId, ownerIds),
+                  ne(amendments.pipelineStage, "Actioned"),
+                  ne(amendments.status, "actioned"),
+                  ne(amendments.status, "rejected")
+                )
+              )
+          : [];
 
       // 3. Active refunds (not yet processed) for this agent's bookings
-      const refundRows = agentBookingIds.length > 0
-        ? await db
-            .select()
-            .from(refunds)
-            .where(and(
-              inArray(refunds.bookingId, agentBookingIds),
-              inArray(refunds.agentId, ownerIds),
-              ne(refunds.pipelineStage, "Refund Processed")
-            ))
-        : [];
+      const refundRows =
+        agentBookingIds.length > 0
+          ? await db
+              .select()
+              .from(refunds)
+              .where(
+                and(
+                  inArray(refunds.bookingId, agentBookingIds),
+                  inArray(refunds.agentId, ownerIds),
+                  ne(refunds.pipelineStage, "Refund Processed")
+                )
+              )
+          : [];
 
       // 4. Active flight requests (not ticketed/cancelled) for this agent
       const flightRows = await db
@@ -5612,13 +8001,15 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         })
         .from(flightRequests)
         .innerJoin(bookings, eq(flightRequests.bookingId, bookings.id))
-        .where(and(
-          inArray(flightRequests.agentId, ownerIds),
-          inArray(bookings.agentId, ownerIds),
-          scope.managed ? eq(bookings.isPersonalBooking, false) : undefined,
-          ne(flightRequests.status, "ticketed"),
-          ne(flightRequests.status, "cancelled")
-        ));
+        .where(
+          and(
+            inArray(flightRequests.agentId, ownerIds),
+            inArray(bookings.agentId, ownerIds),
+            scope.managed ? eq(bookings.isPersonalBooking, false) : undefined,
+            ne(flightRequests.status, "ticketed"),
+            ne(flightRequests.status, "cancelled")
+          )
+        );
 
       // Keep cancellation requests visible until JLT has actioned them, even if
       // a booking stage has changed while the operational request is open.
@@ -5631,11 +8022,18 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         })
         .from(cancellations)
         .innerJoin(bookings, eq(cancellations.bookingId, bookings.id))
-        .where(and(inArray(cancellations.agentId, ownerIds), inArray(bookings.agentId, ownerIds), scope.managed ? eq(bookings.isPersonalBooking, false) : undefined, eq(cancellations.status, "pending")))
+        .where(
+          and(
+            inArray(cancellations.agentId, ownerIds),
+            inArray(bookings.agentId, ownerIds),
+            scope.managed ? eq(bookings.isPersonalBooking, false) : undefined,
+            eq(cancellations.status, "pending")
+          )
+        )
         .orderBy(desc(cancellations.confirmedAt));
 
       return {
-        reimbursements: reimbRows.map((r) => ({
+        reimbursements: reimbRows.map(r => ({
           id: r.id,
           bookingId: r.bookingId,
           clientName: bookingNameMap.get(r.bookingId) ?? null,
@@ -5646,7 +8044,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           isLate: r.isLate,
           createdAt: r.createdAt,
         })),
-        amendments: amendmentRows.map((a) => ({
+        amendments: amendmentRows.map(a => ({
           id: a.id,
           bookingId: a.bookingId,
           clientName: bookingNameMap.get(a.bookingId) ?? null,
@@ -5654,7 +8052,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           pipelineStage: a.pipelineStage,
           createdAt: a.createdAt,
         })),
-        refunds: refundRows.map((r) => ({
+        refunds: refundRows.map(r => ({
           id: r.id,
           bookingId: r.bookingId,
           clientName: bookingNameMap.get(r.bookingId) ?? null,
@@ -5662,7 +8060,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           pipelineStage: r.pipelineStage,
           createdAt: r.createdAt,
         })),
-        flightRequests: flightRows.map((r) => ({
+        flightRequests: flightRows.map(r => ({
           id: r.id,
           bookingId: r.bookingId,
           clientName: bookingNameMap.get(r.bookingId) ?? null,
@@ -5674,7 +8072,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           ticketingDeadline: r.ticketingDeadline,
           createdAt: r.createdAt,
         })),
-        cancellations: cancellationRows.map((r) => ({
+        cancellations: cancellationRows.map(r => ({
           id: r.id,
           bookingId: r.bookingId,
           clientName: bookingNameMap.get(r.bookingId) ?? null,
@@ -5690,7 +8088,9 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       const scope = await formalRequestScope(ctx);
       return scope.managed
         ? getReimbItemsWithMissingDocsByAgent(scope.ownerUserId, scope.managed)
-        : readOwnAgentRows(ctx.user, ownerId => getReimbItemsWithMissingDocsByAgent(ownerId, false));
+        : readOwnAgentRows(ctx.user, ownerId =>
+            getReimbItemsWithMissingDocsByAgent(ownerId, false)
+          );
     }),
 
     // Admin: count of outstanding reimbursements (pending, not yet scheduled)
@@ -5831,7 +8231,9 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     }),
 
     adminGetCurrentPaymentIssues: adminProcedure.query(async () => {
-      const { getCurrentMembershipPaymentIssues } = await import("./membership-payment-health");
+      const { getCurrentMembershipPaymentIssues } = await import(
+        "./membership-payment-health"
+      );
       return getCurrentMembershipPaymentIssues();
     }),
 
@@ -5842,9 +8244,14 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       .input(z.object({ userId: z.number().int() }))
       .query(async ({ input }) => {
         await assertAgentNotMerged(input.userId);
-        const { getVerifiedMembershipSubscriptionStatus } = await import("./membership-subscription-status");
-        const status = await getVerifiedMembershipSubscriptionStatus(input.userId);
-        const { replacements, replacementHistoryAvailable } = await getGcMandateReplacementHistoryStateByUserId(input.userId);
+        const { getVerifiedMembershipSubscriptionStatus } = await import(
+          "./membership-subscription-status"
+        );
+        const status = await getVerifiedMembershipSubscriptionStatus(
+          input.userId
+        );
+        const { replacements, replacementHistoryAvailable } =
+          await getGcMandateReplacementHistoryStateByUserId(input.userId);
         return { ...status, replacements, replacementHistoryAvailable };
       }),
 
@@ -5854,16 +8261,34 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
      * cannot collect money or create a subscription on its own.
      */
     adminRequestMandateReplacement: adminProcedure
-      .input(z.object({ userId: z.number().int(), preferredPaymentDay: z.number().int().min(1).max(28) }))
+      .input(
+        z.object({
+          userId: z.number().int(),
+          preferredPaymentDay: z.number().int().min(1).max(28),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const agent = await getUserById(input.userId);
-        if (!agent?.email) throw new TRPCError({ code: "NOT_FOUND", message: "This agent has no portal email address." });
-        const openReplacement = await getOpenGcMandateReplacementByUserId(input.userId);
+        if (!agent?.email)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "This agent has no portal email address.",
+          });
+        const openReplacement = await getOpenGcMandateReplacementByUserId(
+          input.userId
+        );
         if (openReplacement) {
-          throw new TRPCError({ code: "CONFLICT", message: "A replacement Direct Debit request is already awaiting this agent." });
+          throw new TRPCError({
+            code: "CONFLICT",
+            message:
+              "A replacement Direct Debit request is already awaiting this agent.",
+          });
         }
 
-        const [givenName, ...familyNameParts] = (agent.name ?? "").trim().split(/\s+/).filter(Boolean);
+        const [givenName, ...familyNameParts] = (agent.name ?? "")
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean);
         const billingRequest = await createBillingRequest({
           givenName,
           familyName: familyNameParts.join(" ") || undefined,
@@ -5871,13 +8296,22 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         });
         const flow = await createBillingRequestFlow({
           billingRequestId: billingRequest.id,
-          redirectUri: "https://portal.thejltgroup.co.uk/dashboard?directDebitUpdated=1",
+          redirectUri:
+            "https://portal.thejltgroup.co.uk/dashboard?directDebitUpdated=1",
           exitUri: "https://portal.thejltgroup.co.uk/dashboard",
-          prefilledCustomer: { givenName, familyName: familyNameParts.join(" ") || undefined, email: agent.email },
+          prefilledCustomer: {
+            givenName,
+            familyName: familyNameParts.join(" ") || undefined,
+            email: agent.email,
+          },
         });
         const currentMandate = await getGcMandateByUserId(input.userId);
         if (!currentMandate) {
-          throw new TRPCError({ code: "NOT_FOUND", message: "No existing Portal Direct Debit record was found for this agent. Use the standard Direct Debit setup flow instead." });
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message:
+              "No existing Portal Direct Debit record was found for this agent. Use the standard Direct Debit setup flow instead.",
+          });
         }
         await createGcMandateReplacement({
           userId: input.userId,
@@ -5914,17 +8348,42 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
 
     /** Admin: link a mandate that an agent has already completed in GoCardless. */
     adminLinkReplacementMandate: adminProcedure
-      .input(z.object({ userId: z.number().int(), mandateId: z.string().trim().regex(/^MD/i, "Enter a GoCardless mandate ID beginning MD"), preferredPaymentDay: z.number().int().min(1).max(28) }))
+      .input(
+        z.object({
+          userId: z.number().int(),
+          mandateId: z
+            .string()
+            .trim()
+            .regex(/^MD/i, "Enter a GoCardless mandate ID beginning MD"),
+          preferredPaymentDay: z.number().int().min(1).max(28),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const agent = await getUserById(input.userId);
-        if (!agent) throw new TRPCError({ code: "NOT_FOUND", message: "Agent not found." });
+        if (!agent)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Agent not found.",
+          });
         const gcMandate = await getGcMandate(input.mandateId.trim());
         if (!canLinkGoCardlessMandate(gcMandate.status)) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: `This GoCardless mandate is ${gcMandate.status} and cannot be linked.` });
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `This GoCardless mandate is ${gcMandate.status} and cannot be linked.`,
+          });
         }
         const currentMandate = await getGcMandateByUserId(input.userId);
-        if (!currentMandate) throw new TRPCError({ code: "NOT_FOUND", message: "No existing Portal Direct Debit record was found for this agent." });
-        if (currentMandate.mandateId === gcMandate.id) throw new TRPCError({ code: "CONFLICT", message: "This mandate is already linked to the agent." });
+        if (!currentMandate)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message:
+              "No existing Portal Direct Debit record was found for this agent.",
+          });
+        if (currentMandate.mandateId === gcMandate.id)
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: "This mandate is already linked to the agent.",
+          });
         await updateGcMandate(currentMandate.id, {
           mandateId: gcMandate.id,
           status: parseGoCardlessMandateStatus(gcMandate.status),
@@ -5964,16 +8423,18 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
               followsFailure: boolean;
             }>,
             latestFailureAt: null as Date | null,
-            unavailableReason: "No active GoCardless subscription is linked to this agent.",
+            unavailableReason:
+              "No active GoCardless subscription is linked to this agent.",
           };
         }
 
         try {
-          const [liveSubscription, paymentTimeline, paymentEvents] = await Promise.all([
-            getGcSubscription(subscription.subscriptionId),
-            listPaymentsForSubscription(subscription.subscriptionId),
-            getPaymentEventsByUserId(input.userId),
-          ]);
+          const [liveSubscription, paymentTimeline, paymentEvents] =
+            await Promise.all([
+              getGcSubscription(subscription.subscriptionId),
+              listPaymentsForSubscription(subscription.subscriptionId),
+              getPaymentEventsByUserId(input.userId),
+            ]);
 
           const londonDate = (date: Date) => {
             const parts = new Intl.DateTimeFormat("en-GB", {
@@ -5982,26 +8443,45 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
               month: "2-digit",
               day: "2-digit",
             }).formatToParts(date);
-            const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? "";
+            const part = (type: Intl.DateTimeFormatPartTypes) =>
+              parts.find(entry => entry.type === type)?.value ?? "";
             return `${part("year")}-${part("month")}-${part("day")}`;
           };
           const today = londonDate(new Date());
           const latestFailure = paymentEvents
-            .filter((event) => event.eventType.includes("failed") || event.eventType.includes("charged_back"))
+            .filter(
+              event =>
+                event.eventType.includes("failed") ||
+                event.eventType.includes("charged_back")
+            )
             .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())[0];
-          const latestFailureDate = latestFailure ? londonDate(latestFailure.occurredAt) : null;
-          const futureStatuses = new Set(["pending_submission", "submitted", "confirmed", "pending_customer_approval"]);
-          const itemsByDateAndAmount = new Map<string, {
-            chargeDate: string;
-            amount: number;
-            currency: string;
-            source: "payment_timeline" | "subscription_schedule";
-            paymentId: string | null;
-            followsFailure: boolean;
-          }>();
+          const latestFailureDate = latestFailure
+            ? londonDate(latestFailure.occurredAt)
+            : null;
+          const futureStatuses = new Set([
+            "pending_submission",
+            "submitted",
+            "confirmed",
+            "pending_customer_approval",
+          ]);
+          const itemsByDateAndAmount = new Map<
+            string,
+            {
+              chargeDate: string;
+              amount: number;
+              currency: string;
+              source: "payment_timeline" | "subscription_schedule";
+              paymentId: string | null;
+              followsFailure: boolean;
+            }
+          >();
 
           for (const payment of paymentTimeline) {
-            if (payment.charge_date < today || !futureStatuses.has(payment.status)) continue;
+            if (
+              payment.charge_date < today ||
+              !futureStatuses.has(payment.status)
+            )
+              continue;
             const key = `${payment.charge_date}:${payment.amount}:${payment.currency}`;
             itemsByDateAndAmount.set(key, {
               chargeDate: payment.charge_date,
@@ -6009,7 +8489,8 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
               currency: payment.currency || "GBP",
               source: "payment_timeline",
               paymentId: payment.id,
-              followsFailure: !!latestFailureDate && payment.charge_date >= latestFailureDate,
+              followsFailure:
+                !!latestFailureDate && payment.charge_date >= latestFailureDate,
             });
           }
           for (const upcoming of liveSubscription.upcoming_payments ?? []) {
@@ -6022,22 +8503,30 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
                 currency: liveSubscription.currency || "GBP",
                 source: "subscription_schedule",
                 paymentId: null,
-                followsFailure: !!latestFailureDate && upcoming.charge_date >= latestFailureDate,
+                followsFailure:
+                  !!latestFailureDate &&
+                  upcoming.charge_date >= latestFailureDate,
               });
             }
           }
 
           return {
             subscriptionId: subscription.subscriptionId,
-            items: Array.from(itemsByDateAndAmount.values()).sort((a, b) => a.chargeDate.localeCompare(b.chargeDate)),
+            items: Array.from(itemsByDateAndAmount.values()).sort((a, b) =>
+              a.chargeDate.localeCompare(b.chargeDate)
+            ),
             latestFailureAt: latestFailure?.occurredAt ?? null,
             unavailableReason: null as string | null,
           };
         } catch (error) {
-          console.warn(`[adminGetPaymentSchedule] Failed for user ${input.userId}:`, error instanceof Error ? error.message : error);
+          console.warn(
+            `[adminGetPaymentSchedule] Failed for user ${input.userId}:`,
+            error instanceof Error ? error.message : error
+          );
           throw new TRPCError({
             code: "INTERNAL_SERVER_ERROR",
-            message: "Could not read the live GoCardless payment schedule. Please retry or check GoCardless directly.",
+            message:
+              "Could not read the live GoCardless payment schedule. Please retry or check GoCardless directly.",
           });
         }
       }),
@@ -6047,34 +8536,77 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
      * Used when the automatic subscription creation failed or was skipped.
      */
     adminCreateSubscription: adminProcedure
-      .input(z.object({
-        userId: z.number().int(),
-        dayOfMonth: z.number().int().min(1).max(28),
-        mandateId: z.string().optional(), // confirmation of current linked ownership only
-      }))
+      .input(
+        z.object({
+          userId: z.number().int(),
+          dayOfMonth: z.number().int().min(1).max(28),
+          mandateId: z.string().optional(), // confirmation of current linked ownership only
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         await assertAgentNotMerged(input.userId);
         const mandate = await getGcMandateByUserId(input.userId);
         // An arbitrary provider ID is not ownership evidence. Use the existing
         // linking workflow first; overrides may only confirm the current owned ID.
         if (input.mandateId && input.mandateId !== mandate?.mandateId) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Link and verify this Bacs mandate to the agent before creating a subscription. A manual ID cannot override current ownership." });
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message:
+              "Link and verify this Bacs mandate to the agent before creating a subscription. A manual ID cannot override current ownership.",
+          });
         }
-        const { getVerifiedMembershipSubscriptionStatus } = await import("./membership-subscription-status");
-        const current = await getVerifiedMembershipSubscriptionStatus(input.userId);
-        if (current.status === "ready" || current.status === "exempt") return { ...current, success: true };
-        if (!current.canCreate) throw new TRPCError({ code: "PRECONDITION_FAILED", message: current.reason });
+        const { getVerifiedMembershipSubscriptionStatus } = await import(
+          "./membership-subscription-status"
+        );
+        const current = await getVerifiedMembershipSubscriptionStatus(
+          input.userId
+        );
+        if (current.status === "ready" || current.status === "exempt")
+          return { ...current, success: true };
+        if (!current.canCreate)
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: current.reason,
+          });
         // Ordinary joins retain their strict reconciler; audited legacy/manual
         // links and replacements use the explicit duplicate-safe staff path.
-        const { createAdminMembershipSubscription } = await import("./admin-membership-direct-debit");
-        const result = await createAdminMembershipSubscription({ userId: input.userId, preferredPaymentDay: input.dayOfMonth, ...(input.mandateId !== undefined ? { mandateId: input.mandateId } : {}) });
+        const { createAdminMembershipSubscription } = await import(
+          "./admin-membership-direct-debit"
+        );
+        const result = await createAdminMembershipSubscription({
+          userId: input.userId,
+          preferredPaymentDay: input.dayOfMonth,
+          ...(input.mandateId !== undefined
+            ? { mandateId: input.mandateId }
+            : {}),
+        });
         if (result.status !== "ready" && result.status !== "exempt") {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: result.reason });
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: result.reason,
+          });
         }
         // Do not notify on reads, adoption, replay or an uncertain provider/SQL outcome.
-        if (result.status === "ready" && result.created && result.subscriptionId && result.startDate && result.amount !== undefined) {
+        if (
+          result.status === "ready" &&
+          result.created &&
+          result.subscriptionId &&
+          result.startDate &&
+          result.amount !== undefined
+        ) {
           const { sendSupportEmail } = await import("./email");
-          const escape = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
+          const escape = (value: unknown) =>
+            String(value ?? "").replace(
+              /[&<>"']/g,
+              char =>
+                ({
+                  "&": "&amp;",
+                  "<": "&lt;",
+                  ">": "&gt;",
+                  '"': "&quot;",
+                  "'": "&#39;",
+                })[char]!
+            );
           await sendSupportEmail({
             subject: `DD Subscription Created — ${result.agentName ?? input.userId}`,
             html: `<p>Admin <strong>${escape(ctx.user.name)}</strong> manually created a GoCardless subscription for agent <strong>${escape(result.agentName)}</strong> (${escape(result.agentEmail)}).</p><p>Subscription ID: <code>${escape(result.subscriptionId)}</code> | Amount: £${(result.amount / 100).toFixed(2)}/mo | Start: ${escape(result.startDate)} | Day: ${input.dayOfMonth}</p>`,
@@ -6089,18 +8621,36 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
      */
     adminGetMissedSubscriptions: adminProcedure.query(async () => {
       const { getDb } = await import("./db");
-      const { currentMembershipSetupJoins, currentMembershipSetupExpected, currentMembershipSetupIncomplete, currentMembershipSetupProjection } = await import("../shared/membership-subscription-setup-sql");
+      const {
+        currentMembershipSetupJoins,
+        currentMembershipSetupExpected,
+        currentMembershipSetupIncomplete,
+        currentMembershipSetupProjection,
+      } = await import("../shared/membership-subscription-setup-sql");
       const db = await getDb();
-      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Direct Debit setup list is unavailable: database not configured." });
-      const result = await db.execute(sql`SELECT ${currentMembershipSetupProjection}
+      if (!db)
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message:
+            "Direct Debit setup list is unavailable: database not configured.",
+        });
+      const result =
+        await db.execute(sql`SELECT ${currentMembershipSetupProjection}
         ${currentMembershipSetupJoins}
         WHERE ${currentMembershipSetupExpected} AND ${currentMembershipSetupIncomplete}
         ORDER BY u.name ASC, u.id ASC LIMIT 100`);
       return result[0] as unknown as {
-        userId: number; userName: string | null; userEmail: string | null;
-        mandateId: string | null; mandateStatus: string | null; preferredPaymentDay: number | null;
-        joiningFeePaidAt: Date | null; membershipTier: string | null;
-        subscriptionId: string | null; subscriptionStatus: string | null; providerVerification: "unknown";
+        userId: number;
+        userName: string | null;
+        userEmail: string | null;
+        mandateId: string | null;
+        mandateStatus: string | null;
+        preferredPaymentDay: number | null;
+        joiningFeePaidAt: Date | null;
+        membershipTier: string | null;
+        subscriptionId: string | null;
+        subscriptionStatus: string | null;
+        providerVerification: "unknown";
       }[];
     }),
 
@@ -6112,37 +8662,62 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       .input(z.object({ userId: z.number().int() }))
       .mutation(async ({ input }) => {
         const mandate = await getGcMandateByUserId(input.userId);
-        if (!mandate) throw new TRPCError({ code: "NOT_FOUND", message: "No mandate row found for this agent" });
+        if (!mandate)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "No mandate row found for this agent",
+          });
         const { getMandate, getBillingRequest } = await import("./gocardless");
         const { getDb } = await import("./db");
-        const { gcMandates: gcMandatesTable } = await import("../drizzle/schema");
+        const { gcMandates: gcMandatesTable } = await import(
+          "../drizzle/schema"
+        );
         const { eq: eqFn } = await import("drizzle-orm");
         const dbInst = await getDb();
-        if (!dbInst) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB unavailable" });
+        if (!dbInst)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
         // If mandateId is missing, try to resolve it from the billing request
         let resolvedMandateId = mandate.mandateId;
         if (!resolvedMandateId && mandate.billingRequestId) {
           try {
             const brq = await getBillingRequest(mandate.billingRequestId);
-            resolvedMandateId = brq?.links?.mandate_request_mandate ?? brq?.links?.mandate ?? null;
+            resolvedMandateId =
+              brq?.links?.mandate_request_mandate ??
+              brq?.links?.mandate ??
+              null;
             if (resolvedMandateId) {
               // Persist the resolved mandateId so future lookups work
-              await dbInst.update(gcMandatesTable)
+              await dbInst
+                .update(gcMandatesTable)
                 .set({ mandateId: resolvedMandateId, updatedAt: new Date() })
                 .where(eqFn(gcMandatesTable.id, mandate.id));
             }
           } catch (brqErr: any) {
-            console.warn("[adminRefreshMandateStatus] Could not fetch billing request:", brqErr.message);
+            console.warn(
+              "[adminRefreshMandateStatus] Could not fetch billing request:",
+              brqErr.message
+            );
           }
         }
         if (!resolvedMandateId) {
-          throw new TRPCError({ code: "NOT_FOUND", message: "No GoCardless mandate ID found. The billing request may not have been fulfilled yet." });
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message:
+              "No GoCardless mandate ID found. The billing request may not have been fulfilled yet.",
+          });
         }
         const gcMandate = await getMandate(resolvedMandateId);
         const newStatus = parseGoCardlessMandateStatus(gcMandate.status);
         await dbInst
           .update(gcMandatesTable)
-          .set({ status: newStatus, mandateId: resolvedMandateId, updatedAt: new Date() })
+          .set({
+            status: newStatus,
+            mandateId: resolvedMandateId,
+            updatedAt: new Date(),
+          })
           .where(eqFn(gcMandatesTable.id, mandate.id));
 
         // Full re-sync by email: find the active mandate + subscription for this agent in GC,
@@ -6150,15 +8725,29 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         let subscriptionStatus: string | null = null;
         let subscriptionId: string | null = null;
         try {
-          const { gcSubscriptions: gcSubsTable, users: usersTableResync } = await import('../drizzle/schema');
+          const { gcSubscriptions: gcSubsTable, users: usersTableResync } =
+            await import("../drizzle/schema");
           const gcToken2 = process.env.GOCARDLESS_ACCESS_TOKEN!;
-          const gcEnv2 = (process.env.GOCARDLESS_ENVIRONMENT || 'live').toUpperCase();
-          const gcBase2 = gcEnv2 === 'LIVE' ? 'https://api.gocardless.com' : 'https://api-sandbox.gocardless.com';
-          const gcHeaders2 = { 'Authorization': `Bearer ${gcToken2}`, 'GoCardless-Version': '2015-07-06', 'Accept': 'application/json' };
+          const gcEnv2 = (
+            process.env.GOCARDLESS_ENVIRONMENT || "live"
+          ).toUpperCase();
+          const gcBase2 =
+            gcEnv2 === "LIVE"
+              ? "https://api.gocardless.com"
+              : "https://api-sandbox.gocardless.com";
+          const gcHeaders2 = {
+            Authorization: `Bearer ${gcToken2}`,
+            "GoCardless-Version": "2015-07-06",
+            Accept: "application/json",
+          };
 
           // Step 1: find the GC customer by email
-          const agentForResync = await dbInst.select({ email: usersTableResync.email })
-            .from(usersTableResync).where(eqFn(usersTableResync.id, input.userId)).limit(1).then(r => r[0]);
+          const agentForResync = await dbInst
+            .select({ email: usersTableResync.email })
+            .from(usersTableResync)
+            .where(eqFn(usersTableResync.id, input.userId))
+            .limit(1)
+            .then(r => r[0]);
           if (agentForResync?.email) {
             const email = agentForResync.email.toLowerCase().trim();
             // Fetch all customers, mandates, subscriptions
@@ -6166,67 +8755,115 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
               const items: any[] = [];
               let after: string | null = null;
               do {
-                const url = `${gcBase2}/${resource}?limit=500${after ? `&after=${after}` : ''}`;
+                const url = `${gcBase2}/${resource}?limit=500${after ? `&after=${after}` : ""}`;
                 const res = await fetch(url, { headers: gcHeaders2 });
                 if (!res.ok) break;
-                const data = await res.json() as any;
+                const data = (await res.json()) as any;
                 items.push(...(data[resource] ?? []));
                 after = data.meta?.cursors?.after ?? null;
               } while (after);
               return items;
             };
             const [allCustomers, allMandates, allSubs] = await Promise.all([
-              gcGetAll2('customers'),
-              gcGetAll2('mandates'),
-              gcGetAll2('subscriptions'),
+              gcGetAll2("customers"),
+              gcGetAll2("mandates"),
+              gcGetAll2("subscriptions"),
             ]);
-            const gcCustomer = allCustomers.find((c: any) => (c.email ?? '').toLowerCase().trim() === email);
+            const gcCustomer = allCustomers.find(
+              (c: any) => (c.email ?? "").toLowerCase().trim() === email
+            );
             if (gcCustomer) {
               // Find all mandates for this customer
-              const customerMandates = allMandates.filter((m: any) => m.links?.customer === gcCustomer.id);
+              const customerMandates = allMandates.filter(
+                (m: any) => m.links?.customer === gcCustomer.id
+              );
               // Find the best mandate: prefer active, then pending, then most recent
-              const bestMandate = customerMandates.find((m: any) => m.status === 'active')
-                ?? customerMandates.find((m: any) => ['pending_submission','submitted','pending'].includes(m.status))
-                ?? customerMandates[0];
+              const bestMandate =
+                customerMandates.find((m: any) => m.status === "active") ??
+                customerMandates.find((m: any) =>
+                  ["pending_submission", "submitted", "pending"].includes(
+                    m.status
+                  )
+                ) ??
+                customerMandates[0];
               if (bestMandate) {
                 // Update the portal mandate row with the best mandate's ID and status
-                const bestMandateStatus = parseGoCardlessMandateStatus(bestMandate.status);
-                await dbInst.update(gcMandatesTable)
-                  .set({ mandateId: bestMandate.id, status: bestMandateStatus, updatedAt: new Date() })
+                const bestMandateStatus = parseGoCardlessMandateStatus(
+                  bestMandate.status
+                );
+                await dbInst
+                  .update(gcMandatesTable)
+                  .set({
+                    mandateId: bestMandate.id,
+                    status: bestMandateStatus,
+                    updatedAt: new Date(),
+                  })
                   .where(eqFn(gcMandatesTable.id, mandate.id));
                 // Find the active subscription across ALL mandates for this customer
-                const customerMandateIds = new Set(customerMandates.map((m: any) => m.id));
-                const customerSubs = allSubs.filter((s: any) => customerMandateIds.has(s.links?.mandate));
-                const activeSub = customerSubs.find((s: any) => s.status === 'active') ?? customerSubs[0];
+                const customerMandateIds = new Set(
+                  customerMandates.map((m: any) => m.id)
+                );
+                const customerSubs = allSubs.filter((s: any) =>
+                  customerMandateIds.has(s.links?.mandate)
+                );
+                const activeSub =
+                  customerSubs.find((s: any) => s.status === "active") ??
+                  customerSubs[0];
                 if (activeSub) {
                   subscriptionStatus = activeSub.status;
                   subscriptionId = activeSub.id;
                   // Check if we have a row for this subscription ID
-                  const existingSubs = await dbInst.select().from(gcSubsTable)
+                  const existingSubs = await dbInst
+                    .select()
+                    .from(gcSubsTable)
                     .where(eqFn(gcSubsTable.subscriptionId, activeSub.id));
                   if (existingSubs.length > 0) {
-                    await dbInst.update(gcSubsTable)
-                      .set({ status: activeSub.status, mandateId: activeSub.links?.mandate ?? resolvedMandateId, nextChargeDate: activeSub.upcoming_payments?.[0]?.charge_date ?? null, updatedAt: new Date() })
+                    await dbInst
+                      .update(gcSubsTable)
+                      .set({
+                        status: activeSub.status,
+                        mandateId:
+                          activeSub.links?.mandate ?? resolvedMandateId,
+                        nextChargeDate:
+                          activeSub.upcoming_payments?.[0]?.charge_date ?? null,
+                        updatedAt: new Date(),
+                      })
                       .where(eqFn(gcSubsTable.subscriptionId, activeSub.id));
                   } else {
                     // Check if there's an existing sub row for this userId — update it rather than inserting a duplicate
-                    const existingUserSubs = await dbInst.select().from(gcSubsTable)
+                    const existingUserSubs = await dbInst
+                      .select()
+                      .from(gcSubsTable)
                       .where(eqFn(gcSubsTable.userId, input.userId));
                     if (existingUserSubs.length > 0) {
-                      await dbInst.update(gcSubsTable)
-                        .set({ subscriptionId: activeSub.id, status: activeSub.status, mandateId: activeSub.links?.mandate ?? resolvedMandateId, nextChargeDate: activeSub.upcoming_payments?.[0]?.charge_date ?? null, updatedAt: new Date() })
+                      await dbInst
+                        .update(gcSubsTable)
+                        .set({
+                          subscriptionId: activeSub.id,
+                          status: activeSub.status,
+                          mandateId:
+                            activeSub.links?.mandate ?? resolvedMandateId,
+                          nextChargeDate:
+                            activeSub.upcoming_payments?.[0]?.charge_date ??
+                            null,
+                          updatedAt: new Date(),
+                        })
                         .where(eqFn(gcSubsTable.userId, input.userId));
                     } else {
                       await dbInst.insert(gcSubsTable).values({
                         userId: input.userId,
-                        mandateId: activeSub.links?.mandate ?? resolvedMandateId,
+                        mandateId:
+                          activeSub.links?.mandate ?? resolvedMandateId,
                         subscriptionId: activeSub.id,
                         status: activeSub.status,
                         amount: activeSub.amount,
-                        currency: activeSub.currency ?? 'GBP',
-                        startDate: activeSub.start_date ?? new Date().toISOString().slice(0, 10),
+                        currency: activeSub.currency ?? "GBP",
+                        startDate:
+                          activeSub.start_date ??
+                          new Date().toISOString().slice(0, 10),
                         dayOfMonth: activeSub.day_of_month ?? null,
-                        nextChargeDate: activeSub.upcoming_payments?.[0]?.charge_date ?? null,
+                        nextChargeDate:
+                          activeSub.upcoming_payments?.[0]?.charge_date ?? null,
                       });
                     }
                   }
@@ -6235,10 +8872,18 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
             }
           }
         } catch (subErr: any) {
-          console.warn('[adminRefreshMandateStatus] Could not refresh subscription:', subErr.message);
+          console.warn(
+            "[adminRefreshMandateStatus] Could not refresh subscription:",
+            subErr.message
+          );
         }
 
-        return { status: gcMandate.status, mandateId: resolvedMandateId, subscriptionStatus, subscriptionId };
+        return {
+          status: gcMandate.status,
+          mandateId: resolvedMandateId,
+          subscriptionStatus,
+          subscriptionId,
+        };
       }),
 
     /**
@@ -6246,26 +8891,39 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
      */
     syncSubscriptions: adminProcedure.mutation(async () => {
       const gcToken = process.env.GOCARDLESS_ACCESS_TOKEN;
-      if (!gcToken) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'GoCardless token not configured' });
-      const gcEnv = (process.env.GOCARDLESS_ENVIRONMENT || 'live').toUpperCase();
-      const gcBase = gcEnv === 'LIVE'
-        ? 'https://api.gocardless.com'
-        : 'https://api-sandbox.gocardless.com';
+      if (!gcToken)
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "GoCardless token not configured",
+        });
+      const gcEnv = (
+        process.env.GOCARDLESS_ENVIRONMENT || "live"
+      ).toUpperCase();
+      const gcBase =
+        gcEnv === "LIVE"
+          ? "https://api.gocardless.com"
+          : "https://api-sandbox.gocardless.com";
 
       const gcHeaders = () => ({
-        'Authorization': `Bearer ${gcToken}`,
-        'GoCardless-Version': '2015-07-06',
-        'Accept': 'application/json',
+        Authorization: `Bearer ${gcToken}`,
+        "GoCardless-Version": "2015-07-06",
+        Accept: "application/json",
       });
 
       async function gcGetAll(resource: string) {
         const all: any[] = [];
         let after: string | null = null;
         while (true) {
-          const qs = after ? `?after=${after}&limit=200` : '?limit=200';
-          const res = await fetch(`${gcBase}/${resource}${qs}`, { headers: gcHeaders() });
-          if (!res.ok) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: `GoCardless API error ${res.status}` });
-          const data = await res.json() as any;
+          const qs = after ? `?after=${after}&limit=200` : "?limit=200";
+          const res = await fetch(`${gcBase}/${resource}${qs}`, {
+            headers: gcHeaders(),
+          });
+          if (!res.ok)
+            throw new TRPCError({
+              code: "INTERNAL_SERVER_ERROR",
+              message: `GoCardless API error ${res.status}`,
+            });
+          const data = (await res.json()) as any;
           all.push(...(data[resource] ?? []));
           if (data.meta?.cursors?.after) after = data.meta.cursors.after;
           else break;
@@ -6274,36 +8932,55 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       }
 
       const [gcSubs, gcMandatesList] = await Promise.all([
-        gcGetAll('subscriptions'),
-        gcGetAll('mandates'),
+        gcGetAll("subscriptions"),
+        gcGetAll("mandates"),
       ]);
 
-      const { getDb } = await import('./db');
+      const { getDb } = await import("./db");
       const dbInst = await getDb();
-      if (!dbInst) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Database not available' });
+      if (!dbInst)
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database not available",
+        });
 
-      const { gcMandates: gcMandatesTable, gcSubscriptions: gcSubsTable } = await import('../drizzle/schema');
-      const { eq: eqFn } = await import('drizzle-orm');
+      const { gcMandates: gcMandatesTable, gcSubscriptions: gcSubsTable } =
+        await import("../drizzle/schema");
+      const { eq: eqFn } = await import("drizzle-orm");
 
       // Build lookup maps
       const portalMandates = await dbInst.select().from(gcMandatesTable);
-      const mandateByGcId: Record<string, typeof portalMandates[0]> = {};
-      for (const m of portalMandates) { if (m.mandateId) mandateByGcId[m.mandateId] = m; }
+      const mandateByGcId: Record<string, (typeof portalMandates)[0]> = {};
+      for (const m of portalMandates) {
+        if (m.mandateId) mandateByGcId[m.mandateId] = m;
+      }
 
       const portalSubsList = await dbInst.select().from(gcSubsTable);
-      const subByGcId: Record<string, typeof portalSubsList[0]> = {};
-      for (const s of portalSubsList) { if (s.subscriptionId) subByGcId[s.subscriptionId] = s; }
+      const subByGcId: Record<string, (typeof portalSubsList)[0]> = {};
+      for (const s of portalSubsList) {
+        if (s.subscriptionId) subByGcId[s.subscriptionId] = s;
+      }
 
-      let created = 0, updated = 0, mandatesUpdated = 0;
-      const validSubStatuses = ['active', 'paused', 'cancelled', 'finished'] as const;
-      type SubStatus = typeof validSubStatuses[number];
+      let created = 0,
+        updated = 0,
+        mandatesUpdated = 0;
+      const validSubStatuses = [
+        "active",
+        "paused",
+        "cancelled",
+        "finished",
+      ] as const;
+      type SubStatus = (typeof validSubStatuses)[number];
 
       for (const gcSub of gcSubs) {
         const mandateGcId = gcSub.links?.mandate;
         const portalMandate = mandateByGcId[mandateGcId];
         if (!portalMandate) continue;
-        const status: SubStatus = validSubStatuses.includes(gcSub.status) ? gcSub.status : 'cancelled';
-        const nextChargeDate = gcSub.upcoming_payments?.[0]?.charge_date ?? null;
+        const status: SubStatus = validSubStatuses.includes(gcSub.status)
+          ? gcSub.status
+          : "cancelled";
+        const nextChargeDate =
+          gcSub.upcoming_payments?.[0]?.charge_date ?? null;
         const existing = subByGcId[gcSub.id];
         if (!existing) {
           await dbInst.insert(gcSubsTable).values({
@@ -6311,16 +8988,27 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
             mandateId: portalMandate.mandateId ?? mandateGcId,
             subscriptionId: gcSub.id,
             amount: gcSub.amount,
-            currency: 'GBP',
-            startDate: gcSub.start_date ?? new Date().toISOString().slice(0, 10),
+            currency: "GBP",
+            startDate:
+              gcSub.start_date ?? new Date().toISOString().slice(0, 10),
             dayOfMonth: gcSub.day_of_month ?? null,
             nextChargeDate,
             status,
           });
           created++;
-        } else if (existing.status !== status || existing.nextChargeDate !== nextChargeDate || existing.amount !== gcSub.amount) {
-          await dbInst.update(gcSubsTable)
-            .set({ status, nextChargeDate, amount: gcSub.amount, updatedAt: new Date() })
+        } else if (
+          existing.status !== status ||
+          existing.nextChargeDate !== nextChargeDate ||
+          existing.amount !== gcSub.amount
+        ) {
+          await dbInst
+            .update(gcSubsTable)
+            .set({
+              status,
+              nextChargeDate,
+              amount: gcSub.amount,
+              updatedAt: new Date(),
+            })
             .where(eqFn(gcSubsTable.id, existing.id));
           updated++;
         }
@@ -6332,7 +9020,8 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         if (!portalMandate) continue;
         const newStatus = parseGoCardlessMandateStatus(gcM.status);
         if (portalMandate.status !== newStatus) {
-          await dbInst.update(gcMandatesTable)
+          await dbInst
+            .update(gcMandatesTable)
             .set({ status: newStatus, updatedAt: new Date() })
             .where(eqFn(gcMandatesTable.id, portalMandate.id));
           mandatesUpdated++;
@@ -6341,7 +9030,8 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
 
       return {
         totalGcSubscriptions: gcSubs.length,
-        activeSubscriptions: gcSubs.filter((s: any) => s.status === 'active').length,
+        activeSubscriptions: gcSubs.filter((s: any) => s.status === "active")
+          .length,
         subscriptionsCreated: created,
         subscriptionsUpdated: updated,
         mandatesUpdated,
@@ -6355,94 +9045,188 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
      */
     reconcileUnlinked: adminProcedure.mutation(async ({ ctx }) => {
       const gcToken = process.env.GOCARDLESS_ACCESS_TOKEN;
-      if (!gcToken) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'GoCardless token not configured' });
-      const gcEnv = (process.env.GOCARDLESS_ENVIRONMENT || 'live').toUpperCase();
-      const gcBase = gcEnv === 'LIVE' ? 'https://api.gocardless.com' : 'https://api-sandbox.gocardless.com';
+      if (!gcToken)
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "GoCardless token not configured",
+        });
+      const gcEnv = (
+        process.env.GOCARDLESS_ENVIRONMENT || "live"
+      ).toUpperCase();
+      const gcBase =
+        gcEnv === "LIVE"
+          ? "https://api.gocardless.com"
+          : "https://api-sandbox.gocardless.com";
       const gcHeaders = () => ({
-        'Authorization': `Bearer ${gcToken}`,
-        'GoCardless-Version': '2015-07-06',
-        'Accept': 'application/json',
+        Authorization: `Bearer ${gcToken}`,
+        "GoCardless-Version": "2015-07-06",
+        Accept: "application/json",
       });
 
-      const { listGoCardlessEmailLinkResources } = await import('./gocardless-email-link');
+      const { listGoCardlessEmailLinkResources } = await import(
+        "./gocardless-email-link"
+      );
       const readDeadline = Date.now() + 90_000;
-      async function gcGetAll(resource: 'customers' | 'mandates' | 'subscriptions') {
+      async function gcGetAll(
+        resource: "customers" | "mandates" | "subscriptions"
+      ) {
         return listGoCardlessEmailLinkResources(resource, async path => {
-          if (Date.now() >= readDeadline) throw new Error('GoCardless bulk lookup was incomplete; no links have been changed.');
-          const res = await fetch(`${gcBase}${path}`, { method: 'GET', headers: gcHeaders(),
-            signal: AbortSignal.timeout(Math.min(25_000, Math.max(1, readDeadline - Date.now()))) });
-          if (!res.ok) throw new Error(`GoCardless lookup failed (HTTP ${res.status}); no links have been changed.`);
+          if (Date.now() >= readDeadline)
+            throw new Error(
+              "GoCardless bulk lookup was incomplete; no links have been changed."
+            );
+          const res = await fetch(`${gcBase}${path}`, {
+            method: "GET",
+            headers: gcHeaders(),
+            signal: AbortSignal.timeout(
+              Math.min(25_000, Math.max(1, readDeadline - Date.now()))
+            ),
+          });
+          if (!res.ok)
+            throw new Error(
+              `GoCardless lookup failed (HTTP ${res.status}); no links have been changed.`
+            );
           return res.json();
         });
       }
 
-      const { getDb } = await import('./db');
+      const { getDb } = await import("./db");
       const dbInst = await getDb();
-      if (!dbInst) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Database not available' });
+      if (!dbInst)
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Database not available",
+        });
 
-      const { users: usersTable, agentCrmProfiles, gcMandates: gcMandatesTable, gcSubscriptions: gcSubsTable } = await import('../drizzle/schema');
-      const { eq: eqFn } = await import('drizzle-orm');
+      const {
+        users: usersTable,
+        agentCrmProfiles,
+        gcMandates: gcMandatesTable,
+        gcSubscriptions: gcSubsTable,
+      } = await import("../drizzle/schema");
+      const { eq: eqFn } = await import("drizzle-orm");
 
       // Find active agents with no active gc_subscription
       // Include all portal users regardless of agentStatus so agents not yet
       // marked 'active' but with an existing GC subscription still get linked
       const allAgents = await dbInst
-        .select({ id: usersTable.id, name: usersTable.name, email: usersTable.email, role: usersTable.role })
+        .select({
+          id: usersTable.id,
+          name: usersTable.name,
+          email: usersTable.email,
+          role: usersTable.role,
+        })
         .from(usersTable)
-        .innerJoin(agentCrmProfiles, eqFn(agentCrmProfiles.userId, usersTable.id))
-        .where(eqFn(usersTable.role, 'agent'));
+        .innerJoin(
+          agentCrmProfiles,
+          eqFn(agentCrmProfiles.userId, usersTable.id)
+        )
+        .where(eqFn(usersTable.role, "agent"));
 
       const agentsWithActiveSub = await dbInst
         .select({ userId: gcSubsTable.userId })
         .from(gcSubsTable)
-        .where(eqFn(gcSubsTable.status, 'active'));
+        .where(eqFn(gcSubsTable.status, "active"));
 
       const linkedUserIds = new Set(agentsWithActiveSub.map(r => r.userId));
       const unlinkedAgents = allAgents.filter(a => !linkedUserIds.has(a.id));
 
       if (unlinkedAgents.length === 0) {
-        return { totalChecked: 0, linked: 0, notFound: 0, errors: 0, results: [] };
+        return {
+          totalChecked: 0,
+          linked: 0,
+          notFound: 0,
+          errors: 0,
+          results: [],
+        };
       }
 
       // Bulk fetch all GC customers, mandates, subscriptions
       const [gcCustomers, gcMandatesList, gcSubsList] = await Promise.all([
-        gcGetAll('customers'),
-        gcGetAll('mandates'),
-        gcGetAll('subscriptions'),
+        gcGetAll("customers"),
+        gcGetAll("mandates"),
+        gcGetAll("subscriptions"),
       ]);
 
-      const { selectGoCardlessEmailLink } = await import('./gocardless-email-link');
-      const { mirrorGoCardlessEmailLink } = await import('./gocardless-email-link-store');
-      const results: Array<{ name: string; email: string; status: 'linked' | 'not_found' | 'error'; subscriptionId?: string; error?: string }> = [];
+      const { selectGoCardlessEmailLink } = await import(
+        "./gocardless-email-link"
+      );
+      const { mirrorGoCardlessEmailLink } = await import(
+        "./gocardless-email-link-store"
+      );
+      const results: Array<{
+        name: string;
+        email: string;
+        status: "linked" | "not_found" | "error";
+        subscriptionId?: string;
+        error?: string;
+      }> = [];
       for (const agent of unlinkedAgents) {
         try {
-          const email = (agent.email ?? '').toLowerCase().trim();
-          const matchingCustomers = gcCustomers.filter((customer: any) => (customer.email ?? '').toLowerCase().trim() === email);
+          const email = (agent.email ?? "").toLowerCase().trim();
+          const matchingCustomers = gcCustomers.filter(
+            (customer: any) =>
+              (customer.email ?? "").toLowerCase().trim() === email
+          );
           if (!email || !matchingCustomers.length) {
-            results.push({ name: agent.name ?? '', email: agent.email ?? '', status: 'not_found' });
+            results.push({
+              name: agent.name ?? "",
+              email: agent.email ?? "",
+              status: "not_found",
+            });
             continue;
           }
-          const customerIds = new Set(matchingCustomers.map((customer: any) => customer.id));
-          const matchingMandates = gcMandatesList.filter((mandate: any) => customerIds.has(mandate.links?.customer));
-          const mandateIds = new Set(matchingMandates.map((mandate: any) => mandate.id));
-          const matchingSubscriptions = gcSubsList.filter((subscription: any) => mandateIds.has(subscription.links?.mandate));
-          const selection = selectGoCardlessEmailLink(email, matchingCustomers, matchingMandates, matchingSubscriptions);
+          const customerIds = new Set(
+            matchingCustomers.map((customer: any) => customer.id)
+          );
+          const matchingMandates = gcMandatesList.filter((mandate: any) =>
+            customerIds.has(mandate.links?.customer)
+          );
+          const mandateIds = new Set(
+            matchingMandates.map((mandate: any) => mandate.id)
+          );
+          const matchingSubscriptions = gcSubsList.filter((subscription: any) =>
+            mandateIds.has(subscription.links?.mandate)
+          );
+          const selection = selectGoCardlessEmailLink(
+            email,
+            matchingCustomers,
+            matchingMandates,
+            matchingSubscriptions
+          );
           if (!selection.subscription) {
-            results.push({ name: agent.name ?? '', email: agent.email ?? '', status: 'not_found' });
+            results.push({
+              name: agent.name ?? "",
+              email: agent.email ?? "",
+              status: "not_found",
+            });
             continue;
           }
-          await mirrorGoCardlessEmailLink(agent, selection, { id: ctx.user.id, name: ctx.user.name ?? null });
-          results.push({ name: agent.name ?? '', email: agent.email ?? '', status: 'linked', subscriptionId: selection.subscription.id });
+          await mirrorGoCardlessEmailLink(agent, selection, {
+            id: ctx.user.id,
+            name: ctx.user.name ?? null,
+          });
+          results.push({
+            name: agent.name ?? "",
+            email: agent.email ?? "",
+            status: "linked",
+            subscriptionId: selection.subscription.id,
+          });
         } catch (err: any) {
-          results.push({ name: agent.name ?? '', email: agent.email ?? '', status: 'error', error: err.message });
+          results.push({
+            name: agent.name ?? "",
+            email: agent.email ?? "",
+            status: "error",
+            error: err.message,
+          });
         }
       }
 
       return {
         totalChecked: unlinkedAgents.length,
-        linked: results.filter(r => r.status === 'linked').length,
-        notFound: results.filter(r => r.status === 'not_found').length,
-        errors: results.filter(r => r.status === 'error').length,
+        linked: results.filter(r => r.status === "linked").length,
+        notFound: results.filter(r => r.status === "not_found").length,
+        errors: results.filter(r => r.status === "error").length,
         results,
       };
     }),
@@ -6453,43 +9237,107 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
      * and inserts the rows into gc_mandates and gc_subscriptions.
      */
     linkByEmail: adminProcedure
-      .input(z.object({ userId: z.number().int().positive(), overrideEmail: z.string().trim().email().optional() }))
+      .input(
+        z.object({
+          userId: z.number().int().positive(),
+          overrideEmail: z.string().trim().email().optional(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         const gcToken = process.env.GOCARDLESS_ACCESS_TOKEN;
-        if (!gcToken) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'GoCardless token not configured' });
-        const gcEnv = (process.env.GOCARDLESS_ENVIRONMENT || 'live').toUpperCase();
-        const gcBase = gcEnv === 'LIVE' ? 'https://api.gocardless.com' : 'https://api-sandbox.gocardless.com';
-        const { getDb } = await import('./db');
+        if (!gcToken)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "GoCardless token not configured",
+          });
+        const gcEnv = (
+          process.env.GOCARDLESS_ENVIRONMENT || "live"
+        ).toUpperCase();
+        const gcBase =
+          gcEnv === "LIVE"
+            ? "https://api.gocardless.com"
+            : "https://api-sandbox.gocardless.com";
+        const { getDb } = await import("./db");
         const dbInst = await getDb();
-        if (!dbInst) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Database not available' });
-        const { users: usersTable } = await import('../drizzle/schema');
-        const { eq: eqFn } = await import('drizzle-orm');
-        const [agent] = await dbInst.select({ id: usersTable.id, email: usersTable.email, name: usersTable.name, role: usersTable.role })
-          .from(usersTable).where(eqFn(usersTable.id, input.userId));
-        if (!agent || agent.role !== 'agent') throw new TRPCError({ code: 'NOT_FOUND', message: 'Agent account not found' });
-        const email = (input.overrideEmail ?? agent.email ?? '').toLowerCase().trim();
-        if (!email) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Enter the exact email used by this agent in GoCardless.' });
-        const { lookupGoCardlessEmailLink } = await import('./gocardless-email-link');
-        const { mirrorGoCardlessEmailLink } = await import('./gocardless-email-link-store');
+        if (!dbInst)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "Database not available",
+          });
+        const { users: usersTable } = await import("../drizzle/schema");
+        const { eq: eqFn } = await import("drizzle-orm");
+        const [agent] = await dbInst
+          .select({
+            id: usersTable.id,
+            email: usersTable.email,
+            name: usersTable.name,
+            role: usersTable.role,
+          })
+          .from(usersTable)
+          .where(eqFn(usersTable.id, input.userId));
+        if (!agent || agent.role !== "agent")
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Agent account not found",
+          });
+        const email = (input.overrideEmail ?? agent.email ?? "")
+          .toLowerCase()
+          .trim();
+        if (!email)
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Enter the exact email used by this agent in GoCardless.",
+          });
+        const { lookupGoCardlessEmailLink } = await import(
+          "./gocardless-email-link"
+        );
+        const { mirrorGoCardlessEmailLink } = await import(
+          "./gocardless-email-link-store"
+        );
         const deadline = Date.now() + 90_000;
         let selection;
         try {
-          selection = await lookupGoCardlessEmailLink(email, async (path) => {
-            if (Date.now() >= deadline) throw new Error('GoCardless email lookup timed out before it was complete. No records have been linked; try again.');
+          selection = await lookupGoCardlessEmailLink(email, async path => {
+            if (Date.now() >= deadline)
+              throw new Error(
+                "GoCardless email lookup timed out before it was complete. No records have been linked; try again."
+              );
             const response = await fetch(`${gcBase}${path}`, {
-              method: 'GET',
-              headers: { 'Authorization': `Bearer ${gcToken}`, 'GoCardless-Version': '2015-07-06', 'Accept': 'application/json' },
-              signal: AbortSignal.timeout(Math.min(25_000, Math.max(1, deadline - Date.now()))),
+              method: "GET",
+              headers: {
+                Authorization: `Bearer ${gcToken}`,
+                "GoCardless-Version": "2015-07-06",
+                Accept: "application/json",
+              },
+              signal: AbortSignal.timeout(
+                Math.min(25_000, Math.max(1, deadline - Date.now()))
+              ),
             });
-            if (!response.ok) throw new Error(`GoCardless lookup failed (HTTP ${response.status}). No records have been linked; try again.`);
+            if (!response.ok)
+              throw new Error(
+                `GoCardless lookup failed (HTTP ${response.status}). No records have been linked; try again.`
+              );
             return response.json();
           });
         } catch (error) {
-          throw new TRPCError({ code: 'BAD_REQUEST', message: error instanceof Error ? error.message : 'GoCardless lookup was incomplete. No records have been linked.' });
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              error instanceof Error
+                ? error.message
+                : "GoCardless lookup was incomplete. No records have been linked.",
+          });
         }
-        const result = await mirrorGoCardlessEmailLink(agent, selection, { id: ctx.user.id, name: ctx.user.name ?? null },
-          { usesLoginEmail: input.overrideEmail === undefined });
-        return { ...result, matchingCustomerCount: selection.matchingCustomerCount };
+        const result = await mirrorGoCardlessEmailLink(
+          agent,
+          selection,
+          { id: ctx.user.id, name: ctx.user.name ?? null },
+          { usesLoginEmail: input.overrideEmail === undefined }
+        );
+        return {
+          ...result,
+          matchingCustomerCount: selection.matchingCustomerCount,
+        };
       }),
 
     /**
@@ -6497,27 +9345,41 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
      * Used by admins to manually trigger a receipt email for a known payment ID.
      */
     sendReceipt: adminProcedure
-      .input(z.object({
-        paymentId: z.string(),
-        userId: z.number().int(),
-        amountPence: z.number().int(),
-        paymentDate: z.string(), // e.g. "29 June 2026"
-      }))
+      .input(
+        z.object({
+          paymentId: z.string(),
+          userId: z.number().int(),
+          amountPence: z.number().int(),
+          paymentDate: z.string(), // e.g. "29 June 2026"
+        })
+      )
       .mutation(async ({ input }) => {
         const { ENV } = await import("./_core/env");
         const token = ENV.exportTriggerToken;
-        if (!token) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Export trigger token not configured' });
-        const baseUrl = process.env.PORTAL_BASE_URL ?? 'https://portal.thejltgroup.co.uk';
+        if (!token)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "Export trigger token not configured",
+          });
+        const baseUrl =
+          process.env.PORTAL_BASE_URL ?? "https://portal.thejltgroup.co.uk";
         const url = `${baseUrl}/api/dd/send-receipt?paymentId=${encodeURIComponent(input.paymentId)}&userId=${input.userId}&amount=${input.amountPence}&date=${encodeURIComponent(input.paymentDate)}`;
         const resp = await fetch(url, {
-          method: 'POST',
-          headers: { 'Authorization': `Bearer ${token}` },
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
         });
-        const json = await resp.json() as { ok: boolean; message?: string; error?: string };
+        const json = (await resp.json()) as {
+          ok: boolean;
+          message?: string;
+          error?: string;
+        };
         if (!resp.ok || !json.ok) {
-          throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: json.error ?? json.message ?? 'Failed to send receipt' });
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: json.error ?? json.message ?? "Failed to send receipt",
+          });
         }
-        return { success: true, message: json.message ?? 'Receipt sent' };
+        return { success: true, message: json.message ?? "Receipt sent" };
       }),
 
     /**
@@ -6525,9 +9387,14 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
      * excluding payment-exempt agents (Duo/Trio secondary members).
      */
     paymentGapReport: adminProcedure.query(async () => {
-      const { getDb } = await import('./db');
-      const { users: usersTable, agentCrmProfiles: crmTable, gcMandates: gcMandatesTable, gcSubscriptions: gcSubsTable } = await import('../drizzle/schema');
-      const { eq: eqFn, inArray, isNotNull } = await import('drizzle-orm');
+      const { getDb } = await import("./db");
+      const {
+        users: usersTable,
+        agentCrmProfiles: crmTable,
+        gcMandates: gcMandatesTable,
+        gcSubscriptions: gcSubsTable,
+      } = await import("../drizzle/schema");
+      const { eq: eqFn, inArray, isNotNull } = await import("drizzle-orm");
       const db = await getDb();
       if (!db) return [];
 
@@ -6546,7 +9413,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         })
         .from(usersTable)
         .leftJoin(crmTable, eqFn(crmTable.userId, usersTable.id))
-        .where(inArray(usersTable.portalStatus, ['active', 'in_notice']))
+        .where(inArray(usersTable.portalStatus, ["active", "in_notice"]))
         .orderBy(usersTable.name);
 
       const agentIds = agents.map(a => a.id);
@@ -6556,14 +9423,20 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       const gcMandates = await db
         .select({ userId: gcMandatesTable.userId })
         .from(gcMandatesTable)
-        .where(inArray(gcMandatesTable.status, ['active', 'submitted', 'pending_submission']))
+        .where(
+          inArray(gcMandatesTable.status, [
+            "active",
+            "submitted",
+            "pending_submission",
+          ])
+        )
         .then(rows => new Set(rows.map(r => r.userId)));
 
       // Agents with an active GC subscription
       const gcSubs = await db
         .select({ userId: gcSubsTable.userId })
         .from(gcSubsTable)
-        .where(eqFn(gcSubsTable.status, 'active'))
+        .where(eqFn(gcSubsTable.status, "active"))
         .then(rows => new Set(rows.map(r => r.userId)));
 
       return agents
@@ -6639,7 +9512,9 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         let password = input.password ?? "";
         if (!password) {
           const existing = await getImapConfig();
-          password = existing ? decryptPassword(existing.passwordEncrypted) : "";
+          password = existing
+            ? decryptPassword(existing.passwordEncrypted)
+            : "";
         }
         const imapsLib = await import("imap-simple");
         try {
@@ -6665,7 +9540,10 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
 
     // Admin: import status
     importStatus: adminProcedure.query(async () => {
-      const [count, lastImport] = await Promise.all([getCachedEmailCount(), getLastImportTime()]);
+      const [count, lastImport] = await Promise.all([
+        getCachedEmailCount(),
+        getLastImportTime(),
+      ]);
       return {
         cachedEmailCount: count,
         lastImportedAt: lastImport,
@@ -6682,23 +9560,39 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         });
       }
       const password = decryptPassword(config.passwordEncrypted);
-      const imapConn = { host: config.host, port: config.port, email: config.email, password, useSsl: config.useSsl };
+      const imapConn = {
+        host: config.host,
+        port: config.port,
+        email: config.email,
+        password,
+        useSsl: config.useSsl,
+      };
       // Fire-and-forget: respond immediately, import runs in background
       // This avoids the 180s Cloud Run request timeout on large mailboxes
       setImmediate(async () => {
         try {
           const stats = await importInbox(imapConn, undefined, undefined);
-          console.log(`[InboxImport] Manual full import done — ${stats.imported} new, ${stats.skipped} skipped, ${stats.errors} errors`);
+          console.log(
+            `[InboxImport] Manual full import done — ${stats.imported} new, ${stats.skipped} skipped, ${stats.errors} errors`
+          );
         } catch (err: unknown) {
           console.error("[InboxImport] Manual full import failed:", err);
         }
       });
-      return { success: true, message: "Import started in background. Check back in a few minutes." };
+      return {
+        success: true,
+        message: "Import started in background. Check back in a few minutes.",
+      };
     }),
 
     // Admin: list audit logs
     auditLogs: adminProcedure
-      .input(z.object({ limit: z.number().default(100), offset: z.number().default(0) }))
+      .input(
+        z.object({
+          limit: z.number().default(100),
+          offset: z.number().default(0),
+        })
+      )
       .query(async ({ input }) => {
         return listInboxAuditLogs(input.limit, input.offset);
       }),
@@ -6720,7 +9614,8 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           if (!config?.agentAccessEnabled) {
             throw new TRPCError({
               code: "FORBIDDEN",
-              message: "Booking Documents search is not yet available. Please contact an administrator.",
+              message:
+                "Booking Documents search is not yet available. Please contact an administrator.",
             });
           }
         }
@@ -6729,7 +9624,8 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         if (cachedCount === 0) {
           throw new TRPCError({
             code: "PRECONDITION_FAILED",
-            message: "No emails have been imported yet. Please ask an administrator to run an import.",
+            message:
+              "No emails have been imported yet. Please ask an administrator to run an import.",
           });
         }
 
@@ -6748,7 +9644,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           resultsCount: results.length,
         });
 
-        return results.map((r) => ({
+        return results.map(r => ({
           uid: r.uid,
           subject: r.subject,
           from: r.from,
@@ -6765,7 +9661,8 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     // Agent/Admin: check if inbox search is available
     // Auto-enabled for all users if IMAP is configured (no manual toggle needed)
     isAvailable: protectedProcedure.query(async ({ ctx }) => {
-      if (ctx.user.role === "admin" || ctx.user.role === "super_admin") return true;
+      if (ctx.user.role === "admin" || ctx.user.role === "super_admin")
+        return true;
       const config = await getImapConfig();
       // Auto-enable for agents if IMAP is configured (host + email present)
       if (config?.host && config?.email) return true;
@@ -6775,11 +9672,14 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     // Agent/Admin: list the agent's own bookings for the search dropdown
     // Agents see only their own bookings; admins see all bookings
     listAgentBookings: protectedProcedure.query(async ({ ctx }) => {
-      const { bookings: bookingsTable, users: usersTable } = await import("../drizzle/schema");
+      const { bookings: bookingsTable, users: usersTable } = await import(
+        "../drizzle/schema"
+      );
       const { desc: drizzleDesc, eq: drizzleEq } = await import("drizzle-orm");
       const db = await (await import("./db")).getDb();
       if (!db) return [];
-      const isAdmin = ctx.user.role === "admin" || ctx.user.role === "super_admin";
+      const isAdmin =
+        ctx.user.role === "admin" || ctx.user.role === "super_admin";
       const rows = isAdmin
         ? await db
             .select({
@@ -6792,7 +9692,10 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
               agentName: usersTable.name,
             })
             .from(bookingsTable)
-            .leftJoin(usersTable, drizzleEq(bookingsTable.agentId, usersTable.id))
+            .leftJoin(
+              usersTable,
+              drizzleEq(bookingsTable.agentId, usersTable.id)
+            )
             .orderBy(drizzleDesc(bookingsTable.departureDate))
             .limit(500)
         : await db
@@ -6806,14 +9709,19 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
               agentName: usersTable.name,
             })
             .from(bookingsTable)
-            .leftJoin(usersTable, drizzleEq(bookingsTable.agentId, usersTable.id))
+            .leftJoin(
+              usersTable,
+              drizzleEq(bookingsTable.agentId, usersTable.id)
+            )
             .where(drizzleEq(bookingsTable.agentId, ctx.user.id))
             .orderBy(drizzleDesc(bookingsTable.departureDate))
             .limit(500);
-      return rows.map((r) => ({
+      return rows.map(r => ({
         id: r.id,
         clientName: r.clientName,
-        departureDate: r.departureDate ? new Date(r.departureDate).toISOString().slice(0, 10) : null,
+        departureDate: r.departureDate
+          ? new Date(r.departureDate).toISOString().slice(0, 10)
+          : null,
         destination: r.destination ?? null,
         topdogRef: r.topdogRef ?? null,
         crmRef: r.crmRef ?? null,
@@ -6824,23 +9732,37 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     // Agent/Admin: search inbox scoped to a specific booking
     // Agents can only search their own bookings; admins can search any booking
     searchForBooking: protectedProcedure
-      .input(z.object({
-        bookingId: z.number().int(),
-        extraRef: z.string().optional(), // optional extra supplier reference
-      }))
+      .input(
+        z.object({
+          bookingId: z.number().int(),
+          extraRef: z.string().optional(), // optional extra supplier reference
+        })
+      )
       .mutation(async ({ input, ctx }) => {
         // Resolve the booking and verify ownership
         const booking = await getBookingById(input.bookingId);
-        if (!booking) throw new TRPCError({ code: "NOT_FOUND", message: "Booking not found." });
-        const isAdmin = ctx.user.role === "admin" || ctx.user.role === "super_admin";
+        if (!booking)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Booking not found.",
+          });
+        const isAdmin =
+          ctx.user.role === "admin" || ctx.user.role === "super_admin";
         if (!isAdmin && booking.agentId !== ctx.user.id) {
-          throw new TRPCError({ code: "FORBIDDEN", message: "You can only search documents for your own bookings." });
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "You can only search documents for your own bookings.",
+          });
         }
 
         // Check IMAP is configured
         const config = await getImapConfig();
         if (!config?.host) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Email inbox is not configured. Please contact an administrator." });
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message:
+              "Email inbox is not configured. Please contact an administrator.",
+          });
         }
 
         const cachedCount = await getCachedEmailCount();
@@ -6856,7 +9778,8 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         const results = await searchCachedEmails({
           guestName: booking.clientName,
           departureDate: departureDate ?? "",
-          bookingReference: input.extraRef ?? booking.topdogRef ?? booking.crmRef ?? undefined,
+          bookingReference:
+            input.extraRef ?? booking.topdogRef ?? booking.crmRef ?? undefined,
         });
 
         // Audit log
@@ -6864,12 +9787,13 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           userId: ctx.user.id,
           guestName: booking.clientName,
           departureDate: departureDate ?? "",
-          bookingReference: input.extraRef ?? booking.topdogRef ?? booking.crmRef ?? null,
+          bookingReference:
+            input.extraRef ?? booking.topdogRef ?? booking.crmRef ?? null,
           resultsCount: results.length,
         });
 
         return {
-          results: results.map((r) => ({
+          results: results.map(r => ({
             uid: r.uid,
             subject: r.subject,
             from: r.from,
@@ -6897,7 +9821,11 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       )
       .mutation(async ({ input, ctx }) => {
         const email = await getCachedEmailByUid(input.emailUid);
-        if (!email) throw new TRPCError({ code: "NOT_FOUND", message: "Email not found in cache." });
+        if (!email)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Email not found in cache.",
+          });
         const link = await linkEmailToBooking({
           bookingId: input.bookingId,
           cachedEmailId: email.id,
@@ -6920,7 +9848,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       .input(z.object({ bookingId: z.number().int() }))
       .query(async ({ input }) => {
         const rows = await getLinkedEmailsForBooking(input.bookingId);
-        return rows.map((r) => ({
+        return rows.map(r => ({
           linkId: r.linkId,
           note: r.note,
           linkedAt: r.linkedAt,
@@ -6934,9 +9862,17 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           snippet: r.snippet,
           bodyHtml: r.bodyHtml ?? "",
           hasAttachments: r.hasAttachments,
-          attachmentNames: r.attachmentNames ? JSON.parse(r.attachmentNames) as string[] : [],
+          attachmentNames: r.attachmentNames
+            ? (JSON.parse(r.attachmentNames) as string[])
+            : [],
           s3Keys: r.s3Keys
-            ? (JSON.parse(r.s3Keys) as Array<{ filename: string; contentType: string; s3Key: string; s3Url: string; size: number }>)
+            ? (JSON.parse(r.s3Keys) as Array<{
+                filename: string;
+                contentType: string;
+                s3Key: string;
+                s3Url: string;
+                size: number;
+              }>)
             : [],
         }));
       }),
@@ -6946,13 +9882,30 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       .input(z.object({ emailUid: z.string(), s3Key: z.string() }))
       .query(async ({ input }) => {
         const email = await getCachedEmailByUid(input.emailUid);
-        if (!email) throw new TRPCError({ code: "NOT_FOUND", message: "Email not found." });
-        const s3Keys: Array<{ filename: string; contentType: string; s3Key: string; s3Url: string; size: number }> =
-          email.s3Keys ? JSON.parse(email.s3Keys) : [];
-        const att = s3Keys.find((a) => a.s3Key === input.s3Key);
-        if (!att) throw new TRPCError({ code: "NOT_FOUND", message: "Attachment not found." });
+        if (!email)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Email not found.",
+          });
+        const s3Keys: Array<{
+          filename: string;
+          contentType: string;
+          s3Key: string;
+          s3Url: string;
+          size: number;
+        }> = email.s3Keys ? JSON.parse(email.s3Keys) : [];
+        const att = s3Keys.find(a => a.s3Key === input.s3Key);
+        if (!att)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Attachment not found.",
+          });
         // S3 bucket is public — return the direct URL
-        return { url: att.s3Url, filename: att.filename, contentType: att.contentType };
+        return {
+          url: att.s3Url,
+          filename: att.filename,
+          contentType: att.contentType,
+        };
       }),
 
     // Agent/Admin: get the full email body for download as .eml-style text
@@ -6960,7 +9913,11 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
       .input(z.object({ emailUid: z.string() }))
       .query(async ({ input }) => {
         const email = await getCachedEmailByUid(input.emailUid);
-        if (!email) throw new TRPCError({ code: "NOT_FOUND", message: "Email not found." });
+        if (!email)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Email not found.",
+          });
         return {
           subject: email.subject,
           fromName: email.fromName,
@@ -6968,9 +9925,17 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           emailDate: email.emailDate,
           bodyText: email.bodyText ?? "",
           bodyHtml: email.bodyHtml ?? "",
-          attachmentNames: email.attachmentNames ? JSON.parse(email.attachmentNames) as string[] : [],
+          attachmentNames: email.attachmentNames
+            ? (JSON.parse(email.attachmentNames) as string[])
+            : [],
           s3Keys: email.s3Keys
-            ? (JSON.parse(email.s3Keys) as Array<{ filename: string; contentType: string; s3Key: string; s3Url: string; size: number }>)
+            ? (JSON.parse(email.s3Keys) as Array<{
+                filename: string;
+                contentType: string;
+                s3Key: string;
+                s3Url: string;
+                size: number;
+              }>)
             : [],
         };
       }),
@@ -6978,7 +9943,6 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
 
   // ── Booking Documents ────────────────────────────────────────────────────────
   bookingDocs: router({
-
     // Agent/Admin: list documents for a booking
     list: protectedProcedure
       .input(z.object({ bookingId: z.number() }))
@@ -6987,9 +9951,9 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         const booking = await getBookingById(input.bookingId);
         if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         const scope = await assertBookingActorAccess(ctx, booking, "read");
-        const { bookingDocuments } = await import('../drizzle/schema');
-        const { eq } = await import('drizzle-orm');
-        const { getDb } = await import('./db');
+        const { bookingDocuments } = await import("../drizzle/schema");
+        const { eq } = await import("drizzle-orm");
+        const { getDb } = await import("./db");
         const db = await getDb();
         if (!db) return [];
         const docs = await db
@@ -6999,69 +9963,114 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           .orderBy(bookingDocuments.createdAt);
         // Never manufacture an R2 URL for an original CloudFront object.
         // Receipts belong to Messages, not the standalone document list.
-        return docs.filter(doc => !isSharedMessageReceipt(doc)).map(doc => ({
-          ...doc,
-          fileUrl: scope.managed || isEncryptedBookingDocument(doc)
-            ? bookingDocumentDownloadUrl(doc.id)
-            : canonicalBookingDocumentProvider(doc)?.url ?? doc.fileUrl,
-        }));
+        return docs
+          .filter(doc => !isSharedMessageReceipt(doc))
+          .map(doc => ({
+            ...doc,
+            fileUrl:
+              scope.managed || isEncryptedBookingDocument(doc)
+                ? bookingDocumentDownloadUrl(doc.id)
+                : (canonicalBookingDocumentProvider(doc)?.url ?? doc.fileUrl),
+          }));
       }),
 
     // Agent/Admin: upload a document to a booking
     upload: protectedProcedure
-      .input(z.object({
-        bookingId: z.number(),
-        docType: z.enum(['invoice', 'atol', 'other']),
-        displayName: z.string().min(1).max(255),
-        fileBase64: z.string(),
-        filename: z.string(),
-        mimeType: z.string().default('application/octet-stream'),
-        fileSize: z.number().optional(),
-      }))
+      .input(
+        z.object({
+          bookingId: z.number(),
+          docType: z.enum(["invoice", "atol", "other"]),
+          displayName: z.string().min(1).max(255),
+          fileBase64: z.string(),
+          filename: z.string(),
+          mimeType: z.string().default("application/octet-stream"),
+          fileSize: z.number().optional(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
-        const { isAllowedMimeType, ALLOWED_TYPES_LABEL } = await import('../shared/uploadValidation');
+        const { isAllowedMimeType, ALLOWED_TYPES_LABEL } = await import(
+          "../shared/uploadValidation"
+        );
         if (!isAllowedMimeType(input.mimeType, input.filename)) {
-          throw new TRPCError({ code: 'BAD_REQUEST', message: `Only ${ALLOWED_TYPES_LABEL} files are allowed.` });
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `Only ${ALLOWED_TYPES_LABEL} files are allowed.`,
+          });
         }
         await getBookingActorScope(ctx, "operate");
-        const { bookingDocuments } = await import('../drizzle/schema');
-        const { getDb } = await import('./db');
+        const { bookingDocuments } = await import("../drizzle/schema");
+        const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
         const booking = await getBookingById(input.bookingId);
-        if (!booking) throw new TRPCError({ code: 'NOT_FOUND' });
+        if (!booking) throw new TRPCError({ code: "NOT_FOUND" });
         const scope = await assertBookingActorAccess(ctx, booking, "operate");
-        const buffer = Buffer.from(input.fileBase64, 'base64');
-        if (buffer.length > 20 * 1024 * 1024 || !buffer.length) throw new TRPCError({ code: "BAD_REQUEST", message: "Document must contain 1 byte to 20 MB." });
+        const buffer = Buffer.from(input.fileBase64, "base64");
+        if (buffer.length > 20 * 1024 * 1024 || !buffer.length)
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Document must contain 1 byte to 20 MB.",
+          });
         if (scope.managed) {
           const { storagePutEncrypted } = await import("./storage");
           const { eq } = await import("drizzle-orm");
           const key = `${SHARED_BOOKING_DOCUMENT_PREFIX}/${input.bookingId}/${nanoid(24)}.enc`;
           await storagePutEncrypted(key, buffer);
-          return withBookingActorWrite(ctx, input.bookingId, async (writer) => {
+          return withBookingActorWrite(ctx, input.bookingId, async writer => {
             const lockedBooking = await getBookingById(input.bookingId, writer);
             if (!lockedBooking) throw new TRPCError({ code: "NOT_FOUND" });
             await assertBookingActorAccess(ctx, lockedBooking, "operate");
             const connection = writer ?? db;
-            const result = await connection.insert(bookingDocuments).values({ bookingId: input.bookingId, uploadedById: ctx.user.id, uploadedByName: ctx.user.name ?? null, docType: input.docType, displayName: input.displayName, fileKey: key, fileUrl: "", mimeType: input.mimeType, fileSize: buffer.length });
-            const id = Number((result as any)[0]?.insertId ?? (result as any).insertId);
-            if (!Number.isSafeInteger(id) || id < 1) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+            const result = await connection
+              .insert(bookingDocuments)
+              .values({
+                bookingId: input.bookingId,
+                uploadedById: ctx.user.id,
+                uploadedByName: ctx.user.name ?? null,
+                docType: input.docType,
+                displayName: input.displayName,
+                fileKey: key,
+                fileUrl: "",
+                mimeType: input.mimeType,
+                fileSize: buffer.length,
+              });
+            const id = Number(
+              (result as any)[0]?.insertId ?? (result as any).insertId
+            );
+            if (!Number.isSafeInteger(id) || id < 1)
+              throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
             const url = bookingDocumentDownloadUrl(id);
-            await connection.update(bookingDocuments).set({ fileUrl: url }).where(eq(bookingDocuments.id, id));
-            await createNote({ bookingId: input.bookingId, authorId: ctx.user.id, content: `[Document] ${ctx.user.name ?? "User"} uploaded "${input.displayName}" (${input.docType}).`, isInternal: false }, writer);
+            await connection
+              .update(bookingDocuments)
+              .set({ fileUrl: url })
+              .where(eq(bookingDocuments.id, id));
+            await createNote(
+              {
+                bookingId: input.bookingId,
+                authorId: ctx.user.id,
+                content: `[Document] ${ctx.user.name ?? "User"} uploaded "${input.displayName}" (${input.docType}).`,
+                isInternal: false,
+              },
+              writer
+            );
             return { success: true, url, docId: id };
           });
         }
-        const ext = input.filename.split('.').pop() ?? 'bin';
+        const ext = input.filename.split(".").pop() ?? "bin";
         const fileKey = `booking-docs/${input.bookingId}/${nanoid(12)}-${Date.now()}.${ext}`;
         let url: string;
         try {
           ({ url } = await storagePut(fileKey, buffer, input.mimeType));
         } catch (storageErr: any) {
-          console.error('[uploadBookingDoc] storagePut failed:', storageErr?.message);
+          console.error(
+            "[uploadBookingDoc] storagePut failed:",
+            storageErr?.message
+          );
           throw new TRPCError({
-            code: 'INTERNAL_SERVER_ERROR',
-            message: storageErr?.message ?? 'Failed to upload document — please try again or contact support',
+            code: "INTERNAL_SERVER_ERROR",
+            message:
+              storageErr?.message ??
+              "Failed to upload document — please try again or contact support",
           });
         }
         await db.insert(bookingDocuments).values({
@@ -7079,7 +10088,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         await createNote({
           bookingId: input.bookingId,
           authorId: ctx.user.id,
-          content: `[Document] ${ctx.user.name ?? 'User'} uploaded "${input.displayName}" (${input.docType}).`,
+          content: `[Document] ${ctx.user.name ?? "User"} uploaded "${input.displayName}" (${input.docType}).`,
           isInternal: false,
         });
         return { success: true, url, docId: null };
@@ -7087,15 +10096,21 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
 
     // Admin only: rename a document
     rename: protectedProcedure
-      .input(z.object({ docId: z.number(), displayName: z.string().min(1).max(255) }))
+      .input(
+        z.object({ docId: z.number(), displayName: z.string().min(1).max(255) })
+      )
       .mutation(async ({ input, ctx }) => {
-        if (!['admin', 'super_admin'].includes(ctx.user.role)) throw new TRPCError({ code: 'FORBIDDEN' });
-        const { bookingDocuments } = await import('../drizzle/schema');
-        const { eq } = await import('drizzle-orm');
-        const { getDb } = await import('./db');
+        if (!["admin", "super_admin"].includes(ctx.user.role))
+          throw new TRPCError({ code: "FORBIDDEN" });
+        const { bookingDocuments } = await import("../drizzle/schema");
+        const { eq } = await import("drizzle-orm");
+        const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
-        await db.update(bookingDocuments).set({ displayName: input.displayName }).where(eq(bookingDocuments.id, input.docId));
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+        await db
+          .update(bookingDocuments)
+          .set({ displayName: input.displayName })
+          .where(eq(bookingDocuments.id, input.docId));
         return { success: true };
       }),
 
@@ -7103,13 +10118,16 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     delete: protectedProcedure
       .input(z.object({ docId: z.number() }))
       .mutation(async ({ input, ctx }) => {
-        if (!['admin', 'super_admin'].includes(ctx.user.role)) throw new TRPCError({ code: 'FORBIDDEN' });
-        const { bookingDocuments } = await import('../drizzle/schema');
-        const { eq } = await import('drizzle-orm');
-        const { getDb } = await import('./db');
+        if (!["admin", "super_admin"].includes(ctx.user.role))
+          throw new TRPCError({ code: "FORBIDDEN" });
+        const { bookingDocuments } = await import("../drizzle/schema");
+        const { eq } = await import("drizzle-orm");
+        const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
-        await db.delete(bookingDocuments).where(eq(bookingDocuments.id, input.docId));
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+        await db
+          .delete(bookingDocuments)
+          .where(eq(bookingDocuments.id, input.docId));
         return { success: true };
       }),
   }),
@@ -7118,28 +10136,35 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
   apiKeys: router({
     // List all API keys (admin only)
     list: protectedProcedure.query(async ({ ctx }) => {
-      if (!['admin', 'super_admin'].includes(ctx.user.role)) throw new TRPCError({ code: 'FORBIDDEN' });
-      const { apiKeys } = await import('../drizzle/schema');
-      const { getDb } = await import('./db');
-      const { desc } = await import('drizzle-orm');
+      if (!["admin", "super_admin"].includes(ctx.user.role))
+        throw new TRPCError({ code: "FORBIDDEN" });
+      const { apiKeys } = await import("../drizzle/schema");
+      const { getDb } = await import("./db");
+      const { desc } = await import("drizzle-orm");
       const db = await getDb();
-      if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
+      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
       return db.select().from(apiKeys).orderBy(desc(apiKeys.createdAt));
     }),
 
     // Generate a new API key (admin only)
     create: protectedProcedure
-      .input(z.object({ name: z.string().min(1), agencyName: z.string().optional() }))
+      .input(
+        z.object({ name: z.string().min(1), agencyName: z.string().optional() })
+      )
       .mutation(async ({ input, ctx }) => {
-        if (!['admin', 'super_admin'].includes(ctx.user.role)) throw new TRPCError({ code: 'FORBIDDEN' });
-        const { apiKeys } = await import('../drizzle/schema');
-        const { getDb } = await import('./db');
-        const crypto = await import('crypto');
+        if (!["admin", "super_admin"].includes(ctx.user.role))
+          throw new TRPCError({ code: "FORBIDDEN" });
+        const { apiKeys } = await import("../drizzle/schema");
+        const { getDb } = await import("./db");
+        const crypto = await import("crypto");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
         // Generate a secure random key: jlt_ prefix + 40 hex chars
-        const rawKey = 'jlt_' + crypto.randomBytes(20).toString('hex');
-        const keyHash = crypto.createHash('sha256').update(rawKey).digest('hex');
+        const rawKey = "jlt_" + crypto.randomBytes(20).toString("hex");
+        const keyHash = crypto
+          .createHash("sha256")
+          .update(rawKey)
+          .digest("hex");
         const keyPrefix = rawKey.slice(0, 8);
         await db.insert(apiKeys).values({
           name: input.name,
@@ -7157,13 +10182,17 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     revoke: protectedProcedure
       .input(z.object({ id: z.number() }))
       .mutation(async ({ input, ctx }) => {
-        if (!['admin', 'super_admin'].includes(ctx.user.role)) throw new TRPCError({ code: 'FORBIDDEN' });
-        const { apiKeys } = await import('../drizzle/schema');
-        const { getDb } = await import('./db');
-        const { eq } = await import('drizzle-orm');
+        if (!["admin", "super_admin"].includes(ctx.user.role))
+          throw new TRPCError({ code: "FORBIDDEN" });
+        const { apiKeys } = await import("../drizzle/schema");
+        const { getDb } = await import("./db");
+        const { eq } = await import("drizzle-orm");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
-        await db.update(apiKeys).set({ isActive: false }).where(eq(apiKeys.id, input.id));
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+        await db
+          .update(apiKeys)
+          .set({ isActive: false })
+          .where(eq(apiKeys.id, input.id));
         return { success: true };
       }),
   }),
@@ -7172,31 +10201,40 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
   oauthClients: router({
     // List all registered OAuth clients (admin only)
     list: protectedProcedure.query(async ({ ctx }) => {
-      if (!['admin', 'super_admin'].includes(ctx.user.role)) throw new TRPCError({ code: 'FORBIDDEN' });
-      const { oauthClients } = await import('../drizzle/schema');
-      const { getDb } = await import('./db');
+      if (!["admin", "super_admin"].includes(ctx.user.role))
+        throw new TRPCError({ code: "FORBIDDEN" });
+      const { oauthClients } = await import("../drizzle/schema");
+      const { getDb } = await import("./db");
       const db = await getDb();
-      if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
+      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
       return db.select().from(oauthClients).orderBy(oauthClients.createdAt);
     }),
 
     // Register a new OAuth client (admin only)
     create: protectedProcedure
-      .input(z.object({
-        name: z.string().min(1).max(100),
-        redirectUri: z.string().url(),
-        logoUrl: z.string().url().optional(),
-      }))
+      .input(
+        z.object({
+          name: z.string().min(1).max(100),
+          redirectUri: z.string().url(),
+          logoUrl: z.string().url().optional(),
+        })
+      )
       .mutation(async ({ input, ctx }) => {
-        if (!['admin', 'super_admin'].includes(ctx.user.role)) throw new TRPCError({ code: 'FORBIDDEN' });
-        const { oauthClients } = await import('../drizzle/schema');
-        const { getDb } = await import('./db');
-        const cryptoMod = await import('crypto');
+        if (!["admin", "super_admin"].includes(ctx.user.role))
+          throw new TRPCError({ code: "FORBIDDEN" });
+        const { oauthClients } = await import("../drizzle/schema");
+        const { getDb } = await import("./db");
+        const cryptoMod = await import("crypto");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
-        const clientId = 'jlt_cid_' + cryptoMod.default.randomBytes(16).toString('hex');
-        const rawSecret = 'jlt_cs_' + cryptoMod.default.randomBytes(24).toString('hex');
-        const secretHash = cryptoMod.default.createHash('sha256').update(rawSecret).digest('hex');
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+        const clientId =
+          "jlt_cid_" + cryptoMod.default.randomBytes(16).toString("hex");
+        const rawSecret =
+          "jlt_cs_" + cryptoMod.default.randomBytes(24).toString("hex");
+        const secretHash = cryptoMod.default
+          .createHash("sha256")
+          .update(rawSecret)
+          .digest("hex");
         const secretPrefix = rawSecret.slice(0, 10);
         await db.insert(oauthClients).values({
           name: input.name,
@@ -7215,13 +10253,17 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     revoke: protectedProcedure
       .input(z.object({ id: z.number() }))
       .mutation(async ({ input, ctx }) => {
-        if (!['admin', 'super_admin'].includes(ctx.user.role)) throw new TRPCError({ code: 'FORBIDDEN' });
-        const { oauthClients } = await import('../drizzle/schema');
-        const { getDb } = await import('./db');
-        const { eq } = await import('drizzle-orm');
+        if (!["admin", "super_admin"].includes(ctx.user.role))
+          throw new TRPCError({ code: "FORBIDDEN" });
+        const { oauthClients } = await import("../drizzle/schema");
+        const { getDb } = await import("./db");
+        const { eq } = await import("drizzle-orm");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
-        await db.update(oauthClients).set({ isActive: false }).where(eq(oauthClients.id, input.id));
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+        await db
+          .update(oauthClients)
+          .set({ isActive: false })
+          .where(eq(oauthClients.id, input.id));
         return { success: true };
       }),
   }),
@@ -7231,43 +10273,59 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     // Generate a short-lived magic link token for the current user to SSO into Tom's CRM
     generateToken: protectedProcedure.mutation(async ({ ctx }) => {
       await assertAgentNotMerged(ctx.user.id);
-      const { ssoTokens } = await import('../drizzle/schema');
-      const { getDb } = await import('./db');
-      const crypto = await import('node:crypto');
+      const { ssoTokens } = await import("../drizzle/schema");
+      const { getDb } = await import("./db");
+      const crypto = await import("node:crypto");
       const db = await getDb();
-      if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
+      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
 
       // Only agents/admins with crmAccess OR orbitEnabled (or admins/super_admins) can generate SSO tokens
       const user = ctx.user as any;
-      const isAdminRole = ['admin', 'super_admin'].includes(user.role);
+      const isAdminRole = ["admin", "super_admin"].includes(user.role);
       if (!isAdminRole) {
         // Check either legacy crmAccess flag or the new orbitEnabled flag on the CRM profile
-        const { getAgentCrmProfile } = await import('./agent-crm-db');
+        const { getAgentCrmProfile } = await import("./agent-crm-db");
         const profile = await getAgentCrmProfile(user.id);
-        const canAccess = user.crmAccess === true || profile?.orbitEnabled === true;
-        if (!canAccess) throw new TRPCError({ code: 'FORBIDDEN', message: 'Orbit access not enabled for this account' });
+        const canAccess =
+          user.crmAccess === true || profile?.orbitEnabled === true;
+        if (!canAccess)
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "Orbit access not enabled for this account",
+          });
       }
 
-      const token = await createPortalHandoffToken("orbit-sso", user.id, ctx.req); // Existing 96-char opaque hex format
+      const token = await createPortalHandoffToken(
+        "orbit-sso",
+        user.id,
+        ctx.req
+      ); // Existing 96-char opaque hex format
       const expiresAt = new Date(Date.now() + 90_000); // 90 seconds
 
       await db.insert(ssoTokens).values({ token, userId: user.id, expiresAt });
 
-      const crmBase = 'https://orbit.thejltgroup.co.uk';
+      const crmBase = "https://orbit.thejltgroup.co.uk";
       const ssoUrl = `${crmBase}/api/auth/jlt/magic?token=${token}`;
       return { ssoUrl };
     }),
   }),
 
   // ─── Terms & Contract Signing ─────────────────────────────────────────────
+  termsFees: termsFeesRouter,
   terms: router({
     // Get the active terms version and whether the current user has signed it
     getStatus: protectedProcedure.query(async ({ ctx }) => {
-      const { getDb } = await import('./db');
+      const { getDb } = await import("./db");
       const db = await getDb();
-      if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'DB unavailable' });
-      const { termsVersions, termsSignings } = await import('../drizzle/schema');
-      const { eq, and } = await import('drizzle-orm');
+      if (!db)
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "DB unavailable",
+        });
+      const { termsVersions, termsSignings } = await import(
+        "../drizzle/schema"
+      );
+      const { eq, and } = await import("drizzle-orm");
 
       const [active] = await db
         .select()
@@ -7275,23 +10333,50 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         .where(eq(termsVersions.isActive, true))
         .limit(1);
 
-      if (!active) return { hasActiveTerm: false, hasSigned: false, activeVersion: null, signedAt: null };
-      const { getFrozenTermsVersion, termsOriginalUrl } = await import('./signed-agreements');
+      if (!active)
+        return {
+          hasActiveTerm: false,
+          hasSigned: false,
+          activeVersion: null,
+          signedAt: null,
+        };
+      const { getFrozenTermsVersion, termsOriginalUrl } = await import(
+        "./signed-agreements"
+      );
       const frozen = await getFrozenTermsVersion(active.id);
 
       // Agents who joined on or after the terms were sent don't need to sign —
       // they agreed to current terms as part of their onboarding.
-      const { users } = await import('../drizzle/schema');
-      const [agentRow] = await db.select({ createdAt: users.createdAt }).from(users).where(eq(users.id, ctx.user.id)).limit(1);
+      const { users } = await import("../drizzle/schema");
+      const [agentRow] = await db
+        .select({ createdAt: users.createdAt })
+        .from(users)
+        .where(eq(users.id, ctx.user.id))
+        .limit(1);
       const sentAt = active.sentAt ? new Date(active.sentAt) : null;
-      if (!frozen && agentRow?.createdAt && sentAt && new Date(agentRow.createdAt) >= sentAt) {
-        return { hasActiveTerm: false, hasSigned: true, activeVersion: null, signedAt: null };
+      if (
+        !frozen &&
+        agentRow?.createdAt &&
+        sentAt &&
+        new Date(agentRow.createdAt) >= sentAt
+      ) {
+        return {
+          hasActiveTerm: false,
+          hasSigned: true,
+          activeVersion: null,
+          signedAt: null,
+        };
       }
 
       const [signing] = await db
         .select()
         .from(termsSignings)
-        .where(and(eq(termsSignings.termsVersionId, active.id), eq(termsSignings.userId, ctx.user.id)))
+        .where(
+          and(
+            eq(termsSignings.termsVersionId, active.id),
+            eq(termsSignings.userId, ctx.user.id)
+          )
+        )
         .limit(1);
 
       return {
@@ -7306,82 +10391,244 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           sentAt: active.sentAt,
           documentSha256: frozen?.documentSha256 ?? null,
           documentUrl: frozen ? termsOriginalUrl(active.id) : null,
-          ...(frozen ? { feeSchedule: getCurrentAgreementFeeSchedule() } : {}),
+          ...(frozen
+            ? { feeSchedule: await readMembershipFeeSchedule(new Date(), db) }
+            : {}),
         },
       };
     }),
 
     // Acceptance is bound to the exact PDF reviewed, never just the active label.
     sign: protectedProcedure
-      .input(z.object({
-        signedName: z.string().trim().min(2).max(200),
-        signatureImage: z.string().max(350000).optional(),
-        signingUserAgent: z.string().max(500).optional(),
-        termsVersionId: z.number().int().positive().optional(),
-        documentSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-        consentConfirmed: z.boolean().optional(),
-        businessIdentity: businessIdentitySchema.optional(),
-        feeScheduleVersion: z.string().min(1).max(64).regex(/^[A-Za-z0-9._-]+$/).optional(),
-      }))
+      .input(
+        z.object({
+          signedName: z.string().trim().min(2).max(200),
+          signatureImage: z.string().max(350000).optional(),
+          signingUserAgent: z.string().max(500).optional(),
+          termsVersionId: z.number().int().positive().optional(),
+          documentSha256: z
+            .string()
+            .regex(/^[a-f0-9]{64}$/)
+            .optional(),
+          consentConfirmed: z.boolean().optional(),
+          businessIdentity: businessIdentitySchema.optional(),
+          feeScheduleVersion: z
+            .string()
+            .min(1)
+            .max(64)
+            .regex(/^[A-Za-z0-9._-]+$/)
+            .optional(),
+        })
+      )
       .mutation(async ({ ctx, input }) => {
-        const evidence = await import('./signed-agreements');
+        const evidence = await import("./signed-agreements");
         const actor = await evidence.assertAgreementReader(ctx.req, ctx.user);
-        if (actor.role !== 'agent') throw new TRPCError({ code: 'FORBIDDEN' });
-        const { getDb } = await import('./db');
+        if (actor.role !== "agent") throw new TRPCError({ code: "FORBIDDEN" });
+        const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'DB unavailable' });
-        const { termsVersions, termsSignings, users } = await import('../drizzle/schema');
-        const { eq, and } = await import('drizzle-orm');
-        const [active] = await db.select().from(termsVersions).where(eq(termsVersions.isActive, true)).limit(1);
-        if (!active) throw new TRPCError({ code: 'NOT_FOUND', message: 'No active terms version found' });
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
+        const { termsVersions, termsSignings, users } = await import(
+          "../drizzle/schema"
+        );
+        const { eq, and } = await import("drizzle-orm");
+        const [active] = await db
+          .select()
+          .from(termsVersions)
+          .where(eq(termsVersions.isActive, true))
+          .limit(1);
+        if (!active)
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "No active terms version found",
+          });
         const frozen = await evidence.getFrozenTermsVersion(active.id);
-        if (frozen && (input.termsVersionId !== active.id || input.documentSha256 !== frozen.documentSha256)) {
-          throw new TRPCError({ code: 'CONFLICT', message: 'The terms changed. Review the refreshed document before signing.' });
+        if (
+          frozen &&
+          (input.termsVersionId !== active.id ||
+            input.documentSha256 !== frozen.documentSha256)
+        ) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message:
+              "The terms changed. Review the refreshed document before signing.",
+          });
         }
-        if (frozen && !input.businessIdentity) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Complete the business details and confirm your authority to sign.' });
-        if (frozen && !input.feeScheduleVersion) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Review the fee schedule before signing this agreement.' });
-        if (!frozen && (input.businessIdentity || input.feeScheduleVersion)) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'This older terms version does not support new signed-document details. Its original acceptance is unchanged.' });
+        if (frozen && !input.businessIdentity)
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "Complete the business details and confirm your authority to sign.",
+          });
+        if (frozen && !input.feeScheduleVersion)
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Review the fee schedule before signing this agreement.",
+          });
+        if (!frozen && (input.businessIdentity || input.feeScheduleVersion))
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message:
+              "This older terms version does not support new signed-document details. Its original acceptance is unchanged.",
+          });
         const replay = async (signing: { id: number }, writer: any = db) => {
           if (frozen) {
-            const saved = await evidence.getPreparedTermsEvidence(signing.id, writer);
-            if (saved && saved.userId !== actor.id) throw new TRPCError({ code: 'FORBIDDEN' });
-            if (saved?.metadata.businessIdentity && !businessIdentityEqual(saved.metadata.businessIdentity, input.businessIdentity)) {
-              throw new TRPCError({ code: 'CONFLICT', message: 'This agreement was already signed with different business details. The saved agreement has not changed.' });
+            const saved = await evidence.getPreparedTermsEvidence(
+              signing.id,
+              writer
+            );
+            if (saved && saved.userId !== actor.id)
+              throw new TRPCError({ code: "FORBIDDEN" });
+            if (
+              saved?.metadata.businessIdentity &&
+              !businessIdentityEqual(
+                saved.metadata.businessIdentity,
+                input.businessIdentity
+              )
+            ) {
+              throw new TRPCError({
+                code: "CONFLICT",
+                message:
+                  "This agreement was already signed with different business details. The saved agreement has not changed.",
+              });
             }
-            if (saved?.metadata.feeSchedule && saved.metadata.feeSchedule.version !== input.feeScheduleVersion) {
-              throw new TRPCError({ code: 'CONFLICT', message: 'This agreement was already signed with a different fee schedule. The saved agreement has not changed.' });
+            if (
+              saved?.metadata.feeSchedule &&
+              saved.metadata.feeSchedule.version !== input.feeScheduleVersion
+            ) {
+              throw new TRPCError({
+                code: "CONFLICT",
+                message:
+                  "This agreement was already signed with a different fee schedule. The saved agreement has not changed.",
+              });
             }
           }
           return { success: true, alreadySigned: true };
         };
-        const [existing] = await db.select().from(termsSignings).where(and(eq(termsSignings.termsVersionId, active.id), eq(termsSignings.userId, actor.id))).limit(1);
+        const [existing] = await db
+          .select()
+          .from(termsSignings)
+          .where(
+            and(
+              eq(termsSignings.termsVersionId, active.id),
+              eq(termsSignings.userId, actor.id)
+            )
+          )
+          .limit(1);
         if (existing) return replay(existing);
         const signedAt = new Date();
         signedAt.setMilliseconds(0);
         const ipAddress = ctx.req.ip ?? ctx.req.socket?.remoteAddress ?? null;
-        const prepared = frozen ? await evidence.prepareTermsEvidence({
-          termsVersionId: active.id, documentSha256: input.documentSha256!, userId: actor.id,
-          signerName: input.signedName, signerEmail: actor.email ?? '', signatureImage: input.signatureImage ?? '',
-          consentConfirmed: input.consentConfirmed === true, businessIdentity: input.businessIdentity, signedAt, ipAddress,
-          feeScheduleVersion: input.feeScheduleVersion,
-          userAgent: ctx.req.headers['user-agent']?.slice(0, 500) ?? input.signingUserAgent ?? null,
-        }) : null;
+        const reviewedFees = frozen
+          ? await readMembershipFeeSchedule(signedAt, db)
+          : undefined;
+        const prepared = frozen
+          ? await evidence.prepareTermsEvidence(
+              {
+                termsVersionId: active.id,
+                documentSha256: input.documentSha256!,
+                userId: actor.id,
+                signerName: input.signedName,
+                signerEmail: actor.email ?? "",
+                signatureImage: input.signatureImage ?? "",
+                consentConfirmed: input.consentConfirmed === true,
+                businessIdentity: input.businessIdentity,
+                signedAt,
+                ipAddress,
+                feeScheduleVersion: input.feeScheduleVersion,
+                userAgent:
+                  ctx.req.headers["user-agent"]?.slice(0, 500) ??
+                  input.signingUserAgent ??
+                  null,
+              },
+              reviewedFees
+            )
+          : null;
         await evidence.assertAgreementReader(ctx.req, actor);
         return db.transaction(async tx => {
-          const [current] = await tx.select().from(termsVersions).where(eq(termsVersions.id, active.id)).limit(1).for('update');
-          const [currentActor] = await tx.select().from(users).where(eq(users.id, actor.id)).limit(1).for('update');
-          if (!currentActor || currentActor.role !== 'agent' || currentActor.isActive !== true || ['cancelled','paused','suspended'].includes(String(currentActor.portalStatus))) throw new TRPCError({ code: 'FORBIDDEN' });
-          if (!current || current.isActive !== true) throw new TRPCError({ code: 'CONFLICT', message: 'The terms changed. Review the refreshed document before signing.' });
-          const currentFrozen = await evidence.getFrozenTermsVersion(active.id, tx);
-          if ((frozen?.documentSha256 ?? null) !== (currentFrozen?.documentSha256 ?? null)) throw new TRPCError({ code: 'CONFLICT', message: 'The terms changed. Review the refreshed document before signing.' });
-          const [winner] = await tx.select().from(termsSignings).where(and(eq(termsSignings.termsVersionId, active.id), eq(termsSignings.userId, actor.id))).limit(1);
+          const [current] = await tx
+            .select()
+            .from(termsVersions)
+            .where(eq(termsVersions.id, active.id))
+            .limit(1)
+            .for("update");
+          const [currentActor] = await tx
+            .select()
+            .from(users)
+            .where(eq(users.id, actor.id))
+            .limit(1)
+            .for("update");
+          if (
+            !currentActor ||
+            currentActor.role !== "agent" ||
+            currentActor.isActive !== true ||
+            ["cancelled", "paused", "suspended"].includes(
+              String(currentActor.portalStatus)
+            )
+          )
+            throw new TRPCError({ code: "FORBIDDEN" });
+          if (!current || current.isActive !== true)
+            throw new TRPCError({
+              code: "CONFLICT",
+              message:
+                "The terms changed. Review the refreshed document before signing.",
+            });
+          const currentFrozen = await evidence.getFrozenTermsVersion(
+            active.id,
+            tx
+          );
+          if (
+            (frozen?.documentSha256 ?? null) !==
+            (currentFrozen?.documentSha256 ?? null)
+          )
+            throw new TRPCError({
+              code: "CONFLICT",
+              message:
+                "The terms changed. Review the refreshed document before signing.",
+            });
+          const [winner] = await tx
+            .select()
+            .from(termsSignings)
+            .where(
+              and(
+                eq(termsSignings.termsVersionId, active.id),
+                eq(termsSignings.userId, actor.id)
+              )
+            )
+            .limit(1);
           if (winner) return replay(winner, tx);
-          const [result] = await tx.insert(termsSignings).values({ termsVersionId: active.id, userId: actor.id,
-            signedName: input.signedName, signatureImage: input.signatureImage ?? null, ipAddress,
-            userAgent: ctx.req.headers['user-agent']?.slice(0, 500) ?? input.signingUserAgent ?? null, signedAt });
+          if (
+            prepared?.metadata.feeSchedule &&
+            (await readMembershipFeeSchedule(new Date(), tx)).version !==
+              prepared.metadata.feeSchedule.version
+          )
+            throw new TRPCError({
+              code: "CONFLICT",
+              message:
+                "The membership fee schedule changed. Refresh and review the agreement before signing.",
+            });
+          const [result] = await tx
+            .insert(termsSignings)
+            .values({
+              termsVersionId: active.id,
+              userId: actor.id,
+              signedName: input.signedName,
+              signatureImage: input.signatureImage ?? null,
+              ipAddress,
+              userAgent:
+                ctx.req.headers["user-agent"]?.slice(0, 500) ??
+                input.signingUserAgent ??
+                null,
+              signedAt,
+            });
           const signingId = Number(result.insertId);
-          if (!Number.isSafeInteger(signingId) || signingId < 1) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
-          if (prepared) await evidence.savePreparedEvidence(tx, prepared, signingId);
+          if (!Number.isSafeInteger(signingId) || signingId < 1)
+            throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+          if (prepared)
+            await evidence.savePreparedEvidence(tx, prepared, signingId);
           return { success: true, alreadySigned: false };
         });
       }),
@@ -7390,79 +10637,145 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     testSigning: protectedProcedure
       .input(testSigningInput)
       .mutation(async ({ ctx, input }) => {
-        const { generateTestSigning } = await import('./terms-test-signing');
+        const { generateTestSigning } = await import("./terms-test-signing");
         return generateTestSigning(ctx, input);
       }),
 
     // New publications require the original PDF; this does not republish old versions.
     sendVersion: protectedProcedure
-      .input(z.object({
-        versionLabel: z.string().trim().min(1).max(50), description: z.string().max(2000).optional(),
-        deadline: z.date().optional(), documentUrl: z.string().optional(), documentKey: z.string().optional(),
-        pdfBase64: z.string().max(14000000).optional(), fileName: z.string().max(200).optional(),
-      }))
+      .input(
+        z.object({
+          versionLabel: z.string().trim().min(1).max(50),
+          description: z.string().max(2000).optional(),
+          deadline: z.date().optional(),
+          documentUrl: z.string().optional(),
+          documentKey: z.string().optional(),
+          pdfBase64: z.string().max(14000000).optional(),
+          fileName: z.string().max(200).optional(),
+        })
+      )
       .mutation(async ({ ctx, input }) => {
-        const evidence = await import('./signed-agreements');
+        const evidence = await import("./signed-agreements");
         const actor = await evidence.assertAgreementAdmin(ctx);
-        if (!input.pdfBase64 || !input.fileName?.toLowerCase().endsWith('.pdf')) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Upload the exact PDF agents will sign before activating a new version.' });
+        if (!input.pdfBase64 || !input.fileName?.toLowerCase().endsWith(".pdf"))
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "Upload the exact PDF agents will sign before activating a new version.",
+          });
         const prepared = await evidence.prepareTermsVersion(input.pdfBase64);
-        const { getDb } = await import('./db');
+        const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'DB unavailable' });
-        const { termsVersions, users } = await import('../drizzle/schema');
-        const { eq } = await import('drizzle-orm');
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
+        const { termsVersions, users } = await import("../drizzle/schema");
+        const { eq } = await import("drizzle-orm");
         await evidence.assertAgreementAdmin(ctx);
         return db.transaction(async tx => {
-          const [currentActor] = await tx.select().from(users).where(eq(users.id, actor.id)).limit(1).for('update');
-          if (!currentActor || !['admin','super_admin'].includes(currentActor.role) || currentActor.isActive !== true || ['cancelled','paused','suspended'].includes(String(currentActor.portalStatus))) throw new TRPCError({ code: 'FORBIDDEN' });
-          await tx.update(termsVersions).set({ isActive: false }).where(eq(termsVersions.isActive, true));
-          const [result] = await tx.insert(termsVersions).values({ versionLabel: input.versionLabel,
-            description: input.description ?? null, isActive: true, sentAt: new Date(), sentById: actor.id,
-            deadline: input.deadline ?? null, documentUrl: null, documentKey: null });
+          const [currentActor] = await tx
+            .select()
+            .from(users)
+            .where(eq(users.id, actor.id))
+            .limit(1)
+            .for("update");
+          if (
+            !currentActor ||
+            !["admin", "super_admin"].includes(currentActor.role) ||
+            currentActor.isActive !== true ||
+            ["cancelled", "paused", "suspended"].includes(
+              String(currentActor.portalStatus)
+            )
+          )
+            throw new TRPCError({ code: "FORBIDDEN" });
+          await tx
+            .update(termsVersions)
+            .set({ isActive: false })
+            .where(eq(termsVersions.isActive, true));
+          const [result] = await tx
+            .insert(termsVersions)
+            .values({
+              versionLabel: input.versionLabel,
+              description: input.description ?? null,
+              isActive: true,
+              sentAt: new Date(),
+              sentById: actor.id,
+              deadline: input.deadline ?? null,
+              documentUrl: null,
+              documentKey: null,
+            });
           const versionId = Number(result.insertId);
-          if (!Number.isSafeInteger(versionId) || versionId < 1) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
-          await evidence.saveFrozenTermsVersion(tx, { termsVersionId: versionId, versionLabel: input.versionLabel, publishedById: actor.id, ...prepared });
+          if (!Number.isSafeInteger(versionId) || versionId < 1)
+            throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+          await evidence.saveFrozenTermsVersion(tx, {
+            termsVersionId: versionId,
+            versionLabel: input.versionLabel,
+            publishedById: actor.id,
+            ...prepared,
+          });
           return { success: true, versionId };
         });
       }),
 
     getAgreementEvidence: protectedProcedure
-      .input(z.object({ userId: z.number().int().positive().optional() }).optional())
+      .input(
+        z.object({ userId: z.number().int().positive().optional() }).optional()
+      )
       .query(async ({ ctx, input }) => {
-        const evidence = await import('./signed-agreements');
+        const evidence = await import("./signed-agreements");
         const actor = await evidence.assertAgreementReader(ctx.req, ctx.user);
         const userId = input?.userId ?? actor.id;
-        if (userId !== actor.id && !['admin','super_admin'].includes(actor.role)) throw new TRPCError({ code: 'FORBIDDEN' });
+        if (
+          userId !== actor.id &&
+          !["admin", "super_admin"].includes(actor.role)
+        )
+          throw new TRPCError({ code: "FORBIDDEN" });
         const records = await evidence.getAgreementEvidenceList(userId);
         const fresh = await evidence.assertAgreementReader(ctx.req, actor);
-        if (fresh.role !== actor.role) throw new TRPCError({ code: 'FORBIDDEN' });
+        if (fresh.role !== actor.role)
+          throw new TRPCError({ code: "FORBIDDEN" });
         return records;
       }),
 
     // Admin: deactivate the current active terms version (hides banner for all agents)
     deactivateVersion: protectedProcedure.mutation(async ({ ctx }) => {
-      if (!['admin', 'super_admin'].includes(ctx.user.role)) {
-        throw new TRPCError({ code: 'FORBIDDEN' });
+      if (!["admin", "super_admin"].includes(ctx.user.role)) {
+        throw new TRPCError({ code: "FORBIDDEN" });
       }
-      const { getDb } = await import('./db');
+      const { getDb } = await import("./db");
       const db = await getDb();
-      if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'DB unavailable' });
-      const { termsVersions } = await import('../drizzle/schema');
-      const { eq } = await import('drizzle-orm');
-      await db.update(termsVersions).set({ isActive: false }).where(eq(termsVersions.isActive, true));
+      if (!db)
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "DB unavailable",
+        });
+      const { termsVersions } = await import("../drizzle/schema");
+      const { eq } = await import("drizzle-orm");
+      await db
+        .update(termsVersions)
+        .set({ isActive: false })
+        .where(eq(termsVersions.isActive, true));
       return { success: true };
     }),
 
     // Admin: get signing tracker — all agents and whether they've signed
     getSigningTracker: protectedProcedure.query(async ({ ctx }) => {
-      if (!['admin', 'super_admin'].includes(ctx.user.role)) {
-        throw new TRPCError({ code: 'FORBIDDEN' });
+      if (!["admin", "super_admin"].includes(ctx.user.role)) {
+        throw new TRPCError({ code: "FORBIDDEN" });
       }
-      const { getDb } = await import('./db');
+      const { getDb } = await import("./db");
       const db = await getDb();
-      if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'DB unavailable' });
-      const { termsVersions, termsSignings, users } = await import('../drizzle/schema');
-      const { eq, and } = await import('drizzle-orm');
+      if (!db)
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "DB unavailable",
+        });
+      const { termsVersions, termsSignings, users } = await import(
+        "../drizzle/schema"
+      );
+      const { eq, and } = await import("drizzle-orm");
 
       const [active] = await db
         .select()
@@ -7470,23 +10783,31 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
         .where(eq(termsVersions.isActive, true))
         .limit(1);
 
-      if (!active) return { activeVersion: null, agents: [], signedCount: 0, totalCount: 0 };
+      if (!active)
+        return {
+          activeVersion: null,
+          agents: [],
+          signedCount: 0,
+          totalCount: 0,
+        };
 
-      const { getFrozenTermsVersion, termsOriginalUrl } = await import('./signed-agreements');
+      const { getFrozenTermsVersion, termsOriginalUrl } = await import(
+        "./signed-agreements"
+      );
       const frozen = await getFrozenTermsVersion(active.id);
       const agents = await db
         .select({ id: users.id, name: users.name, email: users.email })
         .from(users)
-        .where(and(eq(users.role, 'agent'), eq(users.isActive, true)));
+        .where(and(eq(users.role, "agent"), eq(users.isActive, true)));
 
       const signings = await db
         .select()
         .from(termsSignings)
         .where(eq(termsSignings.termsVersionId, active.id));
 
-      const signingMap = new Map(signings.map((s) => [s.userId, s]));
+      const signingMap = new Map(signings.map(s => [s.userId, s]));
 
-      const agentRows = agents.map((a) => {
+      const agentRows = agents.map(a => {
         const signing = signingMap.get(a.id);
         return {
           id: a.id,
@@ -7511,7 +10832,7 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
           documentUrl: frozen ? termsOriginalUrl(active.id) : null,
         },
         agents: agentRows,
-        signedCount: agentRows.filter((a) => a.hasSigned).length,
+        signedCount: agentRows.filter(a => a.hasSigned).length,
         totalCount: agentRows.length,
       };
     }),
@@ -7520,14 +10841,20 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
     getAgentSigningHistory: protectedProcedure
       .input(z.object({ userId: z.number() }))
       .query(async ({ ctx, input }) => {
-        if (!['admin', 'super_admin'].includes(ctx.user.role)) {
-          throw new TRPCError({ code: 'FORBIDDEN' });
+        if (!["admin", "super_admin"].includes(ctx.user.role)) {
+          throw new TRPCError({ code: "FORBIDDEN" });
         }
-        const { getDb } = await import('./db');
+        const { getDb } = await import("./db");
         const db = await getDb();
-        if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'DB unavailable' });
-        const { termsVersions, termsSignings } = await import('../drizzle/schema');
-        const { eq, desc } = await import('drizzle-orm');
+        if (!db)
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "DB unavailable",
+          });
+        const { termsVersions, termsSignings } = await import(
+          "../drizzle/schema"
+        );
+        const { eq, desc } = await import("drizzle-orm");
 
         const signings = await db
           .select({
@@ -7542,7 +10869,10 @@ ${input.note ? `<p><strong>Note from JLT:</strong> ${input.note.replace(/\n/g, '
             description: termsVersions.description,
           })
           .from(termsSignings)
-          .innerJoin(termsVersions, eq(termsSignings.termsVersionId, termsVersions.id))
+          .innerJoin(
+            termsVersions,
+            eq(termsSignings.termsVersionId, termsVersions.id)
+          )
           .where(eq(termsSignings.userId, input.userId))
           .orderBy(desc(termsSignings.signedAt));
 

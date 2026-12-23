@@ -3,6 +3,7 @@ import { PDFDocument } from "pdf-lib";
 import { PDFParse } from "pdf-parse";
 import { CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION } from "../shared/agreement-fee-schedule";
 import sharp from "sharp";
+import { MySqlDialect } from "drizzle-orm/mysql-core";
 import {
   afterEach,
   beforeAll,
@@ -145,7 +146,19 @@ beforeEach(() => {
   vi.clearAllMocks();
   external.authenticate.mockReset().mockResolvedValue({ ...admin });
   external.verify.mockReset().mockResolvedValue({});
-  external.getDb.mockReset().mockImplementation(external.forbidden);
+  external.getDb.mockReset().mockResolvedValue({
+    execute: async (query: any) => {
+      const statement = new MySqlDialect().sqlToQuery(query);
+      expect(statement.sql).toMatch(/^\s*SELECT/i);
+      expect(statement.sql).toContain("FROM management_hq_datasets");
+      expect(statement.params).toContain("membership-fee-registry-v1:current");
+      return [[], []];
+    },
+    insert: external.forbidden,
+    update: external.forbidden,
+    delete: external.forbidden,
+    transaction: external.forbidden,
+  });
 });
 afterEach(() => {
   expect(external.forbidden).not.toHaveBeenCalled();
@@ -247,7 +260,7 @@ describe("required contracting identity in actual TEST route and service", () =>
       expect(doc.getSubject()).toContain("TEST ONLY / NOT A SIGNED AGREEMENT");
     }
     expect(external.authenticate).toHaveBeenCalledTimes(2);
-    expect(external.getDb).not.toHaveBeenCalled();
+    expect(external.getDb).toHaveBeenCalledTimes(1);
     expect(ctx.res.setHeader).toHaveBeenCalledWith(
       "Cache-Control",
       "private, no-store, max-age=0"

@@ -162,7 +162,12 @@ function clearSession() {
 }
 
 function formatPounds(pence: number): string {
-  return `£${(pence / 100).toFixed(0)}`;
+  return new Intl.NumberFormat("en-GB", {
+    style: "currency",
+    currency: "GBP",
+    minimumFractionDigits: pence % 100 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(pence / 100);
 }
 
 // ─── PlanCards sub-component ────────────────────────────────────────────────
@@ -189,7 +194,7 @@ function PlanCards({
         const typeData = tierData?.types.find(
           (t: any) => t.type === selectedType
         );
-        const monthlyPence = typeData?.monthlyPence ?? 0;
+        const monthlyPence = typeData?.monthlyPence;
         const isFirst = tier === "first_class";
         const isSelected = selectedTier === tier;
         const isExpanded = expanded === tier;
@@ -224,7 +229,9 @@ function PlanCards({
                   </div>
                   <div className="flex items-baseline gap-1">
                     <span className="text-2xl font-bold text-[#24343D]">
-                      {formatPounds(monthlyPence)}
+                      {Number.isSafeInteger(monthlyPence) && monthlyPence > 0
+                        ? formatPounds(monthlyPence)
+                        : "Unavailable"}
                     </span>
                     <span className="text-sm text-gray-500">/month</span>
                     {selectedType !== "solo" && (
@@ -324,7 +331,12 @@ function PlanCards({
 function PlanStep({
   onNext,
 }: {
-  onNext: (tier: MembershipTier, type: MembershipType, email: string) => void;
+  onNext: (
+    tier: MembershipTier,
+    type: MembershipType,
+    email: string,
+    feeScheduleVersion: string
+  ) => void;
 }) {
   const [selectedType, setSelectedType] = useState<MembershipType>("solo");
   const [selectedTier, setSelectedTier] =
@@ -332,8 +344,24 @@ function PlanStep({
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState("");
 
-  const { data: pricing, isLoading: pricingLoading } =
-    trpc.join.getPricing.useQuery();
+  const pricingQuery = trpc.join.getPricing.useQuery(undefined, {
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const pricing = pricingQuery.data;
+  const pricingReady =
+    !pricingQuery.error &&
+    !pricingQuery.isLoading &&
+    !pricingQuery.isFetching &&
+    isCurrentAgreementFeeSchedule(
+      readAgreementFeeSchedule(pricing?.feeSchedule)
+    ) &&
+    pricing?.feeScheduleVersion === pricing?.feeSchedule?.version &&
+    ["solo", "duo", "trio"].every(
+      type =>
+        Number.isSafeInteger(pricing?.joiningFees?.[type]) &&
+        pricing!.joiningFees[type] > 0
+    );
 
   const handleNext = () => {
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -341,19 +369,39 @@ function PlanStep({
       return;
     }
     setEmailError("");
-    onNext(selectedTier, selectedType, email);
+    if (!pricingReady || !pricing?.feeScheduleVersion) {
+      toast.error("Reload to review the current membership prices.");
+      return;
+    }
+    onNext(selectedTier, selectedType, email, pricing.feeScheduleVersion);
   };
 
-  if (pricingLoading) {
+  if (pricingQuery.isLoading || pricingQuery.isFetching) {
     return (
-      <div className="flex items-center justify-center py-20">
+      <div
+        role="status"
+        className="flex items-center justify-center gap-3 py-20"
+      >
         <Loader2 className="animate-spin text-[#25736F]" size={32} />
+        Checking current membership prices…
       </div>
     );
   }
 
-  const joiningFee =
-    pricing?.joiningFees?.[selectedType] ?? pricing?.joiningFeePence ?? 29700;
+  if (!pricingReady || !pricing)
+    return (
+      <div role="alert" className="portal-page space-y-4">
+        <h1 className="text-2xl font-bold">Join JLT Group</h1>
+        <p>
+          Current membership prices could not be verified. No price has been
+          assumed. Refresh before choosing your membership.
+        </p>
+        <Button variant="outline" onClick={() => void pricingQuery.refetch()}>
+          Refresh membership prices
+        </Button>
+      </div>
+    );
+  const joiningFee = pricing.joiningFees[selectedType];
 
   return (
     <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] space-y-8">
@@ -481,6 +529,7 @@ function PlanStep({
 
           <Button
             onClick={handleNext}
+            disabled={!pricingReady}
             className="w-full h-12 text-base font-semibold max-w-full whitespace-normal"
             style={{ background: "#25736F", color: "#FFFFFF" }}
           >
@@ -512,10 +561,13 @@ export function ContractStep({
   const [hasDrawn, setHasDrawn] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const { data: template } = trpc.join.getContractTemplate.useQuery(undefined, {
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
+  const { data: template } = trpc.join.getContractTemplate.useQuery(
+    { sessionToken },
+    {
+      retry: false,
+      refetchOnWindowFocus: false,
+    }
+  );
   const pdfUrl = useSigningPdf(template, `${actor.key}:${sessionToken}`);
   const feeSchedule = readAgreementFeeSchedule(template?.feeSchedule);
   const feeReady = isCurrentAgreementFeeSchedule(feeSchedule);
@@ -766,63 +818,132 @@ function PaymentStep({
   const [redirecting, setRedirecting] = useState(false);
   const [discountInput, setDiscountInput] = useState("");
   const [appliedCode, setAppliedCode] = useState<{
+    owner: string;
     code: string;
     resolvedFeePence: number;
     savingPence: number;
   } | null>(null);
+  const [editingDiscount, setEditingDiscount] = useState(false);
   const [codeError, setCodeError] = useState("");
   const payMutation = trpc.join.initiatePayment.useMutation();
   const applyCodeMutation = trpc.join.applyDiscountCode.useMutation();
-  const { data: session } = trpc.join.getSession.useQuery({ sessionToken });
+  const sessionQuery = trpc.join.getSession.useQuery(
+    { sessionToken },
+    { retry: false, refetchOnWindowFocus: false, staleTime: 0 }
+  );
+  const session = sessionQuery.data;
+  const owner = useRef(sessionToken);
+  owner.current = sessionToken;
+  const alive = useRef(true);
+  const paying = useRef(false);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const validAmount = (value: unknown): value is number =>
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value <= 99_999_999;
+  const priceReady =
+    !sessionQuery.error &&
+    !sessionQuery.isLoading &&
+    !sessionQuery.isFetching &&
+    !!session &&
+    validAmount(session.joiningFeePence) &&
+    session.joiningFeePence > 0 &&
+    isCurrentAgreementFeeSchedule(
+      readAgreementFeeSchedule(session.feeSchedule)
+    ) &&
+    (session.discountedFeePence == null ||
+      validAmount(session.discountedFeePence));
+  const standardFee = priceReady ? session!.joiningFeePence : null;
+  const localCode = appliedCode?.owner === sessionToken ? appliedCode : null;
+  const savedCode =
+    priceReady && session!.discountedFeePence != null
+      ? {
+          code: session!.discountCode ?? "Saved discount",
+          resolvedFeePence: session!.discountedFeePence,
+          savingPence: Math.max(
+            0,
+            session!.joiningFeePence - session!.discountedFeePence
+          ),
+        }
+      : null;
+  const activeCode = localCode ?? savedCode;
+  const displayFee = priceReady
+    ? (activeCode?.resolvedFeePence ?? standardFee)
+    : null;
 
   const handleApplyCode = async () => {
     setCodeError("");
-    if (!discountInput.trim()) return;
+    if (!priceReady || !discountInput.trim() || applyCodeMutation.isPending)
+      return;
+    const submittedOwner = sessionToken;
     try {
       const result = await applyCodeMutation.mutateAsync({
         sessionToken,
         code: discountInput.trim(),
       });
+      if (!alive.current || owner.current !== submittedOwner) return;
+      if (
+        !validAmount(result.resolvedFeePence) ||
+        !validAmount(result.savingPence)
+      )
+        throw new Error(
+          "Discount could not be verified. Refresh the signup before paying."
+        );
       setAppliedCode({
+        owner: submittedOwner,
         code: discountInput.trim().toUpperCase(),
         resolvedFeePence: result.resolvedFeePence,
         savingPence: result.savingPence,
       });
+      setEditingDiscount(false);
       toast.success("Discount code applied!");
     } catch (err: any) {
-      setCodeError(err.message ?? "Invalid discount code");
+      if (alive.current && owner.current === submittedOwner)
+        setCodeError(err.message ?? "Invalid discount code");
     }
   };
 
   const handlePay = useCallback(async () => {
-    if (redirecting) return;
+    if (
+      !priceReady ||
+      displayFee === null ||
+      redirecting ||
+      paying.current ||
+      applyCodeMutation.isPending
+    )
+      return;
+    const submittedOwner = sessionToken;
+    paying.current = true;
     setRedirecting(true);
     try {
       const { authorisationUrl } = await payMutation.mutateAsync({
         sessionToken,
         origin: window.location.origin,
       });
+      if (!alive.current || owner.current !== submittedOwner) return;
       window.location.href = authorisationUrl;
     } catch (err: any) {
-      setRedirecting(false);
-      toast.error(err.message ?? "Failed to initiate payment");
+      if (alive.current && owner.current === submittedOwner) {
+        setRedirecting(false);
+        toast.error(err.message ?? "Failed to initiate payment");
+      }
+    } finally {
+      paying.current = false;
     }
-  }, [sessionToken, payMutation, redirecting]);
-
-  const membershipType = session?.membershipType as
-    | "solo"
-    | "duo"
-    | "trio"
-    | undefined;
-  const standardFees: Record<string, number> = {
-    solo: 69700,
-    duo: 99700,
-    trio: 149700,
-  };
-  const standardFee = membershipType
-    ? (standardFees[membershipType] ?? 69700)
-    : 69700;
-  const displayFee = appliedCode ? appliedCode.resolvedFeePence : standardFee;
+  }, [
+    sessionToken,
+    payMutation,
+    redirecting,
+    priceReady,
+    displayFee,
+    applyCodeMutation.isPending,
+  ]);
 
   return (
     <div className="portal-page min-w-0 font-[Manrope] text-[#24343D] space-y-6">
@@ -857,16 +978,24 @@ function PaymentStep({
                 Joining fee
               </span>
               <span className="text-lg font-bold text-[#24343D]">
-                {formatPounds(displayFee)}
+                {displayFee === null
+                  ? "Price unavailable"
+                  : formatPounds(displayFee)}
               </span>
             </div>
-            {appliedCode && (
+            {!priceReady && (
+              <p role="alert" className="text-sm">
+                Your saved signup price could not be verified. No amount has
+                been assumed. Refresh before paying.
+              </p>
+            )}
+            {priceReady && activeCode && (
               <div className="flex items-center justify-between text-emerald-600 text-sm">
                 <span className="flex items-center gap-1">
                   <CheckCircle2 size={14} />
-                  Code <strong>{appliedCode.code}</strong> applied
+                  Code <strong>{activeCode.code}</strong> applied
                 </span>
-                <span>-{formatPounds(appliedCode.savingPence)} saving</span>
+                <span>-{formatPounds(activeCode.savingPence)} saving</span>
               </div>
             )}
             <p className="text-xs text-gray-400 pt-1">
@@ -881,7 +1010,7 @@ function PaymentStep({
         >
           <h2 className="text-base font-semibold">Continue securely</h2>
           {/* Discount code input — only show if no code applied yet */}
-          {!appliedCode && (
+          {(!activeCode || editingDiscount) && (
             <div className="space-y-2">
               <Label
                 htmlFor="discount-code"
@@ -900,13 +1029,18 @@ function PaymentStep({
                   placeholder="Enter code"
                   className="flex-1 uppercase"
                   onKeyDown={e => e.key === "Enter" && handleApplyCode()}
-                  disabled={applyCodeMutation.isPending}
+                  disabled={
+                    !priceReady || applyCodeMutation.isPending || redirecting
+                  }
                 />
                 <Button
                   variant="outline"
                   onClick={handleApplyCode}
                   disabled={
-                    applyCodeMutation.isPending || !discountInput.trim()
+                    !priceReady ||
+                    redirecting ||
+                    applyCodeMutation.isPending ||
+                    !discountInput.trim()
                   }
                   className="shrink-0 max-w-full whitespace-normal"
                 >
@@ -922,18 +1056,27 @@ function PaymentStep({
           )}
 
           {/* Remove applied code */}
-          {appliedCode && (
+          {activeCode && !editingDiscount && (
             <button
               className="text-xs text-gray-400 hover:text-gray-600 underline"
-              onClick={() => setAppliedCode(null)}
+              disabled={
+                !priceReady || redirecting || applyCodeMutation.isPending
+              }
+              onClick={() => setEditingDiscount(true)}
             >
-              Remove discount code
+              Use a different discount code
             </button>
           )}
 
           <Button
             onClick={handlePay}
-            disabled={payMutation.isPending || redirecting}
+            disabled={
+              !priceReady ||
+              displayFee === null ||
+              payMutation.isPending ||
+              redirecting ||
+              applyCodeMutation.isPending
+            }
             className="w-full h-12 text-base font-semibold max-w-full whitespace-normal"
             style={{ background: "#25736F", color: "#FFFFFF" }}
           >
@@ -942,6 +1085,8 @@ function PaymentStep({
                 <Loader2 className="animate-spin mr-2" size={18} /> Redirecting
                 to GoCardless...
               </>
+            ) : displayFee === null ? (
+              "Verify signup price before paying"
             ) : (
               `Pay ${formatPounds(displayFee)} & Set Up Direct Debit`
             )}
@@ -1248,6 +1393,7 @@ export default function JoinFlow() {
   const searchParams = new URLSearchParams(search);
   const urlToken = searchParams.get("token");
   const urlStep = searchParams.get("step") as Step | null;
+  const paymentResume = !!urlToken && urlStep === "payment";
 
   const [step, setStep] = useState<Step>("plan");
   const [sessionToken, setSessionToken] = useState<string | null>(() => {
@@ -1268,16 +1414,16 @@ export default function JoinFlow() {
   useEffect(() => {
     if (urlToken) {
       setSessionToken(urlToken);
-      setStep("complete");
+      setStep(paymentResume ? "payment" : "complete");
     }
-  }, [urlToken]);
+  }, [urlToken, paymentResume]);
 
   // If we have a stored session, try to recover it
   const { data: existingSession, error: sessionError } =
     trpc.join.getSession.useQuery(
       { sessionToken: sessionToken! },
       {
-        enabled: !!sessionToken && !urlToken,
+        enabled: !!sessionToken && (!urlToken || paymentResume),
         retry: false,
       }
     );
@@ -1293,21 +1439,22 @@ export default function JoinFlow() {
   }, [sessionError, urlToken]);
 
   useEffect(() => {
-    if (existingSession && !urlToken) {
+    if (existingSession && (!urlToken || paymentResume)) {
       const s = existingSession.step as Step;
-      setStep(s === "complete" ? "plan" : s); // Don't resume to complete without URL token
+      setStep(!urlToken && s === "complete" ? "plan" : s); // Don't resume to complete without URL token
       if (existingSession.contractSignedAt) setSignedSessionToken(sessionToken);
       if (existingSession.membershipTier)
         setSelectedTier(existingSession.membershipTier as MembershipTier);
       if (existingSession.membershipType)
         setSelectedType(existingSession.membershipType as MembershipType);
     }
-  }, [existingSession, urlToken, sessionToken]);
+  }, [existingSession, urlToken, paymentResume, sessionToken]);
 
   const handlePlanNext = async (
     tier: MembershipTier,
     type: MembershipType,
-    email: string
+    email: string,
+    feeScheduleVersion: string
   ) => {
     setSelectedTier(tier);
     setSelectedType(type);
@@ -1316,6 +1463,7 @@ export default function JoinFlow() {
         email,
         membershipTier: tier,
         membershipType: type,
+        feeScheduleVersion,
       });
       setSessionToken(result.sessionToken);
       saveSession(result.sessionToken);

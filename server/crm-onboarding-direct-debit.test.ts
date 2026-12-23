@@ -37,6 +37,17 @@ const persistedUser = () => table("users")[0];
 const savedSubscription = () => table("gc_subscriptions")[0];
 function externalDatabase() {
   const database: any = {
+    async execute(statement: any) {
+      const compiled = dialect.sqlToQuery(statement);
+      const sql = compiled.sql.replace(/\s+/g, " ").trim();
+      if (sql !== "SELECT datasetId, mode, ownerUserId, stateVersion, OCTET_LENGTH(CAST(state AS CHAR CHARACTER SET utf8mb4)) AS stateBytes, CASE WHEN OCTET_LENGTH(CAST(state AS CHAR CHARACTER SET utf8mb4)) <= ? THEN state ELSE NULL END AS state FROM management_hq_datasets WHERE datasetId = ? LIMIT 2" ||
+        compiled.params.length !== 2 || compiled.params[0] !== 512 * 1024 || compiled.params[1] !== "membership-fee-registry-v1:current") {
+        throw new Error(`Unexpected external database SQL: ${sql}`);
+      }
+      reads.push({ table: "management_hq_datasets", ...compiled });
+      // No fee publication exists for this original signup; the real registry selects unchanged historical fees without writes.
+      return [[], []];
+    },
     select(projection?: Row) {
       let name = ""; let condition: any;
       const chain: any = {
@@ -106,7 +117,7 @@ beforeEach(() => {
   tables = {
     users: [{ id: 21, name: "Synthetic Agent", role: "agent", email: "agent@example.test", isActive: true, portalStatus: "onboarding", mustChangePassword: false }],
     agent_crm_profiles: [{ id: 2, userId: 21, membershipTier: "business_class", agentStatus: "active", paymentExempt: false, preferredPaymentDay: 15, personalEmail: "old@example.test", emergencyContactName: "Preserved Contact" }],
-    join_sessions: [{ id: 4, userId: 21, billingRequestId: "BR-test", membershipTier: "business_class", membershipType: "solo", mandateId: "MD-test", joiningFeePaidAt: new Date("2026-11-01T12:00:00Z"), joiningFeeManualReceipt: null }],
+    join_sessions: [{ id: 4, userId: 21, billingRequestId: "BR-test", membershipTier: "business_class", membershipType: "solo", mandateId: "MD-test", createdAt: new Date("2026-11-01T11:00:00Z"), joiningFeePaidAt: new Date("2026-11-01T12:00:00Z"), joiningFeeManualReceipt: null }],
     gc_mandates: [{ id: 5, userId: 21, billingRequestId: "BR-test", mandateId: "MD-test", status: "active", preferredPaymentDay: 15 }],
     gc_subscriptions: [], business_staff_memberships: [],
   };

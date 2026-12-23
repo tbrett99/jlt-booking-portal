@@ -36,6 +36,9 @@ vi.mock("@/lib/trpc", () => ({
     useUtils: () => ({
       client: { terms: { getStatus: { query: mock.status } } },
     }),
+    termsFees: {
+      getFeeSchedule: { useQuery: () => ({ data: getCurrentAgreementFeeSchedule(), error: null, isFetching: false }) },
+    },
     terms: {
       testSigning: {
         useMutation: () => ({

@@ -4,6 +4,7 @@ import { PDFParse } from "pdf-parse";
 import { CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION } from "../shared/agreement-fee-schedule";
 import sharp from "sharp";
 import { getTableName } from "drizzle-orm";
+import { MySqlDialect } from "drizzle-orm/mysql-core";
 import {
   afterEach,
   beforeAll,
@@ -86,6 +87,13 @@ let input: ReturnType<typeof testSigningInput.parse>;
 const hash = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
 const noWritesDb = {
+  execute: async (query: any) => {
+    const statement = new MySqlDialect().sqlToQuery(query);
+    expect(statement.sql).toMatch(/^\s*SELECT/i);
+    expect(statement.sql).toContain("FROM management_hq_datasets");
+    expect(statement.params).toContain("membership-fee-registry-v1:current");
+    return [[], []];
+  },
   insert: external.forbidden,
   update: external.forbidden,
   delete: external.forbidden,
@@ -213,7 +221,7 @@ describe("private terms.testSigning actual route and renderer", () => {
     expect(certificateText).toContain("JLT-TEST-");
     expect(certificateText).not.toContain("Explicit consent confirmed: Yes");
     expect(external.authenticate).toHaveBeenCalledTimes(2);
-    expect(external.getDb).not.toHaveBeenCalled();
+    expect(external.getDb).toHaveBeenCalledTimes(1);
     expect(ctx.res.setHeader).toHaveBeenCalledWith(
       "Cache-Control",
       "private, no-store, max-age=0"
@@ -230,7 +238,7 @@ describe("private terms.testSigning actual route and renderer", () => {
   it("does not require a real active terms version", async () => {
     const output = await generateTestSigning(context(), input);
     expect(output.testOnly).toBe(true);
-    expect(external.getDb).not.toHaveBeenCalled();
+    expect(external.getDb).toHaveBeenCalledTimes(1);
   });
   it("blocks anonymous callers before validating or generating", async () => {
     await expect(

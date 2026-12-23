@@ -208,4 +208,22 @@ describe("FeeSchedule (actual mounted read-only table)", () => {
       "no longer current. Signing is disabled"
     );
   });
+  it("accepts a structurally valid managed server review version for an application already underway", async () => {
+    const schedule = { ...getCurrentAgreementFeeSchedule(), version: "membership-fees-2027-01-01-synthetic" };
+    expect(isCurrentAgreementFeeSchedule(schedule)).toBe(true);
+    await render(React.createElement(FeeSchedule, { schedule }));
+    expect(container.textContent).toContain(schedule.version);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+  it("discloses independently edited Business and First Class extras without double charging", async () => {
+    const schedule = JSON.parse(JSON.stringify(getCurrentAgreementFeeSchedule()));
+    schedule.version = "membership-fees-2027-01-01-synthetic";
+    schedule.prices[1].firstClassMonthlyPence = 17_700;
+    schedule.prices[2].firstClassMonthlyPence = 22_700;
+    await render(React.createElement(FeeSchedule, { schedule }));
+    expect(container.textContent).toContain("Duo +£300.00 joining and +£40.00 monthly");
+    expect(container.textContent).toContain("First Class monthly extras compared with Solo: Duo +£50.00; Trio +£100.00");
+    expect(container.textContent).toContain("included in the First Class totals, not additional charges");
+    expect(Array.from(container.querySelectorAll("tbody tr"), row => row.lastElementChild?.textContent)).toEqual(["£127.00", "£177.00", "£227.00"]);
+  });
 });

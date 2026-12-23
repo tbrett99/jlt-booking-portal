@@ -2,7 +2,7 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { readFileSync } from "node:fs";
-import { CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION } from "@shared/agreement-fee-schedule";
+import { CURRENT_AGREEMENT_FEE_SCHEDULE_VERSION, getCurrentAgreementFeeSchedule } from "@shared/agreement-fee-schedule";
 import {
   afterEach,
   beforeEach,
@@ -27,6 +27,9 @@ const mock = vi.hoisted(() => ({
   evidence: vi.fn(),
   trackerRefresh: vi.fn(),
   emptyCanvas: false,
+  feeData: null as any,
+  feeError: null as Error | null,
+  feeFetching: false,
 }));
 vi.mock("@/_core/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -41,6 +44,9 @@ vi.mock("@/lib/trpc", () => ({
     useUtils: () => ({
       client: { terms: { getAgreementEvidence: { query: mock.evidence } } },
     }),
+    termsFees: {
+      getFeeSchedule: { useQuery: () => ({ data: mock.feeData, error: mock.feeError, isFetching: mock.feeFetching }) },
+    },
     terms: {
       getSigningTracker: {
         useQuery: () => ({
@@ -247,6 +253,9 @@ beforeEach(() => {
   mock.loading = false;
   mock.error = null;
   mock.emptyCanvas = false;
+  mock.feeData = getCurrentAgreementFeeSchedule();
+  mock.feeError = null;
+  mock.feeFetching = false;
   mock.testSigning.mockResolvedValue(result());
   document.cookie =
     "is_impersonating=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
@@ -798,5 +807,49 @@ describe("Private TestSigningDialog (actual mounted React)", () => {
     expect(source).not.toMatch(
       /localStorage|sessionStorage|window\.open|\.click\(\)/
     );
+  });
+});
+
+describe("Private TEST managed-fee review freshness", () => {
+  it.each(["missing", "error", "fetching"])("does not substitute compiled fees when the server fee response is %s", async state => {
+    if (state === "missing") mock.feeData = null;
+    if (state === "error") mock.feeError = new Error("Synthetic read failure");
+    if (state === "fetching") mock.feeFetching = true;
+    await show();
+    await choose();
+    await input("#test-signing-version", "Future fee test");
+    await draw();
+    expect(button(generateLabel).disabled).toBe(true);
+    expect(body()).toContain("membership fee schedule is unavailable");
+    expect(mock.testSigning).not.toHaveBeenCalled();
+  });
+  it("clears successful private URLs and requires a fresh signature and TEST acknowledgment when fees change", async () => {
+    await ready();
+    await click(generateLabel);
+    const previous = downloads().map(link => link.href);
+    mock.feeData = { ...getCurrentAgreementFeeSchedule(), version: "membership-fees-2027-01-01-synthetic" };
+    await show();
+    expect(downloads()).toHaveLength(0);
+    for (const url of previous) expect(revoked).toHaveBeenCalledWith(url);
+    expect(button(generateLabel).disabled).toBe(true);
+    expect(document.querySelector("#test-signing-consent")!.getAttribute("data-state")).toBe("unchecked");
+    await draw();
+    await consent();
+    expect(button(generateLabel).disabled).toBe(false);
+    await click(generateLabel);
+    expect(mock.testSigning.mock.calls.at(-1)![0].feeScheduleVersion).toBe("membership-fees-2027-01-01-synthetic");
+  });
+  it("discards an old late TEST result when the reviewed server fee version changes", async () => {
+    const pending = deferred<ReturnType<typeof result>>();
+    mock.testSigning.mockReturnValue(pending.promise);
+    await ready();
+    await click(generateLabel);
+    mock.feeData = { ...getCurrentAgreementFeeSchedule(), version: "membership-fees-2027-01-01-synthetic" };
+    await show();
+    const before = created.mock.calls.length;
+    await act(async () => pending.resolve(result()));
+    expect(downloads()).toHaveLength(0);
+    expect(created.mock.calls.length).toBe(before);
+    expect(body()).not.toContain("TEST generated");
   });
 });

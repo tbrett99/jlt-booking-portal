@@ -205,7 +205,25 @@ function actualLegacyProxy(): Handler {
   }
   visit(tree);
   if (!callback) throw new Error("Actual legacy document proxy callback missing");
-  const bindings = callback.getText(tree).replace('await import("./sdk")', "deps.sdk").replace('await import("../business-staff-access")', "deps.authority");
+  const dependencyBindings: Record<string, string> = { "./sdk": "sdk", "../business-staff-access": "authority" };
+  const imports: Array<{ start: number; end: number; binding: string }> = [];
+  function bindDependency(node: ts.Node) {
+    if (ts.isAwaitExpression(node) && ts.isCallExpression(node.expression) &&
+      node.expression.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.expression.arguments.length === 1 && ts.isStringLiteral(node.expression.arguments[0])) {
+      const moduleName = node.expression.arguments[0].text;
+      if (!Object.hasOwn(dependencyBindings, moduleName)) throw new Error(`Unexpected proxy module import: ${moduleName}`);
+      imports.push({ start: node.getStart(tree), end: node.getEnd(), binding: dependencyBindings[moduleName] });
+    }
+    ts.forEachChild(node, bindDependency);
+  }
+  bindDependency(callback);
+  if (imports.length !== 2 || new Set(imports.map(node => node.binding)).size !== 2)
+    throw new Error("Actual proxy dependency imports changed");
+  let bindings = callback.getText(tree);
+  const start = callback.getStart(tree);
+  for (const node of imports.sort((a, b) => b.start - a.start))
+    bindings = bindings.slice(0, node.start - start) + `deps.${node.binding}` + bindings.slice(node.end - start);
   const script = ts.transpileModule(`const callback = ${bindings};`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
   return new Function("deps", `${script}return callback;`)({ sdk: { sdk: { authenticateRequest: external.authenticate } }, authority: { getBusinessStaffAuthority: external.authority } }) as Handler;
 }
