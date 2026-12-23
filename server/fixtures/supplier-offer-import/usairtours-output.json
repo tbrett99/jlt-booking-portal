@@ -1,0 +1,99 @@
+{
+  "drafts": [
+    {
+      "offer": {
+        "offerType": "customer_promotion",
+        "title": "Peaks: £100 customer digital Mastercard per booking",
+        "details": "Customers receive a £100 digital Mastercard gift card per booking, not per person, for an eligible holiday whose booking value exceeds £5,000. The promotion applies across USAirtours Worldwide and Beyond Cruising. Terms and conditions apply.",
+        "destinations": [],
+        "bookingFrom": "2026-12-28",
+        "bookingUntil": "2027-02-28",
+        "travelFrom": null,
+        "travelUntil": null,
+        "eligibility": "Eligible customer holiday booking value must strictly exceed £5,000. Gift card is £100 per booking, not per person.",
+        "accessInstructions": "Check the full original promotion terms; the referenced terms hyperlink is absent from the source.",
+        "bookingCode": null,
+        "accessUrl": null,
+        "contactName": "Scott",
+        "contactEmail": null,
+        "sustainabilityRating": null
+      },
+      "warnings": [
+        "The full terms hyperlink is referenced but no absolute URL is supplied."
+      ]
+    },
+    {
+      "offer": {
+        "offerType": "incentive",
+        "title": "January weekly £200 agent Cash Card prize draw",
+        "details": "Agents have a chance to win £200 on their USAirtours Cash Card each week, courtesy of Universal Orlando Resort. This is a weekly prize draw, not a guaranteed payment. Winners are selected randomly and announced each Friday on USAirtours Loves Agents social pages.",
+        "destinations": ["Universal Orlando Resort"],
+        "bookingFrom": "2027-01-01",
+        "bookingUntil": "2027-01-31",
+        "travelFrom": null,
+        "travelUntil": null,
+        "eligibility": "Book a package holiday including return UK flights, a minimum of 2 adults and at least five nights at a Universal Orlando Resort property to enter the weekly prize draw.",
+        "accessInstructions": "Check the original terms. Eligible bookings enter the weekly prize draw. Announcements are on USAirtours Loves Agents social pages; no link is provided.",
+        "bookingCode": null,
+        "accessUrl": null,
+        "contactName": "Scott",
+        "contactEmail": null,
+        "sustainabilityRating": null
+      },
+      "warnings": [
+        "The prize is a chance to win, not a guaranteed £200 incentive.",
+        "The referenced full terms hyperlink is missing."
+      ]
+    },
+    {
+      "offer": {
+        "offerType": "incentive",
+        "title": "Extra £25 Cash Card incentive with Virgin Atlantic",
+        "details": "Earn an extra £25 on the USAirtours Cash Card with every qualifying booking featuring Virgin Atlantic. Valid for destinations on a Virgin Atlantic-operated route. Terms and conditions apply; the incentive may be withdrawn at any time without an alternative.",
+        "destinations": [],
+        "bookingFrom": "2027-01-04",
+        "bookingUntil": "2027-01-31",
+        "travelFrom": null,
+        "travelUntil": null,
+        "eligibility": "Booking must include a minimum of 2 adults and accommodation, featuring Virgin Atlantic on a Virgin Atlantic-operated route. The source says departures must be inside a date range but does not specify that travel range.",
+        "accessInstructions": "Use code FLYVS25 and verify the original qualifying terms and departure date range before claiming.",
+        "bookingCode": "FLYVS25",
+        "accessUrl": null,
+        "contactName": "Scott",
+        "contactEmail": null,
+        "sustainabilityRating": null
+      },
+      "warnings": [
+        "Travel date range is ambiguous: 'inside date range' gives no actual departure range. Travel dates are left null.",
+        "The referenced full terms hyperlink is missing."
+      ]
+    },
+    {
+      "offer": {
+        "offerType": "incentive",
+        "title": "Standard year-round Cash Card: up to £3,000 per booking",
+        "details": "The updated standard agent Cash Card incentive runs all year and offers up to £3,000 per booking. Paid at booking; no clawbacks if a booking is cancelled; tax and NI covered; rewards are paid onto a Mastercard for flexible spending. Standard Cash Card claim terms apply. The promotion may be withdrawn or changed without notice or alternative.",
+        "destinations": [],
+        "bookingFrom": null,
+        "bookingUntil": null,
+        "travelFrom": null,
+        "travelUntil": null,
+        "eligibility": "Standard Cash Card claim terms apply. Reward is up to £3,000, not a guaranteed payment of £3,000 for every booking.",
+        "accessInstructions": "See the Cash Card section mentioned on usairtours.co.uk for full details; the source provides no exact absolute terms URL.",
+        "bookingCode": null,
+        "accessUrl": null,
+        "contactName": "Scott",
+        "contactEmail": null,
+        "sustainabilityRating": null
+      },
+      "warnings": [
+        "Year-round offer: no specific start, end or travel dates are supplied.",
+        "The source supplies a domain mention, not the actual absolute Cash Card terms URL."
+      ]
+    }
+  ],
+  "warnings": [
+    "The source describes four distinct offers; the campaign overview and listed standard benefits are not additional offers.",
+    "Full terms and conditions hyperlinks are absent. Scott's sign-off includes no email address."
+  ]
+}

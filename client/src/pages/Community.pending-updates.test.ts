@@ -277,11 +277,18 @@ function operationalAttributes(source: string, sourceName: string) {
   // This later permission change adds exactly two bot-only upload gates.
   // Compare the unchanged human controls, not the intentionally superseded
   // source spelling. Real composer tests assert both human and bot behavior.
-  const botUploadGate = "disabled={contentOnly || ";
-  if (sourceName === "community/PostComposer.tsx" && source.includes(botUploadGate)) {
-    expect(source.match(/disabled=\{contentOnly \|\| /g)).toHaveLength(2);
+  const botUploadGate = /disabled=\{\s*contentOnly\s*\|\|\s*/g;
+  if (sourceName === "community/PostComposer.tsx" && source.match(botUploadGate)) {
+    expect(source.match(botUploadGate)).toHaveLength(2);
     expect(source).toContain("contentOnly = false");
-    source = source.replaceAll(botUploadGate, "disabled={");
+    source = source.replace(botUploadGate, "disabled={");
+  }
+  if (sourceName === "community/PostComposer.tsx" && source.includes("unconfirmedShare")) {
+    // Only the new reviewed-share unknown-outcome guard supersedes this control.
+    // Mounted real-composer tests prove it blocks repeats and retains the text.
+    const shareGuard = /disabled=\{\s*isPending\s*\|\|\s*uploading\s*\|\|\s*unconfirmedShare\s*\}/g;
+    expect(source.match(shareGuard)).toHaveLength(1);
+    source = source.replace(shareGuard, "disabled={isPending || uploading}");
   }
   const file = ts.createSourceFile("page.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const printer = ts.createPrinter();

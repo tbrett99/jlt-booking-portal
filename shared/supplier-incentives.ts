@@ -3,10 +3,34 @@ import { z } from "zod";
 export const OFFER_TYPE_LABELS = {
   incentive: "Incentive",
   agent_rate: "Agent rate",
+  customer_promotion: "Customer promotion",
 } as const;
 export const SUPPLIER_INCENTIVE_MAX_OFFERS = 500;
 export const SUPPLIER_INCENTIVE_MAX_ACTIONS = 2000;
 export const SUPPLIER_INCENTIVE_MAX_BYTES = 4 * 1024 * 1024;
+export const SUPPLIER_OFFER_MAX_ATTACHMENTS = 5;
+export const SUPPLIER_OFFER_MAX_FILE_BYTES = 5 * 1024 * 1024;
+export const supplierOfferMimeTypeSchema = z.enum([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+]);
+export const supplierOfferFileNameSchema = z
+  .string()
+  .min(1)
+  .max(120)
+  .refine(
+    value =>
+      value === value.trim() &&
+      !/[/\\<>:\"|?*\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f]/.test(
+        value
+      ) &&
+      !value.startsWith(".") &&
+      !value.endsWith(".") &&
+      !value.includes(".."),
+    "Use a safe filename without paths or control characters."
+  );
 
 // Line breaks are plain text; executable markup and other control characters are not.
 const unsafeText =
@@ -83,7 +107,7 @@ const fields = {
   supplierId: supplierIncentiveSupplierIdSchema.nullable(),
   supplierName: label(160),
   sourceType: z.enum(["supplier", "hotel_group"]),
-  offerType: z.enum(["incentive", "agent_rate"]),
+  offerType: z.enum(["incentive", "agent_rate", "customer_promotion"]),
   title: label(160, true),
   details: text(4000),
   destinations: z
@@ -151,14 +175,45 @@ export const supplierIncentiveInputSchema =
 export type SupplierIncentiveInput = z.infer<
   typeof supplierIncentiveInputSchema
 >;
+export const supplierOfferAttachmentSchema = z
+  .object({
+    id: supplierIncentiveIdSchema,
+    fileName: supplierOfferFileNameSchema,
+    mimeType: supplierOfferMimeTypeSchema,
+    fileSize: z.number().int().positive().max(SUPPLIER_OFFER_MAX_FILE_BYTES),
+    uploadedAt: z.string().datetime(),
+  })
+  .strict();
+export type SupplierOfferAttachment = z.infer<
+  typeof supplierOfferAttachmentSchema
+>;
 export const supplierIncentiveSchema = baseOffer()
   .extend({
     id: supplierIncentiveIdSchema,
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
+    attachments: z
+      .array(supplierOfferAttachmentSchema)
+      .max(SUPPLIER_OFFER_MAX_ATTACHMENTS)
+      .optional(),
   })
   .superRefine((value, ctx) => {
     validateOffer(value, ctx);
+    if (
+      value.attachments &&
+      (new Set(value.attachments.map(file => file.id)).size !==
+        value.attachments.length ||
+        value.attachments.some(
+          file =>
+            file.uploadedAt < value.createdAt ||
+            file.uploadedAt > value.updatedAt
+        ))
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["attachments"],
+        message: "Invalid attachment metadata.",
+      });
     if (!value.supplierName)
       ctx.addIssue({
         code: "custom",
@@ -177,7 +232,13 @@ export const supplierIncentiveActionSchema = z
   .object({
     id: supplierIncentiveIdSchema,
     offerId: supplierIncentiveIdSchema,
-    action: z.enum(["created", "updated", "archived"]),
+    action: z.enum([
+      "created",
+      "updated",
+      "archived",
+      "attachment_added",
+      "attachment_removed",
+    ]),
     actorId: supplierIncentiveSupplierIdSchema,
     at: z.string().datetime(),
   })
@@ -200,7 +261,9 @@ export const supplierIncentiveListInputSchema = z
   .object({
     search: label(200).optional(),
     supplierKey: label(200).optional(),
-    offerType: z.enum(["incentive", "agent_rate"]).optional(),
+    offerType: z
+      .enum(["incentive", "agent_rate", "customer_promotion"])
+      .optional(),
     destination: label(80, true).optional(),
     supplierId: supplierIncentiveSupplierIdSchema.optional(),
     page: z.number().int().min(1).max(100000).default(1),
@@ -217,6 +280,13 @@ export const supplierIncentiveSaveInputSchema = z
 export const supplierIncentiveArchiveInputSchema = z
   .object({
     id: supplierIncentiveIdSchema,
+    expectedRevision: supplierIncentiveRevisionSchema,
+  })
+  .strict();
+export const supplierOfferRemoveAttachmentInputSchema = z
+  .object({
+    offerId: supplierIncentiveIdSchema,
+    attachmentId: supplierIncentiveIdSchema,
     expectedRevision: supplierIncentiveRevisionSchema,
   })
   .strict();

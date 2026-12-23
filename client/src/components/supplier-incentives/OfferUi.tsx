@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { dateWindow, offerTypeLabels, safeAccessUrl } from "./model";
 import { useOwnedQuery } from "./useOwnedQuery";
+import { OfferAttachments } from "./OfferAttachments";
 
 export function OfferBadges({
   offer,
@@ -207,7 +208,7 @@ export function OfferDetail({
     `${actorKey}:detail:${id}`,
     enabled,
     () => utils.client.supplierIncentives.get.query({ id }),
-    "This offer could not be loaded. It may no longer be available; no access details are shown."
+    "This offer could not be loaded. It may be unavailable, not yet active, expired or no longer published; no access details are shown."
   );
   return (
     <Dialog
@@ -247,7 +248,14 @@ export function OfferDetail({
             </Button>
           </div>
         ) : result.data ? (
-          <OfferAccess offer={result.data} />
+          <>
+            <OfferAccess offer={result.data} />
+            <OfferAttachments
+              key={`${actorKey}:${id}`}
+              offer={result.data}
+              enabled={enabled}
+            />
+          </>
         ) : (
           <p role="alert">Offer details are unavailable.</p>
         )}

@@ -6,15 +6,46 @@ import {
   SUPPLIER_INCENTIVE_MAX_ACTIONS,
   SUPPLIER_INCENTIVE_MAX_BYTES,
   SUPPLIER_INCENTIVE_MAX_OFFERS,
+  SUPPLIER_OFFER_MAX_ATTACHMENTS,
   supplierIncentiveActionSchema,
   supplierIncentiveArchiveInputSchema,
   supplierIncentiveSaveInputSchema,
   supplierIncentiveSchema,
+  supplierIncentiveIdSchema,
+  supplierIncentiveRevisionSchema,
+  supplierOfferAttachmentSchema,
+  supplierOfferRemoveAttachmentInputSchema,
   type SupplierIncentive,
   type SupplierIncentiveOverview,
 } from "../shared/supplier-incentives";
 import { getDb } from "./db";
 import { isReadOnlyPortalAccount } from "./read-only-identity";
+import { storagePutEncrypted } from "./storage";
+import {
+  supplierOfferFileInputSchema,
+  validateSupplierOfferFile,
+} from "./supplier-offer-files";
+
+export const supplierOfferUploadAttachmentInputSchema = z
+  .object({
+    offerId: supplierIncentiveIdSchema,
+    expectedRevision: supplierIncentiveRevisionSchema,
+    file: supplierOfferFileInputSchema,
+  })
+  .strict();
+const addAttachmentSchema = z
+  .object({
+    offerId: supplierIncentiveIdSchema,
+    expectedRevision: supplierIncentiveRevisionSchema,
+    attachment: supplierOfferAttachmentSchema,
+  })
+  .strict();
+export function supplierOfferAttachmentKey(
+  offerId: string,
+  attachmentId: string
+): string {
+  return `private/supplier-incentives/${supplierIncentiveIdSchema.parse(offerId)}/${supplierIncentiveIdSchema.parse(attachmentId)}`;
+}
 
 export const SUPPLIER_INCENTIVES_NAMESPACE = "supplier-incentives-v1";
 export type SupplierIncentivesActor = {
@@ -269,12 +300,16 @@ export function createSupplierIncentivesStore(
   async function write(
     raw: unknown,
     authorize: SupplierIncentivesAuthority,
-    archiving: boolean
+    operation: "save" | "archive" | "attachment_added" | "attachment_removed"
   ) {
     const parsed = (
-      archiving
+      operation === "archive"
         ? supplierIncentiveArchiveInputSchema
-        : supplierIncentiveSaveInputSchema
+        : operation === "attachment_added"
+          ? addAttachmentSchema
+          : operation === "attachment_removed"
+            ? supplierOfferRemoveAttachmentInputSchema
+            : supplierIncentiveSaveInputSchema
     ).safeParse(raw);
     if (!parsed.success)
       supplierIncentivesFail(
@@ -366,6 +401,58 @@ export function createSupplierIncentivesStore(
               id: previous?.id ?? randomUUID(),
               createdAt: previous?.createdAt ?? at.toISOString(),
               updatedAt: at.toISOString(),
+              ...(previous?.attachments !== undefined
+                ? { attachments: previous.attachments }
+                : {}),
+            });
+          } else if ("attachment" in input || "attachmentId" in input) {
+            if (!previous) return invalid();
+            const linked = await readExistingIncentiveSuppliers(
+              tx,
+              previous.supplierId == null ? [] : [previous.supplierId],
+              true
+            );
+            if (
+              previous.supplierId != null &&
+              !linked.some(
+                supplier =>
+                  supplier.id === previous.supplierId && supplier.isActive === 1
+              )
+            )
+              supplierIncentivesFail(
+                "PRECONDITION_FAILED",
+                "The linked supplier is unavailable. Reload before saving."
+              );
+            const attachments = previous.attachments ?? [];
+            if ("attachment" in input) {
+              if (attachments.length >= SUPPLIER_OFFER_MAX_ATTACHMENTS)
+                supplierIncentivesFail(
+                  "PRECONDITION_FAILED",
+                  "An offer can have at most five attachments."
+                );
+              if (
+                loaded.offers.some(value =>
+                  value.attachments?.some(
+                    file => file.id === input.attachment.id
+                  )
+                )
+              )
+                return conflict();
+            } else if (
+              !attachments.some(file => file.id === input.attachmentId)
+            ) {
+              supplierIncentivesFail(
+                "NOT_FOUND",
+                "This attachment is no longer available."
+              );
+            }
+            offer = supplierIncentiveSchema.parse({
+              ...previous,
+              updatedAt: at.toISOString(),
+              attachments:
+                "attachment" in input
+                  ? [...attachments, input.attachment]
+                  : attachments.filter(file => file.id !== input.attachmentId),
             });
           } else {
             offer = supplierIncentiveSchema.parse({
@@ -386,11 +473,14 @@ export function createSupplierIncentivesStore(
               {
                 id: randomUUID(),
                 offerId: offer.id,
-                action: archiving
-                  ? "archived"
-                  : previous
-                    ? "updated"
-                    : "created",
+                action:
+                  operation === "archive"
+                    ? "archived"
+                    : operation !== "save"
+                      ? operation
+                      : previous
+                        ? "updated"
+                        : "created",
                 actorId: actor.id,
                 at: at.toISOString(),
               },
@@ -466,12 +556,138 @@ export function createSupplierIncentivesStore(
       input: unknown,
       authorize: SupplierIncentivesAuthority
     ): Promise<{ revision: number; offer: SupplierIncentive }> =>
-      write(input, authorize, false),
+      write(input, authorize, "save"),
+    uploadAttachment: (
+      raw: unknown,
+      authorize: SupplierIncentivesAuthority
+    ): Promise<{ revision: number; offer: SupplierIncentive }> =>
+      supplierIncentivesSafe(async () => {
+        const parsed = supplierOfferUploadAttachmentInputSchema.safeParse(raw);
+        if (!parsed.success)
+          supplierIncentivesFail(
+            "BAD_REQUEST",
+            "Enter a valid file, saved offer and catalogue revision."
+          );
+        if (typeof authorize !== "function")
+          supplierIncentivesFail(
+            "FORBIDDEN",
+            "Current administrator authority is required."
+          );
+        const input = parsed.data;
+        const db = await database();
+        const initial = await authorize(db);
+        assertSupplierIncentivesHumanAdmin(initial);
+        const guard: SupplierIncentivesAuthority = async writer => {
+          const actor = await authorize(writer);
+          assertSupplierIncentivesHumanAdmin(actor, initial.id);
+          return actor;
+        };
+        const state = await load(db);
+        if (state.revision !== input.expectedRevision) return conflict();
+        const previous = state.offers.find(offer => offer.id === input.offerId);
+        if (!previous)
+          supplierIncentivesFail("NOT_FOUND", "This offer no longer exists.");
+        if (previous.status === "archived")
+          supplierIncentivesFail(
+            "CONFLICT",
+            "This offer has already been archived."
+          );
+        if (
+          (previous.attachments?.length ?? 0) >= SUPPLIER_OFFER_MAX_ATTACHMENTS
+        )
+          supplierIncentivesFail(
+            "PRECONDITION_FAILED",
+            "An offer can have at most five attachments."
+          );
+        if (state.history.length >= SUPPLIER_INCENTIVE_MAX_ACTIONS)
+          supplierIncentivesFail(
+            "PRECONDITION_FAILED",
+            "The append-only incentives history is full."
+          );
+        const linked = await readExistingIncentiveSuppliers(
+          db,
+          previous.supplierId == null ? [] : [previous.supplierId]
+        );
+        if (
+          previous.supplierId != null &&
+          !linked.some(
+            supplier =>
+              supplier.id === previous.supplierId && supplier.isActive === 1
+          )
+        )
+          supplierIncentivesFail(
+            "PRECONDITION_FAILED",
+            "The linked supplier is unavailable. Reload before saving."
+          );
+        const file = await validateSupplierOfferFile(input.file);
+        const at = now().toISOString();
+        if (at < (state.history.at(-1)?.at ?? "")) return invalid();
+        const attachment = supplierOfferAttachmentSchema.parse({
+          id: randomUUID(),
+          fileName: file.fileName,
+          mimeType: file.mimeType,
+          fileSize: file.bytes.length,
+          uploadedAt: at,
+        });
+        const projected = {
+          format: SUPPLIER_INCENTIVES_NAMESPACE,
+          revision: state.revision + 1,
+          offers: state.offers.map(offer =>
+            offer.id === previous.id
+              ? {
+                  ...offer,
+                  updatedAt: at,
+                  attachments: [...(offer.attachments ?? []), attachment],
+                }
+              : offer
+          ),
+          history: [
+            ...state.history,
+            {
+              id: randomUUID(),
+              offerId: previous.id,
+              action: "attachment_added",
+              actorId: initial.id,
+              at,
+            },
+          ],
+        };
+        validateRegistry(projected);
+        if (
+          Buffer.byteLength(JSON.stringify(projected)) >
+          SUPPLIER_INCENTIVE_MAX_BYTES
+        )
+          supplierIncentivesFail(
+            "PRECONDITION_FAILED",
+            "The incentives catalogue storage capacity is full."
+          );
+        await guard(db);
+        // Server-owned UUID key is never reused. Failed post-upload CAS leaves only inaccessible ciphertext.
+        await storagePutEncrypted(
+          supplierOfferAttachmentKey(previous.id, attachment.id),
+          file.bytes
+        );
+        await guard(db);
+        return write(
+          {
+            offerId: previous.id,
+            expectedRevision: input.expectedRevision,
+            attachment,
+          },
+          guard,
+          "attachment_added"
+        );
+      }),
+    removeAttachment: (
+      input: unknown,
+      authorize: SupplierIncentivesAuthority
+    ): Promise<{ revision: number; offer: SupplierIncentive }> =>
+      write(input, authorize, "attachment_removed"),
     archive: async (
       input: unknown,
       authorize: SupplierIncentivesAuthority
     ): Promise<{ revision: number }> => ({
-      revision: (await write(input, authorize, true)).revision,
+      revision: (await write(input, authorize, "archive")).revision,
     }),
   };
 }

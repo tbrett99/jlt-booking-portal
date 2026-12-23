@@ -3,6 +3,7 @@ import type { SupplierIncentiveInput } from "@shared/supplier-incentives";
 export const offerTypeLabels = {
   incentive: "Incentive",
   agent_rate: "Agent rate",
+  customer_promotion: "Customer promotion",
 } as const;
 export const panelClass =
   "min-w-0 rounded-xl border border-teal-200 bg-card p-4 space-y-4";

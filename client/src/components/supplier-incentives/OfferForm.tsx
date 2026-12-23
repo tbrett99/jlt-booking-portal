@@ -86,6 +86,12 @@ export function OfferForm({
                 Incentive
               </option>
               <option value="agent_rate">Agent rate</option>
+              <option
+                value="customer_promotion"
+                disabled={offer.sourceType === "hotel_group"}
+              >
+                Customer promotion
+              </option>
             </select>
           </div>
         </div>

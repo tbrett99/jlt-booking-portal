@@ -16,6 +16,14 @@ const state = vi.hoisted(() => ({
   auth: vi.fn(),
   save: vi.fn(),
   archive: vi.fn(),
+  prepare: vi.fn(),
+  upload: vi.fn(),
+  remove: vi.fn(),
+  attachment: vi.fn(),
+  preview: vi.fn(),
+  communityCreate: vi.fn(),
+  composerProps: null as any,
+  followupOptions: {} as Record<string, any>,
   saveOptions: null as any,
   archiveOptions: null as any,
   existing: Object.fromEntries(
@@ -48,6 +56,17 @@ vi.mock("@/pages/business/BusinessStaffPortalLayout", () => ({
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
+// The real composer has its own mounted tests; assert this integration passes a NEW draft, never initialData.
+vi.mock("@/pages/community/PostComposer", () => ({
+  PostComposer: (props: any) => {
+    state.composerProps = props;
+    return React.createElement(
+      "section",
+      { "aria-label": "Community draft review" },
+      "New community draft review: " + props.newDraft.title
+    );
+  },
+}));
 vi.mock("@/lib/trpc", () => ({
   trpc: {
     useUtils: () => ({
@@ -57,6 +76,8 @@ vi.mock("@/lib/trpc", () => ({
           list: { query: state.list },
           get: { query: state.get },
           adminOverview: { query: state.overview },
+          attachment: { query: state.attachment },
+          communityPreview: { query: state.preview },
         },
         suppliers: {
           list: { query: state.supplierList },
@@ -65,6 +86,21 @@ vi.mock("@/lib/trpc", () => ({
       },
     }),
     supplierIncentives: {
+      ...Object.fromEntries(
+        [
+          ["prepareDrafts", "prepare"],
+          ["uploadAttachment", "upload"],
+          ["removeAttachment", "remove"],
+        ].map(([name, mock]) => [
+          name,
+          {
+            useMutation: (options: any) => {
+              state.followupOptions[name] = options;
+              return { mutateAsync: (state as any)[mock], isPending: false };
+            },
+          },
+        ])
+      ),
       save: {
         useMutation: (options: any) => {
           state.saveOptions = options;
@@ -231,6 +267,22 @@ beforeEach(() => {
   state.fresh = state.user;
   state.locked = false;
   state.staff = null;
+  state.composerProps = null;
+  state.followupOptions = {};
+  state.prepare.mockResolvedValue({ drafts: [], warnings: [] });
+  state.upload.mockResolvedValue({ revision: 5, offer: offer() });
+  state.remove.mockResolvedValue({ revision: 5, offer: offer() });
+  state.attachment.mockResolvedValue({
+    fileName: "flyer.png",
+    mimeType: "image/png",
+    base64: "c3ludGhldGlj",
+  });
+  state.preview.mockResolvedValue({
+    title: "Saved offer community preview",
+    bodyHtml: "<p>Safe public summary</p>",
+    category: "supplier_news_deals",
+    supplierPostType: "deal",
+  });
   state.auth.mockImplementation(async () => state.fresh);
   state.list.mockImplementation(async (input: any) =>
     buildSupplierIncentiveList(
@@ -876,8 +928,18 @@ describe("supplier editor read-only extension and plain text safety", () => {
     expect(link).toBeTruthy();
     expect(link.target).toBe("_blank");
     expect(link.rel).toBe("noopener noreferrer");
-    expect(document.body.textContent).toContain("Synthetic offer 1");
-    expect(document.body.textContent).toContain("published");
+    // Approved compact row replaces the old title/status list, outside the two-column editor grid.
+    const offerRow = document.querySelector(
+      '[aria-label="Supplier incentives and agent rates"]'
+    )!;
+    expect(offerRow.textContent).toContain("1 offer");
+    expect(offerRow.querySelector("ul")).toBeNull();
+    expect(offerRow.closest(".supplier-editor-sections")).toBeNull();
+    expect(
+      offerRow.compareDocumentPosition(
+        document.querySelector(".supplier-editor-sections")!
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     link.addEventListener("click", event => event.preventDefault(), {
       once: true,
     });
@@ -975,5 +1037,899 @@ describe("supplier editor read-only extension and plain text safety", () => {
         travelFrom: "2026-02-01",
       })
     ).toBeNull();
+  });
+});
+
+function attachment(
+  index = 1,
+  mimeType: "image/png" | "application/pdf" = "image/png"
+) {
+  return {
+    id: `20000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+    fileName:
+      mimeType === "application/pdf"
+        ? `flyer-${index}.pdf`
+        : `flyer-${index}.png`,
+    mimeType,
+    fileSize: 9,
+    uploadedAt: "2026-12-23T12:00:00Z",
+  };
+}
+async function editSaved() {
+  await act(async () =>
+    Array.from(container.querySelectorAll<HTMLButtonElement>("button"))
+      .find(value => value.textContent?.startsWith("Edit offer"))!
+      .click()
+  );
+}
+async function chooseFiles(id: string, files: File[]) {
+  const input = document.getElementById(id) as HTMLInputElement;
+  expect(input).toBeTruthy();
+  await act(async () => {
+    Object.defineProperty(input, "files", { configurable: true, value: files });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+function stubFileReader() {
+  vi.stubGlobal(
+    "FileReader",
+    class {
+      result = "data:image/png;base64,c3ludGhldGlj";
+      onload?: () => void;
+      onerror?: () => void;
+      readAsDataURL() {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+  );
+}
+async function openPreparation() {
+  await click("Prepare from supplier material");
+  const section = document.querySelector(
+    '[aria-label="Prepare offers from supplier material"]'
+  )!;
+  await act(async () =>
+    Array.from(section.querySelectorAll<HTMLButtonElement>("button"))
+      .find(value => value.textContent === "Synthetic supplier")!
+      .click()
+  );
+  await fill(
+    "prepare-offer-text",
+    "Synthetic supplier email with separately reviewable offers"
+  );
+}
+function proposalResult() {
+  return {
+    drafts: [
+      {
+        offer: {
+          ...emptyOffer(723, "Synthetic supplier"),
+          title: "Customer gift card",
+          offerType: "customer_promotion",
+          details: "£100 per booking exceeding £5,000",
+        },
+        warnings: ["Missing terms hyperlink; review required"],
+      },
+      {
+        offer: {
+          ...emptyOffer(723, "Synthetic supplier"),
+          title: "Weekly prize draw",
+          details: "Chance to win £200",
+        },
+        warnings: ["Check eligibility"],
+      },
+      {
+        offer: {
+          ...emptyOffer(723, "Synthetic supplier"),
+          title: "Extra Virgin £25",
+          bookingCode: "FLYVS25",
+        },
+        warnings: ["Travel range is unclear"],
+      },
+      {
+        offer: {
+          ...emptyOffer(723, "Synthetic supplier"),
+          title: "Ongoing CashCard",
+          details: "Up to £3,000",
+        },
+        warnings: [],
+      },
+    ],
+    warnings: ["Every proposal needs review"],
+  };
+}
+
+describe("approved follow-up preparation UI", () => {
+  it("requires explicit source and Prepare, shows four separate proposals and warnings, and Review opens only a local draft", async () => {
+    state.prepare.mockResolvedValue(proposalResult());
+    await render(React.createElement(AdminSupplierIncentives));
+    expect(state.prepare).not.toHaveBeenCalled();
+    await click("Prepare from supplier material");
+    expect(button("Prepare drafts").disabled).toBe(true);
+    const section = document.querySelector(
+      '[aria-label="Prepare offers from supplier material"]'
+    )!;
+    await act(async () =>
+      Array.from(section.querySelectorAll<HTMLButtonElement>("button"))
+        .find(value => value.textContent === "Synthetic supplier")!
+        .click()
+    );
+    await fill(
+      "prepare-offer-text",
+      "Four synthetic offers; do not save anything automatically"
+    );
+    expect(state.prepare).not.toHaveBeenCalled();
+    await click("Prepare drafts");
+    expect(state.prepare).toHaveBeenCalledWith({
+      source: {
+        supplierId: 723,
+        supplierName: "Synthetic supplier",
+        sourceType: "supplier",
+      },
+      text: "Four synthetic offers; do not save anything automatically",
+      files: [],
+    });
+    expect(
+      container.querySelectorAll(
+        '[aria-label="Prepared offer proposals"] article'
+      )
+    ).toHaveLength(4);
+    expect(container.textContent).toContain("Missing terms hyperlink");
+    expect(container.textContent).toContain("Travel range is unclear");
+    expect(container.textContent).toContain("Customer promotion");
+    await click("Review proposal 1");
+    expect(
+      (document.getElementById("admin-offer-title") as HTMLInputElement).value
+    ).toBe("Customer gift card");
+    expect(
+      (document.getElementById("admin-offer-status") as HTMLSelectElement).value
+    ).toBe("draft");
+    expect(container.textContent).toContain("Edits are not saved implicitly");
+    expect(state.save).not.toHaveBeenCalled();
+    expect(state.upload).not.toHaveBeenCalled();
+    expect(state.communityCreate).not.toHaveBeenCalled();
+    await click("Save draft");
+    expect(state.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        offerId: null,
+        offer: expect.objectContaining({
+          offerType: "customer_promotion",
+          status: "draft",
+        }),
+      })
+    );
+    expect(state.followupOptions.prepareDrafts.retry).toBe(false);
+  });
+  it("passes image and PDF source files only to explicit preparation, never saved-offer attachments", async () => {
+    stubFileReader();
+    await render(React.createElement(AdminSupplierIncentives));
+    await openPreparation();
+    await chooseFiles("prepare-offer-files", [
+      new File(["synthetic"], "source.png", { type: "image/png" }),
+      new File(["synthetic"], "source.pdf", { type: "application/pdf" }),
+    ]);
+    expect(state.prepare).not.toHaveBeenCalled();
+    expect(state.upload).not.toHaveBeenCalled();
+    await click("Prepare drafts");
+    expect(state.prepare).toHaveBeenCalledWith(
+      expect.objectContaining({
+        files: [
+          expect.objectContaining({
+            fileName: "source.png",
+            mimeType: "image/png",
+            base64: "c3ludGhldGlj",
+          }),
+          expect.objectContaining({
+            fileName: "source.pdf",
+            mimeType: "application/pdf",
+          }),
+        ],
+      })
+    );
+    expect(state.save).not.toHaveBeenCalled();
+    expect(state.upload).not.toHaveBeenCalled();
+  });
+  it("rejects more than two, oversized, aggregate oversized and unsupported source files before mutation", async () => {
+    await render(React.createElement(AdminSupplierIncentives));
+    await openPreparation();
+    const file = () =>
+      new File(["synthetic"], "source.png", { type: "image/png" });
+    await chooseFiles("prepare-offer-files", [file(), file(), file()]);
+    expect(container.textContent).toContain("at most 2 files");
+    const big = file();
+    Object.defineProperty(big, "size", { value: 5 * 1024 * 1024 + 1 });
+    await chooseFiles("prepare-offer-files", [big]);
+    expect(container.textContent).toContain("at most 5 MiB");
+    const large = file();
+    Object.defineProperty(large, "size", { value: 5 * 1024 * 1024 });
+    await chooseFiles("prepare-offer-files", [large, large]);
+    expect(container.textContent).toContain("total at most 8 MiB");
+    await chooseFiles("prepare-offer-files", [
+      new File(["bad"], "source.svg", { type: "image/svg+xml" }),
+    ]);
+    expect(container.textContent).toContain(
+      "JPEG, PNG, WebP or PDF files only"
+    );
+    expect(state.prepare).not.toHaveBeenCalled();
+    expect(state.upload).not.toHaveBeenCalled();
+  });
+  it("keeps existing proposals, source text and dirty editor when subsequent preparation fails, without retry", async () => {
+    state.prepare
+      .mockResolvedValueOnce(proposalResult())
+      .mockRejectedValueOnce(new Error("model unavailable"));
+    await render(React.createElement(AdminSupplierIncentives));
+    await openPreparation();
+    await click("Prepare drafts");
+    await click("Review proposal 1");
+    await fill("admin-offer-title", "LOCAL REVIEW EDIT");
+    await click("Prepare drafts");
+    expect(container.textContent).toContain(
+      "Draft preparation could not be completed"
+    );
+    expect(
+      container.querySelectorAll(
+        '[aria-label="Prepared offer proposals"] article'
+      )
+    ).toHaveLength(4);
+    expect(
+      (document.getElementById("admin-offer-title") as HTMLInputElement).value
+    ).toBe("LOCAL REVIEW EDIT");
+    expect(
+      (document.getElementById("prepare-offer-text") as HTMLTextAreaElement)
+        .value
+    ).toContain("Synthetic supplier email");
+    expect(state.prepare).toHaveBeenCalledTimes(2);
+    expect(state.save).not.toHaveBeenCalled();
+  });
+  it("fresh-admin mismatch and preparation double-click cannot submit extra work", async () => {
+    await render(React.createElement(AdminSupplierIncentives));
+    await openPreparation();
+    state.fresh = human("admin", 808);
+    await click("Prepare drafts");
+    expect(state.prepare).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Nothing was submitted");
+    state.fresh = state.user;
+    const pending = deferred<any>();
+    state.prepare.mockReturnValue(pending.promise);
+    const prepare = button("Prepare drafts");
+    await act(async () => {
+      prepare.click();
+      prepare.click();
+    });
+    expect(state.prepare).toHaveBeenCalledTimes(1);
+    state.locked = true;
+    await render(React.createElement(AdminSupplierIncentives));
+    await act(async () => pending.resolve(proposalResult()));
+    state.locked = false;
+    await render(React.createElement(AdminSupplierIncentives));
+    expect(container.textContent).not.toContain("4 proposals");
+    expect(
+      (document.getElementById("prepare-offer-text") as HTMLTextAreaElement)
+        .value
+    ).toContain("Synthetic supplier email");
+    expect(state.save).not.toHaveBeenCalled();
+  });
+  it("drops a late preparation result after account change and gives readonly users no preparation capability", async () => {
+    const pending = deferred<any>();
+    state.prepare.mockReturnValue(pending.promise);
+    await render(React.createElement(AdminSupplierIncentives));
+    await openPreparation();
+    await click("Prepare drafts");
+    state.user = human("admin", 222);
+    state.fresh = state.user;
+    await render(React.createElement(AdminSupplierIncentives));
+    await act(async () => pending.resolve(proposalResult()));
+    expect(container.textContent).not.toContain("4 proposals");
+    expect(document.getElementById("prepare-offer-text")).toBeNull();
+    state.user = { ...human(), readOnly: true };
+    await render(React.createElement(AdminSupplierIncentives));
+    expect(container.textContent).not.toContain(
+      "Prepare from supplier material"
+    );
+    expect(state.prepare).toHaveBeenCalledTimes(1);
+  });
+  it("supports standalone preparation with null supplier ID and keeps hotel-only agent rate guard", async () => {
+    await render(React.createElement(AdminSupplierIncentives));
+    await click("Prepare from supplier material");
+    await select("prepare-offer-source", "hotel_group");
+    await fill("prepare-offer-group", "Synthetic hotel");
+    await fill("prepare-offer-text", "Agent stay rate");
+    await click("Prepare drafts");
+    expect(state.prepare).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: {
+          supplierId: null,
+          supplierName: "Synthetic hotel",
+          sourceType: "hotel_group",
+        },
+      })
+    );
+    await newHotel();
+    expect(
+      (
+        document.querySelector(
+          '#admin-offer-type option[value="customer_promotion"]'
+        ) as HTMLOptionElement
+      ).disabled
+    ).toBe(true);
+    expect(state.save).not.toHaveBeenCalled();
+  });
+});
+
+describe("approved saved attachment management", () => {
+  it("uploads only after explicit selection plus upload, preserves dirty text and adopts revision for subsequent save", async () => {
+    stubFileReader();
+    state.upload.mockResolvedValue({
+      revision: 5,
+      offer: offer(1, { attachments: [attachment()] }),
+    });
+    await render(React.createElement(AdminSupplierIncentives));
+    await editSaved();
+    await fill("admin-offer-title", "UNSAVED TITLE");
+    await chooseFiles("saved-offer-file", [
+      new File(["synthetic"], "flyer.png", { type: "image/png" }),
+    ]);
+    expect(state.upload).not.toHaveBeenCalled();
+    expect(state.save).not.toHaveBeenCalled();
+    await click("Upload selected attachment");
+    expect(state.upload).toHaveBeenCalledWith({
+      offerId: offer().id,
+      expectedRevision: 4,
+      file: {
+        fileName: "flyer.png",
+        mimeType: "image/png",
+        base64: "c3ludGhldGlj",
+      },
+    });
+    expect(
+      (document.getElementById("admin-offer-title") as HTMLInputElement).value
+    ).toBe("UNSAVED TITLE");
+    expect(container.textContent).toContain("Draft revision 5");
+    expect(state.save).not.toHaveBeenCalled();
+    await click("Publish offer");
+    expect(state.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        expectedRevision: 5,
+        offer: expect.objectContaining({ title: "UNSAVED TITLE" }),
+      })
+    );
+    expect(state.followupOptions.uploadAttachment.retry).toBe(false);
+  });
+  it("detaches only explicitly with revision, retains editor text, and never performs supplier mutations", async () => {
+    const saved = offer(1, { attachments: [attachment()] });
+    state.overview.mockResolvedValue({
+      revision: 4,
+      offers: [saved],
+      history: [],
+    });
+    state.remove.mockResolvedValue({
+      revision: 5,
+      offer: offer(1, { attachments: [] }),
+    });
+    await render(React.createElement(AdminSupplierIncentives));
+    await editSaved();
+    await fill("admin-offer-title", "LOCAL TITLE");
+    const remove = Array.from(
+      container.querySelectorAll<HTMLButtonElement>("button")
+    ).find(value => value.textContent?.startsWith("Remove attachment"))!;
+    await act(async () => remove.click());
+    expect(state.remove).toHaveBeenCalledWith({
+      offerId: saved.id,
+      attachmentId: attachment().id,
+      expectedRevision: 4,
+    });
+    expect(
+      (document.getElementById("admin-offer-title") as HTMLInputElement).value
+    ).toBe("LOCAL TITLE");
+    expect(container.textContent).toContain("Saved offer attachments · 0 / 5");
+    expect(state.save).not.toHaveBeenCalled();
+    expect(state.followupOptions.removeAttachment.retry).toBe(false);
+  });
+  it("keeps selected upload and text after uncertain storage outcome and requires explicit reconciliation", async () => {
+    stubFileReader();
+    state.upload.mockRejectedValue(new Error("transport failed after storage"));
+    await render(React.createElement(AdminSupplierIncentives));
+    await editSaved();
+    await fill("admin-offer-title", "KEEP MY DRAFT");
+    await chooseFiles("saved-offer-file", [
+      new File(["synthetic"], "retained.png", { type: "image/png" }),
+    ]);
+    await click("Upload selected attachment");
+    expect(state.upload).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain("outcome could not be confirmed");
+    expect(container.textContent).toContain(
+      "Selected for explicit upload: retained.png"
+    );
+    expect(
+      (document.getElementById("admin-offer-title") as HTMLInputElement).value
+    ).toBe("KEEP MY DRAFT");
+    expect(button("Upload selected attachment").disabled).toBe(true);
+    expect(button("Publish offer").disabled).toBe(true);
+    expect(state.save).not.toHaveBeenCalled();
+  });
+  it("retains local upload selection on CAS conflict, refresh only reads, reconcile adopts saved attachments", async () => {
+    stubFileReader();
+    state.upload.mockRejectedValue({ data: { code: "CONFLICT" } });
+    await render(React.createElement(AdminSupplierIncentives));
+    await editSaved();
+    await chooseFiles("saved-offer-file", [
+      new File(["synthetic"], "retained.png", { type: "image/png" }),
+    ]);
+    await click("Upload selected attachment");
+    expect(container.textContent).toContain("catalogue changed");
+    state.overview.mockResolvedValue({
+      revision: 9,
+      offers: [offer(1, { attachments: [attachment()] })],
+      history: [],
+    });
+    await click("Refresh overview");
+    await click("Keep draft & use current revision");
+    expect(container.textContent).toContain("Draft revision 9");
+    expect(container.textContent).toContain("Saved offer attachments · 1 / 5");
+    expect(container.textContent).toContain(
+      "Selected for explicit upload: retained.png"
+    );
+    expect(state.upload).toHaveBeenCalledTimes(1);
+    expect(state.save).not.toHaveBeenCalled();
+  });
+  it("blocks upload capacity, invalid formats and archived writes", async () => {
+    await render(React.createElement(AdminSupplierIncentives));
+    await editSaved();
+    await chooseFiles("saved-offer-file", [
+      new File(["svg"], "unsafe.svg", { type: "image/svg+xml" }),
+    ]);
+    expect(container.textContent).toContain(
+      "JPEG, PNG, WebP or PDF files only"
+    );
+    expect(button("Upload selected attachment").disabled).toBe(true);
+    await click("Cancel editing");
+    state.overview.mockResolvedValue({
+      revision: 5,
+      offers: [
+        offer(1, {
+          attachments: Array.from({ length: 5 }, (_, index) =>
+            attachment(index + 1)
+          ),
+        }),
+      ],
+      history: [],
+    });
+    await click("Refresh overview");
+    await editSaved();
+    expect(
+      (document.getElementById("saved-offer-file") as HTMLInputElement).disabled
+    ).toBe(true);
+    await click("Cancel editing");
+    state.overview.mockResolvedValue({
+      revision: 6,
+      offers: [offer(1, { status: "archived", attachments: [attachment()] })],
+      history: [],
+    });
+    await click("Refresh overview");
+    await editSaved();
+    expect(document.getElementById("saved-offer-file")).toBeNull();
+    expect(container.textContent).toContain(
+      "Archived offer attachments cannot be changed"
+    );
+    expect(button("Save offer").disabled).toBe(true);
+    expect(state.upload).not.toHaveBeenCalled();
+    expect(state.remove).not.toHaveBeenCalled();
+    expect(state.save).not.toHaveBeenCalled();
+  });
+  it("does not adopt a late attachment write after lock and keeps selected file uncertain", async () => {
+    stubFileReader();
+    const pending = deferred<any>();
+    state.upload.mockReturnValue(pending.promise);
+    await render(React.createElement(AdminSupplierIncentives));
+    await editSaved();
+    await fill("admin-offer-title", "LOCKED LOCAL");
+    await chooseFiles("saved-offer-file", [
+      new File(["synthetic"], "selected.png", { type: "image/png" }),
+    ]);
+    await click("Upload selected attachment");
+    state.locked = true;
+    await render(React.createElement(AdminSupplierIncentives));
+    await act(async () =>
+      pending.resolve({
+        revision: 5,
+        offer: offer(1, { title: "LATE PRIVATE", attachments: [attachment()] }),
+      })
+    );
+    state.locked = false;
+    await render(React.createElement(AdminSupplierIncentives));
+    expect(
+      (document.getElementById("admin-offer-title") as HTMLInputElement).value
+    ).toBe("LOCKED LOCAL");
+    expect(container.textContent).not.toContain("LATE PRIVATE");
+    expect(container.textContent).toContain(
+      "Selected for explicit upload: selected.png"
+    );
+    expect(button("Upload selected attachment").disabled).toBe(true);
+  });
+});
+
+describe("private attachment read lifecycle", () => {
+  async function openAttached(
+    mimeType: "image/png" | "application/pdf" = "image/png"
+  ) {
+    const saved = offer(1, {
+      attachments: [attachment(1, mimeType), attachment(2)],
+    });
+    state.get.mockResolvedValue(saved);
+    await render(React.createElement(Incentives));
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>("article button")!.click()
+    );
+    return saved;
+  }
+  function openAttachment(index = 0) {
+    return Array.from(
+      document.querySelectorAll<HTMLButtonElement>("button")
+    ).filter(value => value.textContent?.startsWith("Open attachment"))[index];
+  }
+  it("reads only explicitly via authenticated query, previews images and revokes on selection, errors and close", async () => {
+    const create = vi
+      .fn()
+      .mockReturnValueOnce("blob:private-one")
+      .mockReturnValueOnce("blob:private-two");
+    const revoke = vi.fn();
+    vi.spyOn(URL, "createObjectURL").mockImplementation(create);
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(revoke);
+    const saved = await openAttached();
+    expect(state.attachment).not.toHaveBeenCalled();
+    await act(async () => openAttachment().click());
+    expect(state.attachment).toHaveBeenCalledWith({
+      offerId: saved.id,
+      attachmentId: attachment().id,
+    });
+    expect(
+      document.querySelector('img[src="blob:private-one"]')
+    ).not.toBeNull();
+    state.attachment.mockRejectedValueOnce(new Error("private unavailable"));
+    await act(async () => openAttachment(1).click());
+    expect(revoke).toHaveBeenCalledWith("blob:private-one");
+    expect(document.body.textContent).toContain(
+      "Attachment could not be opened"
+    );
+    expect(document.querySelector('img[src^="blob:"]')).toBeNull();
+    await act(async () => openAttachment().click());
+    await click("Close attachment");
+    expect(revoke).toHaveBeenCalledWith("blob:private-two");
+    expect(state.upload).not.toHaveBeenCalled();
+    expect(state.save).not.toHaveBeenCalled();
+  });
+  it("offers PDF open and download only after authenticated query", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:private-pdf");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    state.attachment.mockResolvedValue({
+      fileName: "private.pdf",
+      mimeType: "application/pdf",
+      base64: "c3ludGhldGlj",
+    });
+    await openAttached("application/pdf");
+    await act(async () => openAttachment().click());
+    const link = document.querySelector<HTMLAnchorElement>(
+      'a[href="blob:private-pdf"][target="_blank"]'
+    )!;
+    expect(link.textContent).toBe("Open PDF (new tab)");
+    expect(link.rel).toBe("noopener noreferrer");
+    expect(document.querySelector('a[download="private.pdf"]')).not.toBeNull();
+    expect(document.querySelector("iframe")).toBeNull();
+  });
+  it("revokes visible private URLs immediately on lock and rejects late reads after account change", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:private-lock");
+    const revoke = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    await openAttached();
+    await act(async () => openAttachment().click());
+    state.locked = true;
+    await render(React.createElement(Incentives));
+    expect(revoke).toHaveBeenCalledWith("blob:private-lock");
+    expect(document.querySelector('img[src^="blob:"]')).toBeNull();
+    state.locked = false;
+    await render(React.createElement(Incentives));
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>("article button")!.click()
+    );
+    const pending = deferred<any>();
+    state.attachment.mockReturnValue(pending.promise);
+    await act(async () => openAttachment().click());
+    state.user = human("agent", 909);
+    await render(React.createElement(Incentives));
+    await act(async () =>
+      pending.resolve({
+        fileName: "late.png",
+        mimeType: "image/png",
+        base64: "c3ludGhldGlj",
+      })
+    );
+    expect(document.body.textContent).not.toContain("late.png");
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+  });
+  it("revokes on detail close and does not offer reads for hidden or empty stage metadata", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:private-unmount");
+    const revoke = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    await openAttached();
+    await act(async () => openAttachment().click());
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('button[data-slot="dialog-close"]')!
+        .click()
+    );
+    expect(revoke).toHaveBeenCalledWith("blob:private-unmount");
+    state.get.mockResolvedValue(offer(1, { attachments: [] }));
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>("article button")!.click()
+    );
+    expect(
+      document.querySelector('[aria-label="Offer attachments"]')
+    ).toBeNull();
+    expect(state.attachment).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("saved published community preview integration", () => {
+  it("preflights same full admin, queries only saved ID and supplies newDraft without initialData or implicit mutations", async () => {
+    await render(React.createElement(AdminSupplierIncentives));
+    await editSaved();
+    await fill("admin-offer-title", "UNSAVED PRIVATE TITLE");
+    expect(state.preview).not.toHaveBeenCalled();
+    await click("Share to community");
+    expect(state.auth).toHaveBeenCalledTimes(1);
+    expect(state.preview).toHaveBeenCalledWith({ id: offer().id });
+    expect(state.composerProps.newDraft).toEqual({
+      title: "Saved offer community preview",
+      bodyHtml: "<p>Safe public summary</p>",
+      category: "supplier_news_deals",
+      supplierPostType: "deal",
+    });
+    expect(state.composerProps.initialData).toBeUndefined();
+    expect(container.textContent).toContain(
+      "Unsaved offer edits are not included or saved implicitly"
+    );
+    expect(state.save).not.toHaveBeenCalled();
+    expect(state.communityCreate).not.toHaveBeenCalled();
+    state.locked = true;
+    await render(React.createElement(AdminSupplierIncentives));
+    expect(
+      document.querySelector('[aria-label="Community draft review"]')
+    ).toBeNull();
+  });
+  it("does not share unsaved or saved draft offers even when local status is changed to published", async () => {
+    state.overview.mockResolvedValue({
+      revision: 4,
+      offers: [offer(1, { status: "draft" })],
+      history: [],
+    });
+    await render(React.createElement(AdminSupplierIncentives));
+    await editSaved();
+    await select("admin-offer-status", "published");
+    expect(container.textContent).not.toContain("Share to community");
+    await click("Cancel editing");
+    await newHotel();
+    await select("admin-offer-status", "published");
+    expect(container.textContent).not.toContain("Share to community");
+    expect(state.preview).not.toHaveBeenCalled();
+    expect(state.save).not.toHaveBeenCalled();
+  });
+  it("does not query on fresh-admin mismatch and treats read error as no post, without automatic retry", async () => {
+    await render(React.createElement(AdminSupplierIncentives));
+    await editSaved();
+    state.fresh = human("admin", 808);
+    await click("Share to community");
+    expect(state.preview).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(
+      "No community draft or post was created"
+    );
+    state.fresh = state.user;
+    state.preview.mockRejectedValue(new Error("unavailable"));
+    await click("Share to community");
+    expect(state.preview).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain("No post was created");
+    expect(state.composerProps).toBeNull();
+    expect(state.communityCreate).not.toHaveBeenCalled();
+  });
+  it("locks doubleclick and rejects a late preview after actor change", async () => {
+    const pending = deferred<any>();
+    state.preview.mockReturnValue(pending.promise);
+    await render(React.createElement(AdminSupplierIncentives));
+    await editSaved();
+    const share = button("Share to community");
+    await act(async () => {
+      share.click();
+      share.click();
+    });
+    expect(state.preview).toHaveBeenCalledTimes(1);
+    state.user = human("admin", 909);
+    state.fresh = state.user;
+    await render(React.createElement(AdminSupplierIncentives));
+    await act(async () =>
+      pending.resolve({
+        title: "LATE OLD PREVIEW",
+        bodyHtml: "<p>late</p>",
+        category: "supplier_news_deals",
+        supplierPostType: "deal",
+      })
+    );
+    expect(container.textContent).not.toContain("LATE OLD PREVIEW");
+    expect(state.composerProps).toBeNull();
+    expect(state.communityCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe("validated current-offer deep links and promotion labels", () => {
+  it("opens a UUID detail via the existing guarded query without waiting for list membership", async () => {
+    window.history.replaceState({}, "", `/incentives?offerId=${offer().id}`);
+    state.list.mockImplementation(async (input: any) =>
+      buildSupplierIncentiveList([], input, new Date("2026-12-23T12:00:00Z"))
+    );
+    await render(React.createElement(Incentives));
+    expect(state.get).toHaveBeenCalledWith({ id: offer().id });
+    expect(document.body.textContent).toContain("Synthetic offer 1");
+    expect(state.save).not.toHaveBeenCalled();
+  });
+  it.each(["not-a-uuid", `${offer().id}&offerId=${offer(2).id}`])(
+    "rejects malformed or repeated offer IDs before query: %s",
+    async id => {
+      window.history.replaceState({}, "", `/incentives?offerId=${id}`);
+      await render(React.createElement(Incentives));
+      expect(container.textContent).toContain("offer link is invalid");
+      expect(state.get).not.toHaveBeenCalled();
+    }
+  );
+  it.each(["future", "expired", "unpublished", "unavailable"])(
+    "shows guarded unavailable feedback for %s deep link",
+    async () => {
+      window.history.replaceState({}, "", `/incentives?offerId=${offer().id}`);
+      state.get.mockRejectedValue({ data: { code: "NOT_FOUND" } });
+      await render(React.createElement(Incentives));
+      expect(document.body.textContent).toContain(
+        "not yet active, expired or no longer published"
+      );
+      expect(document.body.textContent).not.toContain(
+        "How to access / register / book"
+      );
+      expect(state.get).toHaveBeenCalledTimes(1);
+      expect(state.save).not.toHaveBeenCalled();
+    }
+  );
+  it("labels customer promotions separately and sends their explicit filter to the server", async () => {
+    state.list.mockImplementation(async (input: any) =>
+      buildSupplierIncentiveList(
+        [
+          offer(1, {
+            offerType: "customer_promotion",
+            title: "Customer gift card per booking",
+          }),
+        ],
+        input,
+        new Date("2026-12-23T12:00:00Z")
+      )
+    );
+    await render(React.createElement(Incentives));
+    expect(container.querySelector("article")!.textContent).toContain(
+      "Customer promotion"
+    );
+    expect(container.querySelector("article")!.textContent).not.toContain(
+      "Agent reward"
+    );
+    await select("offer-type", "customer_promotion");
+    expect(state.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ offerType: "customer_promotion" })
+    );
+    expect(state.save).not.toHaveBeenCalled();
+  });
+});
+
+describe("follow-up final outcome guards", () => {
+  it("shows empty preparation with warnings distinctly and never invents or saves a proposal", async () => {
+    state.prepare.mockResolvedValue({
+      drafts: [],
+      warnings: ["No verifiable offers found; review the original source"],
+    });
+    await render(React.createElement(AdminSupplierIncentives));
+    await openPreparation();
+    await click("Prepare drafts");
+    expect(container.textContent).toContain("0 proposals — review required");
+    expect(container.textContent).toContain("No verifiable offers found");
+    expect(
+      container.querySelectorAll(
+        '[aria-label="Prepared offer proposals"] article'
+      )
+    ).toHaveLength(0);
+    expect(state.save).not.toHaveBeenCalled();
+    expect(state.upload).not.toHaveBeenCalled();
+  });
+  it("fails closed before upload if fresh authority differs and retains selected file", async () => {
+    stubFileReader();
+    await render(React.createElement(AdminSupplierIncentives));
+    await editSaved();
+    await chooseFiles("saved-offer-file", [
+      new File(["synthetic"], "keep.png", { type: "image/png" }),
+    ]);
+    state.fresh = human("admin", 404);
+    await click("Upload selected attachment");
+    expect(state.upload).not.toHaveBeenCalled();
+    expect(state.save).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Nothing was submitted");
+    expect(container.textContent).toContain(
+      "Selected for explicit upload: keep.png"
+    );
+  });
+  it("prevents attachment submission after unmount during fresh-admin preflight", async () => {
+    stubFileReader();
+    await render(React.createElement(AdminSupplierIncentives));
+    await editSaved();
+    await chooseFiles("saved-offer-file", [
+      new File(["synthetic"], "keep.png", { type: "image/png" }),
+    ]);
+    const pending = deferred<any>();
+    state.auth.mockReturnValue(pending.promise);
+    await click("Upload selected attachment");
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await act(async () => pending.resolve(human()));
+    expect(state.upload).not.toHaveBeenCalled();
+  });
+  it("revokes failed image previews and rejects unsupported returned MIME without a blob URL", async () => {
+    const revoke = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    const create = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:image-error");
+    state.get.mockResolvedValue(offer(1, { attachments: [attachment()] }));
+    await render(React.createElement(Incentives));
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>("article button")!.click()
+    );
+    const open = () =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
+        value => value.textContent?.startsWith("Open attachment")
+      )!;
+    await act(async () => open().click());
+    await act(async () =>
+      document
+        .querySelector('img[src="blob:image-error"]')!
+        .dispatchEvent(new Event("error", { bubbles: true }))
+    );
+    expect(revoke).toHaveBeenCalledWith("blob:image-error");
+    expect(document.body.textContent).toContain("Attachment preview failed");
+    state.attachment.mockResolvedValue({
+      fileName: "bad.svg",
+      mimeType: "image/svg+xml",
+      base64: "c3ludGhldGlj",
+    });
+    await act(async () => open().click());
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain(
+      "Attachment could not be opened"
+    );
+  });
+  it("filters saved customer promotions explicitly without changing catalogue or editor", async () => {
+    state.overview.mockResolvedValue({
+      revision: 4,
+      offers: [
+        offer(1),
+        offer(2, {
+          title: "Customer gift card",
+          offerType: "customer_promotion",
+        }),
+      ],
+      history: [],
+    });
+    await render(React.createElement(AdminSupplierIncentives));
+    await select("admin-catalogue-type", "customer_promotion");
+    const catalogue = document.querySelector(
+      '[aria-label="Saved offer catalogue"]'
+    )!;
+    expect(catalogue.querySelectorAll("article")).toHaveLength(1);
+    expect(catalogue.textContent).toContain("Customer promotion");
+    expect(catalogue.textContent).not.toContain("Synthetic offer 1");
+    expect(state.save).not.toHaveBeenCalled();
+    expect(state.prepare).not.toHaveBeenCalled();
   });
 });

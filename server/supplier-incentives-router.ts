@@ -2,6 +2,8 @@ import { parse } from "cookie";
 import { z } from "zod";
 import { COOKIE_NAME } from "../shared/const";
 import {
+  OFFER_TYPE_LABELS,
+  SUPPLIER_OFFER_MAX_FILE_BYTES,
   buildSupplierIncentiveList,
   isSupplierIncentiveActive,
   supplierIncentiveArchiveInputSchema,
@@ -10,8 +12,10 @@ import {
   supplierIncentiveLondonDate,
   supplierIncentiveSaveInputSchema,
   supplierIncentiveSupplierIdSchema,
+  supplierOfferRemoveAttachmentInputSchema,
   type SupplierIncentive,
 } from "../shared/supplier-incentives";
+import { supplierOfferImportInputSchema } from "../shared/supplier-offer-import";
 import { protectedProcedure, router } from "./_core/trpc";
 import type { TrpcContext } from "./_core/context";
 import { sdk } from "./_core/sdk";
@@ -28,9 +32,13 @@ import {
   readExistingIncentiveSuppliers,
   supplierIncentivesFail,
   supplierIncentivesSafe,
+  supplierOfferAttachmentKey,
+  supplierOfferUploadAttachmentInputSchema,
   type SupplierIncentivesActor,
 } from "./supplier-incentives";
 import { sql } from "drizzle-orm";
+import { storageGetRawBounded, decryptPrivateStoragePayload } from "./storage";
+import { validateSupplierOfferFile } from "./supplier-offer-files";
 
 type AdminContext = Parameters<typeof assertAgreementAdmin>[0];
 export interface SupplierIncentivesRouterDependencies {
@@ -179,6 +187,54 @@ export function createSupplierIncentivesRouter(
       return forbidden();
     return values[0]?.stage ?? 1;
   };
+  const canReadFiles = async (
+    permission: Awaited<ReturnType<typeof access>>,
+    offer: SupplierIncentive,
+    linked: Awaited<ReturnType<typeof readExistingIncentiveSuppliers>>
+  ) => {
+    if (permission.resourceOnly) return false;
+    if (offer.supplierId == null) return true;
+    const supplier = linked.find(
+      value => value.id === offer.supplierId && value.isActive === 1
+    );
+    return (
+      !!supplier && (await stage(permission.actor)) >= supplier.credentialStage
+    );
+  };
+  const hideFiles = (offer: SupplierIncentive): SupplierIncentive => {
+    const { attachments: _privateFiles, ...safe } = offer;
+    return safe;
+  };
+  const attachmentAccess = async (
+    ctx: TrpcContext,
+    offerId: string,
+    attachmentId: string
+  ) => {
+    let offer: SupplierIncentive | undefined;
+    if (ctx.user && ["admin", "super_admin"].includes(ctx.user.role)) {
+      await admin(ctx as AdminContext);
+      offer = (await store.read()).offers.find(
+        value => value.id === offerId && value.status !== "archived"
+      );
+      await admin(ctx as AdminContext);
+    } else {
+      await access(ctx);
+      const active = await activeOffers();
+      offer = active.offers.find(value => value.id === offerId);
+      const permission = await access(ctx);
+      if (offer && !(await canReadFiles(permission, offer, active.linked)))
+        return forbidden();
+      const final = await access(ctx);
+      if (final.resourceOnly) return forbidden();
+    }
+    const file = offer?.attachments?.find(value => value.id === attachmentId);
+    if (!offer || !file)
+      supplierIncentivesFail(
+        "NOT_FOUND",
+        "This attachment is not currently available."
+      );
+    return { offer, file };
+  };
   return router({
     list: protectedProcedure
       .input(supplierIncentiveListInputSchema)
@@ -186,9 +242,19 @@ export function createSupplierIncentivesRouter(
         supplierIncentivesSafe(async () => {
           privateResponse(ctx);
           await access(ctx);
-          const { offers, at } = await activeOffers();
+          const { offers, at, linked } = await activeOffers();
           const result = buildSupplierIncentiveList(offers, input, at);
-          await access(ctx);
+          const permission = await access(ctx);
+          result.items = await Promise.all(
+            result.items.map(async offer =>
+              offer.attachments !== undefined &&
+              !(await canReadFiles(permission, offer, linked))
+                ? hideFiles(offer)
+                : offer
+            )
+          );
+          const final = await access(ctx);
+          if (final.resourceOnly) result.items = result.items.map(hideFiles);
           return result;
         })
       ),
@@ -220,10 +286,16 @@ export function createSupplierIncentivesRouter(
             }
             const final = await access(ctx);
             if (final.resourceOnly) bookingCode = null;
+            const visible =
+              offer.attachments !== undefined &&
+              !(await canReadFiles(final, offer, linked))
+                ? hideFiles(offer)
+                : offer;
+            const last = await access(ctx);
             return {
-              ...offer,
+              ...(last.resourceOnly ? hideFiles(visible) : visible),
               destinations: [...offer.destinations],
-              bookingCode,
+              bookingCode: last.resourceOnly ? null : bookingCode,
             };
           })
       ),
@@ -239,6 +311,207 @@ export function createSupplierIncentivesRouter(
           privateResponse(ctx);
           await admin(ctx);
           const result = await store.overview(input?.supplierId);
+          await admin(ctx);
+          return result;
+        })
+      ),
+    uploadAttachment: protectedProcedure
+      .input(supplierOfferUploadAttachmentInputSchema)
+      .mutation(({ ctx, input }) =>
+        supplierIncentivesSafe(async () => {
+          privateResponse(ctx);
+          return store.uploadAttachment(input, async () => admin(ctx));
+        })
+      ),
+    removeAttachment: protectedProcedure
+      .input(supplierOfferRemoveAttachmentInputSchema)
+      .mutation(({ ctx, input }) =>
+        supplierIncentivesSafe(async () => {
+          privateResponse(ctx);
+          return store.removeAttachment(input, async () => admin(ctx));
+        })
+      ),
+    attachment: protectedProcedure
+      .input(
+        z
+          .object({
+            offerId: supplierIncentiveIdSchema,
+            attachmentId: supplierIncentiveIdSchema,
+          })
+          .strict()
+      )
+      .query(({ ctx, input }) =>
+        supplierIncentivesSafe(async () => {
+          privateResponse(ctx);
+          const before = await attachmentAccess(
+            ctx,
+            input.offerId,
+            input.attachmentId
+          );
+          const encrypted = await storageGetRawBounded(
+            supplierOfferAttachmentKey(input.offerId, input.attachmentId),
+            SUPPLIER_OFFER_MAX_FILE_BYTES + 64
+          );
+          if (
+            !Buffer.isBuffer(encrypted) ||
+            encrypted.length > SUPPLIER_OFFER_MAX_FILE_BYTES + 64
+          )
+            supplierIncentivesFail(
+              "PRECONDITION_FAILED",
+              "This attachment could not be verified safely."
+            );
+          const bytes = decryptPrivateStoragePayload(encrypted);
+          if (
+            !Buffer.isBuffer(bytes) ||
+            bytes.length !== before.file.fileSize ||
+            !bytes.length ||
+            bytes.length > SUPPLIER_OFFER_MAX_FILE_BYTES
+          )
+            supplierIncentivesFail(
+              "PRECONDITION_FAILED",
+              "This attachment could not be verified safely."
+            );
+          const file = await validateSupplierOfferFile({
+            fileName: before.file.fileName,
+            mimeType: before.file.mimeType,
+            base64: bytes.toString("base64"),
+          });
+          // The read, validation and decryption are asynchronous boundaries: recheck authority and current binding.
+          const after = await attachmentAccess(
+            ctx,
+            input.offerId,
+            input.attachmentId
+          );
+          if (
+            JSON.stringify(before.file) !== JSON.stringify(after.file) ||
+            before.offer.supplierId !== after.offer.supplierId ||
+            before.offer.sourceType !== after.offer.sourceType
+          )
+            supplierIncentivesFail(
+              "NOT_FOUND",
+              "This attachment is not currently available."
+            );
+          return {
+            fileName: file.fileName,
+            mimeType: file.mimeType,
+            base64: file.bytes.toString("base64"),
+          };
+        })
+      ),
+    prepareDrafts: protectedProcedure
+      .input(supplierOfferImportInputSchema)
+      .mutation(({ ctx, input }) =>
+        supplierIncentivesSafe(async () => {
+          privateResponse(ctx);
+          await admin(ctx);
+          const source = async () => {
+            if (input.source.supplierId == null) return input.source;
+            const supplier = (
+              await readExistingIncentiveSuppliers(await database(), [
+                input.source.supplierId,
+              ])
+            ).find(
+              value =>
+                value.id === input.source.supplierId && value.isActive === 1
+            );
+            if (!supplier)
+              supplierIncentivesFail(
+                "PRECONDITION_FAILED",
+                "The selected supplier is unavailable. Reload before preparing drafts."
+              );
+            return { ...input.source, supplierName: supplier.name };
+          };
+          const before = await source();
+          await admin(ctx);
+          const { prepareSupplierOfferDrafts } = await import(
+            "./supplier-offer-import"
+          );
+          const result = await prepareSupplierOfferDrafts({
+            ...input,
+            source: before,
+          });
+          const after = await source();
+          await admin(ctx);
+          if (before.supplierName !== after.supplierName)
+            supplierIncentivesFail(
+              "CONFLICT",
+              "The selected supplier changed. Prepare the drafts again."
+            );
+          return result;
+        })
+      ),
+    communityPreview: protectedProcedure
+      .input(z.object({ id: supplierIncentiveIdSchema }).strict())
+      .query(({ ctx, input }) =>
+        supplierIncentivesSafe(async () => {
+          privateResponse(ctx);
+          await admin(ctx);
+          const state = await store.read();
+          const offer = state.offers.find(
+            value => value.id === input.id && value.status === "published"
+          );
+          if (!offer)
+            supplierIncentivesFail(
+              "NOT_FOUND",
+              "Save and publish this offer before sharing it."
+            );
+          let supplierName = offer.supplierName;
+          if (offer.supplierId != null) {
+            const supplier = (
+              await readExistingIncentiveSuppliers(await database(), [
+                offer.supplierId,
+              ])
+            ).find(
+              value => value.id === offer.supplierId && value.isActive === 1
+            );
+            if (!supplier)
+              supplierIncentivesFail(
+                "NOT_FOUND",
+                "The linked supplier is unavailable."
+              );
+            supplierName = supplier.name;
+          }
+          // Titles/names can repeat private fields; never carry saved codes into Community.
+          const protectedCode = offer.bookingCode
+            ? new RegExp(
+                offer.bookingCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+                "gi"
+              )
+            : null;
+          const synopsis = (value: string) =>
+            (protectedCode
+              ? value.replace(protectedCode, "[code omitted]")
+              : value
+            )
+              .replace(/\b(?:https?:\/\/|www\.)\S+/gi, "[link omitted]")
+              .replace(
+                /\b[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,
+                "[email omitted]"
+              );
+          const safeTitle = synopsis(offer.title);
+          supplierName = synopsis(supplierName);
+          const escape = (value: string) =>
+            value.replace(
+              /[&<>"']/g,
+              char =>
+                ({
+                  "&": "&amp;",
+                  "<": "&lt;",
+                  ">": "&gt;",
+                  '"': "&quot;",
+                  "'": "&#39;",
+                })[char]!
+            );
+          const dates =
+            offer.bookingFrom || offer.bookingUntil
+              ? `Booking dates: ${offer.bookingFrom ?? "not specified"} – ${offer.bookingUntil ?? "ongoing"}.`
+              : "Booking dates: ongoing / not specified.";
+          const result = {
+            title: `${supplierName}: ${safeTitle}`.slice(0, 200),
+            bodyHtml: `<p>${escape(safeTitle)}</p><p>${escape(supplierName)} · ${escape(OFFER_TYPE_LABELS[offer.offerType])}</p><p>${escape(dates)}</p><p><a href="/incentives?offerId=${offer.id}">View offer in the Portal</a></p>`,
+            category: "supplier_news_deals" as const,
+            supplierPostType: "deal" as const,
+          };
           await admin(ctx);
           return result;
         })

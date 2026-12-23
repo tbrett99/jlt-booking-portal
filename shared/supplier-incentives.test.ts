@@ -60,6 +60,7 @@ describe("supplier incentive shared model", () => {
     expect(OFFER_TYPE_LABELS).toEqual({
       incentive: "Incentive",
       agent_rate: "Agent rate",
+      customer_promotion: "Customer promotion",
     });
   });
   it.each(["2026-02-29", "2027-04-31", "2026-1-02", "0000-01-01", "not-date"])(

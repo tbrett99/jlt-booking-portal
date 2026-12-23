@@ -12,6 +12,7 @@ export function SupplierChoice({
   disabled,
   onSelect,
   onVerified,
+  searchId = "linked-supplier-search",
 }: {
   actorKey: string;
   selectedId: number | null;
@@ -19,6 +20,7 @@ export function SupplierChoice({
   disabled: boolean;
   onSelect: (id: number, name: string) => void;
   onVerified: (id: number | null) => void;
+  searchId?: string;
 }) {
   const utils = trpc.useUtils();
   const [search, setSearch] = useState("");
@@ -54,11 +56,9 @@ export function SupplierChoice({
       aria-label="Choose an existing supplier"
     >
       <div className="space-y-1">
-        <Label htmlFor="linked-supplier-search">
-          Search existing suppliers
-        </Label>
+        <Label htmlFor={searchId}>Search existing suppliers</Label>
         <Input
-          id="linked-supplier-search"
+          id={searchId}
           value={search}
           maxLength={160}
           disabled={disabled}

@@ -1,5 +1,4 @@
 import { trpc } from "@/lib/trpc";
-import { Button } from "@/components/ui/button";
 import { useOfferActor, useOwnedQuery } from "./useOwnedQuery";
 
 export function SupplierOffersSection({
@@ -12,18 +11,16 @@ export function SupplierOffersSection({
   if (!open) return null;
   return (
     <section
-      className="portal-v2-form-section min-w-0 space-y-3 rounded-xl border border-teal-200 bg-teal-50/30 p-4"
+      className="col-span-full flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-teal-200 bg-teal-50/30 px-4 py-2 text-sm"
       aria-label="Supplier incentives and agent rates"
     >
       <h3 className="font-semibold">Incentives &amp; Agent Rates</h3>
       {supplierId ? (
         <SavedSupplierOffers key={supplierId} supplierId={supplierId} />
       ) : (
-        <p className="text-sm text-muted-foreground">
-          Save supplier first to link offers to its saved record. Offers are
-          managed separately; opening this section never saves or creates a
-          supplier.
-        </p>
+        <span className="text-muted-foreground">
+          Save supplier first to link offers.
+        </span>
       )}
     </section>
   );
@@ -37,63 +34,35 @@ function SavedSupplierOffers({ supplierId }: { supplierId: number }) {
     () => utils.client.supplierIncentives.adminOverview.query(undefined),
     "Linked offers could not be loaded. This is a read error, not an empty offer list."
   );
-  const items =
-    !result.loading && !result.error
-      ? result.data?.offers.filter(offer => offer.supplierId === supplierId)
-      : undefined;
+  const count = result.data?.offers.filter(
+    offer => offer.supplierId === supplierId
+  ).length;
   return (
     <>
       {!actor.fullAdmin ? (
-        <p className="text-sm">
-          An available full human administrator session is required to read
-          linked offers.
-        </p>
+        <span role="status">
+          An available full human administrator session is required.
+        </span>
       ) : result.loading ? (
-        <p role="status" className="text-sm">
-          Loading linked offers…
-        </p>
+        <span role="status">Loading linked offers…</span>
       ) : result.error ? (
-        <p role="alert" className="text-sm">
-          {result.error}
-        </p>
-      ) : items?.length ? (
-        <ul className="space-y-2 text-sm">
-          {items.map(offer => (
-            <li
-              key={offer.id}
-              className="flex min-w-0 flex-wrap justify-between gap-2 rounded-md border bg-card p-2"
-            >
-              <span className="break-words">{offer.title}</span>
-              <span className="text-xs text-muted-foreground">
-                {offer.status}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <span role="alert">{result.error}</span>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          No offers are linked to this saved supplier.
-        </p>
+        <span>
+          {count ?? 0} {count === 1 ? "offer" : "offers"}
+        </span>
       )}
-      <Button
-        asChild
-        type="button"
-        variant="outline"
-        className="h-auto min-h-10 max-w-full whitespace-normal"
-      >
+      {actor.fullAdmin && (
         <a
+          className="ml-auto text-teal-800 underline"
           href={`/admin/supplier-incentives?supplierId=${supplierId}`}
           target="_blank"
           rel="noopener noreferrer"
+          title="Manage saved offers in a new tab; unsaved supplier changes stay here and are not saved."
         >
           Manage offers (new tab)
         </a>
-      </Button>
-      <p className="text-xs text-muted-foreground">
-        Uses the current saved supplier ID, not an unsaved supplier name. Opens
-        separately to keep this supplier draft. No supplier save, upload or
-        other action is submitted.
-      </p>
+      )}
     </>
   );
 }

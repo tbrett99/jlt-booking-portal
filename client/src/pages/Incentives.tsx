@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
-import type { SupplierIncentiveList } from "@shared/supplier-incentives";
+import {
+  supplierIncentiveIdSchema,
+  type SupplierIncentiveList,
+} from "@shared/supplier-incentives";
 import { trpc } from "@/lib/trpc";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -20,7 +23,7 @@ import {
 type Filters = {
   search: string;
   supplierKey: string;
-  offerType: "" | "incentive" | "agent_rate";
+  offerType: "" | "incentive" | "agent_rate" | "customer_promotion";
   destination: string;
   page: number;
 };
@@ -34,6 +37,17 @@ const initialFilters: Filters = {
 export default function Incentives() {
   const actor = useOfferActor();
   const utils = trpc.useUtils();
+  const [deepLink] = useState(() => {
+    const ids = new URLSearchParams(
+      typeof window === "undefined" ? "" : window.location.search
+    ).getAll("offerId");
+    if (!ids.length) return { id: null, invalid: false };
+    const parsed = supplierIncentiveIdSchema.safeParse(ids[0]);
+    return ids.length === 1 && parsed.success
+      ? { id: parsed.data, invalid: false }
+      : { id: null, invalid: true };
+  });
+  const [openedDeepLinkActor, setOpenedDeepLinkActor] = useState<string>();
   const [filters, setFilters] = useState<Filters>(initialFilters);
   const [selected, setSelected] = useState<{
     actor: string;
@@ -44,6 +58,12 @@ export default function Incentives() {
     suppliers: SupplierIncentiveList["suppliers"];
     destinations: string[];
   } | null>(null);
+  useEffect(() => {
+    if (actor.ready && deepLink.id && openedDeepLinkActor !== actor.key) {
+      setSelected({ actor: actor.key, id: deepLink.id });
+      setOpenedDeepLinkActor(actor.key);
+    }
+  }, [actor.ready, actor.key, deepLink.id, openedDeepLinkActor]);
   const input = {
     search: filters.search || undefined,
     supplierKey: filters.supplierKey || undefined,
@@ -89,11 +109,16 @@ export default function Incentives() {
       <header className="portal-page-header space-y-2">
         <h1 className="text-2xl font-bold">Incentives &amp; Agent Rates</h1>
         <p className="max-w-3xl text-sm text-muted-foreground">
-          Current published incentives and agent rates. Check each offer’s
-          eligibility, booking window and access instructions before contacting
-          the supplier.
+          Current published incentives, customer promotions and agent rates.
+          Check each offer’s eligibility, booking window and access instructions
+          before contacting the supplier.
         </p>
       </header>
+      {deepLink.invalid && (
+        <p role="alert" className={panelClass}>
+          This offer link is invalid. Choose a current published offer below.
+        </p>
+      )}
       <section
         className={`${panelClass} bg-teal-50/40`}
         aria-label="Find current offers"
@@ -140,6 +165,7 @@ export default function Incentives() {
               <option value="">All offer types</option>
               <option value="incentive">Incentive</option>
               <option value="agent_rate">Agent rate</option>
+              <option value="customer_promotion">Customer promotion</option>
             </select>
           </div>
           <div className="space-y-1">

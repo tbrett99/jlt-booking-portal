@@ -9,6 +9,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { OfferBadges } from "@/components/supplier-incentives/OfferUi";
 import { OfferForm } from "@/components/supplier-incentives/OfferForm";
+import { useOfferPreparation } from "@/components/supplier-incentives/PrepareOffers";
+import { OfferAttachmentManager } from "@/components/supplier-incentives/OfferAttachmentManager";
+import { ShareOffer } from "@/components/supplier-incentives/ShareOffer";
+import {
+  fileSelectionError,
+  readOfferFile,
+} from "@/components/supplier-incentives/offerFiles";
 import {
   dateWindow,
   draftError,
@@ -16,6 +23,8 @@ import {
   inputFrom,
   normalizeOffer,
   panelClass,
+  selectClass,
+  offerTypeLabels,
   supplierPreset,
 } from "@/components/supplier-incentives/model";
 import {
@@ -26,6 +35,7 @@ import {
 
 type Editor = {
   id: string | null;
+  savedOffer: SupplierIncentive | null;
   offer: SupplierIncentiveInput;
   baseline: string;
   revision: number;
@@ -51,12 +61,16 @@ function AdminOffersWorkspace({
     typeof window !== "undefined" ? window.location.search : ""
   );
   const [search, setSearch] = useState("");
+  const [offerType, setOfferType] = useState<
+    "" | SupplierIncentiveInput["offerType"]
+  >("");
   const [editor, setEditor] = useState<Editor | null>(null);
   const [verifiedSupplier, setVerifiedSupplier] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const [uncertain, setUncertain] = useState(false);
+  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const actionLock = useRef(false);
   const mounted = useRef(false);
   const generation = useRef(0);
@@ -91,23 +105,45 @@ function AdminOffersWorkspace({
   );
   const save = trpc.supplierIncentives.save.useMutation({ retry: false });
   const archive = trpc.supplierIncentives.archive.useMutation({ retry: false });
-  const transport = useRef({ utils, save, archive });
-  transport.current = { utils, save, archive };
+  const upload = trpc.supplierIncentives.uploadAttachment.useMutation({
+    retry: false,
+  });
+  const remove = trpc.supplierIncentives.removeAttachment.useMutation({
+    retry: false,
+  });
+  const transport = useRef({ utils, save, archive, upload, remove });
+  transport.current = { utils, save, archive, upload, remove };
+  const preparation = useOfferPreparation(
+    actor,
+    pending ||
+      save.isPending ||
+      archive.isPending ||
+      upload.isPending ||
+      remove.isPending,
+    openProposal,
+    actionLock
+  );
   const dirty = !!editor && JSON.stringify(editor.offer) !== editor.baseline;
-  const busy = pending || save.isPending || archive.isPending;
+  const busy =
+    pending ||
+    save.isPending ||
+    archive.isPending ||
+    upload.isPending ||
+    remove.isPending ||
+    preparation.pending;
   useEffect(() => {
-    if (!dirty && !busy) return;
+    if (!dirty && !busy && !preparation.dirty && !attachmentFile) return;
     const guard = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
-  }, [dirty, busy]);
+  }, [dirty, busy, preparation.dirty, attachmentFile]);
   const canLeaveDraft = () =>
     !actionLock.current &&
     !busy &&
-    (!dirty ||
+    ((!dirty && !attachmentFile) ||
       window.confirm(
         "Discard unsaved offer changes? Your draft will be lost."
       ));
@@ -134,6 +170,7 @@ function AdminOffersWorkspace({
       : emptyOffer(preset.id, currentSupplier.data?.name ?? "");
     setEditor({
       id: offer?.id ?? null,
+      savedOffer: offer ?? null,
       offer: draft,
       baseline: JSON.stringify(draft),
       revision: overview.data.revision,
@@ -143,8 +180,38 @@ function AdminOffersWorkspace({
     setActionError(undefined);
     setNotice(undefined);
     setUncertain(false);
+    setAttachmentFile(null);
   };
-  const runAction = async (kind: "save" | "archive") => {
+  function openProposal(offer: SupplierIncentiveInput) {
+    if (
+      !actor.fullAdmin ||
+      !overview.data ||
+      overview.loading ||
+      overview.error ||
+      !canLeaveDraft()
+    )
+      return;
+    const draft = inputFrom({ ...offer, status: "draft" });
+    setEditor({
+      id: null,
+      savedOffer: null,
+      offer: draft,
+      baseline: "",
+      revision: overview.data.revision,
+      generation: ++generation.current,
+    });
+    setVerifiedSupplier(null);
+    setAttachmentFile(null);
+    setActionError(undefined);
+    setUncertain(false);
+    setNotice(
+      "Prepared proposal opened for review. It has not been saved or published. Edits are not saved implicitly."
+    );
+  }
+  const runAction = async (
+    kind: "save" | "archive" | "upload" | "remove",
+    attachmentId?: string
+  ) => {
     if (
       !actor.fullAdmin ||
       !editor ||
@@ -156,6 +223,7 @@ function AdminOffersWorkspace({
       !overview.data
     )
       return;
+    if (editor.savedOffer?.status === "archived") return;
     const offer = normalizeOffer(editor.offer);
     if (kind === "save") {
       const error = draftError(offer);
@@ -170,11 +238,34 @@ function AdminOffersWorkspace({
         setActionError("Verify a current active supplier before saving.");
         return;
       }
-    } else {
+    } else if (kind === "archive") {
       if (!editor.id || editor.offer.status === "archived") return;
       if (
         !window.confirm(
           "Archive this saved offer? It will leave the agent page. Unsaved edits are not saved by archiving."
+        )
+      )
+        return;
+    } else {
+      if (!editor.id || !editor.savedOffer) return;
+      if (kind === "upload") {
+        if (!attachmentFile) return;
+        const problem = fileSelectionError([attachmentFile], 1);
+        if (problem) {
+          setActionError(problem);
+          return;
+        }
+        if ((editor.savedOffer.attachments?.length ?? 0) >= 5) {
+          setActionError("This saved offer already has 5 attachments.");
+          return;
+        }
+      } else if (
+        !attachmentId ||
+        !editor.savedOffer.attachments?.some(
+          file => file.id === attachmentId
+        ) ||
+        !window.confirm(
+          "Remove this saved offer attachment? This detaches it from the offer and does not save your unsaved text."
         )
       )
         return;
@@ -226,6 +317,7 @@ function AdminOffersWorkspace({
         setEditor({
           ...submittedEditor,
           id: result.offer.id,
+          savedOffer: result.offer,
           offer: saved,
           baseline: JSON.stringify(saved),
           revision: result.revision,
@@ -235,7 +327,7 @@ function AdminOffersWorkspace({
             ? "Offer published. It is visible only within its active booking window. No email or supplier account change was made."
             : "Offer saved. Draft and archived offers are private to administrators."
         );
-      } else {
+      } else if (kind === "archive") {
         const result = await transport.current.archive.mutateAsync({
           id: submittedEditor.id!,
           expectedRevision: submittedEditor.revision,
@@ -248,11 +340,49 @@ function AdminOffersWorkspace({
         const saved = { ...submittedEditor.offer, status: "archived" as const };
         setEditor({
           ...submittedEditor,
+          savedOffer: submittedEditor.savedOffer
+            ? { ...submittedEditor.savedOffer, status: "archived" }
+            : null,
           offer: saved,
           baseline: dirty ? submittedEditor.baseline : JSON.stringify(saved),
           revision: result.revision,
         });
         setNotice("Saved offer archived. No unsaved text was submitted.");
+      } else {
+        // Reading a local file is not a submitted write; recheck ownership before storage mutation.
+        submitted = false;
+        const file =
+          kind === "upload" ? await readOfferFile(attachmentFile!) : undefined;
+        if (!owns()) return;
+        submitted = true;
+        const result =
+          kind === "upload"
+            ? await transport.current.upload.mutateAsync({
+                offerId: submittedEditor.id!,
+                expectedRevision: submittedEditor.revision,
+                file: file!,
+              })
+            : await transport.current.remove.mutateAsync({
+                offerId: submittedEditor.id!,
+                attachmentId: attachmentId!,
+                expectedRevision: submittedEditor.revision,
+              });
+        if (!owns()) {
+          rejectLateSubmittedResult();
+          return;
+        }
+        // Adopt metadata and revision only. Never overwrite or implicitly save local text.
+        setEditor({
+          ...submittedEditor,
+          savedOffer: result.offer,
+          revision: result.revision,
+        });
+        if (kind === "upload") setAttachmentFile(null);
+        setNotice(
+          kind === "upload"
+            ? "Attachment uploaded to the saved offer. Your unsaved text is unchanged and has not been saved."
+            : "Attachment removed from the saved offer. Your unsaved text is unchanged and has not been saved."
+        );
       }
       void overview.refresh();
     } catch (error) {
@@ -304,7 +434,20 @@ function AdminOffersWorkspace({
       )
     )
       return;
-    setEditor({ ...editor, revision: overview.data.revision });
+    const current = editor.id
+      ? overview.data.offers.find(offer => offer.id === editor.id)
+      : null;
+    if (editor.id && !current) {
+      setActionError(
+        "The saved offer is no longer available. Your local draft is kept; no action was submitted."
+      );
+      return;
+    }
+    setEditor({
+      ...editor,
+      savedOffer: current ?? null,
+      revision: overview.data.revision,
+    });
     setUncertain(false);
     setActionError(undefined);
     setNotice(
@@ -328,6 +471,7 @@ function AdminOffersWorkspace({
     overview.data?.offers.filter(
       offer =>
         (!preset.id || offer.supplierId === preset.id) &&
+        (!offerType || offer.offerType === offerType) &&
         (!search ||
           `${offer.title} ${offer.supplierName} ${offer.status}`
             .toLowerCase()
@@ -411,6 +555,7 @@ function AdminOffersWorkspace({
           Refreshing never replaces an unsaved draft.
         </p>
       </div>
+      {preparation.view}
       {overview.loading ? (
         <p role="status" className={panelClass}>
           Loading offer administration…
@@ -430,6 +575,25 @@ function AdminOffersWorkspace({
                 disabled={busy}
                 onChange={event => setSearch(event.target.value)}
               />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="admin-catalogue-type">Saved offer type</Label>
+              <select
+                id="admin-catalogue-type"
+                className={selectClass}
+                value={offerType}
+                disabled={busy}
+                onChange={event =>
+                  setOfferType(event.target.value as typeof offerType)
+                }
+              >
+                <option value="">All offer types</option>
+                {Object.entries(offerTypeLabels).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
             </div>
             <p className="text-xs text-muted-foreground">
               Global catalogue revision {overview.data.revision} ·{" "}
@@ -521,7 +685,7 @@ function AdminOffersWorkspace({
               key={editor.generation}
               offer={editor.offer}
               actorKey={actor.key}
-              pending={busy}
+              pending={busy || editor.savedOffer?.status === "archived"}
               onSupplierVerified={setVerifiedSupplier}
               onChange={offer => {
                 if (!actionLock.current)
@@ -552,6 +716,7 @@ function AdminOffersWorkspace({
                     setActionError(undefined);
                     setNotice(undefined);
                     setUncertain(false);
+                    setAttachmentFile(null);
                   }
                 }}
               >
@@ -574,6 +739,7 @@ function AdminOffersWorkspace({
                 disabled={
                   busy ||
                   uncertain ||
+                  editor.savedOffer?.status === "archived" ||
                   overview.loading ||
                   !!overview.error ||
                   (editor.offer.sourceType === "supplier" &&
@@ -590,6 +756,32 @@ function AdminOffersWorkspace({
               </Button>
             </div>
           </form>
+          <OfferAttachmentManager
+            key={editor.generation}
+            offer={editor.savedOffer}
+            file={attachmentFile}
+            disabled={busy || uncertain || overview.loading || !!overview.error}
+            onSelect={file => {
+              if (actionLock.current) return;
+              const problem = file ? fileSelectionError([file], 1) : null;
+              if (problem) {
+                setActionError(problem);
+                return;
+              }
+              setAttachmentFile(file);
+            }}
+            onUpload={() => void runAction("upload")}
+            onRemove={id => void runAction("remove", id)}
+          />
+          {editor.savedOffer?.status === "published" && (
+            <ShareOffer
+              key={`${actor.key}:${editor.generation}:${editor.savedOffer.updatedAt}`}
+              offer={editor.savedOffer}
+              disabled={
+                busy || uncertain || overview.loading || !!overview.error
+              }
+            />
+          )}
         </section>
       )}
       {overview.data && (
