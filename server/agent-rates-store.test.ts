@@ -655,3 +655,146 @@ describe("actual private Agent Rates RPCs with default fresh guards", () => {
     expect(db.row).toBeUndefined();
   });
 });
+
+// Synthetic names below reproduce the reported failure class and live counts;
+// they are not the unknown original name of production supplier 30024.
+describe("legacy supplier display names at actual Agent Rates RPC boundaries", () => {
+  async function existingCatalogueAndDirectory(
+    dirtyName = " \u00a0Example\tProvider\r\n"
+  ) {
+    await store().importAgentRates(input(0, 7), authority);
+    const firstId = db.row!.state.offers[0].id;
+    for (let edit = 0; edit < 9; edit++) {
+      await store().save(
+        {
+          expectedRevision: 7 + edit,
+          offerId: firstId,
+          offer: offer(1, { title: `Existing reviewed title ${edit}` }),
+        },
+        authority
+      );
+    }
+    expect(db.row!.stateVersion).toBe(16);
+    expect(db.row!.state.offers).toHaveLength(7);
+    expect(db.row!.state.history).toHaveLength(16);
+    db.suppliers = Array.from({ length: 306 }, (_, i) => ({
+      id: 30000 + i,
+      name: i === 24 ? dirtyName : `Synthetic supplier ${i}`,
+      website: null,
+      isActive: 1,
+      credentialStage: 2,
+      loginPassword: "NEVER SELECT THIS",
+      adminNotes: "NEVER SELECT THIS",
+    }));
+    db.statements = [];
+  }
+  it.each([
+    {
+      label: "original private 58-entry list",
+      source: { source: "supplied" },
+      count: 58,
+    },
+    {
+      label: "additional private 63-entry list",
+      source: { source: "benefits" },
+      count: 63,
+    },
+    {
+      label: "four-column uploaded CSV",
+      source: {
+        source: "upload",
+        file: {
+          fileName: "rates.csv",
+          base64: Buffer.from(
+            "Hotel Group / Company,Website,Action,Agent Rates\nExample Provider,https://example.test/,Register,Discount"
+          ).toString("base64"),
+        },
+      },
+      count: 1,
+    },
+  ])(
+    "prepares $label with the complete 306-supplier directory without changing existing seven offers or history",
+    async ({ source, count }) => {
+      await existingCatalogueAndDirectory();
+      const records = structuredClone(db.records),
+        suppliers = structuredClone(db.suppliers);
+      const preparation = await caller().prepareAgentRatesImport(source as any);
+      expect(preparation.revision).toBe(16);
+      expect(preparation.rows).toHaveLength(count);
+      expect(preparation.suppliers).toHaveLength(306);
+      expect(preparation.suppliers.find(s => s.id === 30024)?.name).toBe(
+        "Example Provider"
+      );
+      expect(
+        preparation.rows.every(
+          r =>
+            r.offer.supplierId === null &&
+            r.offer.sourceType === "external_provider"
+        )
+      ).toBe(true);
+      if (count === 1)
+        expect(preparation.rows[0].suggestions).toContainEqual({
+          id: 30024,
+          name: "Example Provider",
+          reason: "exact_name",
+        });
+      expect(db.records).toEqual(records);
+      expect(db.suppliers).toEqual(suppliers);
+      expect(db.statements.every(q => q.sql.startsWith("SELECT"))).toBe(true);
+      expect(JSON.stringify(preparation)).not.toContain("NEVER SELECT THIS");
+      expect(external.forbidden).not.toHaveBeenCalled();
+    }
+  );
+  it.each([
+    " \u00a0Example\tProvider\r\n",
+    "Example\u200bProvider",
+    "Example <Provider>",
+  ])(
+    "explicitly imports against the same fresh supplier ID using its safe server-derived label for %j",
+    async dirtyName => {
+      await existingCatalogueAndDirectory(dirtyName);
+      const prior = structuredClone(db.row!.state),
+        suppliers = structuredClone(db.suppliers);
+      const result = await caller().importAgentRates({
+        expectedRevision: 16,
+        entries: [
+          {
+            sourceKey: "9".padStart(64, "0"),
+            reviewed: false,
+            offer: offer(90, {
+              sourceType: "supplier",
+              supplierId: 30024,
+              supplierName: "Client-forged name",
+            }),
+          },
+        ],
+      });
+      expect(result.revision).toBe(17);
+      expect(result.offers).toHaveLength(1);
+      expect(result.offers[0]).toMatchObject({
+        supplierId: 30024,
+        supplierName: "Example Provider",
+        status: "draft",
+      });
+      expect(db.row!.state.offers.slice(0, 7)).toEqual(prior.offers);
+      expect(db.row!.state.history.slice(0, 16)).toEqual(prior.history);
+      expect(db.row!.state.history).toHaveLength(17);
+      expect(db.suppliers).toEqual(suppliers);
+      expect(
+        db.statements.filter(q => /^(INSERT|UPDATE)/.test(q.sql))
+      ).toHaveLength(1);
+      expect(
+        db.statements
+          .filter(q => /^(INSERT|UPDATE)/.test(q.sql))
+          .every(q => q.sql.includes("management_hq_datasets"))
+      ).toBe(true);
+      expect(
+        db.statements.some(
+          q => q.sql.includes("FROM suppliers") && q.sql.includes("FOR UPDATE")
+        )
+      ).toBe(true);
+      expect(JSON.stringify(result)).not.toContain("NEVER SELECT THIS");
+      expect(external.forbidden).not.toHaveBeenCalled();
+    }
+  );
+});

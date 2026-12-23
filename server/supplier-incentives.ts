@@ -30,6 +30,7 @@ import {
   supplierOfferFileInputSchema,
   validateSupplierOfferFile,
 } from "./supplier-offer-files";
+import { supplierOfferNameSchema } from "./supplier-offer-name";
 
 export const supplierOfferUploadAttachmentInputSchema = z
   .object({
@@ -93,17 +94,7 @@ type Registry = Omit<z.infer<typeof storedSchema>, "format">;
 const supplierSchema = z
   .object({
     id: z.number().int().positive().max(2147483647),
-    name: z
-      .string()
-      .min(1)
-      .max(160)
-      .refine(
-        value =>
-          value.trim() === value &&
-          !/[<>\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f]/.test(
-            value
-          )
-      ),
+    name: supplierOfferNameSchema,
     isActive: z.number().int().min(0).max(1),
     credentialStage: z.number().int().min(1).max(3),
   })
