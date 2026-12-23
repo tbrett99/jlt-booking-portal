@@ -176,12 +176,15 @@ function validateOffer(
     if (value.supplierId !== null)
       issue(
         "supplierId",
-        "Non-contracted hotel/group entries must not have a supplier ID."
+        "Standalone hotel/group entries must not have a supplier ID."
       );
     if (!value.supplierName)
       issue("supplierName", "Enter the hotel/group name.");
     if (value.offerType !== "agent_rate")
-      issue("offerType", "Hotel/group entries are non-contracted agent rates.");
+      issue(
+        "offerType",
+        "Standalone hotel/group entries support agent rates only."
+      );
   }
   if (value.sourceType === "external_provider") {
     if (value.supplierId !== null)

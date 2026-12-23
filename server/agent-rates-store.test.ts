@@ -729,19 +729,26 @@ describe("legacy supplier display names at actual Agent Rates RPC boundaries", (
       expect(preparation.suppliers.find(s => s.id === 30024)?.name).toBe(
         "Example Provider"
       );
-      expect(
-        preparation.rows.every(
-          r =>
-            r.offer.supplierId === null &&
-            r.offer.sourceType === "external_provider"
-        )
-      ).toBe(true);
-      if (count === 1)
+      if (count === 1) {
+        expect(preparation.rows[0].offer).toMatchObject({
+          supplierId: 30024,
+          supplierName: "Example Provider",
+          sourceType: "supplier",
+        });
         expect(preparation.rows[0].suggestions).toContainEqual({
           id: 30024,
           name: "Example Provider",
           reason: "exact_name",
         });
+      } else {
+        expect(
+          preparation.rows.every(
+            r =>
+              r.offer.supplierId === null &&
+              r.offer.sourceType === "external_provider"
+          )
+        ).toBe(true);
+      }
       expect(db.records).toEqual(records);
       expect(db.suppliers).toEqual(suppliers);
       expect(db.statements.every(q => q.sql.startsWith("SELECT"))).toBe(true);

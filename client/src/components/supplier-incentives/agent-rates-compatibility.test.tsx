@@ -526,13 +526,21 @@ describe("saved external provider presentation", () => {
         lastChecked: "2026-12-20",
       });
       await render(<OfferCard offer={saved} onSelect={remote.forbidden} />);
-      expect(text()).toContain("Not directly contracted with JLT");
+      expect(text()).toContain("Standalone programme");
+      expect(text()).not.toMatch(/not directly contracted|non-contracted/i);
       expect(text()).toContain(RATE_CATEGORY_LABELS[rateCategory]);
       expect(text()).not.toMatch(/hotel|Last checked|Sustainability rating/i);
       await render(<OfferAccess offer={saved} />);
       expect(text()).toContain("Last checked20 Dec 2026");
       expect(text()).toContain("not a guarantee of current eligibility");
-      expect(text()).not.toMatch(/verified|hotel|Sustainability rating/i);
+      expect(text()).not.toMatch(/hotel|Sustainability rating/i);
+      expect(
+        host.querySelector("time")?.closest(".space-y-1")?.textContent
+      ).not.toMatch(/verified/i);
+      expect(text()).toContain("Standalone programme");
+      expect(text()).toContain("not linked to a Supplier Directory record");
+      expect(text()).toContain("grant a new supplier login");
+      expect(text()).not.toMatch(/not directly contracted|non-contracted/i);
       expect(host.querySelector("time")?.dateTime).toBe("2026-12-20");
       expect(host.querySelector('a[href="/suppliers"]')).toBeNull();
       expect(remote.get).not.toHaveBeenCalled();
@@ -577,7 +585,11 @@ describe("actual manual OfferForm metadata compatibility", () => {
     expect(current).not.toHaveProperty("lastChecked");
     expect(supplierVerified).toHaveBeenCalledWith(null);
     expect(text()).toContain("External provider name *");
-    expect(text()).toContain("Not directly contracted with JLT");
+    expect(text()).toContain("Standalone programme");
+    expect(text()).toContain("not linked to a Supplier Directory record");
+    expect(text()).toContain("does not create a supplier record");
+    expect(text()).toContain("publishing does not grant a login");
+    expect(text()).not.toMatch(/not directly contracted|non-contracted/i);
     expect(
       host.querySelector('label[for="admin-offer-sustainability"]')
     ).toBeNull();
@@ -630,6 +642,9 @@ describe("actual manual OfferForm metadata compatibility", () => {
     );
     await render(<FormHarness initial={legacy} />);
     expect(text()).toContain("Hotel / group name *");
+    expect(text()).toContain("Standalone programme");
+    expect(text()).toContain("not linked to a Supplier Directory record");
+    expect(text()).not.toMatch(/not directly contracted|non-contracted/i);
     expect(
       (
         document.getElementById(

@@ -20,8 +20,16 @@ import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { OfferForm } from "./OfferForm";
-import { panelClass, selectClass } from "./model";
+import { selectClass } from "./model";
 import { sameAdmin, type useOfferActor } from "./useOwnedQuery";
 
 type Proposal = AgentRateImportRow & {
@@ -32,6 +40,8 @@ type Review = Omit<AgentRateImportPreparation, "rows"> & { rows: Proposal[] };
 type State = {
   opened: boolean;
   expanded: boolean;
+  choosing: boolean;
+  completion?: { count: number; status: "draft" | "published" };
   file: File | null;
   review?: Review;
   active?: string;
@@ -47,6 +57,7 @@ const PAGE_SIZE = 8;
 const initialState = (): State => ({
   opened: false,
   expanded: false,
+  choosing: true,
   file: null,
   page: 1,
   filter: "all",
@@ -61,7 +72,8 @@ export function useAgentRatesImport(
   actionLock: Lock,
   onImported: () => void,
   pending: boolean,
-  setPending: Dispatch<SetStateAction<boolean>>
+  setPending: Dispatch<SetStateAction<boolean>>,
+  onDone?: () => void
 ) {
   const [state, setState] = useState<State>(initialState);
   const live = useRef({
@@ -85,7 +97,8 @@ export function useAgentRatesImport(
     };
   }, []);
   const dirty =
-    !!state.file || !!state.review?.rows.some(row => !row.duplicateOfferId);
+    (!state.completion && !!state.file) ||
+    !!state.review?.rows.some(row => !row.duplicateOfferId);
   useEffect(() => {
     if (!dirty && !pending) return;
     const guard = (event: BeforeUnloadEvent) => {
@@ -99,33 +112,31 @@ export function useAgentRatesImport(
     pending,
     dirty,
     view: actor.fullAdmin ? (
-      <section className={panelClass} aria-label="Import agent rates">
-        <h2 className="text-lg font-semibold">Import agent rates</h2>
-        <p className="text-sm text-muted-foreground">
-          Review a supplied list or XLSX / CSV without saving. Suggested matches
-          are not contracts; external providers remain Not directly contracted
-          with JLT unless you explicitly choose an existing supplier.
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={disabled || pending}
-          aria-expanded={state.expanded}
-          onClick={() => {
-            if (!actionLock.current)
-              setState(previous => ({
-                ...previous,
-                opened: true,
-                expanded: !previous.expanded,
-              }));
-          }}
+      <Dialog
+        open={state.expanded}
+        onOpenChange={expanded => {
+          if (!actionLock.current && !disabled && !pending)
+            setState(previous => ({ ...previous, opened: true, expanded }));
+        }}
+      >
+        <DialogTrigger asChild>
+          <Button type="button" disabled={disabled || pending}>
+            Import spreadsheet
+          </Button>
+        </DialogTrigger>
+        <DialogContent
+          className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
+          showCloseButton={false}
+          onInteractOutside={event => event.preventDefault()}
         >
-          {state.expanded
-            ? "Hide import (keep proposals)"
-            : "Import agent rates"}
-        </Button>
-        {state.opened && (
-          <div hidden={!state.expanded}>
+          <DialogHeader className="pr-2">
+            <DialogTitle>Import spreadsheet</DialogTitle>
+            <DialogDescription>
+              Choose a spreadsheet, then publish the new offers together or save
+              them privately. Opening or preparing a spreadsheet saves nothing.
+            </DialogDescription>
+          </DialogHeader>
+          {state.opened && (
             <AgentRatesImport
               actor={actor}
               state={state}
@@ -136,10 +147,28 @@ export function useAgentRatesImport(
               actionLock={actionLock}
               live={live}
               onImported={onImported}
+              onDone={() => {
+                if (actionLock.current || disabled || pending) return;
+                setState(previous => ({ ...previous, expanded: false }));
+                onDone?.();
+              }}
             />
-          </div>
-        )}
-      </section>
+          )}
+          {!state.completion && (
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={disabled || pending}
+              onClick={() => {
+                if (!actionLock.current)
+                  setState(previous => ({ ...previous, expanded: false }));
+              }}
+            >
+              Close — keep proposals
+            </Button>
+          )}
+        </DialogContent>
+      </Dialog>
     ) : null,
   };
 }
@@ -207,6 +236,7 @@ export function AgentRatesImport({
   actionLock,
   live,
   onImported,
+  onDone,
 }: {
   actor: Actor;
   state: State;
@@ -222,6 +252,7 @@ export function AgentRatesImport({
     mounted: boolean;
   }>;
   onImported: () => void;
+  onDone: () => void;
 }) {
   const utils = trpc.useUtils();
   const prepare = trpc.supplierIncentives.prepareAgentRatesImport.useMutation({
@@ -239,22 +270,17 @@ export function AgentRatesImport({
   const active = review?.rows.find(row => row.sourceKey === state.active);
   const selected =
     review?.rows.filter(row => row.selected && !row.duplicateOfferId) ?? [];
-  // A suggestion is never authority. Even the deliberate batch action resolves
-  // the ID/name from this preparation's complete active-supplier projection.
-  const exactSupplier = (row: Proposal) => {
-    const exact = row.suggestions.filter(item => item.reason === "exact_name");
-    if (exact.length !== 1) return undefined;
-    const suppliers = review?.suppliers.filter(item => item.id === exact[0].id);
-    return suppliers?.length === 1 ? suppliers[0] : undefined;
-  };
   const matches =
     review?.rows.filter(
-      row => !row.duplicateOfferId && row.suggestions.length
+      row => !row.duplicateOfferId && row.offer.sourceType === "supplier"
     ) ?? [];
-  const uncertainMatches = matches.filter(row => !exactSupplier(row));
-  const exactMatches = selected.filter(
-    row => row.offer.sourceType !== "supplier" && exactSupplier(row)
-  );
+  const uncertainMatches =
+    review?.rows.filter(
+      row =>
+        !row.duplicateOfferId &&
+        row.offer.sourceType !== "supplier" &&
+        row.suggestions.length > 0
+    ) ?? [];
   const visibleRows =
     review?.rows.filter(row =>
       state.filter === "all"
@@ -263,38 +289,6 @@ export function AgentRatesImport({
           ? matches.includes(row)
           : uncertainMatches.includes(row)
     ) ?? [];
-  const applyExactMatches = () => {
-    if (actionLock.current || busy || state.uncertain || !actor.fullAdmin)
-      return;
-    const suppliers = new Map(
-      exactMatches.map(row => [row.sourceKey, exactSupplier(row)!])
-    );
-    setState(previous =>
-      previous.review
-        ? {
-            ...previous,
-            review: {
-              ...previous.review,
-              rows: previous.review.rows.map(row => {
-                const supplier = suppliers.get(row.sourceKey);
-                return supplier
-                  ? {
-                      ...row,
-                      offer: {
-                        ...row.offer,
-                        sourceType: "supplier",
-                        supplierId: supplier.id,
-                        supplierName: supplier.name,
-                        sustainabilityRating: null,
-                      },
-                    }
-                  : row;
-              }),
-            },
-          }
-        : previous
-    );
-  };
   const updateRow = (
     sourceKey: string,
     update: (row: Proposal) => Proposal
@@ -394,9 +388,6 @@ export function AgentRatesImport({
             offer: {
               ...row.offer,
               destinations: [...row.offer.destinations],
-              sourceType: "external_provider",
-              supplierId: null,
-              status: "draft",
             },
             selected: !row.duplicateOfferId,
           })),
@@ -405,8 +396,9 @@ export function AgentRatesImport({
         page: 1,
         filter: "all",
         uncertain: false,
-        notice:
-          "New non-duplicate entries are selected and remain external by default. Nothing has been saved or published. Editing and supplier matching are optional.",
+        choosing: false,
+        completion: undefined,
+        notice: undefined,
       });
     } catch (error) {
       if (owns())
@@ -504,6 +496,12 @@ export function AgentRatesImport({
         uncertain();
         return;
       }
+      // Never describe an empty or incomplete response as a successful batch.
+      // Keep the write barrier until a fresh protected catalogue read resolves it.
+      if (result.offers.length !== selected.length) {
+        uncertain();
+        return;
+      }
       const saved = new Map(
         result.offers.map(offer => [offer.importSourceKey, offer.id])
       );
@@ -524,7 +522,8 @@ export function AgentRatesImport({
               : row
           ),
         },
-        notice: `${result.offers.length} ${selected.every(row => row.offer.offerType === "agent_rate") ? "agent rate" : "offer"}${result.offers.length === 1 ? "" : "s"} saved as ${status === "draft" ? "private drafts" : "published offers"}. No attachments or Community posts were created.`,
+        completion: { count: result.offers.length, status },
+        notice: undefined,
       });
       onImported();
     } catch (error) {
@@ -586,7 +585,7 @@ export function AgentRatesImport({
         uncertain: false,
         error: undefined,
         notice:
-          "Fresh saved catalogue reconciled. Local edits are retained; already imported rows are excluded. Inspect saved offers and history before any explicit further import.",
+          "Saved results refreshed. Your edits are kept and already-saved offers are excluded. Nothing else was imported.",
       });
       onImported();
     } catch {
@@ -599,26 +598,73 @@ export function AgentRatesImport({
       finish();
     }
   };
-  return (
-    <div className="mt-4 min-w-0 space-y-4">
-      <fieldset
-        disabled={busy || state.uncertain}
-        className="space-y-3 border-0 p-0"
-      >
-        <legend className="sr-only">Spreadsheet source</legend>
-        <Button type="button" onClick={() => void load("supplied")}>
-          Load supplied list (58 entries)
+  if (state.completion)
+    return (
+      <section aria-label="Import complete" className="space-y-4 py-4">
+        <h3 className="text-xl font-semibold">
+          {state.completion.count}{" "}
+          {state.completion.count === 1 ? "offer" : "offers"}{" "}
+          {state.completion.status === "published"
+            ? "published"
+            : "saved as private drafts"}
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          {state.completion.status === "published"
+            ? "The offers are saved in your catalogue. Eligible agents can see published offers, including upcoming offers; booking dates and supplier access still apply."
+            : "The offers are saved in your catalogue and remain private until you publish them."}{" "}
+          No attachments or Community posts were created.
+        </p>
+        <Button type="button" disabled={busy} onClick={onDone}>
+          Done
         </Button>
         <Button
           type="button"
-          variant="outline"
-          onClick={() => void load("benefits")}
+          variant="ghost"
+          disabled={busy}
+          onClick={() => {
+            if (!actionLock.current)
+              patch({
+                completion: undefined,
+                choosing: true,
+                error: undefined,
+                notice: undefined,
+              });
+          }}
         >
-          Load benefits directory (63 entries)
+          Import another spreadsheet
         </Button>
+      </section>
+    );
+  return (
+    <div className="min-w-0 space-y-4">
+      <fieldset
+        disabled={busy || state.uncertain}
+        hidden={!state.choosing}
+        className="space-y-4 border-0 p-0"
+      >
+        <legend className="sr-only">Spreadsheet source</legend>
+        <h3 className="font-semibold">Choose your spreadsheet</h3>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="h-auto whitespace-normal py-4"
+            onClick={() => void load("supplied")}
+          >
+            Original agent rate spreadsheet (58 entries)
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-auto whitespace-normal py-4"
+            onClick={() => void load("benefits")}
+          >
+            Supplier benefits spreadsheet (63 entries)
+          </Button>
+        </div>
         <div className="space-y-1">
           <Label htmlFor="agent-rates-file">
-            XLSX / CSV source (not an offer attachment)
+            Or upload a spreadsheet (XLSX / CSV)
           </Label>
           <Input
             id="agent-rates-file"
@@ -668,8 +714,19 @@ export function AgentRatesImport({
           disabled={!state.file}
           onClick={() => void load("upload")}
         >
-          Prepare spreadsheet proposals
+          Prepare uploaded spreadsheet
         </Button>
+        {review && (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              if (!actionLock.current) patch({ choosing: false });
+            }}
+          >
+            Back to import summary
+          </Button>
+        )}
       </fieldset>
       {pending && <p role="status">Import action in progress… Please wait.</p>}
       {state.error && (
@@ -686,96 +743,133 @@ export function AgentRatesImport({
         </p>
       )}
       {review && (
-        <>
+        <div hidden={state.choosing} className="space-y-4">
           <section
             aria-label="Import batch summary"
             className="space-y-3 rounded-xl border bg-teal-50/40 p-4"
           >
-            <h3 className="font-semibold">
-              {review.sourceLabel} — {review.rows.length} proposals
-            </h3>
-            <p className="text-sm">
-              {selected.length} selected ·{" "}
-              {
-                selected.filter(row => row.offer.offerType === "incentive")
-                  .length
-              }{" "}
-              incentives ·{" "}
-              {
-                selected.filter(row => row.offer.offerType === "agent_rate")
-                  .length
-              }{" "}
-              agent rates ·{" "}
-              {review.rows.filter(row => row.duplicateOfferId).length} already
-              saved / duplicate · {review.omitted} omitted · revision{" "}
-              {review.revision}
-            </p>
+            <h3 className="font-semibold">{review.sourceLabel}</h3>
+            <dl
+              aria-label="Import counts"
+              className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4"
+            >
+              <div>
+                <dt>New selected</dt>
+                <dd className="text-2xl font-semibold">{selected.length}</dd>
+              </div>
+              <div>
+                <dt>Matched to Supplier Directory</dt>
+                <dd className="text-2xl font-semibold">
+                  {
+                    selected.filter(row => row.offer.sourceType === "supplier")
+                      .length
+                  }
+                </dd>
+              </div>
+              <div>
+                <dt>Standalone programmes</dt>
+                <dd className="text-2xl font-semibold">
+                  {
+                    selected.filter(row => row.offer.sourceType !== "supplier")
+                      .length
+                  }
+                </dd>
+              </div>
+              <div>
+                <dt>Already saved — excluded</dt>
+                <dd className="text-2xl font-semibold">
+                  {review.rows.filter(row => row.duplicateOfferId).length}
+                </dd>
+              </div>
+            </dl>
+            {!review.rows.some(row => !row.duplicateOfferId) ? (
+              <p role="status" className="font-medium">
+                Nothing new to import.{" "}
+                {review.rows.length
+                  ? "All offers in this spreadsheet are already saved in your catalogue. Their saved status has not changed."
+                  : "This spreadsheet has no importable offers."}
+              </p>
+            ) : (
+              <p className="text-sm">
+                New offers are selected together. You do not need to open or
+                review every row.
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-3">
               <Button
                 type="button"
                 disabled={busy || state.uncertain || !selected.length}
-                onClick={() => void submit("draft")}
+                onClick={() => void submit("published")}
               >
-                Save as private drafts ({selected.length})
+                Publish {selected.length} offers
               </Button>
               <Button
                 type="button"
                 variant="outline"
                 disabled={busy || state.uncertain || !selected.length}
-                onClick={() => void submit("published")}
+                onClick={() => void submit("draft")}
               >
-                Publish batch ({selected.length})
+                Save {selected.length} as drafts
               </Button>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Draft saves stay private, regardless of each entry’s status
-              selector. Publish batch uses one confirmation and makes published
-              and upcoming offers agent-visible. Supplied eligibility and
-              current conditions are not independently verified. No automatic
-              retry, supplier creation, attachment or Community share.
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void reconcile()}
-            >
-              Reconcile saved imports (keep edits)
-            </Button>
-            {state.uncertain && (
-              <p className="text-sm">
-                Saving and source replacement are blocked until a fresh
-                reconciliation succeeds.
-              </p>
-            )}
-          </section>
-          {!!matches.length && (
-            <details className="rounded-lg border p-3">
-              <summary className="cursor-pointer text-sm font-medium">
-                Supplier matches ({matches.length})
-              </summary>
-              <p className="my-2 text-sm">
-                {uncertainMatches.length} uncertain matches. Domain,
-                similar-name and multiple exact-name suggestions remain external
-                unless you deliberately choose a supplier. You may safely keep
-                them external; opening every entry is not required. Matches do
-                not grant booking access.
-              </p>
-              {!!exactMatches.length && (
+              {!review.rows.some(row => !row.duplicateOfferId) && (
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={busy || state.uncertain}
-                  onClick={applyExactMatches}
+                  disabled={busy}
+                  onClick={onDone}
                 >
-                  Use exact-name matches ({exactMatches.length})
+                  Done
                 </Button>
               )}
-              <p className="mt-2 text-xs text-muted-foreground">
-                This optional action applies only one unique exact-name
-                suggestion to each selected external entry, using the current
-                supplier directory. No offer is saved by matching.
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Publishing uses one confirmation. Source eligibility and current
+              conditions are not independently verified. Standalone programmes
+              are not linked to a Supplier Directory record; matching does not
+              grant booking access.
+            </p>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy || state.uncertain}
+              onClick={() => {
+                if (!actionLock.current) patch({ choosing: true });
+              }}
+            >
+              Change spreadsheet
+            </Button>
+            {state.uncertain && (
+              <div className="space-y-2">
+                <p className="text-sm">
+                  Saving and source replacement are blocked until saved results
+                  are checked.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void reconcile()}
+                >
+                  Refresh saved results (keep edits)
+                </Button>
+              </div>
+            )}
+          </section>
+          {!!uncertainMatches.length && (
+            <details className="rounded-lg border p-3">
+              <summary className="cursor-pointer text-sm font-medium">
+                Optional supplier suggestions ({uncertainMatches.length})
+              </summary>
+              <p className="my-2 text-sm">
+                These programmes have no reliable unique match. You may leave
+                them standalone or choose an existing supplier in the optional
+                entries editor. This does not block publishing the batch.
               </p>
+              <ul className="list-inside list-disc text-sm">
+                {uncertainMatches.map(row => (
+                  <li key={row.sourceKey}>{row.company}</li>
+                ))}
+              </ul>
             </details>
           )}
           <details
@@ -802,10 +896,10 @@ export function AgentRatesImport({
               >
                 <option value="all">All entries ({review.rows.length})</option>
                 <option value="matches">
-                  Supplier matches ({matches.length})
+                  Matched to Supplier Directory ({matches.length})
                 </option>
                 <option value="uncertain">
-                  Uncertain matches ({uncertainMatches.length})
+                  Optional supplier suggestions ({uncertainMatches.length})
                 </option>
               </select>
               {!visibleRows.length && (
@@ -838,13 +932,8 @@ export function AgentRatesImport({
                       </label>
                       <span className="text-xs">
                         {row.duplicateOfferId
-                          ? "Already saved / duplicate — excluded"
-                          : `${row.selected ? "Included" : "Excluded"} · ${row.offer.status === "published" ? "Published" : "Private draft proposal"}`}
-                        {!row.duplicateOfferId && row.suggestions.length > 0
-                          ? exactSupplier(row)
-                            ? " · Optional exact-name match"
-                            : " · Uncertain supplier match — may stay external"
-                          : ""}
+                          ? "Already saved — excluded"
+                          : `${row.selected ? "Included" : "Excluded"} · ${row.offer.sourceType === "supplier" ? "Supplier Directory" : "Standalone programme"}`}
                       </span>
                       <Button
                         type="button"
@@ -907,10 +996,9 @@ export function AgentRatesImport({
                     </ul>
                   )}
                   <p className="text-sm">
-                    Suggestions never link automatically. Keep an external
-                    provider or explicitly choose an active supplier. Review
-                    category, eligibility, access and dates; source claims are
-                    not independently verified.
+                    Reliable unique supplier matches are already applied. Other
+                    suggestions are optional; you may keep a standalone
+                    programme. Source claims are not independently verified.
                   </p>
                   <Label htmlFor="agent-rates-match">
                     Supplier match for this row
@@ -949,7 +1037,7 @@ export function AgentRatesImport({
                     }}
                   >
                     <option value="external">
-                      External provider — Not directly contracted with JLT
+                      Standalone programme — no Supplier Directory link
                     </option>
                     {review.suppliers.map(supplier => (
                       <option key={supplier.id} value={supplier.id}>
@@ -999,7 +1087,16 @@ export function AgentRatesImport({
               )}
             </div>
           </details>
-        </>
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer">
+              Import technical details
+            </summary>
+            <p>
+              {review.rows.length} proposals · {review.omitted} omitted ·
+              catalogue revision {review.revision}
+            </p>
+          </details>
+        </div>
       )}
     </div>
   );

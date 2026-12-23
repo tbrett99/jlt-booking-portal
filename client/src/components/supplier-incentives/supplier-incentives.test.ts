@@ -285,7 +285,9 @@ beforeEach(() => {
   });
   // These original-file lifecycle cases retain their independent explicit read
   // boundary; the real OfferImage may gracefully fall back if a preview is denied.
-  state.imagePreview.mockRejectedValue(new Error("Preview unavailable in legacy fixture"));
+  state.imagePreview.mockRejectedValue(
+    new Error("Preview unavailable in legacy fixture")
+  );
   state.preview.mockResolvedValue({
     title: "Saved offer community preview",
     bodyHtml: "<p>Safe public summary</p>",
@@ -467,7 +469,7 @@ describe("current offer page", () => {
     expect(container.textContent).toContain("No live or upcoming offers found");
     expect(state.save).not.toHaveBeenCalled();
   });
-  it("fetches selected detail only and presents non-contracted access with null-code help", async () => {
+  it("fetches selected detail only and presents standalone access with null-code help", async () => {
     const hotel = offer(1, {
       sourceType: "hotel_group",
       supplierId: null,
@@ -489,15 +491,20 @@ describe("current offer page", () => {
       container.querySelector<HTMLButtonElement>("article button")!.click()
     );
     expect(state.get).toHaveBeenCalledWith({ id: hotel.id });
-    expect(document.body.textContent).toContain(
-      "Not directly contracted with JLT"
+    expect(document.body.textContent).toContain("Standalone programme");
+    expect(document.body.textContent).not.toMatch(
+      /not directly contracted|non-contracted/i
     );
     expect(document.body.textContent).toContain(
       "No booking code is available to this account"
     );
     // Missing optional facts no longer render unknown-value filler.
-    expect(document.querySelector('[role="dialog"]')!.textContent).not.toContain("Sustainability rating");
-    expect(document.querySelector('[role="dialog"]')!.textContent).not.toContain("Not provided");
+    expect(
+      document.querySelector('[role="dialog"]')!.textContent
+    ).not.toContain("Sustainability rating");
+    expect(
+      document.querySelector('[role="dialog"]')!.textContent
+    ).not.toContain("Not provided");
     expect(document.body.querySelector("script")).toBeNull();
     const link = document.querySelector<HTMLAnchorElement>(
       'a[href="https://offers.example.test/rates"]'
@@ -2092,7 +2099,9 @@ describe("admin booking-date clarity", () => {
           testCase.key === "draft" ? "live" : "draft"
         );
         expect(catalogue.querySelectorAll("article")).toHaveLength(0);
-        expect(catalogue.textContent).toContain("not a guarantee");
+        expect(catalogue.textContent).toContain(
+          "Booking dates and supplier access still apply."
+        );
         expect(state.save).not.toHaveBeenCalled();
         expect(state.archive).not.toHaveBeenCalled();
         expect(state.upload).not.toHaveBeenCalled();

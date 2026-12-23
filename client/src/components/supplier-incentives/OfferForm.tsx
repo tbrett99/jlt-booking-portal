@@ -100,12 +100,10 @@ export function OfferForm({
                 );
               }}
             >
-              <option value="supplier">Existing supplier</option>
-              <option value="hotel_group">
-                Standalone hotel / group (not directly contracted)
-              </option>
+              <option value="supplier">Supplier Directory</option>
+              <option value="hotel_group">Standalone hotel / group</option>
               <option value="external_provider">
-                External travel provider (not directly contracted)
+                Standalone travel programme
               </option>
             </select>
           </div>
@@ -186,16 +184,12 @@ export function OfferForm({
           )
         ) : (
           <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/40 p-3">
-            <p className="text-sm font-medium">
-              Not directly contracted with JLT
-            </p>
+            <p className="text-sm font-medium">Standalone programme</p>
             <p className="text-xs text-muted-foreground">
-              This{" "}
-              {offer.sourceType === "hotel_group"
-                ? "standalone hotel/group"
-                : "external provider"}{" "}
-              offer does not create a supplier record or enter normal booking,
-              commission, preferred-partner or login workflows.
+              This programme is not linked to a Supplier Directory record.
+              Saving it does not create a supplier record or enter normal
+              booking, commission, preferred-partner or login workflows. Use the
+              existing Supplier Directory for verified booking and login access.
             </p>
             <div className="space-y-1">
               <Label htmlFor={fieldId("offer-group-name")}>

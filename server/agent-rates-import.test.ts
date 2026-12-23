@@ -240,7 +240,7 @@ describe("bounded raw Agent Rates spreadsheet parser", () => {
 });
 
 describe("private deterministic Agent Rates proposals", () => {
-  it("prepares all 58 supplied rows without supplier linking, invented eligibility/dates or source leakage", () => {
+  it("prepares all 58 supplied rows with unique full-name linking and without invented eligibility/dates or source leakage", () => {
     const result = prepareAgentRateRows(
       SUPPLIED_AGENT_RATE_ROWS,
       [
@@ -256,8 +256,10 @@ describe("private deterministic Agent Rates proposals", () => {
     expect(
       result.rows.every(
         r =>
-          r.offer.supplierId === null &&
-          r.offer.sourceType === "external_provider" &&
+          (r.offer.supplierId === 7
+            ? r.offer.sourceType === "supplier"
+            : r.offer.supplierId === null &&
+              r.offer.sourceType === "external_provider") &&
           r.offer.status === "draft" &&
           !r.offer.eligibility &&
           r.offer.bookingFrom === null &&
@@ -268,6 +270,13 @@ describe("private deterministic Agent Rates proposals", () => {
     expect(result.rows[0].suggestions).toEqual([
       { id: 7, name: "Staff Travel Voyage", reason: "exact_name" },
     ]);
+    expect(result.rows[0].offer).toMatchObject({
+      supplierId: 7,
+      sourceType: "supplier",
+    });
+    expect(result.rows.filter(r => r.offer.supplierId !== null)).toHaveLength(
+      1
+    );
     expect(result.rows[0].offer.accessUrl).toBe("https://stafftravel.voyage/");
     expect(JSON.stringify(result)).not.toMatch(
       /inteletravel|back\s*office|busch\s*gardens/i
@@ -371,14 +380,22 @@ describe("private deterministic Agent Rates proposals", () => {
       JSON.stringify(prepareAgentRateRows([original], [], []))
     ).not.toMatch(/inteletravel|back\s*office/i);
   });
-  it("returns explicit exact/domain/similar suggestions but never claims supplier linkage", () => {
+  it("automatically links only a unique full-name match while retaining domain/similar suggestions as optional aids", () => {
     const suppliers = [
       { id: 1, name: "Example Travel", website: null },
       { id: 2, name: "Other", website: "https://www.example.test/other" },
       { id: 3, name: "Example Travel Group", website: null },
     ];
     const result = prepareAgentRateRows([row()], suppliers, []).rows[0];
-    expect(result.offer.supplierId).toBeNull();
+    expect(result.offer).toMatchObject({
+      supplierId: 1,
+      sourceType: "supplier",
+      supplierName: "Example Travel",
+    });
+    expect(
+      prepareAgentRateRows([row()], suppliers.slice(1), []).rows[0].offer
+        .supplierId
+    ).toBeNull();
     expect(result.suggestions.map(s => s.reason)).toEqual([
       "exact_name",
       "same_domain",

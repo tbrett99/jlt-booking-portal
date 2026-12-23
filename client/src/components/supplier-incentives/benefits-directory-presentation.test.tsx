@@ -265,6 +265,8 @@ describe("directory benefit presentation", () => {
         expect(text()).toContain(value);
       expect(text()).not.toContain("SUPPLIED directory evidence only");
       expect(text()).not.toContain(saved.bookingCode);
+      expect(node("article").textContent).toContain("Standalone programme");
+      expect(text()).not.toMatch(/not directly contracted|non-contracted/i);
       expect(host.querySelector("a")).toBeNull();
       expect(JSON.stringify(saved)).toBe(before);
       expect(remote.save).not.toHaveBeenCalled();
@@ -323,6 +325,48 @@ describe("directory benefit presentation", () => {
       expect(text()).toContain("not a booking or travel validity date");
       expect(text()).not.toContain("Book / register");
       expect(text()).not.toContain("Travel / stay");
+      expect(text()).toContain("Standalone programme");
+      expect(text()).toContain("not linked to a Supplier Directory record");
+      expect(text()).not.toMatch(/not directly contracted|non-contracted/i);
+    }
+  );
+
+  it.each(["structured", "strict legacy"])(
+    "labels a synthetic resolved G Adventures %s offer as Supplier Directory without contract claims",
+    async mode => {
+      const saved = mode === "structured" ? offer() : legacy();
+      // Fictional transport identity only; this is not evidence of a live supplier ID.
+      saved.sourceType = "supplier";
+      saved.supplierId = 723;
+      saved.supplierName = "G Adventures";
+      saved.importSourceKey = "b".repeat(64);
+      const before = JSON.stringify(saved);
+      await render(<OfferCard offer={saved} onSelect={() => {}} />);
+      expect(node("article").textContent).toContain("G Adventures");
+      expect(node("article").textContent).toContain("Supplier Directory");
+      expect(text()).not.toMatch(
+        /Standalone programme|not directly contracted|non-contracted/i
+      );
+      expect(node("article .line-clamp-2").textContent).toBe(offer().details);
+      expect(text()).not.toContain(saved.bookingCode);
+      await render(<OfferAccess offer={saved} />);
+      expect(text()).toContain("G Adventures");
+      expect(text()).toContain("Supplier Directory");
+      expect(text()).not.toMatch(
+        /Standalone programme|not directly contracted|non-contracted/i
+      );
+      for (const value of [
+        offer().details,
+        offer().eligibility,
+        offer().accessInstructions,
+        directory.reviewPoint,
+      ])
+        expect(text()).toContain(value);
+      expect(
+        node<HTMLAnchorElement>('a[href="/suppliers"]').textContent
+      ).toContain("existing supplier access");
+      expect(JSON.stringify(saved)).toBe(before);
+      expect(remote.save).not.toHaveBeenCalled();
     }
   );
 
@@ -525,6 +569,9 @@ describe("ordinary editable directory model", () => {
     await render(<FormHarness initial={inputFrom(offer())} />);
     await fill("#admin-offer-source", "supplier");
     expect(edited.directory!.provider).toBe(directory.provider);
+    expect(text()).not.toMatch(
+      /Standalone programme|not directly contracted|non-contracted/i
+    );
     expect(edited.sourceType).toBe("supplier");
     expect(edited.supplierId).toBeNull();
     for (const key of [

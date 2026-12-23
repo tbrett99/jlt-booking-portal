@@ -131,7 +131,14 @@ describe("private supplied benefits CSV and source parity", () => {
     expect(result.rows[0].suggestions).toEqual([
       { id: 7, name: "Scenic Luxury Cruises & Tours", reason: "exact_name" },
     ]);
-    expect(result.rows.every(row => row.offer.supplierId === null)).toBe(true);
+    expect(result.rows[0].offer).toMatchObject({
+      supplierId: 7,
+      sourceType: "supplier",
+      supplierName: "Scenic Luxury Cruises & Tours",
+    });
+    expect(
+      result.rows.slice(1).every(row => row.offer.supplierId === null)
+    ).toBe(true);
     expect(execute).toHaveBeenCalledTimes(1);
     const uploaded = await prepareAgentRatesImport(
       upload(original()),

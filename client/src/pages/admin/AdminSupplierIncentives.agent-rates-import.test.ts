@@ -109,7 +109,7 @@ function preparation(count = 3): AgentRateImportPreparation {
       },
       warnings: ["Source eligibility needs review"],
       suggestions: [
-        { id: 723, name: "Synthetic active supplier", reason: "exact_name" },
+        { id: 723, name: "Synthetic active supplier", reason: "same_domain" },
       ],
     })),
   };
@@ -136,25 +136,41 @@ async function render(locked = false) {
 }
 function button(label: string) {
   const node = Array.from(
-    host.querySelectorAll<HTMLButtonElement>("button")
+    document.body.querySelectorAll<HTMLButtonElement>("button")
   ).find(item => item.textContent?.trim() === label);
   expect(node, `button ${label}`).toBeTruthy();
   return node!;
 }
 async function openEntries() {
-  const disclosure = Array.from(host.querySelectorAll("details")).find(item =>
-    item.querySelector("summary")?.textContent?.includes("View / edit entries")
+  const disclosure = Array.from(document.body.querySelectorAll("details")).find(
+    item =>
+      item
+        .querySelector("summary")
+        ?.textContent?.includes("View / edit entries")
   );
   expect(disclosure).toBeTruthy();
   if (!disclosure!.open)
     await act(async () => disclosure!.querySelector("summary")!.click());
 }
 async function click(label: string) {
+  if (
+    label === "Original agent rate spreadsheet (58 entries)" ||
+    label === "Supplier benefits spreadsheet (63 entries)" ||
+    label === "Prepare uploaded spreadsheet"
+  ) {
+    const source =
+      document.body.querySelector<HTMLFieldSetElement>("fieldset[hidden]");
+    const change = Array.from(document.body.querySelectorAll("button")).find(
+      item => item.textContent?.trim() === "Change spreadsheet"
+    );
+    if (source && change && !change.disabled)
+      await act(async () => change.click());
+  }
   if (label.startsWith("Edit row ")) await openEntries();
   await act(async () => button(label).click());
 }
 async function fill(selector: string, value: string) {
-  const input = host.querySelector<
+  const input = document.body.querySelector<
     HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
   >(selector)!;
   expect(input, selector).toBeTruthy();
@@ -178,7 +194,7 @@ async function fill(selector: string, value: string) {
 }
 async function chooseRows(...numbers: number[]) {
   await openEntries();
-  for (const input of host.querySelectorAll<HTMLInputElement>(
+  for (const input of document.body.querySelectorAll<HTMLInputElement>(
     'input[aria-label^="Select row "]'
   )) {
     const row = Number(
@@ -191,7 +207,7 @@ async function chooseRows(...numbers: number[]) {
 }
 function noIndividualReview() {
   expect(
-    host.querySelector(
+    document.body.querySelector(
       '[aria-label="Edit selected import row"] input[type="checkbox"]'
     )
   ).toBeNull();
@@ -199,11 +215,11 @@ function noIndividualReview() {
 const importForm = (suffix: string) =>
   `[aria-label="Edit selected import row"] [id$="${suffix}"]`;
 async function openImport() {
-  await click("Import agent rates");
+  await click("Import spreadsheet");
 }
 async function load() {
   await openImport();
-  await click("Load supplied list (58 entries)");
+  await click("Original agent rate spreadsheet (58 entries)");
 }
 
 beforeEach(() => {
@@ -276,7 +292,7 @@ describe("admin agent-rate spreadsheet review", () => {
     await openImport();
     const wait = deferred<AgentRateImportPreparation>();
     remote.prepare.mockReturnValueOnce(wait.promise);
-    await click("Load supplied list (58 entries)");
+    await click("Original agent rate spreadsheet (58 entries)");
     await act(async () => root.unmount());
     root = createRoot(host);
     await act(async () =>
@@ -287,9 +303,9 @@ describe("admin agent-rate spreadsheet review", () => {
     );
     await render();
     await openImport();
-    expect(host.textContent).not.toContain("UNMOUNTED PRIVATE SOURCE");
+    expect(document.body.textContent).not.toContain("UNMOUNTED PRIVATE SOURCE");
     expect(
-      host.querySelector('[aria-label="Agent rate proposals"]')
+      document.body.querySelector('[aria-label="Agent rate proposals"]')
     ).toBeNull();
     expect(remote.import).not.toHaveBeenCalled();
   });
@@ -302,12 +318,12 @@ describe("admin agent-rate spreadsheet review", () => {
     await click("Edit row 2");
     await chooseRows(2);
     noIndividualReview();
-    await click("Publish batch (1)");
+    await click("Publish 1 offers");
     expect(remote.import).not.toHaveBeenCalled();
-    expect(host.textContent).toContain(
+    expect(document.body.textContent).toContain(
       "Publishing requires details, eligibility and access instructions"
     );
-    await click("Save as private drafts (1)");
+    await click("Save 1 as drafts");
     expect(remote.import).toHaveBeenCalledTimes(1);
     expect(remote.import.mock.calls[0][0].entries[0].offer.status).toBe(
       "draft"
@@ -318,10 +334,10 @@ describe("admin agent-rate spreadsheet review", () => {
     await render();
     await load();
     await chooseRows(2);
-    await click("Save as private drafts (1)");
+    await click("Save 1 as drafts");
     vi.mocked(window.confirm).mockReturnValueOnce(false);
-    await click("Reconcile saved imports (keep edits)");
-    expect(button("Save as private drafts (1)").disabled).toBe(true);
+    await click("Refresh saved results (keep edits)");
+    expect(button("Save 1 as drafts").disabled).toBe(true);
     expect(remote.import).toHaveBeenCalledTimes(1);
   });
   it("prepares a selected CSV through the exact upload transport without an attachment or catalogue write", async () => {
@@ -334,7 +350,8 @@ describe("admin agent-rate spreadsheet review", () => {
       "synthetic-rates.csv",
       { type: "text/csv" }
     );
-    const input = host.querySelector<HTMLInputElement>("#agent-rates-file")!;
+    const input =
+      document.body.querySelector<HTMLInputElement>("#agent-rates-file")!;
     await act(async () => {
       Object.defineProperty(input, "files", {
         configurable: true,
@@ -343,10 +360,10 @@ describe("admin agent-rate spreadsheet review", () => {
       input.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(remote.prepare).not.toHaveBeenCalled();
-    expect(host.textContent).toContain(
+    expect(document.body.textContent).toContain(
       "Hotel Group / Company | Website | Action | Agent Rates"
     );
-    await click("Prepare spreadsheet proposals");
+    await click("Prepare uploaded spreadsheet");
     await act(async () => {
       await new Promise(resolve => setTimeout(resolve, 40));
     });
@@ -364,7 +381,8 @@ describe("admin agent-rate spreadsheet review", () => {
   it("rejects unsupported or oversized local selections before preparation", async () => {
     await render();
     await openImport();
-    const input = host.querySelector<HTMLInputElement>("#agent-rates-file")!;
+    const input =
+      document.body.querySelector<HTMLInputElement>("#agent-rates-file")!;
     for (const file of [
       new File(["x"], "active.html"),
       new File([new Uint8Array(2 * 1024 * 1024 + 1)], "oversized.xlsx"),
@@ -376,9 +394,9 @@ describe("admin agent-rate spreadsheet review", () => {
         });
         input.dispatchEvent(new Event("change", { bubbles: true }));
       });
-      expect(button("Prepare spreadsheet proposals").disabled).toBe(true);
+      expect(button("Prepare uploaded spreadsheet").disabled).toBe(true);
     }
-    expect(host.textContent).toContain("at most 2 MiB");
+    expect(document.body.textContent).toContain("at most 2 MiB");
     expect(remote.prepare).not.toHaveBeenCalled();
   });
   it("keeps edits when replacement preparation fails and restores the prepared clean provider after a match", async () => {
@@ -392,18 +410,25 @@ describe("admin agent-rate spreadsheet review", () => {
     await fill("#agent-rates-match", "723");
     await fill("#agent-rates-match", "external");
     expect(
-      (host.querySelector(importForm("offer-group-name")) as HTMLInputElement)
-        .value
+      (
+        document.body.querySelector(
+          importForm("offer-group-name")
+        ) as HTMLInputElement
+      ).value
     ).toBe("Provider 1");
     await fill(importForm("offer-title"), "Keep despite failed read");
     remote.prepare.mockRejectedValueOnce(
       new Error("supplier projection unavailable")
     );
-    await click("Load supplied list (58 entries)");
+    await click("Original agent rate spreadsheet (58 entries)");
     expect(
-      (host.querySelector(importForm("offer-title")) as HTMLInputElement).value
+      (
+        document.body.querySelector(
+          importForm("offer-title")
+        ) as HTMLInputElement
+      ).value
     ).toBe("Keep despite failed read");
-    expect(host.textContent).toContain(
+    expect(document.body.textContent).toContain(
       "existing file, proposals and edits are kept"
     );
   });
@@ -413,7 +438,7 @@ describe("admin agent-rate spreadsheet review", () => {
     await openImport();
     expect(remote.prepare).not.toHaveBeenCalled();
     expect(remote.import).not.toHaveBeenCalled();
-    await click("Load supplied list (58 entries)");
+    await click("Original agent rate spreadsheet (58 entries)");
     expect(remote.prepare).toHaveBeenCalledWith({ source: "supplied" });
     expect(
       remote.options["supplierIncentives.prepareAgentRatesImport"]
@@ -422,28 +447,32 @@ describe("admin agent-rate spreadsheet review", () => {
       retry: false,
     });
     expect(
-      host.querySelectorAll('[aria-label="Agent rate proposals"] li')
+      document.body.querySelectorAll('[aria-label="Agent rate proposals"] li')
     ).toHaveLength(8);
     expect(
-      host.querySelector('[aria-label="Edit selected import row"]')
+      document.body.querySelector('[aria-label="Edit selected import row"]')
     ).toBeNull();
-    expect(host.textContent).toContain("58 proposals");
-    expect(host.textContent).toContain("1 omitted");
+    expect(document.body.textContent).toContain("View / edit entries (58)");
+    expect(document.body.textContent).toContain("1 omitted");
     await click("Edit row 2");
     expect(
-      host.querySelectorAll('[aria-label="Edit selected import row"]')
+      document.body.querySelectorAll('[aria-label="Edit selected import row"]')
     ).toHaveLength(1);
     expect(
-      (host.querySelector(importForm("offer-source")) as HTMLSelectElement)
-        .value
+      (
+        document.body.querySelector(
+          importForm("offer-source")
+        ) as HTMLSelectElement
+      ).value
     ).toBe("external_provider");
     expect(
-      (host.querySelector("#agent-rates-match") as HTMLSelectElement).value
+      (document.body.querySelector("#agent-rates-match") as HTMLSelectElement)
+        .value
     ).toBe("external");
-    expect(host.textContent).toContain("explicit choice required");
+    expect(document.body.textContent).toContain("explicit choice required");
     expect(remote.supplier).not.toHaveBeenCalled();
     await click("Next import rows");
-    expect(host.textContent).toContain("Page 2 of 8");
+    expect(document.body.textContent).toContain("Page 2 of 8");
     expect(remote.import).not.toHaveBeenCalled();
     expect(remote.save).not.toHaveBeenCalled();
   });
@@ -454,8 +483,11 @@ describe("admin agent-rate spreadsheet review", () => {
     noIndividualReview();
     await fill("#agent-rates-match", "723");
     expect(
-      (host.querySelector(importForm("offer-source")) as HTMLSelectElement)
-        .value
+      (
+        document.body.querySelector(
+          importForm("offer-source")
+        ) as HTMLSelectElement
+      ).value
     ).toBe("supplier");
     expect(remote.suppliers).not.toHaveBeenCalled();
     expect(remote.supplier).not.toHaveBeenCalled();
@@ -465,8 +497,8 @@ describe("admin agent-rate spreadsheet review", () => {
     await fill(importForm("offer-title"), "Local edited programme");
     noIndividualReview();
     await chooseRows(2);
-    expect(button("Publish batch (1)").disabled).toBe(false);
-    await click("Save as private drafts (1)");
+    expect(button("Publish 1 offers").disabled).toBe(false);
+    await click("Save 1 as drafts");
     expect(remote.import.mock.calls[0][0].entries[0]).toMatchObject({
       offer: {
         title: "Local edited programme",
@@ -486,10 +518,10 @@ describe("admin agent-rate spreadsheet review", () => {
     await fill(importForm("offer-instructions"), "Reviewed access");
     await fill(importForm("offer-category"), "rail");
     noIndividualReview();
-    expect(button("Publish batch (2)").disabled).toBe(false);
+    expect(button("Publish 2 offers").disabled).toBe(false);
     await click("Edit row 3");
     noIndividualReview();
-    await click("Publish batch (2)");
+    await click("Publish 2 offers");
     expect(remote.import).toHaveBeenCalledTimes(1);
     const input = remote.import.mock.calls[0][0];
     expect(input.expectedRevision).toBe(4);
@@ -506,9 +538,7 @@ describe("admin agent-rate spreadsheet review", () => {
       accessInstructions: "Reviewed access",
       rateCategory: "rail",
     });
-    expect(host.textContent).toContain(
-      "2 agent rates saved as published offers"
-    );
+    expect(document.body.textContent).toContain("2 offers published");
     expect(remote.overview.mock.calls.length).toBeGreaterThan(1);
   });
   it("excludes duplicate rows from selection and requests", async () => {
@@ -519,12 +549,12 @@ describe("admin agent-rate spreadsheet review", () => {
     await load();
     await openEntries();
     expect(
-      host.querySelector<HTMLInputElement>(
+      document.body.querySelector<HTMLInputElement>(
         'input[aria-label^="Select row 2:"]'
       )!.disabled
     ).toBe(true);
     await chooseRows(3);
-    await click("Save as private drafts (1)");
+    await click("Save 1 as drafts");
     expect(
       remote.import.mock.calls[0][0].entries.map(
         (entry: any) => entry.sourceKey
@@ -538,11 +568,11 @@ describe("admin agent-rate spreadsheet review", () => {
     await render();
     await load();
     expect(
-      host.querySelectorAll('[aria-label="Agent rate proposals"] li')
+      document.body.querySelectorAll('[aria-label="Agent rate proposals"] li')
     ).toHaveLength(3);
-    expect(host.textContent).toContain("2 omitted");
+    expect(document.body.textContent).toContain("2 omitted");
     await chooseRows(2);
-    await click("Save as private drafts (1)");
+    await click("Save 1 as drafts");
     expect(remote.import.mock.calls[0][0].entries).toHaveLength(1);
   });
   it.each(["CONFLICT", "TIMEOUT", undefined])(
@@ -556,25 +586,30 @@ describe("admin agent-rate spreadsheet review", () => {
       await click("Edit row 2");
       await fill(importForm("offer-title"), "Retained local programme");
       await chooseRows(2);
-      await click("Save as private drafts (1)");
-      expect(button("Save as private drafts (1)").disabled).toBe(true);
+      await click("Save 1 as drafts");
+      expect(button("Save 1 as drafts").disabled).toBe(true);
       expect(
-        button("Load supplied list (58 entries)").closest("fieldset")!.disabled
+        button("Original agent rate spreadsheet (58 entries)").closest(
+          "fieldset"
+        )!.disabled
       ).toBe(true);
       expect(
-        (host.querySelector(importForm("offer-title")) as HTMLInputElement)
-          .value
+        (
+          document.body.querySelector(
+            importForm("offer-title")
+          ) as HTMLInputElement
+        ).value
       ).toBe("Retained local programme");
       const read = deferred<any>();
       remote.overview.mockReturnValueOnce(read.promise);
-      await click("Reconcile saved imports (keep edits)");
+      await click("Refresh saved results (keep edits)");
       expect(remote.import).toHaveBeenCalledTimes(1);
-      expect(button("Save as private drafts (1)").disabled).toBe(true);
+      expect(button("Save 1 as drafts").disabled).toBe(true);
       await act(async () =>
         read.resolve({ revision: 8, offers: [], history: [] })
       );
       expect(remote.import).toHaveBeenCalledTimes(1);
-      await click("Save as private drafts (1)");
+      await click("Save 1 as drafts");
       expect(remote.import.mock.calls[1][0]).toMatchObject({
         expectedRevision: 8,
         entries: [{ offer: { title: "Retained local programme" } }],
@@ -586,7 +621,7 @@ describe("admin agent-rate spreadsheet review", () => {
     await render();
     await load();
     await chooseRows(2);
-    await click("Save as private drafts (1)");
+    await click("Save 1 as drafts");
     remote.overview.mockResolvedValueOnce({
       revision: 5,
       offers: [
@@ -598,10 +633,10 @@ describe("admin agent-rate spreadsheet review", () => {
       ],
       history: [],
     });
-    await click("Reconcile saved imports (keep edits)");
-    expect(button("Save as private drafts (0)").disabled).toBe(true);
+    await click("Refresh saved results (keep edits)");
+    expect(button("Save 0 as drafts").disabled).toBe(true);
     expect(
-      host.querySelector<HTMLInputElement>(
+      document.body.querySelector<HTMLInputElement>(
         'input[aria-label^="Select row 2:"]'
       )!.disabled
     ).toBe(true);
@@ -612,16 +647,18 @@ describe("admin agent-rate spreadsheet review", () => {
     await render();
     await load();
     await chooseRows(2);
-    await click("Save as private drafts (1)");
+    await click("Save 1 as drafts");
     remote.overview.mockRejectedValueOnce(new Error("read unavailable"));
-    await click("Reconcile saved imports (keep edits)");
-    expect(button("Save as private drafts (1)").disabled).toBe(true);
-    expect(host.textContent).toContain("Reconciliation is still required");
+    await click("Refresh saved results (keep edits)");
+    expect(button("Save 1 as drafts").disabled).toBe(true);
+    expect(document.body.textContent).toContain(
+      "Reconciliation is still required"
+    );
     expect(remote.import).toHaveBeenCalledTimes(1);
   });
   it("retains import, original editor and AI source across toggles without field-ID collisions", async () => {
     await render();
-    await click("Prepare from supplier material");
+    await click("Prepare from email / PDF");
     await fill("#prepare-offer-source", "hotel_group");
     await fill("#prepare-offer-group", "Synthetic hotel group");
     await fill("#prepare-offer-text", "Retained private AI source material");
@@ -632,21 +669,31 @@ describe("admin agent-rate spreadsheet review", () => {
     await load();
     await click("Edit row 2");
     await fill(importForm("offer-title"), "Private import draft");
-    const ids = Array.from(host.querySelectorAll<HTMLElement>("[id]")).map(
-      node => node.id
-    );
+    const ids = Array.from(
+      document.body.querySelectorAll<HTMLElement>("[id]")
+    ).map(node => node.id);
     expect(new Set(ids).size).toBe(ids.length);
-    await click("Hide import (keep proposals)");
+    await click("Close — keep proposals");
     await openImport();
     expect(
-      (host.querySelector("#admin-offer-title") as HTMLInputElement).value
+      (document.body.querySelector("#admin-offer-title") as HTMLInputElement)
+        .value
     ).toBe("Original editor draft");
     expect(
-      (host.querySelector(importForm("offer-title")) as HTMLInputElement).value
+      (
+        document.body.querySelector(
+          importForm("offer-title")
+        ) as HTMLInputElement
+      ).value
     ).toBe("Private import draft");
+    await click("Close — keep proposals");
     await click("Back to prepared proposals");
     expect(
-      (host.querySelector("#prepare-offer-text") as HTMLTextAreaElement).value
+      (
+        document.body.querySelector(
+          "#prepare-offer-text"
+        ) as HTMLTextAreaElement
+      ).value
     ).toBe("Retained private AI source material");
     expect(button("Review proposal 1")).toBeTruthy();
     expect(remote.import).not.toHaveBeenCalled();
@@ -659,8 +706,8 @@ describe("admin agent-rate spreadsheet review", () => {
     const wait = deferred<any>();
     remote.import.mockReturnValueOnce(wait.promise);
     await act(async () => {
-      button("Save as private drafts (1)").click();
-      button("Save as private drafts (1)").click();
+      button("Save 1 as drafts").click();
+      button("Save 1 as drafts").click();
     });
     expect(remote.import).toHaveBeenCalledTimes(1);
     expect(button("Create offer").disabled).toBe(true);
@@ -670,16 +717,16 @@ describe("admin agent-rate spreadsheet review", () => {
     await render();
     await openImport();
     remote.fresh = human(99);
-    await click("Load supplied list (58 entries)");
+    await click("Original agent rate spreadsheet (58 entries)");
     expect(remote.prepare).not.toHaveBeenCalled();
     expect(remote.import).not.toHaveBeenCalled();
     remote.fresh = human();
-    await click("Load supplied list (58 entries)");
+    await click("Original agent rate spreadsheet (58 entries)");
     await chooseRows(2);
     remote.fresh = { ...human(), readOnly: true };
-    await click("Save as private drafts (1)");
+    await click("Save 1 as drafts");
     expect(remote.import).not.toHaveBeenCalled();
-    expect(host.textContent).toContain("local proposals are kept");
+    expect(document.body.textContent).toContain("local proposals are kept");
   });
   it("hides same-account proposals while locked, retains edits, and rejects late read results across unlock", async () => {
     await render();
@@ -687,22 +734,30 @@ describe("admin agent-rate spreadsheet review", () => {
     await click("Edit row 2");
     await fill(importForm("offer-title"), "Kept on lock");
     await render(true);
-    expect(host.textContent).not.toContain("Kept on lock");
+    expect(document.body.textContent).not.toContain("Kept on lock");
     await render(false);
     expect(
-      (host.querySelector(importForm("offer-title")) as HTMLInputElement).value
+      (
+        document.body.querySelector(
+          importForm("offer-title")
+        ) as HTMLInputElement
+      ).value
     ).toBe("Kept on lock");
     const wait = deferred<AgentRateImportPreparation>();
     remote.prepare.mockReturnValueOnce(wait.promise);
-    await click("Load supplied list (58 entries)");
+    await click("Original agent rate spreadsheet (58 entries)");
     await render(true);
     await render(false);
     await act(async () =>
       wait.resolve({ ...preparation(), sourceLabel: "LATE PRIVATE RESULT" })
     );
-    expect(host.textContent).not.toContain("LATE PRIVATE RESULT");
+    expect(document.body.textContent).not.toContain("LATE PRIVATE RESULT");
     expect(
-      (host.querySelector(importForm("offer-title")) as HTMLInputElement).value
+      (
+        document.body.querySelector(
+          importForm("offer-title")
+        ) as HTMLInputElement
+      ).value
     ).toBe("Kept on lock");
   });
   it("makes a submitted write uncertain after lock even if it later resolves successfully", async () => {
@@ -711,12 +766,12 @@ describe("admin agent-rate spreadsheet review", () => {
     await chooseRows(2);
     const wait = deferred<any>();
     remote.import.mockReturnValueOnce(wait.promise);
-    await click("Save as private drafts (1)");
+    await click("Save 1 as drafts");
     await render(true);
     await render(false);
     await act(async () => wait.resolve({ revision: 5, offers: [] }));
-    expect(host.textContent).toContain("outcome is unconfirmed");
-    expect(button("Save as private drafts (1)").disabled).toBe(true);
+    expect(document.body.textContent).toContain("outcome is unconfirmed");
+    expect(button("Save 1 as drafts").disabled).toBe(true);
   });
   it("drops private drafts after account change and ignores late responses after unmount", async () => {
     await render();
@@ -724,7 +779,7 @@ describe("admin agent-rate spreadsheet review", () => {
     await click("Edit row 2");
     const wait = deferred<AgentRateImportPreparation>();
     remote.prepare.mockReturnValueOnce(wait.promise);
-    await click("Load supplied list (58 entries)");
+    await click("Original agent rate spreadsheet (58 entries)");
     remote.user = human(99);
     remote.fresh = human(99);
     await render();
@@ -734,17 +789,17 @@ describe("admin agent-rate spreadsheet review", () => {
         sourceLabel: "PREVIOUS ACCOUNT PRIVATE",
       })
     );
-    expect(host.textContent).not.toContain("Synthetic private source");
-    expect(host.textContent).not.toContain("PREVIOUS ACCOUNT PRIVATE");
+    expect(document.body.textContent).not.toContain("Synthetic private source");
+    expect(document.body.textContent).not.toContain("PREVIOUS ACCOUNT PRIVATE");
     await openImport();
     expect(
-      host.querySelector('[aria-label="Agent rate proposals"]')
+      document.body.querySelector('[aria-label="Agent rate proposals"]')
     ).toBeNull();
   });
   it("warns on browser unload when local proposals exist, including while import is hidden", async () => {
     await render();
     await load();
-    await click("Hide import (keep proposals)");
+    await click("Close — keep proposals");
     const event = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
@@ -756,10 +811,14 @@ describe("admin agent-rate spreadsheet review", () => {
     await click("Edit row 2");
     await fill(importForm("offer-title"), "Do not replace");
     vi.mocked(window.confirm).mockReturnValueOnce(false);
-    await click("Load supplied list (58 entries)");
+    await click("Original agent rate spreadsheet (58 entries)");
     expect(remote.prepare).toHaveBeenCalledTimes(1);
     expect(
-      (host.querySelector(importForm("offer-title")) as HTMLInputElement).value
+      (
+        document.body.querySelector(
+          importForm("offer-title")
+        ) as HTMLInputElement
+      ).value
     ).toBe("Do not replace");
   });
 });

@@ -19,6 +19,11 @@ import { parseAgentRatesSpreadsheet } from "./agent-rates-spreadsheet";
 import { SUPPLIED_AGENT_RATE_ROWS } from "./agent-rates-supplied";
 import { SUPPLIED_BENEFIT_ROWS } from "./agent-benefits-supplied";
 import { supplierOfferNameSchema } from "./supplier-offer-name";
+import {
+  createSupplierOfferMatcher,
+  projectSupplierOfferIdentity,
+  type SupplierOfferMatcher,
+} from "./supplier-offer-matching";
 
 const projectionFail = (): never => {
   throw new TRPCError({
@@ -166,7 +171,8 @@ function extractCode(action: string): string | null {
 function prepareDirectoryRow(
   source: AgentRateSourceRow,
   suppliers: AgentRateMatchingSupplier[],
-  offers: SupplierIncentive[]
+  offers: SupplierIncentive[],
+  match: SupplierOfferMatcher
 ): AgentRateImportRow {
   const d = source.directory!;
   // Fixed field ordering makes uploaded CSV and the private seed identical, independent of object key order.
@@ -317,7 +323,7 @@ function prepareDirectoryRow(
     sourceKey,
     rowNumber: source.rowNumber,
     company,
-    offer,
+    offer: projectSupplierOfferIdentity(offer, match),
     warnings,
     suggestions,
     ...(duplicate ? { duplicateOfferId: duplicate.id } : {}),
@@ -330,13 +336,14 @@ export function prepareAgentRateRows(
 ): { rows: AgentRateImportRow[]; omitted: number } {
   let omitted = 0;
   const rows: AgentRateImportRow[] = [];
+  const match = createSupplierOfferMatcher(suppliers);
   for (const original of source) {
     if (/busch\s*gardens/.test(normalize(original.company))) {
       omitted++;
       continue;
     }
     if (original.directory) {
-      rows.push(prepareDirectoryRow(original, suppliers, offers));
+      rows.push(prepareDirectoryRow(original, suppliers, offers, match));
       continue;
     }
     const company = clean(original.company),
@@ -478,7 +485,8 @@ export function prepareAgentRateRows(
       sourceKey,
       rowNumber: original.rowNumber,
       company,
-      offer,
+      // Use the full source name, not the shortened display label or a brand prefix.
+      offer: projectSupplierOfferIdentity(offer, match, company),
       warnings,
       suggestions,
       ...(duplicate ? { duplicateOfferId: duplicate.id } : {}),

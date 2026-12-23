@@ -75,7 +75,8 @@ function AdminOffersWorkspace({
   >("");
   const [dateState, setDateState] = useState<"" | AdminOfferState>("");
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [showPreparation, setShowPreparation] = useState(true);
+  const [showPreparation, setShowPreparation] = useState(false);
+  const [workspaceVisible, setWorkspaceVisible] = useState(false);
   const [catalogueOpen, setCatalogueOpen] = useState(true);
   const workspace = useRef<HTMLElement>(null);
   const [focusRequest, setFocusRequest] = useState(0);
@@ -159,7 +160,11 @@ function AdminOffersWorkspace({
       void overview.refresh();
     },
     importPending,
-    setImportPending
+    setImportPending,
+    () => {
+      setCatalogueOpen(true);
+      setWorkspaceVisible(false);
+    }
   );
   const dirty = !!editor && JSON.stringify(editor.offer) !== editor.baseline;
   const busy =
@@ -222,6 +227,7 @@ function AdminOffersWorkspace({
     setAttachmentFile(null);
     setShowPreparation(false);
     setCatalogueOpen(false);
+    setWorkspaceVisible(true);
     focusWorkspace();
   };
   function openProposal(offer: SupplierIncentiveInput, proposalIndex: number) {
@@ -252,6 +258,7 @@ function AdminOffersWorkspace({
     );
     setShowPreparation(false);
     setCatalogueOpen(false);
+    setWorkspaceVisible(true);
     focusWorkspace();
   }
   const closeEditor = () => {
@@ -262,8 +269,9 @@ function AdminOffersWorkspace({
     setNotice(undefined);
     setUncertain(false);
     setAttachmentFile(null);
-    setShowPreparation(true);
+    setShowPreparation(false);
     setCatalogueOpen(true);
+    setWorkspaceVisible(false);
     focusWorkspace();
   };
   const runAction = async (
@@ -550,9 +558,8 @@ function AdminOffersWorkspace({
         <div className="space-y-2">
           <h1 className="text-2xl font-bold">Incentives &amp; Agent Rates</h1>
           <p className="text-sm text-muted-foreground">
-            One catalogue for current supplier offers and standalone hotel/group
-            agent rates. Create, save, publish or archive only with explicit
-            actions.
+            Your saved supplier offers and standalone programmes. Import a
+            spreadsheet to add new offers together.
           </p>
         </div>
         <a
@@ -593,8 +600,10 @@ function AdminOffersWorkspace({
         </div>
       )}
       <div className="flex min-w-0 flex-wrap gap-3">
+        {agentRatesImport.view}
         <Button
           type="button"
+          variant="outline"
           onClick={() => openEditor()}
           disabled={
             busy ||
@@ -613,6 +622,35 @@ function AdminOffersWorkspace({
         <Button
           type="button"
           variant="outline"
+          disabled={busy}
+          onClick={() => {
+            if (actionLock.current) return;
+            setShowPreparation(true);
+            setWorkspaceVisible(true);
+            preparation.expand();
+            focusWorkspace();
+          }}
+        >
+          Prepare from email / PDF
+        </Button>
+        {editor && !workspaceVisible && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              if (actionLock.current) return;
+              setShowPreparation(false);
+              setWorkspaceVisible(true);
+              focusWorkspace();
+            }}
+          >
+            Continue editing offer
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="ghost"
           disabled={busy || overview.loading}
           onClick={() => void overview.refresh()}
         >
@@ -626,12 +664,9 @@ function AdminOffersWorkspace({
         ref={workspace}
         tabIndex={-1}
         aria-label="Offer workspace"
+        hidden={!workspaceVisible}
         className="min-w-0 space-y-4 scroll-mt-6 focus:outline-none"
       >
-        <p className="text-sm text-muted-foreground">
-          1. Choose a source or create manually → 2. Review and explicitly save
-          each offer → 3. Optional saved-offer files / community share.
-        </p>
         {editor && (
           <nav
             aria-label="Offer review navigation"
@@ -676,8 +711,24 @@ function AdminOffersWorkspace({
             </Button>
           </nav>
         )}
-        {agentRatesImport.view}
-        <div hidden={!!editor && !showPreparation}>{preparation.view}</div>
+        <div hidden={!showPreparation}>
+          {!editor && (
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                if (!actionLock.current) {
+                  setShowPreparation(false);
+                  setWorkspaceVisible(false);
+                }
+              }}
+            >
+              Close preparation — keep material
+            </Button>
+          )}
+          {preparation.view}
+        </div>
         {editor && (
           <section
             className="min-w-0 space-y-4"
@@ -686,7 +737,7 @@ function AdminOffersWorkspace({
           >
             <header className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-xl font-semibold">
-                2. Review &amp; save — {editor.id ? "Edit offer" : "New offer"}
+                {editor.id ? "Edit offer" : "New offer"}
               </h2>
               <p className="text-xs text-muted-foreground">
                 Draft revision {editor.revision}
@@ -800,7 +851,7 @@ function AdminOffersWorkspace({
             </form>
             <div className="space-y-1">
               <h3 className="font-semibold">
-                3. Optional — files &amp; community share
+                Optional — files &amp; community share
               </h3>
               <p className="text-sm text-muted-foreground">
                 Save this offer first. Attachments and sharing use the saved
@@ -852,11 +903,9 @@ function AdminOffersWorkspace({
           <section className={panelClass} aria-label="Saved offer catalogue">
             <h2 className="text-lg font-semibold">Saved offer catalogue</h2>
             <p className="text-sm text-muted-foreground">
-              Published is a saved status, not always a current offer. Date
-              labels use the booking window as of {today} (Europe/London), not
-              travel dates. Supplier availability and account access still
-              apply; a live date label is not a guarantee that an agent can see
-              or book an offer.
+              Published offers, including upcoming offers, are visible to
+              eligible agents. Drafts stay private. Booking dates and supplier
+              access still apply.
             </p>
             <p className="text-sm">
               {
@@ -942,9 +991,19 @@ function AdminOffersWorkspace({
                   </select>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Global catalogue revision {overview.data.revision} ·{" "}
                   {offers.length} matching saved offers
                 </p>
+                <details className="text-xs text-muted-foreground">
+                  <summary className="cursor-pointer">
+                    Catalogue details
+                  </summary>
+                  <p>
+                    Global catalogue revision {overview.data.revision}. Date
+                    labels use the booking window as of {today} (Europe/London),
+                    not travel dates. Published does not always mean the booking
+                    window has started.
+                  </p>
+                </details>
                 {offers.length ? (
                   <div className="grid min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-3">
                     {offers.map(offer => (

@@ -46,14 +46,11 @@ export function OfferBadges({
         </Badge>
       )}
       {directory && <DirectoryBadges directory={directory} />}
-      {offer.sourceType !== "supplier" && (
-        <Badge
-          variant="outline"
-          className="whitespace-normal border-amber-200 bg-amber-50 text-amber-900"
-        >
-          Not directly contracted with JLT
-        </Badge>
-      )}
+      <Badge variant="outline" className="whitespace-normal">
+        {offer.sourceType === "supplier"
+          ? "Supplier Directory"
+          : "Standalone programme"}
+      </Badge>
     </div>
   );
 }
@@ -298,11 +295,8 @@ export function OfferAccess({ offer }: { offer: SupplierIncentive }) {
         <p className="text-xs leading-relaxed text-muted-foreground">
           Follow the eligibility and supplier instructions. This offer does not
           guarantee a booking or availability, or grant a new supplier login.
-          {offer.sourceType === "hotel_group"
-            ? " This hotel/group is not directly contracted with JLT and is not an ordinary JLT booking supplier."
-            : offer.sourceType === "external_provider"
-              ? " This external provider is not directly contracted with JLT and is not an ordinary JLT booking supplier."
-              : ""}
+          {offer.sourceType !== "supplier" &&
+            " This standalone programme is not linked to a Supplier Directory record. Use the existing Supplier Directory for verified booking and login access."}
         </p>
       </section>
       {(offer.contactName || offer.contactEmail) && (

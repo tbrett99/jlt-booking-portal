@@ -211,7 +211,7 @@ describe("real complete matching reader with synthetic legacy labels", () => {
   });
 
   it.each(["supplied", "benefits"] as const)(
-    "prepares the actual private %s source with all 306 suppliers but no automatic linkage",
+    "prepares the actual private %s source with all 306 unmatched synthetic suppliers and no invented linkage",
     async source => {
       const raw = syntheticDirectory();
       const before = JSON.stringify(raw);

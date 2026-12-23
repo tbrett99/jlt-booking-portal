@@ -202,6 +202,18 @@ class FakeSqlDb {
         this.afterRead?.();
         return this.response(result);
       }
+      if (/^SELECT id, name, publicWebsite AS website/.test(query.sql)) {
+        expect(query.sql).toBe(
+          "SELECT id, name, publicWebsite AS website FROM suppliers WHERE isActive = 1 ORDER BY id LIMIT 501"
+        );
+        expect(query.params).toEqual([]);
+        return this.response(
+          this.suppliers
+            .filter(s => s.isActive === 1)
+            .sort((a, b) => a.id - b.id)
+            .map(s => ({ id: s.id, name: s.name, website: s.website ?? null }))
+        );
+      }
       if (/^SELECT id, name/.test(query.sql)) {
         expect(query.sql).toMatch(
           /^SELECT id, name, isActive, credentialStage FROM suppliers/
@@ -1224,5 +1236,379 @@ describe("actual prepareDrafts and communityPreview routes", () => {
     await expect(
       caller().communityPreview({ id: first.offer.id })
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+});
+
+// A synthetic pre-existing published import, including saved encrypted artwork.
+// Identity projection must never persist changes to this original catalogue.
+const importedAttachment = async () => {
+  db.suppliers[0].name = "G Adventures";
+  const item = await withAttachment({
+    supplierName: "GAdventures",
+    sourceType: "external_provider",
+  });
+  db.row!.state.offers[0].importSourceKey = "a".repeat(64);
+  return item;
+};
+const matchingQueries = () =>
+  db.statements.filter(q => q.sql.startsWith("SELECT id, name, publicWebsite"));
+const linkedQueries = () =>
+  db.statements.filter(q => q.sql.startsWith("SELECT id, name, isActive"));
+
+describe("existing published spreadsheet imports use one read-only effective supplier identity", () => {
+  it("projects admin overview before supplier filtering and community synopsis without changing any saved evidence", async () => {
+    const item = await importedAttachment();
+    const before = structuredClone(db.records),
+      writes = db.writes;
+    db.statements = [];
+    const all = await caller().adminOverview();
+    const selected = await caller().adminOverview({ supplierId: 7 });
+    expect(all).toEqual(selected);
+    expect(selected.offers[0]).toEqual({
+      ...db.row!.state.offers[0],
+      supplierId: 7,
+      supplierName: "G Adventures",
+      sourceType: "supplier",
+    });
+    expect(selected.revision).toBe(2);
+    expect(selected.history).toEqual(db.row!.state.history);
+    const preview = await caller().communityPreview({ id: item.offer.id });
+    expect(preview.title).toBe("G Adventures: Synthetic rate");
+    expect(preview.bodyHtml).toContain("G Adventures");
+    expect(JSON.stringify(preview)).not.toMatch(/OFFER-CODE|flyer|base64/);
+    expect(matchingQueries()).toHaveLength(3);
+    expect(linkedQueries()).toHaveLength(3);
+    expect(db.records).toEqual(before);
+    expect(db.writes).toBe(writes);
+    expect(external.model).not.toHaveBeenCalled();
+  });
+  it.each([1, 2, 3])(
+    "uses resolved identity in list/detail/selected-supplier filters and stage %i code/file policy",
+    async ownStage => {
+      const item = await importedAttachment();
+      const before = structuredClone(db.records),
+        writes = db.writes;
+      asAgent(ownStage);
+      const routes = caller();
+      const list = await routes.list({
+        supplierId: 7,
+        supplierKey: "supplier:7",
+      });
+      const detail = await routes.get({ id: item.offer.id });
+      expect(list.total).toBe(1);
+      expect(list.suppliers).toEqual([
+        { key: "supplier:7", name: "G Adventures" },
+      ]);
+      expect(list.items[0]).toMatchObject({
+        id: item.offer.id,
+        supplierId: 7,
+        sourceType: "supplier",
+        bookingCode: null,
+      });
+      expect(detail).toMatchObject({
+        supplierId: 7,
+        sourceType: "supplier",
+        supplierName: "G Adventures",
+        bookingCode: ownStage < 2 ? null : "OFFER-CODE",
+      });
+      external.send.mockClear();
+      const request = {
+        offerId: item.offer.id,
+        attachmentId: item.attachmentId,
+        preview: true as const,
+      };
+      if (ownStage < 2) {
+        expect(detail).not.toHaveProperty("attachments");
+        expect(list.items[0]).not.toHaveProperty("attachments");
+        await expect(routes.attachment(request)).rejects.toMatchObject({
+          code: "FORBIDDEN",
+        });
+        expect(external.send).not.toHaveBeenCalled();
+      } else {
+        expect(detail.attachments).toEqual(item.offer.attachments);
+        expect((await routes.attachment(request)).mimeType).toBe("image/webp");
+        expect(external.send).toHaveBeenCalledTimes(1);
+      }
+      expect(db.records).toEqual(before);
+      expect(db.writes).toBe(writes);
+    }
+  );
+  it("does not leak resolved-import codes or attachments to resource-only staff", async () => {
+    const item = await importedAttachment();
+    asAgent(3);
+    external.resource.mockResolvedValue(resource());
+    expect(
+      (await caller().list({ supplierId: 7 })).items[0]
+    ).not.toHaveProperty("attachments");
+    const detail = await caller().get({ id: item.offer.id });
+    expect(detail.bookingCode).toBeNull();
+    expect(detail).not.toHaveProperty("attachments");
+    external.send.mockClear();
+    await expect(
+      caller().attachment({
+        offerId: item.offer.id,
+        attachmentId: item.attachmentId,
+      })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(external.send).not.toHaveBeenCalled();
+  });
+  it.each([
+    "stage",
+    "supplier-stage",
+    "resource",
+    "revoked",
+    "inactive",
+    "deleted",
+    "duplicate",
+    "renamed",
+    "rebound",
+  ])(
+    "recomputes effective identity and authority after encrypted read: %s",
+    async change => {
+      const item = await importedAttachment();
+      asAgent(2);
+      const send = external.send.getMockImplementation()!;
+      external.send.mockImplementation(async (...args: any[]) => {
+        const result = await send(...args);
+        if (!args[0].input.Body) {
+          if (change === "stage") db.stages[0].stage = 1;
+          if (change === "supplier-stage") db.suppliers[0].credentialStage = 3;
+          if (change === "resource")
+            external.resource.mockResolvedValue(resource());
+          if (change === "revoked") db.actor.isActive = false;
+          if (change === "inactive") db.suppliers[0].isActive = 0;
+          if (change === "deleted") db.suppliers = [];
+          if (change === "duplicate")
+            db.suppliers.push({
+              ...db.suppliers[0],
+              id: 8,
+              name: "GAdventures",
+            });
+          if (change === "renamed") db.suppliers[0].name = "Other Provider";
+          if (change === "rebound")
+            db.suppliers = [{ ...db.suppliers[0], id: 8 }];
+        }
+        return result;
+      });
+      await expect(
+        caller().attachment({
+          offerId: item.offer.id,
+          attachmentId: item.attachmentId,
+          preview: true,
+        })
+      ).rejects.toBeDefined();
+    }
+  );
+  it.each(["inactive", "deleted", "duplicate"])(
+    "fresh %s mapping stays standalone, with no invented supplier ID or persisted repair",
+    async change => {
+      const item = await importedAttachment();
+      if (change === "inactive") db.suppliers[0].isActive = 0;
+      if (change === "deleted") db.suppliers = [];
+      if (change === "duplicate")
+        db.suppliers.push({ ...db.suppliers[0], id: 8, name: "GAdventures" });
+      const before = structuredClone(db.records);
+      expect((await caller().adminOverview()).offers[0]).toMatchObject({
+        supplierId: null,
+        sourceType: "external_provider",
+        supplierName: "GAdventures",
+      });
+      asAgent(3);
+      expect((await caller().list({ supplierId: 7 })).total).toBe(0);
+      expect(await caller().get({ id: item.offer.id })).toMatchObject({
+        supplierId: null,
+        sourceType: "external_provider",
+      });
+      expect(db.records).toEqual(before);
+    }
+  );
+  it("preserves explicit links and does not load the matching directory for manual external or explicit saved offers", async () => {
+    db.suppliers[0].name = "G Adventures";
+    const explicit = await withAttachment({
+      ...link,
+      supplierName: "GAdventures",
+    });
+    db.row!.state.offers[0].importSourceKey = "a".repeat(64);
+    const manual = await publish(
+      draft({
+        status: "published",
+        supplierName: "GAdventures",
+        sourceType: "external_provider",
+      })
+    );
+    db.statements = [];
+    const all = await caller().adminOverview();
+    expect(
+      all.offers.find(offer => offer.id === explicit.offer.id)?.supplierId
+    ).toBe(7);
+    expect(
+      all.offers.find(offer => offer.id === manual.offer.id)?.supplierId
+    ).toBeNull();
+    expect(matchingQueries()).toHaveLength(0);
+    asAgent(3);
+    expect((await caller().get({ id: explicit.offer.id })).supplierId).toBe(7);
+    expect(matchingQueries()).toHaveLength(0);
+  });
+  it.each(["adminOverview", "list", "get", "communityPreview", "attachment"])(
+    "directory failure cannot masquerade as an unmatched result in %s",
+    async route => {
+      const item = await importedAttachment();
+      const before = structuredClone(db.records),
+        writes = db.writes;
+      const execute = db.execute.bind(db);
+      db.execute = async statement => {
+        const query = dialect.sqlToQuery(statement);
+        if (query.sql.startsWith("SELECT id, name, publicWebsite"))
+          return [[{ id: 7, name: "G Adventures" }], []];
+        return execute(statement);
+      };
+      external.send.mockClear();
+      const routes = caller();
+      const operation =
+        route === "adminOverview"
+          ? routes.adminOverview()
+          : route === "list"
+            ? routes.list({})
+            : route === "get"
+              ? routes.get({ id: item.offer.id })
+              : route === "communityPreview"
+                ? routes.communityPreview({ id: item.offer.id })
+                : routes.attachment({
+                    offerId: item.offer.id,
+                    attachmentId: item.attachmentId,
+                  });
+      await expect(operation).rejects.toMatchObject({
+        code: "PRECONDITION_FAILED",
+      });
+      expect(external.send).not.toHaveBeenCalled();
+      expect(db.records).toEqual(before);
+      expect(db.writes).toBe(writes);
+    }
+  );
+  it.each(["inactive", "deleted", "malformed-stage"])(
+    "fails closed if the inferred supplier is %s in the fresh linked reader",
+    async change => {
+      const item = await importedAttachment();
+      const execute = db.execute.bind(db);
+      db.execute = async statement => {
+        const query = dialect.sqlToQuery(statement);
+        if (query.sql.startsWith("SELECT id, name, isActive")) {
+          if (change === "deleted") return [[], []];
+          return [
+            [
+              {
+                id: 7,
+                name: "G Adventures",
+                isActive: change === "inactive" ? 0 : 1,
+                credentialStage: change === "malformed-stage" ? 4 : 2,
+              },
+            ],
+            [],
+          ];
+        }
+        return execute(statement);
+      };
+      asAgent(3);
+      external.send.mockClear();
+      await expect(caller().get({ id: item.offer.id })).rejects.toMatchObject({
+        code: "PRECONDITION_FAILED",
+      });
+      await expect(
+        caller().attachment({
+          offerId: item.offer.id,
+          attachmentId: item.attachmentId,
+        })
+      ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+      expect(external.send).not.toHaveBeenCalled();
+    }
+  );
+  it("resolves 63 already-published imported programmes with one directory and one grouped supplier SQL read per catalogue projection", async () => {
+    const item = await importedAttachment();
+    const base = db.row!.state.offers[0],
+      history = db.row!.state.history[0];
+    for (let i = 1; i < 63; i++) {
+      const id = `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+      db.row!.state.offers.push({
+        ...base,
+        id,
+        title: `Programme ${i}`,
+        importSourceKey: i.toString(16).padStart(64, "0"),
+        attachments: undefined,
+      });
+      db.row!.state.history.push({
+        ...history,
+        id: `00000000-0000-4000-9000-${String(i).padStart(12, "0")}`,
+        offerId: id,
+      });
+    }
+    db.row!.state.revision = db.row!.stateVersion =
+      db.row!.state.history.length;
+    const before = structuredClone(db.records),
+      writes = db.writes;
+    db.statements = [];
+    const all = await caller().adminOverview({ supplierId: 7 });
+    expect(all.offers).toHaveLength(63);
+    expect(matchingQueries()).toHaveLength(1);
+    expect(linkedQueries()).toHaveLength(1);
+    asAgent(3);
+    db.statements = [];
+    const list = await caller().list({ supplierId: 7, pageSize: 50 });
+    expect(list.total).toBe(63);
+    expect(list.items).toHaveLength(50);
+    expect(matchingQueries()).toHaveLength(1);
+    expect(linkedQueries()).toHaveLength(1);
+    expect(db.records).toEqual(before);
+    expect(db.writes).toBe(writes);
+    expect(external.model).not.toHaveBeenCalled();
+    expect(external.forbidden).not.toHaveBeenCalled();
+    expect(item.offer.supplierId).toBeNull();
+  });
+});
+
+describe("import projection preserves existing catalogue visibility boundaries", () => {
+  it.each(["draft", "archived", "expired"])(
+    "does not read the matching directory solely for a %s import in the agent catalogue",
+    async state => {
+      const item = await importedAttachment();
+      const hidden = db.row!.state.offers[0];
+      if (state === "expired") hidden.bookingUntil = "2026-12-22";
+      else hidden.status = state;
+      if (state === "archived")
+        db.row!.state.history.at(-1).action = "archived";
+      db.statements = [];
+      asAgent(3);
+      expect((await caller().list({})).total).toBe(0);
+      await expect(caller().get({ id: item.offer.id })).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+      expect(matchingQueries()).toHaveLength(0);
+    }
+  );
+  it("fails closed when the complete directory becomes unreadable after encrypted attachment read", async () => {
+    const item = await importedAttachment();
+    asAgent(2);
+    const send = external.send.getMockImplementation()!;
+    const execute = db.execute.bind(db);
+    let directoryFailed = false;
+    db.execute = async statement => {
+      const query = dialect.sqlToQuery(statement);
+      if (
+        directoryFailed &&
+        query.sql.startsWith("SELECT id, name, publicWebsite")
+      )
+        throw new Error("synthetic private directory failure");
+      return execute(statement);
+    };
+    external.send.mockImplementation(async (...args: any[]) => {
+      const result = await send(...args);
+      if (!args[0].input.Body) directoryFailed = true;
+      return result;
+    });
+    await expect(
+      caller().attachment({
+        offerId: item.offer.id,
+        attachmentId: item.attachmentId,
+      })
+    ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
   });
 });

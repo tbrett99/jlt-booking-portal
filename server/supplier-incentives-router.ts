@@ -20,7 +20,15 @@ import {
   prepareAgentRatesImportInputSchema,
   importAgentRatesInputSchema,
 } from "../shared/agent-rates-import";
-import { prepareAgentRatesImport } from "./agent-rates-import";
+import {
+  prepareAgentRatesImport,
+  readAgentRateMatchingSuppliers,
+} from "./agent-rates-import";
+import {
+  createSupplierOfferMatcher,
+  isImportedExternalOffer,
+  projectImportedSupplierOffers,
+} from "./supplier-offer-matching";
 import { protectedProcedure, router } from "./_core/trpc";
 import type { TrpcContext } from "./_core/context";
 import { sdk } from "./_core/sdk";
@@ -153,19 +161,49 @@ export function createSupplierIncentivesRouter(
       return forbidden();
     return { actor, resourceOnly: authority.managed };
   };
+  const effectiveOffers = async (offers: SupplierIncentive[]) => {
+    let projected = offers;
+    if (offers.some(isImportedExternalOffer)) {
+      // One complete directory read per projection, never one query per offer.
+      const suppliers = await readAgentRateMatchingSuppliers(await database());
+      projected = projectImportedSupplierOffers(
+        offers,
+        createSupplierOfferMatcher(suppliers)
+      );
+    }
+    const linked = await readExistingIncentiveSuppliers(
+      await database(),
+      projected.flatMap(offer =>
+        offer.supplierId === null ? [] : [offer.supplierId]
+      )
+    );
+    // A match that became unavailable during this read cannot become standalone
+    // and accidentally expose code/files without the linked access policy.
+    projected.forEach((offer, i) => {
+      if (
+        offer.supplierId !== offers[i].supplierId &&
+        !linked.some(
+          supplier =>
+            supplier.id === offer.supplierId && supplier.isActive === 1
+        )
+      )
+        supplierIncentivesFail(
+          "PRECONDITION_FAILED",
+          "The matched supplier is unavailable. Reload before continuing."
+        );
+    });
+    return { offers: projected, linked };
+  };
   const visibleOffers = async () => {
     const state = await store.read();
     const at = (deps.now ?? (() => new Date()))();
     const asOf = supplierIncentiveLondonDate(at);
-    const published = state.offers.filter(offer =>
+    const visible = state.offers.filter(offer =>
       isSupplierIncentiveVisible(offer, asOf)
     );
-    const linked = await readExistingIncentiveSuppliers(
-      await database(),
-      published.flatMap(offer =>
-        offer.supplierId == null ? [] : [offer.supplierId]
-      )
-    );
+    const effective = await effectiveOffers(visible);
+    const published = effective.offers;
+    const linked = effective.linked;
     const offers = published.flatMap(offer => {
       if (offer.supplierId == null) return [offer];
       const supplier = linked.find(
@@ -221,9 +259,10 @@ export function createSupplierIncentivesRouter(
     let offer: SupplierIncentive | undefined;
     if (ctx.user && ["admin", "super_admin"].includes(ctx.user.role)) {
       await admin(ctx as AdminContext);
-      offer = (await store.read()).offers.find(
+      const candidates = (await store.read()).offers.filter(
         value => value.id === offerId && value.status !== "archived"
       );
+      offer = (await effectiveOffers(candidates)).offers[0];
       await admin(ctx as AdminContext);
     } else {
       await access(ctx);
@@ -342,7 +381,16 @@ export function createSupplierIncentivesRouter(
         supplierIncentivesSafe(async () => {
           privateResponse(ctx);
           await admin(ctx);
-          const result = await store.overview(input?.supplierId);
+          const state = await store.overview();
+          const { offers } = await effectiveOffers(state.offers);
+          const result = {
+            ...state,
+            offers: offers.filter(
+              offer =>
+                input?.supplierId === undefined ||
+                offer.supplierId === input.supplierId
+            ),
+          };
           await admin(ctx);
           return result;
         })
@@ -489,9 +537,11 @@ export function createSupplierIncentivesRouter(
           privateResponse(ctx);
           await admin(ctx);
           const state = await store.read();
-          const offer = state.offers.find(
+          const candidates = state.offers.filter(
             value => value.id === input.id && value.status === "published"
           );
+          const effective = await effectiveOffers(candidates);
+          const offer = effective.offers[0];
           if (!offer)
             supplierIncentivesFail(
               "NOT_FOUND",
@@ -499,11 +549,7 @@ export function createSupplierIncentivesRouter(
             );
           let supplierName = offer.supplierName;
           if (offer.supplierId != null) {
-            const supplier = (
-              await readExistingIncentiveSuppliers(await database(), [
-                offer.supplierId,
-              ])
-            ).find(
+            const supplier = effective.linked.find(
               value => value.id === offer.supplierId && value.isActive === 1
             );
             if (!supplier)

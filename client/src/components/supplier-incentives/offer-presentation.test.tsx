@@ -327,7 +327,7 @@ describe("image-led offer presentation", () => {
     expect(text()).toContain("grant a new supplier login");
   });
 
-  it("keeps customer-promotion and non-contracted warnings, rendering a rating only when saved", async () => {
+  it("keeps customer-promotion and neutral standalone guidance, rendering a rating only when saved", async () => {
     await render(
       <OfferAccess offer={offer({ offerType: "customer_promotion" })} />
     );
@@ -344,8 +344,10 @@ describe("image-led offer presentation", () => {
         })}
       />
     );
-    expect(text()).toContain("Not directly contracted with JLT");
-    expect(text()).toContain("not an ordinary JLT booking supplier");
+    expect(text()).toContain("Standalone programme");
+    expect(text()).toContain("not linked to a Supplier Directory record");
+    expect(text()).not.toMatch(/not directly contracted|non-contracted/i);
+    expect(text()).toContain("grant a new supplier login");
     expect(text()).toContain("Saved supplier rating");
     expect(host.querySelector('a[href="/suppliers"]')).toBeNull();
     await render(
@@ -359,6 +361,34 @@ describe("image-led offer presentation", () => {
     );
     expect(text()).not.toContain("Sustainability rating");
     expect(text()).not.toContain("Not provided");
+  });
+
+  it("labels a synthetic linked G Adventures offer as Supplier Directory without a contract assertion", async () => {
+    // Reuse this suite's fictional linked supplier ID, never a live identity lookup.
+    const saved = offer({ supplierName: "G Adventures", bookingCode: null });
+    await render(<OfferCard offer={saved} onSelect={() => {}} />);
+    expect(host.querySelector("article")?.textContent).toContain(
+      "G Adventures"
+    );
+    expect(host.querySelector("article")?.textContent).toContain(
+      "Supplier Directory"
+    );
+    expect(text()).not.toMatch(
+      /Standalone programme|not directly contracted|non-contracted/i
+    );
+    await render(<OfferAccess offer={saved} />);
+    expect(text()).toContain("Supplier Directory");
+    expect(text()).not.toMatch(
+      /Standalone programme|not directly contracted|non-contracted/i
+    );
+    expect(text()).toContain("No booking code is available to this account");
+    expect(text()).toContain(
+      "Existing supplier access permissions still apply"
+    );
+    expect(text()).toContain("grant a new supplier login");
+    expect(host.querySelector('a[href="/suppliers"]')).not.toBeNull();
+    expect(remote.get).not.toHaveBeenCalled();
+    expect(remote.original).not.toHaveBeenCalled();
   });
 
   it("never substitutes private credentials for absent or unsafe access data", async () => {
