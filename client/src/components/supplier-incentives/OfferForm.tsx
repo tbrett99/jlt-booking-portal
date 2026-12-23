@@ -8,9 +8,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { SupplierChoice } from "./SupplierChoice";
 import { panelClass, selectClass } from "./model";
+import { benefitDirectoryPresentation } from "@shared/benefits-directory";
+import { DirectoryFormFields } from "./BenefitDirectory";
 
 export function OfferForm({
-  offer,
+  offer: suppliedOffer,
   actorKey,
   pending,
   onChange,
@@ -26,6 +28,11 @@ export function OfferForm({
   idPrefix?: string;
   supplierChoices?: { id: number; name: string }[];
 }) {
+  // Project recognized legacy prose locally; no change event or write on mount.
+  const presentation = benefitDirectoryPresentation(suppliedOffer);
+  const offer = presentation
+    ? { ...suppliedOffer, ...presentation }
+    : suppliedOffer;
   const fieldId = (suffix: string) => `${idPrefix}-${suffix}`;
   const [destinationsText, setDestinationsText] = useState(
     offer.destinations.join("; ")
@@ -248,7 +255,9 @@ export function OfferForm({
           </div>
           <div className="space-y-1">
             <Label htmlFor={fieldId("offer-last-checked")}>
-              Last checked (optional)
+              {offer.directory
+                ? "Source-supplied checked date (optional)"
+                : "Last checked (optional)"}
             </Label>
             <Input
               id={fieldId("offer-last-checked")}
@@ -263,11 +272,28 @@ export function OfferForm({
               id={fieldId("offer-last-checked-help")}
               className="text-xs text-muted-foreground"
             >
-              Record an actual check date only. This is not a guarantee of
-              current eligibility or availability. Leave blank if not checked.
+              {offer.directory
+                ? "This date is source-supplied, not independently verified and not a guarantee of current eligibility or availability. Leave blank if not supplied."
+                : "Record an actual check date only. This is not a guarantee of current eligibility or availability. Leave blank if not checked."}
             </p>
           </div>
         </div>
+        {offer.directory && (
+          <div className="space-y-3 rounded-lg border border-teal-100 bg-teal-50/40 p-3">
+            <h4 className="text-sm font-semibold">Programme context</h4>
+            <p className="text-xs text-muted-foreground">
+              Keep the original source provider even when linking this offer to
+              a supplier. Source wording does not establish JLT accreditation or
+              current eligibility.
+            </p>
+            <DirectoryFormFields
+              directory={offer.directory}
+              group="context"
+              idPrefix={idPrefix}
+              onChange={directory => patch({ directory })}
+            />
+          </div>
+        )}
         <div className="space-y-1">
           <Label htmlFor={fieldId("offer-title")}>Offer title *</Label>
           <Input
@@ -280,7 +306,7 @@ export function OfferForm({
         </div>
         <div className="space-y-1">
           <Label htmlFor={fieldId("offer-details")}>
-            Benefit / offer details
+            {offer.directory ? "What you get" : "Benefit / offer details"}
           </Label>
           <Textarea
             id={fieldId("offer-details")}
@@ -313,6 +339,21 @@ export function OfferForm({
       </section>
       <section className={panelClass} aria-label="Offer validity">
         <h3 className="font-semibold">Booking &amp; travel validity</h3>
+        {offer.directory && (
+          <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50/50 p-3">
+            <DirectoryFormFields
+              directory={offer.directory}
+              group="review"
+              idPrefix={idPrefix}
+              onChange={directory => patch({ directory })}
+            />
+            <p className="text-xs text-muted-foreground">
+              Keep source review / expiry caveats as supplied context. Do not
+              convert them into booking or travel dates without separately
+              confirmed validity.
+            </p>
+          </div>
+        )}
         <p className="text-xs text-muted-foreground">
           Published offers are visible ahead of a future booking window as
           Upcoming; booking has not yet started. Expired offers are hidden using
@@ -342,9 +383,14 @@ export function OfferForm({
       </section>
       <section className={panelClass} aria-label="Eligibility and offer access">
         <h3 className="font-semibold">Eligibility &amp; access</h3>
+        {offer.directory && (
+          <h4 className="text-sm font-semibold">Who qualifies</h4>
+        )}
         <div className="space-y-1">
           <Label htmlFor={fieldId("offer-eligibility")}>
-            Eligibility &amp; exclusions
+            {offer.directory
+              ? "Accreditation / eligibility"
+              : "Eligibility & exclusions"}
           </Label>
           <Textarea
             id={fieldId("offer-eligibility")}
@@ -354,9 +400,19 @@ export function OfferForm({
             onChange={event => patch({ eligibility: event.target.value })}
           />
         </div>
+        {offer.directory && (
+          <DirectoryFormFields
+            directory={offer.directory}
+            group="eligibility"
+            idPrefix={idPrefix}
+            onChange={directory => patch({ directory })}
+          />
+        )}
         <div className="space-y-1">
           <Label htmlFor={fieldId("offer-instructions")}>
-            How to access / register / book
+            {offer.directory
+              ? "How to claim"
+              : "How to access / register / book"}
           </Label>
           <Textarea
             id={fieldId("offer-instructions")}
@@ -445,6 +501,22 @@ export function OfferForm({
           </div>
         </div>
       </section>
+      {offer.directory && (
+        <section className={panelClass} aria-label="Directory source and notes">
+          <h3 className="font-semibold">Source &amp; notes</h3>
+          <p className="text-xs text-muted-foreground">
+            Source references are evidence, not a confirmed booking route. These
+            source claims, quality and checked dates are not independently
+            verified.
+          </p>
+          <DirectoryFormFields
+            directory={offer.directory}
+            group="source"
+            idPrefix={idPrefix}
+            onChange={directory => patch({ directory })}
+          />
+        </section>
+      )}
       <section className={panelClass} aria-label="Publication status">
         <div className="space-y-1">
           <Label htmlFor={fieldId("offer-status")}>Status</Label>

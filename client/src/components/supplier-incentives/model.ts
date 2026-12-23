@@ -1,4 +1,5 @@
 import type { SupplierIncentiveInput } from "@shared/supplier-incentives";
+import { benefitDirectoryPresentation } from "@shared/benefits-directory";
 
 export const offerTypeLabels = {
   incentive: "Incentive",
@@ -87,20 +88,23 @@ export function emptyOffer(
 export function inputFrom(
   offer: SupplierIncentiveInput
 ): SupplierIncentiveInput {
+  // A detached edit projection only: reads never rewrite saved catalogue records.
+  // An explicit ordinary save can upgrade this one strictly recognized old offer.
+  const presentation = benefitDirectoryPresentation(offer);
   const {
     supplierId,
     supplierName,
     sourceType,
     offerType,
     title,
-    details,
+    details: rawDetails,
     destinations,
     bookingFrom,
     bookingUntil,
     travelFrom,
     travelUntil,
-    eligibility,
-    accessInstructions,
+    eligibility: rawEligibility,
+    accessInstructions: rawAccessInstructions,
     bookingCode,
     accessUrl,
     contactName,
@@ -108,8 +112,13 @@ export function inputFrom(
     sustainabilityRating,
     status,
     rateCategory,
-    lastChecked,
+    lastChecked: rawLastChecked,
   } = offer;
+  const details = presentation?.details ?? rawDetails;
+  const eligibility = presentation?.eligibility ?? rawEligibility;
+  const accessInstructions =
+    presentation?.accessInstructions ?? rawAccessInstructions;
+  const lastChecked = presentation?.lastChecked ?? rawLastChecked;
   return {
     supplierId,
     supplierName,
@@ -132,6 +141,7 @@ export function inputFrom(
     status,
     ...(rateCategory !== undefined ? { rateCategory } : {}),
     ...(lastChecked !== undefined ? { lastChecked } : {}),
+    ...(presentation ? { directory: { ...presentation.directory } } : {}),
   };
 }
 export function normalizeOffer(

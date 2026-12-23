@@ -53,6 +53,7 @@ import {
 } from "./supplier-incentives";
 import { createSupplierIncentivesRouter } from "./supplier-incentives-router";
 import { prepareAgentRateRows } from "./agent-rates-import";
+import { SUPPLIED_BENEFIT_ROWS } from "./agent-benefits-supplied";
 import { importAgentRatesInputSchema } from "../shared/agent-rates-import";
 import {
   supplierIncentiveSchema,
@@ -95,6 +96,7 @@ class SqlDouble {
   failRead = false;
   casFails = false;
   failWrite = false;
+  readerStage = 1;
   tail: Promise<unknown> = Promise.resolve();
   get row() {
     return this.records.get(SUPPLIER_INCENTIVES_NAMESPACE);
@@ -149,6 +151,8 @@ class SqlDouble {
           [],
         ];
       }
+      if (/^SELECT stage FROM agent_supplier_stages/.test(q.sql))
+        return [[{ stage: this.readerStage }], []];
       if (/^SELECT id, role/.test(q.sql)) {
         expect(transaction).toBe(true);
         expect(q.sql).toContain("FOR UPDATE");
@@ -794,6 +798,215 @@ describe("legacy supplier display names at actual Agent Rates RPC boundaries", (
         )
       ).toBe(true);
       expect(JSON.stringify(result)).not.toContain("NEVER SELECT THIS");
+      expect(external.forbidden).not.toHaveBeenCalled();
+    }
+  );
+});
+
+describe("simple batch consent and directory metadata at real RPC/store boundaries", () => {
+  const benefits = () =>
+    prepareAgentRateRows(SUPPLIED_BENEFIT_ROWS, [], []).rows;
+  it("accepts one explicit publication consent for a mixed batch with no reviewed flags and commits one write plus N audits", async () => {
+    const rows = benefits();
+    const selection = [rows[0], rows.find(row => row.company === "Hyatt")!];
+    const data = {
+      expectedRevision: 0,
+      batchPublicationConfirmed: true,
+      entries: selection.map(row => ({
+        sourceKey: row.sourceKey,
+        offer: { ...row.offer, status: "published" as const },
+      })),
+    };
+    const before = structuredClone(db.records.get("unrelated"));
+    const result = await caller().importAgentRates(data);
+    expect(result.revision).toBe(2);
+    expect(result.offers.map(offer => offer.offerType)).toEqual([
+      "incentive",
+      "agent_rate",
+    ]);
+    expect(result.offers.every(offer => offer.status === "published")).toBe(
+      true
+    );
+    expect(result.offers.map(offer => offer.directory)).toEqual(
+      selection.map(row => row.offer.directory)
+    );
+    expect(db.row!.state.history).toHaveLength(2);
+    expect(
+      db.row!.state.history.every(
+        (action: Row) => action.action === "created" && action.actorId === 12
+      )
+    ).toBe(true);
+    expect(
+      db.statements.filter(q => /^(INSERT|UPDATE)/.test(q.sql))
+    ).toHaveLength(1);
+    expect(db.statements.at(-1)!.sql).toContain("FROM users");
+    expect(db.records.get("unrelated")).toEqual(before);
+    expect(data.entries.every(entry => !Object.hasOwn(entry, "reviewed"))).toBe(
+      true
+    );
+    await expect(
+      caller().importAgentRates({ ...data, expectedRevision: 2 })
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(db.row!.state.history).toHaveLength(2);
+    expect(external.forbidden).not.toHaveBeenCalled();
+  });
+  it("accepts draft batches with neither consent flag and rejects unconfirmed valid publications before writes", async () => {
+    const row = benefits()[0];
+    const data = {
+      expectedRevision: 0,
+      entries: [{ sourceKey: row.sourceKey, offer: row.offer }],
+    };
+    await expect(
+      caller().importAgentRates({
+        ...data,
+        entries: [
+          { ...data.entries[0], offer: { ...row.offer, status: "published" } },
+        ],
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      caller().importAgentRates({
+        ...data,
+        batchPublicationConfirmed: false,
+        entries: [
+          { ...data.entries[0], offer: { ...row.offer, status: "published" } },
+        ],
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(
+      db.statements.filter(q => /^(INSERT|UPDATE)/.test(q.sql))
+    ).toHaveLength(0);
+    const result = await caller().importAgentRates(data);
+    expect(result.offers[0].status).toBe("draft");
+    expect(result.offers[0].directory).toEqual(row.offer.directory);
+    expect(external.forbidden).not.toHaveBeenCalled();
+  });
+  it("preserves original source provider through locked supplier linking, ordinary metadata edits, storage readback and DTOs", async () => {
+    const row = benefits()[0];
+    const imported = await caller().importAgentRates({
+      expectedRevision: 0,
+      batchPublicationConfirmed: true,
+      entries: [
+        {
+          sourceKey: row.sourceKey,
+          offer: {
+            ...row.offer,
+            status: "published",
+            sourceType: "supplier",
+            supplierId: 7,
+            supplierName: "Forged",
+          },
+        },
+      ],
+    });
+    const offer = imported.offers[0];
+    expect(offer.supplierName).toBe("Current Supplier");
+    expect(offer.directory!.provider).toBe(row.company);
+    const { id, createdAt, updatedAt, importSourceKey, ...editable } = offer;
+    const nextDirectory = {
+      ...editable.directory!,
+      programme: "Admin-edited programme",
+      notes: "Admin-reviewed source note",
+    };
+    const saved = await caller().save({
+      expectedRevision: 1,
+      offerId: id,
+      offer: {
+        ...editable,
+        title: "Edited ordinary offer",
+        directory: nextDirectory,
+      },
+    });
+    expect(saved.offer.directory).toEqual(nextDirectory);
+    expect(saved.offer.importSourceKey).toBe(row.sourceKey);
+    expect(saved.offer.createdAt).toBe(createdAt);
+    expect((await store().read()).offers[0].directory).toEqual(nextDirectory);
+    expect((await caller().adminOverview()).offers[0].directory).toEqual(
+      nextDirectory
+    );
+    expect((await caller().get({ id })).directory).toEqual(nextDirectory);
+    expect(
+      (await caller().list({ search: row.company })).items[0].directory
+    ).toEqual(nextDirectory);
+    expect(db.row!.state.history.map((action: Row) => action.action)).toEqual([
+      "created",
+      "updated",
+    ]);
+    expect(
+      db.statements.some(
+        q => q.sql.includes("FROM suppliers") && q.sql.includes("FOR UPDATE")
+      )
+    ).toBe(true);
+    expect(external.forbidden).not.toHaveBeenCalled();
+  });
+  it("retains linked stage and resource-only booking-code gates without metadata leaks or automatic Community copies", async () => {
+    const hyatt = benefits().find(row => row.company === "Hyatt")!;
+    const imported = await caller().importAgentRates({
+      expectedRevision: 0,
+      batchPublicationConfirmed: true,
+      entries: [
+        {
+          sourceKey: hyatt.sourceKey,
+          offer: {
+            ...hyatt.offer,
+            status: "published",
+            sourceType: "supplier",
+            supplierId: 7,
+          },
+        },
+      ],
+    });
+    const offer = imported.offers[0],
+      code = offer.bookingCode!;
+    expect(code).toBe("TRAVEL");
+    const community = await caller().communityPreview({ id: offer.id });
+    expect(community.bodyHtml).not.toContain(offer.directory!.sourceUrl);
+    expect(community.bodyHtml).not.toContain(offer.directory!.qualification);
+    expect(community.bodyHtml).not.toContain(offer.directory!.notes);
+    db.actor.role = "agent";
+    const gated = await caller().get({ id: offer.id });
+    expect(gated.bookingCode).toBeNull();
+    expect(gated.directory).toEqual(offer.directory);
+    expect(JSON.stringify(gated)).not.toMatch(new RegExp(`\\b${code}\\b`));
+    db.readerStage = 2;
+    expect((await caller().get({ id: offer.id })).bookingCode).toBe(code);
+    external.resource.mockResolvedValue({
+      managed: true,
+      active: true,
+      membership: { permissions: { resourceAccess: true } },
+    });
+    const resource = await caller().get({ id: offer.id });
+    expect(resource.bookingCode).toBeNull();
+    expect(JSON.stringify(resource)).not.toMatch(new RegExp(`\\b${code}\\b`));
+    expect((await caller().list({})).items[0].bookingCode).toBeNull();
+    expect(external.forbidden).not.toHaveBeenCalled();
+  });
+  it.each(["stale", "cas", "final-authority"])(
+    "preserves complete atomic rejection for an explicitly confirmed batch on %s",
+    async kind => {
+      const rows = benefits().slice(0, 2);
+      if (kind === "cas") db.casFails = true;
+      if (kind === "final-authority")
+        db.afterFinalLock = () => {
+          db.actor.isActive = false;
+        };
+      const before = structuredClone(db.records);
+      await expect(
+        caller().importAgentRates({
+          expectedRevision: kind === "stale" ? 1 : 0,
+          batchPublicationConfirmed: true,
+          entries: rows.map(row => ({
+            sourceKey: row.sourceKey,
+            offer: { ...row.offer, status: "published" },
+          })),
+        })
+      ).rejects.toMatchObject({
+        code: kind === "final-authority" ? "FORBIDDEN" : "CONFLICT",
+      });
+      expect(db.records).toEqual(before);
+      expect(
+        db.statements.filter(q => /^(INSERT|UPDATE)/.test(q.sql)).length
+      ).toBeLessThanOrEqual(1);
       expect(external.forbidden).not.toHaveBeenCalled();
     }
   );

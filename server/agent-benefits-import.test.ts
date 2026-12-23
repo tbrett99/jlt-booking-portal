@@ -89,7 +89,7 @@ describe("private supplied benefits CSV and source parity", () => {
       rows.every(
         row =>
           !Object.hasOwn(row, "directory") &&
-          !Object.hasOwn(row.offer, "directory")
+          Object.hasOwn(row.offer, "directory")
       )
     ).toBe(true);
   });
@@ -151,11 +151,13 @@ describe("private supplied benefits CSV and source parity", () => {
     expect(raw[0]).toEqual(BENEFITS_CSV_HEADERS);
     for (let i = 0; i < rows.length; i++) {
       const { offer, warnings } = rows[i];
-      const prose = [
+      const retained = [
+        ...Object.values(offer.directory!),
         offer.details,
         offer.eligibility,
         offer.accessInstructions,
-      ].join("\n");
+        offer.lastChecked ?? "",
+      ];
       for (const cell of raw[i + 1]) {
         const expected = offer.bookingCode
           ? cell
@@ -168,31 +170,42 @@ describe("private supplied benefits CSV and source parity", () => {
                 "the saved booking code"
               )
           : cell;
-        expect(prose).toContain(expected);
+        expect(retained).toContain(expected);
       }
-      for (const label of [
-        "Supplied provider:",
-        "Supplied programme:",
-        "Supplied category:",
-        "Supplied programme status:",
-        "Supplied benefit type:",
-        "Supplied benefits / rates:",
-        "Supplied expiry / review point",
-        "Source reference URL (evidence only",
-        "Supplied source quality",
-        "SUPPLIED checked date (not independently verified)",
-        "Supplied notes:",
-        "Supplied qualification requirements:",
-        "Supplied accreditation / eligibility:",
-        "Supplied UK agency relevance:",
-        "Supplied how to claim / use:",
-      ])
-        expect(prose).toContain(label);
+      const cells = raw[i + 1];
+      const scrub = (cell: string) =>
+        offer.bookingCode
+          ? cell
+              .replace(
+                new RegExp(`\\b${offer.bookingCode}\\b`, "g"),
+                "the saved booking code"
+              )
+              .replace(
+                /\bthe the saved booking code\b/gi,
+                "the saved booking code"
+              )
+          : cell;
+      expect(offer.directory).toEqual({
+        category: scrub(cells[0]),
+        provider: scrub(cells[1]),
+        programme: scrub(cells[2]),
+        programmeStatus: scrub(cells[3]),
+        benefitType: scrub(cells[4]),
+        qualification: scrub(cells[6]),
+        ukRelevance: scrub(cells[9]),
+        reviewPoint: scrub(cells[10]),
+        sourceUrl: scrub(cells[11]),
+        sourceQuality: scrub(cells[12]),
+        notes: scrub(cells[14]),
+      });
+      expect(offer.details).toBe(scrub(cells[5]));
+      expect(offer.eligibility).toBe(scrub(cells[8]));
+      expect(offer.accessInstructions).toBe(scrub(cells[7]));
       expect(offer.lastChecked).toBe("2026-12-23");
-      expect(offer.details).toContain("not independently verified");
-      expect(offer.details).toContain("not guaranteed current offers");
-      expect(offer.eligibility).toContain(
-        "JLT, host-agency and individual eligibility are not verified"
+      expect(warnings.join(" ")).toContain("not independently verified");
+      expect(warnings.join(" ")).toContain("not guaranteed current offers");
+      expect(warnings.join(" ")).toContain(
+        "no JLT eligibility or supplier contract is inferred"
       );
       expect(warnings.join(" ")).toContain("SUPPLIED");
       expect(offer.title).toContain(
@@ -227,8 +240,8 @@ describe("private supplied benefits CSV and source parity", () => {
       );
     }
     const kuoni = rows.find(row => row.company === "Kuoni")!;
-    expect(kuoni.offer.details).toContain("ended 2026-12-18");
-    expect(kuoni.offer.details).toContain("not guaranteed current offers");
+    expect(kuoni.offer.directory!.reviewPoint).toContain("ended 2026-12-18");
+    expect(kuoni.warnings.join(" ")).toContain("not guaranteed current offers");
     expect(kuoni.offer.bookingUntil).toBeNull();
     const constantinou = rows.find(
       row => row.company === "Constantinou Bros Hotels"
@@ -238,7 +251,7 @@ describe("private supplied benefits CSV and source parity", () => {
     expect(constantinou.offer.bookingUntil).toBeNull();
     const rail = rows.find(row => row.company === "Railbookers")!;
     expect(rail.offer.eligibility).toContain("TIDS is not explicitly listed");
-    expect(rail.offer.details).toContain(
+    expect(rail.offer.directory!.notes).toContain(
       "confirm host-agency credential acceptance first"
     );
   });
@@ -302,7 +315,7 @@ describe("private supplied benefits CSV and source parity", () => {
       })
     ).not.toMatch(/\bTRAVEL\b/);
     expect(proposal.offer.eligibility).toContain("TRAVELLED");
-    expect(proposal.offer.details).toContain(
+    expect(proposal.offer.directory!.sourceUrl).toContain(
       "https://example.test/the saved booking code/reference"
     );
     expect(proposal.offer.accessInstructions).toContain(
@@ -332,9 +345,7 @@ describe("private supplied benefits CSV and source parity", () => {
       "Review 2027-03-31. Future bookings 2027-01-01 to 2027-02-28.";
     const offer = prepareAgentRateRows([row], [], []).rows[0].offer;
     expect(offer).not.toHaveProperty("lastChecked");
-    expect(offer.details).toContain(
-      "SUPPLIED checked date (not independently verified): Not supplied"
-    );
+    expect(offer.directory!.notes).toBe(row.directory!.notes);
     expect([
       offer.bookingFrom,
       offer.bookingUntil,

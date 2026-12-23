@@ -551,7 +551,7 @@ export function createSupplierIncentivesStore(
       if (!parsed.success)
         supplierIncentivesFail(
           "BAD_REQUEST",
-          "Select valid agent rates or incentives and individually review each publication."
+          "Select valid agent rates or incentives and confirm the batch before publishing."
         );
       if (typeof authorize !== "function")
         supplierIncentivesFail(

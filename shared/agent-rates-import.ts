@@ -96,12 +96,13 @@ export const prepareAgentRatesImportInputSchema = z.discriminatedUnion(
 export const importAgentRatesInputSchema = z
   .object({
     expectedRevision: supplierIncentiveRevisionSchema,
+    batchPublicationConfirmed: z.boolean().optional(),
     entries: z
       .array(
         z
           .object({
             sourceKey: agentRateSourceKeySchema,
-            reviewed: z.boolean(),
+            reviewed: z.boolean().optional(),
             offer: supplierIncentiveInputSchema,
           })
           .strict()
@@ -122,8 +123,14 @@ export const importAgentRatesInputSchema = z
         entry.offer.status === "archived"
       )
         issue("Import only draft or published agent rates or incentives.");
-      if (entry.offer.status === "published" && !entry.reviewed)
-        issue("Individually review each entry before publishing.");
+      if (
+        entry.offer.status === "published" &&
+        value.batchPublicationConfirmed !== true &&
+        entry.reviewed !== true
+      )
+        issue(
+          "Explicitly confirm batch publication or review this entry before publishing."
+        );
     });
   });
 export type PrepareAgentRatesImportInput = z.infer<

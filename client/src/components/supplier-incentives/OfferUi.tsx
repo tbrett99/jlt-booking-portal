@@ -18,6 +18,13 @@ import { useOwnedQuery } from "./useOwnedQuery";
 import { OfferAttachments } from "./OfferAttachments";
 import { OfferImage } from "./OfferImage";
 import { OfferTiming } from "./OfferTiming";
+import { benefitDirectoryPresentation } from "@shared/benefits-directory";
+import {
+  DirectoryBadges,
+  DirectoryCaution,
+  DirectoryProgramme,
+  DirectorySourceNotes,
+} from "./BenefitDirectory";
 
 export function OfferBadges({
   offer,
@@ -26,6 +33,7 @@ export function OfferBadges({
   offer: SupplierIncentive;
   admin?: boolean;
 }) {
+  const directory = benefitDirectoryPresentation(offer)?.directory;
   return (
     <div className="flex min-w-0 flex-wrap gap-2">
       <Badge variant="secondary" className="bg-teal-50 text-teal-900">
@@ -37,6 +45,7 @@ export function OfferBadges({
           {RATE_CATEGORY_LABELS[offer.rateCategory]}
         </Badge>
       )}
+      {directory && <DirectoryBadges directory={directory} />}
       {offer.sourceType !== "supplier" && (
         <Badge
           variant="outline"
@@ -101,6 +110,7 @@ export function OfferCard({
   asOf?: string;
   onSelect: () => void;
 }) {
+  const presentation = benefitDirectoryPresentation(offer);
   return (
     <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-teal-200 bg-card shadow-sm">
       <OfferImage offer={offer} />
@@ -115,9 +125,15 @@ export function OfferCard({
           </h2>
         </div>
         <OfferTiming offer={offer} asOf={asOf} />
+        {presentation && (
+          <DirectoryProgramme directory={presentation.directory} />
+        )}
         <p className="line-clamp-2 break-words text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
-          {offer.details}
+          {presentation?.details ?? offer.details}
         </p>
+        {presentation && (
+          <DirectoryCaution directory={presentation.directory} compact />
+        )}
         <OfferKeyFacts offer={offer} />
         <Button
           type="button"
@@ -155,6 +171,8 @@ export function SafeOfferLink({ url }: { url: string | null }) {
   );
 }
 export function OfferAccess({ offer }: { offer: SupplierIncentive }) {
+  const presentation = benefitDirectoryPresentation(offer);
+  const directory = presentation?.directory;
   return (
     <div className="min-w-0 space-y-5 text-sm [overflow-wrap:anywhere]">
       <div className="overflow-hidden rounded-xl border border-teal-100 bg-teal-50/40">
@@ -164,6 +182,7 @@ export function OfferAccess({ offer }: { offer: SupplierIncentive }) {
             {offer.supplierName}
           </p>
           <OfferBadges offer={offer} />
+          {directory && <DirectoryProgramme directory={directory} />}
           <OfferTiming offer={offer} />
           {offer.offerType === "customer_promotion" && (
             <p className="text-xs text-muted-foreground">
@@ -184,7 +203,8 @@ export function OfferAccess({ offer }: { offer: SupplierIncentive }) {
                 </dd>
               </dl>
             )}
-          {offer.lastChecked && (
+          {directory && <DirectoryCaution directory={directory} />}
+          {!directory && offer.lastChecked && (
             <div className="space-y-1">
               <dl>
                 <dt className="text-xs font-semibold text-teal-900">
@@ -206,25 +226,52 @@ export function OfferAccess({ offer }: { offer: SupplierIncentive }) {
         </div>
       </div>
       <section className="min-w-0 space-y-2">
-        <h3 className="text-base font-semibold">Offer details</h3>
+        <h3 className="text-base font-semibold">
+          {directory ? "What you get" : "Offer details"}
+        </h3>
         <p className="whitespace-pre-wrap break-words leading-7">
-          {offer.details}
+          {presentation?.details ?? offer.details}
         </p>
       </section>
       <section className="min-w-0 space-y-2 rounded-xl border bg-card p-4 sm:p-5">
         <h3 className="text-base font-semibold">
-          Eligibility &amp; exclusions
+          {directory ? "Who qualifies" : "Eligibility & exclusions"}
         </h3>
+        {directory?.qualification && (
+          <div className="space-y-1">
+            <h4 className="text-xs font-semibold text-teal-900">
+              Qualification requirements
+            </h4>
+            <p className="whitespace-pre-wrap break-words leading-7">
+              {directory.qualification}
+            </p>
+          </div>
+        )}
+        {directory && (
+          <h4 className="text-xs font-semibold text-teal-900">
+            Accreditation / eligibility
+          </h4>
+        )}
         <p className="whitespace-pre-wrap break-words leading-7">
-          {offer.eligibility}
+          {presentation?.eligibility ?? offer.eligibility}
         </p>
+        {directory?.ukRelevance && (
+          <div className="space-y-1">
+            <h4 className="text-xs font-semibold text-teal-900">
+              UK agency relevance
+            </h4>
+            <p className="whitespace-pre-wrap break-words leading-7">
+              {directory.ukRelevance}
+            </p>
+          </div>
+        )}
       </section>
       <section className="min-w-0 space-y-4 rounded-xl border border-teal-200 bg-teal-50/60 p-4 sm:p-5">
         <h3 className="text-base font-semibold text-teal-950">
-          How to access / register / book
+          {directory ? "How to claim" : "How to access / register / book"}
         </h3>
         <p className="whitespace-pre-wrap break-words leading-7">
-          {offer.accessInstructions}
+          {presentation?.accessInstructions ?? offer.accessInstructions}
         </p>
         <div className="rounded-lg border border-teal-100 bg-background p-3">
           <h4 className="text-xs font-semibold text-teal-900">Booking code</h4>
@@ -268,6 +315,12 @@ export function OfferAccess({ offer }: { offer: SupplierIncentive }) {
             <p className="break-all">{offer.contactEmail}</p>
           )}
         </section>
+      )}
+      {directory && (
+        <DirectorySourceNotes
+          directory={directory}
+          lastChecked={presentation?.lastChecked}
+        />
       )}
     </div>
   );

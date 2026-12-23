@@ -169,7 +169,16 @@ function button(label: string) {
   expect(value, label).toBeTruthy();
   return value!;
 }
+async function openEntries() {
+  const disclosure = Array.from(host.querySelectorAll("details")).find(item =>
+    item.querySelector("summary")?.textContent?.includes("View / edit entries")
+  );
+  expect(disclosure).toBeTruthy();
+  if (!disclosure!.open)
+    await act(async () => disclosure!.querySelector("summary")!.click());
+}
 async function click(label: string) {
+  if (label.startsWith("Edit row ")) await openEntries();
   await act(async () => button(label).click());
 }
 async function fill(selector: string, value: string) {
@@ -218,17 +227,18 @@ async function selectFile() {
   });
   return file;
 }
-async function chooseRow(number = 2) {
-  await act(async () =>
-    node<HTMLInputElement>(`input[aria-label^="Select row ${number}:"]`).click()
-  );
-}
-async function reviewRow() {
-  await act(async () =>
-    node<HTMLInputElement>(
-      '[aria-label="Review selected import row"] input[type="checkbox"]'
-    ).click()
-  );
+async function chooseRows(...numbers: number[]) {
+  await openEntries();
+  for (const input of Array.from(
+    host.querySelectorAll<HTMLInputElement>('input[aria-label^="Select row "]')
+  )) {
+    const row = Number(
+      input.getAttribute("aria-label")!.match(/^Select row (\d+):/)![1]
+    );
+    if (!input.disabled && input.checked !== numbers.includes(row)) {
+      await act(async () => input.click());
+    }
+  }
 }
 function noWrites() {
   expect(remote.import).not.toHaveBeenCalled();
@@ -303,7 +313,7 @@ describe("mounted benefits directory preparation", () => {
       host.querySelectorAll('[aria-label="Agent rate proposals"] li')
     ).toHaveLength(8);
     expect(
-      host.querySelector('[aria-label="Review selected import row"]')
+      host.querySelector('[aria-label="Edit selected import row"]')
     ).toBeNull();
     expect(localStorage.getItem("manus-runtime-user-info")).not.toContain(
       "Synthetic programme"
@@ -359,10 +369,9 @@ describe("mounted benefits directory preparation", () => {
       await openAndLoad();
       await click("Create offer");
       await fill("#admin-offer-title", "Separate unsaved editor draft");
-      await click("Review row 2");
+      await click("Edit row 2");
       await fill(form("title"), "Retained import edit");
-      await chooseRow();
-      await reviewRow();
+      await chooseRows(2);
       const file = await selectFile();
       remote.prepare.mockRejectedValueOnce({
         data: { code },
@@ -390,10 +399,10 @@ describe("mounted benefits directory preparation", () => {
         node<HTMLInputElement>('input[aria-label^="Select row 2:"]').checked
       ).toBe(true);
       expect(
-        node<HTMLInputElement>(
-          '[aria-label="Review selected import row"] input[type="checkbox"]'
-        ).checked
-      ).toBe(true);
+        host.querySelector(
+          '[aria-label="Edit selected import row"] input[type="checkbox"]'
+        )
+      ).toBeNull();
       expect(remote.prepare).toHaveBeenCalledTimes(2);
       expect(remote.overview).toHaveBeenCalledTimes(1);
       await act(async () => {
@@ -424,7 +433,7 @@ describe("mounted benefits directory preparation", () => {
 
   it("preserves a selected CSV and import edits after a real file-read/upload preparation rejection", async () => {
     await openAndLoad();
-    await click("Review row 2");
+    await click("Edit row 2");
     await fill(form("title"), "Retain on upload rejection");
     const file = await selectFile();
     remote.prepare.mockRejectedValueOnce({
@@ -452,7 +461,7 @@ describe("mounted benefits directory preparation", () => {
 
   it("requires replacement confirmation across sources and leaves proposals unchanged on cancel", async () => {
     await openAndLoad();
-    await click("Review row 2");
+    await click("Edit row 2");
     await fill(form("title"), "Do not replace");
     vi.mocked(window.confirm).mockReturnValueOnce(false);
     await click(SUPPLIED);
@@ -463,17 +472,16 @@ describe("mounted benefits directory preparation", () => {
 
   it("preserves incentive type and protected content through explicit matching, unmatching and draft save", async () => {
     await openAndLoad();
-    await click("Review row 2");
+    await click("Edit row 2");
     expect(node<HTMLSelectElement>(form("type")).value).toBe("incentive");
-    await reviewRow();
     await fill("#agent-rates-match", "723");
     expect(node<HTMLSelectElement>(form("type")).value).toBe("incentive");
     expect(node<HTMLSelectElement>(form("source")).value).toBe("supplier");
     expect(
-      node<HTMLInputElement>(
-        '[aria-label="Review selected import row"] input[type="checkbox"]'
-      ).checked
-    ).toBe(false);
+      host.querySelector(
+        '[aria-label="Edit selected import row"] input[type="checkbox"]'
+      )
+    ).toBeNull();
     await fill("#agent-rates-match", "external");
     expect(node<HTMLSelectElement>(form("type")).value).toBe("incentive");
     expect(node<HTMLInputElement>(form("group-name")).value).toBe(
@@ -483,16 +491,15 @@ describe("mounted benefits directory preparation", () => {
       "SYNTHETIC-PROTECTED-CODE"
     );
     expect(node<HTMLInputElement>(form("website")).value).toBe("");
-    await chooseRow();
+    await chooseRows(2);
     noWrites();
-    await click("Save selected as drafts (1)");
+    await click("Save as private drafts (1)");
     expect(remote.import).toHaveBeenCalledTimes(1);
     expect(remote.import).toHaveBeenCalledWith({
       expectedRevision: 7,
       entries: [
         {
           sourceKey: preparation().rows[0].sourceKey,
-          reviewed: false,
           offer: { ...preparation().rows[0].offer, status: "draft" },
         },
       ],
@@ -501,41 +508,40 @@ describe("mounted benefits directory preparation", () => {
     expect(text()).toContain("1 offer saved as private drafts");
   });
 
-  it("requires every selected incentive/rate row to be individually reviewed and a separate publication confirmation", async () => {
+  it("publishes selected incentive/rate rows with one batch confirmation and no individual review flags", async () => {
     await openAndLoad();
-    await chooseRow();
-    await chooseRow(3);
-    expect(button("Publish selected reviewed rows (2)").disabled).toBe(true);
-    await click("Review row 2");
-    await reviewRow();
-    await fill(form("details"), "Reviewed reward terms");
+    expect(button("Publish batch (2)").disabled).toBe(false);
     expect(
-      node<HTMLInputElement>(
-        '[aria-label="Review selected import row"] input[type="checkbox"]'
-      ).checked
-    ).toBe(false);
-    await reviewRow();
-    expect(button("Publish selected reviewed rows (2)").disabled).toBe(true);
-    await click("Review row 3");
-    await reviewRow();
+      host.querySelector('[aria-label="Edit selected import row"]')
+    ).toBeNull();
     noWrites();
     vi.mocked(window.confirm).mockReturnValueOnce(false);
-    await click("Publish selected reviewed rows (2)");
+    await click("Publish batch (2)");
     noWrites();
-    await click("Publish selected reviewed rows (2)");
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    await click("Publish batch (2)");
     expect(remote.import).toHaveBeenCalledTimes(1);
+    const input = remote.import.mock.calls[0][0];
+    expect(input.batchPublicationConfirmed).toBe(true);
     expect(
-      remote.import.mock.calls[0][0].entries.map((entry: any) => [
+      input.entries.map((entry: any) => [
         entry.offer.offerType,
         entry.offer.status,
-        entry.reviewed,
       ])
     ).toEqual([
-      ["incentive", "published", true],
-      ["agent_rate", "published", true],
+      ["incentive", "published"],
+      ["agent_rate", "published"],
     ]);
+    expect(input.entries.every((entry: any) => !("reviewed" in entry))).toBe(
+      true
+    );
     expect(window.confirm).toHaveBeenCalledWith(
-      expect.stringContaining("2 individually reviewed offers")
+      expect.stringContaining(
+        "Supplied eligibility and current conditions have not been independently verified"
+      )
+    );
+    expect(window.confirm).toHaveBeenCalledWith(
+      expect.stringContaining("including upcoming offers")
     );
   });
 
@@ -553,7 +559,7 @@ describe("mounted benefits directory preparation", () => {
 
   it("rejects a late benefits response across a lock epoch and keeps same-account work", async () => {
     await openAndLoad();
-    await click("Review row 2");
+    await click("Edit row 2");
     await fill(form("title"), "Owned incentive draft");
     const wait = deferred<AgentRateImportPreparation>();
     remote.prepare.mockReturnValueOnce(wait.promise);
@@ -577,17 +583,314 @@ describe("mounted benefits directory preparation", () => {
       message: PRIVATE_ERROR,
     });
     await openAndLoad();
-    await chooseRow();
-    await click("Save selected as drafts (1)");
+    await chooseRows(2);
+    await click("Save as private drafts (1)");
     expect(text()).toContain("outcome is unconfirmed");
     expect(button(BENEFITS).closest("fieldset")!.disabled).toBe(true);
-    expect(button("Save selected as drafts (1)").disabled).toBe(true);
+    expect(button("Save as private drafts (1)").disabled).toBe(true);
     expect(remote.import).toHaveBeenCalledTimes(1);
     expect(remote.overview).toHaveBeenCalledTimes(1);
     expect(text()).not.toContain(PRIVATE_ERROR);
     await click("Reconcile saved imports (keep edits)");
     expect(remote.import).toHaveBeenCalledTimes(1);
-    expect(button("Save selected as drafts (1)").disabled).toBe(false);
+    expect(button("Save as private drafts (1)").disabled).toBe(false);
+  });
+});
+
+describe("mounted simple import batch workflow", () => {
+  function disclosure(label: string) {
+    const result = Array.from(host.querySelectorAll("details")).find(
+      item => item.querySelector("summary")?.textContent?.trim() === label
+    );
+    expect(result, label).toBeTruthy();
+    return result!;
+  }
+
+  it("default-selects all new entries, excludes duplicates, and puts actions before a collapsed eight-row editor", async () => {
+    const source = preparation(63);
+    source.rows[0].duplicateOfferId = "already-saved";
+    remote.prepare.mockResolvedValueOnce(source);
+    await openAndLoad();
+    const entries = disclosure("View / edit entries (63)");
+    expect(entries.open).toBe(false);
+    expect(disclosure("Spreadsheet format help").open).toBe(false);
+    expect(disclosure("Supplier matches (62)").open).toBe(false);
+    const summary = node('[aria-label="Import batch summary"]');
+    expect(
+      summary.compareDocumentPosition(entries) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(summary.textContent).toContain("62 selected");
+    expect(summary.textContent).toContain("31 incentives");
+    expect(summary.textContent).toContain("31 agent rates");
+    expect(summary.textContent).toContain("1 already saved / duplicate");
+    expect(button("Save as private drafts (62)").disabled).toBe(false);
+    expect(button("Publish batch (62)").disabled).toBe(false);
+    expect(
+      host.querySelectorAll('[aria-label="Agent rate proposals"] li')
+    ).toHaveLength(8);
+    const selections = Array.from(
+      host.querySelectorAll<HTMLInputElement>(
+        'input[aria-label^="Select row "]'
+      )
+    );
+    expect(selections[0].checked).toBe(false);
+    expect(selections[0].disabled).toBe(true);
+    expect(
+      selections.slice(1).every(item => item.checked && !item.disabled)
+    ).toBe(true);
+    expect(text()).not.toMatch(
+      /Review required|individually reviewed|reviewed ·/
+    );
+    expect(window.confirm).not.toHaveBeenCalled();
+    noWrites();
+    await openEntries();
+    await click("Next import rows");
+    expect(text()).toContain("Page 2 of 8");
+    expect(
+      host.querySelectorAll('[aria-label="Agent rate proposals"] li')
+    ).toHaveLength(8);
+    expect(
+      Array.from(
+        host.querySelectorAll<HTMLInputElement>(
+          'input[aria-label^="Select row "]'
+        )
+      ).every(item => item.checked)
+    ).toBe(true);
+    noWrites();
+  });
+
+  it("saves the entire default-selected batch privately without confirmation, publication flags or hidden reviewed flags", async () => {
+    await openAndLoad();
+    expect(disclosure("View / edit entries (2)").open).toBe(false);
+    await click("Save as private drafts (2)");
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(remote.import).toHaveBeenCalledTimes(1);
+    const input = remote.import.mock.calls[0][0];
+    expect(input).not.toHaveProperty("batchPublicationConfirmed");
+    expect(input.entries).toHaveLength(2);
+    for (const entry of input.entries) {
+      expect(entry).not.toHaveProperty("reviewed");
+      expect(entry.offer).toMatchObject({
+        status: "draft",
+        sourceType: "external_provider",
+        supplierId: null,
+      });
+    }
+    expect(text()).toContain("2 offers saved as private drafts");
+    expect(button("Publish batch (0)").disabled).toBe(true);
+    expect(disclosure("View / edit entries (2)").open).toBe(false);
+    expect(remote.prepare).toHaveBeenCalledTimes(1);
+    expect(remote.save).not.toHaveBeenCalled();
+  });
+
+  it("publishes 63 external entries with one native confirmation without opening or individually reviewing them", async () => {
+    remote.prepare.mockResolvedValueOnce(preparation(63));
+    await openAndLoad();
+    await click("Publish batch (63)");
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(remote.import).toHaveBeenCalledTimes(1);
+    const input = remote.import.mock.calls[0][0];
+    expect(input.batchPublicationConfirmed).toBe(true);
+    expect(input.entries).toHaveLength(63);
+    expect(
+      new Set(input.entries.map((entry: any) => entry.sourceKey)).size
+    ).toBe(63);
+    expect(
+      input.entries.every(
+        (entry: any) =>
+          !("reviewed" in entry) &&
+          entry.offer.status === "published" &&
+          entry.offer.supplierId === null
+      )
+    ).toBe(true);
+    expect(disclosure("View / edit entries (63)").open).toBe(false);
+    expect(
+      host.querySelector('[aria-label="Edit selected import row"]')
+    ).toBeNull();
+  });
+
+  it("applies only selected unique exact-name suggestions on explicit click, resolving names from the active projection", async () => {
+    const source = preparation(8);
+    source.suppliers.push({
+      id: 724,
+      name: "Second actual supplier",
+      website: null,
+    });
+    source.rows[0].suggestions[0].name = "STALE SUGGESTION LABEL";
+    source.rows[0].offer.directory = {
+      provider: "Original source provider",
+      programme: "Source programme",
+      category: "Reward",
+      programmeStatus: "Ongoing",
+      benefitType: "Points",
+      qualification: "Supplied qualification",
+      ukRelevance: "Uncertain UK eligibility",
+      reviewPoint: "Check current campaign",
+      sourceUrl: "https://evidence.example.test",
+      sourceQuality: "Source supplied",
+      notes: "Retain these notes",
+    };
+    source.rows[1].suggestions[0].reason = "same_domain";
+    source.rows[2].suggestions[0].reason = "similar_name";
+    source.rows[3].suggestions.push({
+      id: 724,
+      name: "Second actual supplier",
+      reason: "exact_name",
+    });
+    source.rows[4].suggestions[0].id = 999;
+    source.rows[5].duplicateOfferId = "already-saved";
+    source.rows[7].suggestions = [];
+    remote.prepare.mockResolvedValueOnce(source);
+    await openAndLoad();
+    await click("Edit row 2");
+    expect(node<HTMLSelectElement>("#agent-rates-match").value).toBe(
+      "external"
+    );
+    expect(node<HTMLSelectElement>(form("source")).value).toBe(
+      "external_provider"
+    );
+    await chooseRows(2, 3, 4, 5, 6, 9);
+    const matches = disclosure("Supplier matches (6)");
+    await act(async () => matches.querySelector("summary")!.click());
+    expect(matches.textContent).toContain("4 uncertain matches");
+    noWrites();
+    await click("Use exact-name matches (1)");
+    expect(node<HTMLSelectElement>("#agent-rates-match").value).toBe("723");
+    noWrites();
+    await click("Save as private drafts (6)");
+    const entries = remote.import.mock.calls[0][0].entries;
+    expect(entries).toHaveLength(6);
+    expect(entries[0].offer).toMatchObject({
+      sourceType: "supplier",
+      supplierId: 723,
+      supplierName: "Synthetic active supplier",
+      offerType: "incentive",
+      directory: source.rows[0].offer.directory,
+    });
+    expect(entries[0].offer.bookingCode).toBe("SYNTHETIC-PROTECTED-CODE");
+    expect(entries[0].offer.directory.provider).toBe(
+      "Original source provider"
+    );
+    expect(
+      entries
+        .slice(1)
+        .every(
+          (entry: any) =>
+            entry.offer.sourceType === "external_provider" &&
+            entry.offer.supplierId === null
+        )
+    ).toBe(true);
+    expect(entries.map((entry: any) => entry.sourceKey)).not.toContain(
+      source.rows[5].sourceKey
+    );
+    expect(entries.map((entry: any) => entry.sourceKey)).not.toContain(
+      source.rows[6].sourceKey
+    );
+    expect(window.confirm).not.toHaveBeenCalled();
+  });
+
+  it("keeps uncertain match filters optional and preserves selection and edits across filtering", async () => {
+    const source = preparation(12);
+    source.rows.forEach((row, index) => {
+      if (index % 2) row.suggestions[0].reason = "same_domain";
+    });
+    remote.prepare.mockResolvedValueOnce(source);
+    await openAndLoad();
+    await click("Edit row 2");
+    await fill(form("title"), "Retained optional edit");
+    await click("Next import rows");
+    expect(text()).toContain("Page 2 of 2");
+    await fill("#agent-rates-filter", "uncertain");
+    expect(text()).toContain("Page 1 of 1");
+    expect(
+      host.querySelectorAll('[aria-label="Agent rate proposals"] li')
+    ).toHaveLength(6);
+    expect(node<HTMLInputElement>(form("title")).value).toBe(
+      "Retained optional edit"
+    );
+    expect(button("Save as private drafts (12)").disabled).toBe(false);
+    expect(button("Publish batch (12)").disabled).toBe(false);
+    await fill("#agent-rates-filter", "all");
+    expect(
+      host.querySelectorAll('[aria-label="Agent rate proposals"] li')
+    ).toHaveLength(8);
+    expect(
+      node<HTMLInputElement>('input[aria-label^="Select row 2:"]').checked
+    ).toBe(true);
+    expect(node<HTMLInputElement>(form("title")).value).toBe(
+      "Retained optional edit"
+    );
+    noWrites();
+  });
+
+  it("identifies and opens the first incomplete entry on deliberate publication without requiring all rows to be opened", async () => {
+    const source = preparation(12);
+    source.rows[9].offer.eligibility = "";
+    remote.prepare.mockResolvedValueOnce(source);
+    await openAndLoad();
+    const entries = disclosure("View / edit entries (12)");
+    expect(entries.open).toBe(false);
+    await click("Publish batch (12)");
+    expect(entries.open).toBe(true);
+    expect(node('[role="alert"]').textContent).toContain(
+      "Row 11: Synthetic provider 10 — check eligibility."
+    );
+    expect(text()).toContain("Page 2 of 2");
+    expect(node<HTMLInputElement>(form("eligibility")).value).toBe("");
+    expect(window.confirm).not.toHaveBeenCalled();
+    noWrites();
+    await fill(form("eligibility"), "Confirm provider eligibility");
+    await click("Publish batch (12)");
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(remote.import).toHaveBeenCalledTimes(1);
+    expect(remote.import.mock.calls[0][0].entries[9].offer.eligibility).toBe(
+      "Confirm provider eligibility"
+    );
+  });
+
+  it("freezes inclusion, matching and entry edits after an uncertain save until explicit reconciliation", async () => {
+    remote.import.mockRejectedValueOnce(new Error(PRIVATE_ERROR));
+    await openAndLoad();
+    await click("Edit row 2");
+    await fill(form("title"), "Owned uncertain entry");
+    const matches = disclosure("Supplier matches (2)");
+    await act(async () => matches.querySelector("summary")!.click());
+    await click("Save as private drafts (2)");
+    expect(text()).toContain("outcome is unconfirmed");
+    expect(
+      node<HTMLInputElement>('input[aria-label^="Select row 2:"]').disabled
+    ).toBe(true);
+    expect(node<HTMLSelectElement>("#agent-rates-match").disabled).toBe(true);
+    expect(
+      node<HTMLFieldSetElement>(
+        '[aria-label="Edit selected import row"] fieldset'
+      ).disabled
+    ).toBe(true);
+    expect(button("Use exact-name matches (2)").disabled).toBe(true);
+    // Even synthetic events that bypass native disabled controls cannot change proposals.
+    await fill(form("title"), "Blocked uncertain edit");
+    await fill("#agent-rates-match", "723");
+    expect(node<HTMLInputElement>(form("title")).value).toBe(
+      "Owned uncertain entry"
+    );
+    expect(node<HTMLSelectElement>("#agent-rates-match").value).toBe(
+      "external"
+    );
+    expect(remote.import).toHaveBeenCalledTimes(1);
+    await click("Reconcile saved imports (keep edits)");
+    expect(
+      node<HTMLInputElement>('input[aria-label^="Select row 2:"]').disabled
+    ).toBe(false);
+    expect(button("Use exact-name matches (2)").disabled).toBe(false);
+    expect(node<HTMLInputElement>(form("title")).value).toBe(
+      "Owned uncertain entry"
+    );
+    await fill(form("title"), "Explicit edit after reconciliation");
+    expect(node<HTMLInputElement>(form("title")).value).toBe(
+      "Explicit edit after reconciliation"
+    );
+    expect(remote.import).toHaveBeenCalledTimes(1);
   });
 });
 

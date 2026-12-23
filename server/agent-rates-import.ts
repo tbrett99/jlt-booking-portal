@@ -213,8 +213,6 @@ function prepareDirectoryRow(
       )
       .replace(/\bthe the saved booking code\b/gi, "the saved booking code");
   };
-  const labelled = (label: string, value: string) =>
-    `${label}: ${unguarded(value) || "Not supplied"}`;
   // Reward redemptions/free nights alone are not discounted personal-travel concessions.
   const classificationText = [d.programme, d.benefitType, source.rates].join(
     " "
@@ -252,42 +250,22 @@ function prepareDirectoryRow(
     sourceType: "external_provider",
     offerType: personalRate ? "agent_rate" : "incentive",
     title: contextualTitle.length <= 160 ? contextualTitle : programme,
-    details: [
-      "SUPPLIED directory evidence only — not independently verified. Benefits, campaign examples and quoted values are not guaranteed current offers; confirm current terms before use.",
-      labelled("Supplied provider", source.company),
-      labelled("Supplied programme", d.programme),
-      labelled("Supplied category", d.category),
-      labelled("Supplied programme status", d.programmeStatus),
-      labelled("Supplied benefit type", d.benefitType),
-      labelled("Supplied benefits / rates", source.rates),
-      labelled(
-        "Supplied expiry / review point (not booking or travel validity)",
-        d.reviewPoint
-      ),
-      labelled(
-        "Source reference URL (evidence only, not a confirmed booking route)",
-        source.website
-      ),
-      labelled(
-        "Supplied source quality (not independently assessed)",
-        d.sourceQuality
-      ),
-      labelled(
-        "SUPPLIED checked date (not independently verified)",
-        d.lastChecked
-      ),
-      labelled("Supplied notes", d.notes),
-    ].join("\n\n"),
-    eligibility: [
-      labelled("Supplied qualification requirements", d.qualify),
-      labelled("Supplied accreditation / eligibility", d.eligibility),
-      labelled("Supplied UK agency relevance", d.ukRelevance),
-      "JLT, host-agency and individual eligibility are not verified. Confirm registration, accreditation and current programme conditions before relying on any benefit.",
-    ].join("\n\n"),
-    accessInstructions: [
-      labelled("Supplied how to claim / use", source.action),
-      "Confirm the actual booking/access route with the provider before use. Source reference URLs are evidence only, not confirmed booking links; no replacement link has been inferred.",
-    ].join("\n\n"),
+    details: unguarded(source.rates),
+    eligibility: unguarded(d.eligibility),
+    accessInstructions: unguarded(source.action),
+    directory: {
+      provider: company,
+      programme,
+      category: unguarded(d.category),
+      programmeStatus: unguarded(d.programmeStatus),
+      benefitType: unguarded(d.benefitType),
+      qualification: unguarded(d.qualify),
+      ukRelevance: unguarded(d.ukRelevance),
+      reviewPoint: unguarded(d.reviewPoint),
+      sourceUrl: unguarded(source.website),
+      sourceQuality: unguarded(d.sourceQuality),
+      notes: unguarded(d.notes),
+    },
     destinations: [],
     bookingFrom: null,
     bookingUntil: null,
@@ -300,7 +278,7 @@ function prepareDirectoryRow(
     sustainabilityRating: null,
     status: "draft",
     rateCategory,
-    ...(d.lastChecked ? { lastChecked: d.lastChecked } : {}),
+    ...(d.lastChecked ? { lastChecked: unguarded(d.lastChecked) } : {}),
   });
   const duplicate = offers.find(
     saved =>

@@ -141,7 +141,16 @@ function button(label: string) {
   expect(node, `button ${label}`).toBeTruthy();
   return node!;
 }
+async function openEntries() {
+  const disclosure = Array.from(host.querySelectorAll("details")).find(item =>
+    item.querySelector("summary")?.textContent?.includes("View / edit entries")
+  );
+  expect(disclosure).toBeTruthy();
+  if (!disclosure!.open)
+    await act(async () => disclosure!.querySelector("summary")!.click());
+}
 async function click(label: string) {
+  if (label.startsWith("Edit row ")) await openEntries();
   await act(async () => button(label).click());
 }
 async function fill(selector: string, value: string) {
@@ -167,20 +176,28 @@ async function fill(selector: string, value: string) {
     );
   });
 }
-async function selectRow(number = 2) {
-  const node = host.querySelector<HTMLInputElement>(
-    `input[aria-label^="Select row ${number}:"]`
-  )!;
-  await act(async () => node.click());
+async function chooseRows(...numbers: number[]) {
+  await openEntries();
+  for (const input of host.querySelectorAll<HTMLInputElement>(
+    'input[aria-label^="Select row "]'
+  )) {
+    const row = Number(
+      input.getAttribute("aria-label")!.match(/^Select row (\d+):/)![1]
+    );
+    if (!input.disabled && input.checked !== numbers.includes(row)) {
+      await act(async () => input.click());
+    }
+  }
 }
-async function confirmRow() {
-  const node = host.querySelector<HTMLInputElement>(
-    '[aria-label="Review selected import row"] input[type="checkbox"]'
-  )!;
-  await act(async () => node.click());
+function noIndividualReview() {
+  expect(
+    host.querySelector(
+      '[aria-label="Edit selected import row"] input[type="checkbox"]'
+    )
+  ).toBeNull();
 }
 const importForm = (suffix: string) =>
-  `[aria-label="Review selected import row"] [id$="${suffix}"]`;
+  `[aria-label="Edit selected import row"] [id$="${suffix}"]`;
 async function openImport() {
   await click("Import agent rates");
 }
@@ -276,21 +293,21 @@ describe("admin agent-rate spreadsheet review", () => {
     ).toBeNull();
     expect(remote.import).not.toHaveBeenCalled();
   });
-  it("does not publish even a reviewed row until required eligibility is complete", async () => {
+  it("does not publish a batch until required eligibility is complete", async () => {
     const source = preparation();
     source.rows[0].offer.eligibility = "";
     remote.prepare.mockResolvedValueOnce(source);
     await render();
     await load();
-    await click("Review row 2");
-    await selectRow();
-    await confirmRow();
-    await click("Publish selected reviewed rows (1)");
+    await click("Edit row 2");
+    await chooseRows(2);
+    noIndividualReview();
+    await click("Publish batch (1)");
     expect(remote.import).not.toHaveBeenCalled();
     expect(host.textContent).toContain(
       "Publishing requires details, eligibility and access instructions"
     );
-    await click("Save selected as drafts (1)");
+    await click("Save as private drafts (1)");
     expect(remote.import).toHaveBeenCalledTimes(1);
     expect(remote.import.mock.calls[0][0].entries[0].offer.status).toBe(
       "draft"
@@ -300,11 +317,11 @@ describe("admin agent-rate spreadsheet review", () => {
     remote.import.mockRejectedValueOnce(new Error("unknown outcome"));
     await render();
     await load();
-    await selectRow();
-    await click("Save selected as drafts (1)");
+    await chooseRows(2);
+    await click("Save as private drafts (1)");
     vi.mocked(window.confirm).mockReturnValueOnce(false);
     await click("Reconcile saved imports (keep edits)");
-    expect(button("Save selected as drafts (1)").disabled).toBe(true);
+    expect(button("Save as private drafts (1)").disabled).toBe(true);
     expect(remote.import).toHaveBeenCalledTimes(1);
   });
   it("prepares a selected CSV through the exact upload transport without an attachment or catalogue write", async () => {
@@ -371,7 +388,7 @@ describe("admin agent-rate spreadsheet review", () => {
     remote.prepare.mockResolvedValueOnce(source);
     await render();
     await load();
-    await click("Review row 2");
+    await click("Edit row 2");
     await fill("#agent-rates-match", "723");
     await fill("#agent-rates-match", "external");
     expect(
@@ -408,13 +425,13 @@ describe("admin agent-rate spreadsheet review", () => {
       host.querySelectorAll('[aria-label="Agent rate proposals"] li')
     ).toHaveLength(8);
     expect(
-      host.querySelector('[aria-label="Review selected import row"]')
+      host.querySelector('[aria-label="Edit selected import row"]')
     ).toBeNull();
     expect(host.textContent).toContain("58 proposals");
     expect(host.textContent).toContain("1 omitted");
-    await click("Review row 2");
+    await click("Edit row 2");
     expect(
-      host.querySelectorAll('[aria-label="Review selected import row"]')
+      host.querySelectorAll('[aria-label="Edit selected import row"]')
     ).toHaveLength(1);
     expect(
       (host.querySelector(importForm("offer-source")) as HTMLSelectElement)
@@ -430,11 +447,11 @@ describe("admin agent-rate spreadsheet review", () => {
     expect(remote.import).not.toHaveBeenCalled();
     expect(remote.save).not.toHaveBeenCalled();
   });
-  it("links suggestions only after explicit choice and clears review on shared form edits", async () => {
+  it("links suggestions only after explicit choice and preserves shared form edits without individual review", async () => {
     await render();
     await load();
-    await click("Review row 2");
-    await confirmRow();
+    await click("Edit row 2");
+    noIndividualReview();
     await fill("#agent-rates-match", "723");
     expect(
       (host.querySelector(importForm("offer-source")) as HTMLSelectElement)
@@ -442,24 +459,15 @@ describe("admin agent-rate spreadsheet review", () => {
     ).toBe("supplier");
     expect(remote.suppliers).not.toHaveBeenCalled();
     expect(remote.supplier).not.toHaveBeenCalled();
-    expect(
-      host.querySelector<HTMLInputElement>(
-        '[aria-label="Review selected import row"] input[type="checkbox"]'
-      )!.checked
-    ).toBe(false);
+    noIndividualReview();
     await fill("#agent-rates-match", "external");
-    await confirmRow();
+    noIndividualReview();
     await fill(importForm("offer-title"), "Local edited programme");
-    expect(
-      host.querySelector<HTMLInputElement>(
-        '[aria-label="Review selected import row"] input[type="checkbox"]'
-      )!.checked
-    ).toBe(false);
-    await selectRow();
-    expect(button("Publish selected reviewed rows (1)").disabled).toBe(true);
-    await click("Save selected as drafts (1)");
+    noIndividualReview();
+    await chooseRows(2);
+    expect(button("Publish batch (1)").disabled).toBe(false);
+    await click("Save as private drafts (1)");
     expect(remote.import.mock.calls[0][0].entries[0]).toMatchObject({
-      reviewed: false,
       offer: {
         title: "Local edited programme",
         supplierId: null,
@@ -469,27 +477,28 @@ describe("admin agent-rate spreadsheet review", () => {
       },
     });
   });
-  it("requires individual review for each selected publication and preserves eligibility/category/access edits", async () => {
+  it("uses batch publication confirmation and preserves eligibility/category/access edits", async () => {
     await render();
     await load();
-    await selectRow();
-    await selectRow(3);
-    await click("Review row 2");
+    await chooseRows(2, 3);
+    await click("Edit row 2");
     await fill(importForm("offer-eligibility"), "Reviewed qualification");
     await fill(importForm("offer-instructions"), "Reviewed access");
     await fill(importForm("offer-category"), "rail");
-    await confirmRow();
-    expect(button("Publish selected reviewed rows (2)").disabled).toBe(true);
-    await click("Review row 3");
-    await confirmRow();
-    await click("Publish selected reviewed rows (2)");
+    noIndividualReview();
+    expect(button("Publish batch (2)").disabled).toBe(false);
+    await click("Edit row 3");
+    noIndividualReview();
+    await click("Publish batch (2)");
     expect(remote.import).toHaveBeenCalledTimes(1);
     const input = remote.import.mock.calls[0][0];
     expect(input.expectedRevision).toBe(4);
     expect(input.entries).toHaveLength(2);
+    expect(input.batchPublicationConfirmed).toBe(true);
     expect(
       input.entries.every(
-        (entry: any) => entry.reviewed && entry.offer.status === "published"
+        (entry: any) =>
+          !("reviewed" in entry) && entry.offer.status === "published"
       )
     ).toBe(true);
     expect(input.entries[0].offer).toMatchObject({
@@ -508,13 +517,14 @@ describe("admin agent-rate spreadsheet review", () => {
     remote.prepare.mockResolvedValue(source);
     await render();
     await load();
+    await openEntries();
     expect(
       host.querySelector<HTMLInputElement>(
         'input[aria-label^="Select row 2:"]'
       )!.disabled
     ).toBe(true);
-    await selectRow(3);
-    await click("Save selected as drafts (1)");
+    await chooseRows(3);
+    await click("Save as private drafts (1)");
     expect(
       remote.import.mock.calls[0][0].entries.map(
         (entry: any) => entry.sourceKey
@@ -531,8 +541,8 @@ describe("admin agent-rate spreadsheet review", () => {
       host.querySelectorAll('[aria-label="Agent rate proposals"] li')
     ).toHaveLength(3);
     expect(host.textContent).toContain("2 omitted");
-    await selectRow();
-    await click("Save selected as drafts (1)");
+    await chooseRows(2);
+    await click("Save as private drafts (1)");
     expect(remote.import.mock.calls[0][0].entries).toHaveLength(1);
   });
   it.each(["CONFLICT", "TIMEOUT", undefined])(
@@ -543,11 +553,11 @@ describe("admin agent-rate spreadsheet review", () => {
       );
       await render();
       await load();
-      await click("Review row 2");
+      await click("Edit row 2");
       await fill(importForm("offer-title"), "Retained local programme");
-      await selectRow();
-      await click("Save selected as drafts (1)");
-      expect(button("Save selected as drafts (1)").disabled).toBe(true);
+      await chooseRows(2);
+      await click("Save as private drafts (1)");
+      expect(button("Save as private drafts (1)").disabled).toBe(true);
       expect(
         button("Load supplied list (58 entries)").closest("fieldset")!.disabled
       ).toBe(true);
@@ -559,12 +569,12 @@ describe("admin agent-rate spreadsheet review", () => {
       remote.overview.mockReturnValueOnce(read.promise);
       await click("Reconcile saved imports (keep edits)");
       expect(remote.import).toHaveBeenCalledTimes(1);
-      expect(button("Save selected as drafts (1)").disabled).toBe(true);
+      expect(button("Save as private drafts (1)").disabled).toBe(true);
       await act(async () =>
         read.resolve({ revision: 8, offers: [], history: [] })
       );
       expect(remote.import).toHaveBeenCalledTimes(1);
-      await click("Save selected as drafts (1)");
+      await click("Save as private drafts (1)");
       expect(remote.import.mock.calls[1][0]).toMatchObject({
         expectedRevision: 8,
         entries: [{ offer: { title: "Retained local programme" } }],
@@ -575,8 +585,8 @@ describe("admin agent-rate spreadsheet review", () => {
     remote.import.mockRejectedValueOnce(new Error("unknown outcome"));
     await render();
     await load();
-    await selectRow();
-    await click("Save selected as drafts (1)");
+    await chooseRows(2);
+    await click("Save as private drafts (1)");
     remote.overview.mockResolvedValueOnce({
       revision: 5,
       offers: [
@@ -589,7 +599,7 @@ describe("admin agent-rate spreadsheet review", () => {
       history: [],
     });
     await click("Reconcile saved imports (keep edits)");
-    expect(button("Save selected as drafts (0)").disabled).toBe(true);
+    expect(button("Save as private drafts (0)").disabled).toBe(true);
     expect(
       host.querySelector<HTMLInputElement>(
         'input[aria-label^="Select row 2:"]'
@@ -601,11 +611,11 @@ describe("admin agent-rate spreadsheet review", () => {
     remote.import.mockRejectedValueOnce(new Error("unknown"));
     await render();
     await load();
-    await selectRow();
-    await click("Save selected as drafts (1)");
+    await chooseRows(2);
+    await click("Save as private drafts (1)");
     remote.overview.mockRejectedValueOnce(new Error("read unavailable"));
     await click("Reconcile saved imports (keep edits)");
-    expect(button("Save selected as drafts (1)").disabled).toBe(true);
+    expect(button("Save as private drafts (1)").disabled).toBe(true);
     expect(host.textContent).toContain("Reconciliation is still required");
     expect(remote.import).toHaveBeenCalledTimes(1);
   });
@@ -620,7 +630,7 @@ describe("admin agent-rate spreadsheet review", () => {
     await click("Create offer");
     await fill("#admin-offer-title", "Original editor draft");
     await load();
-    await click("Review row 2");
+    await click("Edit row 2");
     await fill(importForm("offer-title"), "Private import draft");
     const ids = Array.from(host.querySelectorAll<HTMLElement>("[id]")).map(
       node => node.id
@@ -645,12 +655,12 @@ describe("admin agent-rate spreadsheet review", () => {
   it("blocks duplicate writes and the original editor while an import owns the shared lock", async () => {
     await render();
     await load();
-    await selectRow();
+    await chooseRows(2);
     const wait = deferred<any>();
     remote.import.mockReturnValueOnce(wait.promise);
     await act(async () => {
-      button("Save selected as drafts (1)").click();
-      button("Save selected as drafts (1)").click();
+      button("Save as private drafts (1)").click();
+      button("Save as private drafts (1)").click();
     });
     expect(remote.import).toHaveBeenCalledTimes(1);
     expect(button("Create offer").disabled).toBe(true);
@@ -665,16 +675,16 @@ describe("admin agent-rate spreadsheet review", () => {
     expect(remote.import).not.toHaveBeenCalled();
     remote.fresh = human();
     await click("Load supplied list (58 entries)");
-    await selectRow();
+    await chooseRows(2);
     remote.fresh = { ...human(), readOnly: true };
-    await click("Save selected as drafts (1)");
+    await click("Save as private drafts (1)");
     expect(remote.import).not.toHaveBeenCalled();
     expect(host.textContent).toContain("local proposals are kept");
   });
   it("hides same-account proposals while locked, retains edits, and rejects late read results across unlock", async () => {
     await render();
     await load();
-    await click("Review row 2");
+    await click("Edit row 2");
     await fill(importForm("offer-title"), "Kept on lock");
     await render(true);
     expect(host.textContent).not.toContain("Kept on lock");
@@ -698,20 +708,20 @@ describe("admin agent-rate spreadsheet review", () => {
   it("makes a submitted write uncertain after lock even if it later resolves successfully", async () => {
     await render();
     await load();
-    await selectRow();
+    await chooseRows(2);
     const wait = deferred<any>();
     remote.import.mockReturnValueOnce(wait.promise);
-    await click("Save selected as drafts (1)");
+    await click("Save as private drafts (1)");
     await render(true);
     await render(false);
     await act(async () => wait.resolve({ revision: 5, offers: [] }));
     expect(host.textContent).toContain("outcome is unconfirmed");
-    expect(button("Save selected as drafts (1)").disabled).toBe(true);
+    expect(button("Save as private drafts (1)").disabled).toBe(true);
   });
   it("drops private drafts after account change and ignores late responses after unmount", async () => {
     await render();
     await load();
-    await click("Review row 2");
+    await click("Edit row 2");
     const wait = deferred<AgentRateImportPreparation>();
     remote.prepare.mockReturnValueOnce(wait.promise);
     await click("Load supplied list (58 entries)");
@@ -743,7 +753,7 @@ describe("admin agent-rate spreadsheet review", () => {
   it("confirms before replacing local proposals and preserves them when replacement is cancelled", async () => {
     await render();
     await load();
-    await click("Review row 2");
+    await click("Edit row 2");
     await fill(importForm("offer-title"), "Do not replace");
     vi.mocked(window.confirm).mockReturnValueOnce(false);
     await click("Load supplied list (58 entries)");

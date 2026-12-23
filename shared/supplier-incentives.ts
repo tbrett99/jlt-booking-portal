@@ -122,6 +122,21 @@ const optionalEmail = optionalText(254).refine(
   value => !value || z.string().email().safeParse(value).success,
   "Use a valid email address."
 );
+export const benefitDirectorySchema = z
+  .object({
+    provider: text(160),
+    programme: text(160),
+    category: text(80),
+    programmeStatus: text(200),
+    benefitType: text(200),
+    qualification: text(2000),
+    ukRelevance: text(1000),
+    reviewPoint: text(1000),
+    sourceUrl: text(2000),
+    sourceQuality: text(500),
+    notes: text(2000),
+  })
+  .strict();
 const fields = {
   supplierId: supplierIncentiveSupplierIdSchema.nullable(),
   supplierName: label(160),
@@ -146,6 +161,7 @@ const fields = {
   sustainabilityRating: optionalText(200),
   rateCategory: rateCategorySchema.optional(),
   lastChecked: supplierIncentiveDateSchema.optional(),
+  directory: benefitDirectorySchema.optional(),
   status: z.enum(["draft", "published", "archived"]),
 };
 function validateOffer(
@@ -407,6 +423,7 @@ export function buildSupplierIncentiveList(
             offer.supplierName,
             offer.details,
             offer.eligibility,
+            ...(offer.directory ? Object.values(offer.directory) : []),
             ...offer.destinations,
           ]
             .join(" ")

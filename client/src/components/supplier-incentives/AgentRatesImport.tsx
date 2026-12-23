@@ -26,7 +26,6 @@ import { sameAdmin, type useOfferActor } from "./useOwnedQuery";
 
 type Proposal = AgentRateImportRow & {
   selected: boolean;
-  reviewed: boolean;
   providerName: string;
 };
 type Review = Omit<AgentRateImportPreparation, "rows"> & { rows: Proposal[] };
@@ -37,6 +36,7 @@ type State = {
   review?: Review;
   active?: string;
   page: number;
+  filter: "all" | "matches" | "uncertain";
   uncertain: boolean;
   error?: string;
   notice?: string;
@@ -49,6 +49,7 @@ const initialState = (): State => ({
   expanded: false,
   file: null,
   page: 1,
+  filter: "all",
   uncertain: false,
 });
 
@@ -229,18 +230,76 @@ export function AgentRatesImport({
   const save = trpc.supplierIncentives.importAgentRates.useMutation({
     retry: false,
   });
+  const entriesDisclosure = useRef<HTMLDetailsElement>(null);
   const busy = disabled || pending || prepare.isPending || save.isPending;
+  const editBlocked = busy || state.uncertain;
   const patch = (value: Partial<State>) =>
     setState(previous => ({ ...previous, ...value }));
   const review = state.review;
   const active = review?.rows.find(row => row.sourceKey === state.active);
   const selected =
     review?.rows.filter(row => row.selected && !row.duplicateOfferId) ?? [];
+  // A suggestion is never authority. Even the deliberate batch action resolves
+  // the ID/name from this preparation's complete active-supplier projection.
+  const exactSupplier = (row: Proposal) => {
+    const exact = row.suggestions.filter(item => item.reason === "exact_name");
+    if (exact.length !== 1) return undefined;
+    const suppliers = review?.suppliers.filter(item => item.id === exact[0].id);
+    return suppliers?.length === 1 ? suppliers[0] : undefined;
+  };
+  const matches =
+    review?.rows.filter(
+      row => !row.duplicateOfferId && row.suggestions.length
+    ) ?? [];
+  const uncertainMatches = matches.filter(row => !exactSupplier(row));
+  const exactMatches = selected.filter(
+    row => row.offer.sourceType !== "supplier" && exactSupplier(row)
+  );
+  const visibleRows =
+    review?.rows.filter(row =>
+      state.filter === "all"
+        ? true
+        : state.filter === "matches"
+          ? matches.includes(row)
+          : uncertainMatches.includes(row)
+    ) ?? [];
+  const applyExactMatches = () => {
+    if (actionLock.current || busy || state.uncertain || !actor.fullAdmin)
+      return;
+    const suppliers = new Map(
+      exactMatches.map(row => [row.sourceKey, exactSupplier(row)!])
+    );
+    setState(previous =>
+      previous.review
+        ? {
+            ...previous,
+            review: {
+              ...previous.review,
+              rows: previous.review.rows.map(row => {
+                const supplier = suppliers.get(row.sourceKey);
+                return supplier
+                  ? {
+                      ...row,
+                      offer: {
+                        ...row.offer,
+                        sourceType: "supplier",
+                        supplierId: supplier.id,
+                        supplierName: supplier.name,
+                        sustainabilityRating: null,
+                      },
+                    }
+                  : row;
+              }),
+            },
+          }
+        : previous
+    );
+  };
   const updateRow = (
     sourceKey: string,
     update: (row: Proposal) => Proposal
   ) => {
-    if (actionLock.current || busy || !actor.fullAdmin) return;
+    if (actionLock.current || editBlocked || !actor.fullAdmin) return;
     setState(previous =>
       previous.review
         ? {
@@ -335,17 +394,19 @@ export function AgentRatesImport({
             offer: {
               ...row.offer,
               destinations: [...row.offer.destinations],
+              sourceType: "external_provider",
+              supplierId: null,
               status: "draft",
             },
-            selected: false,
-            reviewed: false,
+            selected: !row.duplicateOfferId,
           })),
         },
         active: undefined,
         page: 1,
+        filter: "all",
         uncertain: false,
         notice:
-          "Proposals loaded. Nothing has been saved or published. Repeated source rows are excluded. Select rows and review each before publication.",
+          "New non-duplicate entries are selected and remain external by default. Nothing has been saved or published. Editing and supplier matching are optional.",
       });
     } catch (error) {
       if (owns())
@@ -357,32 +418,70 @@ export function AgentRatesImport({
     }
   };
   const submit = async (status: "draft" | "published") => {
-    if (!review || state.uncertain || !selected.length) return;
-    if (status === "published" && selected.some(row => !row.reviewed)) {
-      patch({
-        error: "Individually review every selected row before publishing.",
-      });
+    if (
+      !review ||
+      state.uncertain ||
+      !selected.length ||
+      busy ||
+      actionLock.current ||
+      !actor.fullAdmin
+    )
       return;
-    }
     const parsed = importAgentRatesInputSchema.safeParse({
       expectedRevision: review.revision,
+      ...(status === "published" ? { batchPublicationConfirmed: true } : {}),
       entries: selected.map(row => ({
         sourceKey: row.sourceKey,
-        reviewed: row.reviewed,
         offer: { ...row.offer, status },
       })),
     });
     if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const row =
+        issue.path[0] === "entries" && typeof issue.path[1] === "number"
+          ? selected[issue.path[1]]
+          : undefined;
+      const fields: Record<string, string> = {
+        title: "title",
+        supplierName: "provider name",
+        supplierId: "supplier match",
+        sourceType: "provider type",
+        offerType: "offer type",
+        details: "benefit details",
+        eligibility: "eligibility",
+        accessInstructions: "access instructions",
+        accessUrl: "website",
+        bookingFrom: "booking start",
+        bookingUntil: "booking end",
+        travelFrom: "travel start",
+        travelUntil: "travel end",
+        lastChecked: "last checked date",
+        directory: "directory information",
+        destinations: "destinations",
+        bookingCode: "protected booking code",
+        contactEmail: "contact email",
+      };
+      const field = fields[String(issue.path[3])] ?? "entry information";
       patch({
-        error:
-          "Check every selected row: import only incentives or agent rates, with valid source, dates and website. Publishing requires details, eligibility and access instructions.",
+        ...(row
+          ? {
+              active: row.sourceKey,
+              filter: "all" as const,
+              page: Math.floor(review.rows.indexOf(row) / PAGE_SIZE) + 1,
+            }
+          : {}),
+        error: `${row ? `Row ${row.rowNumber}: ${row.company} — check ${field}.` : "Check the selected batch information."} Import only incentives or agent rates, with valid source, dates and website. Publishing requires details, eligibility and access instructions. Nothing was submitted.`,
       });
+      // This opens only on the administrator's deliberate submit, never on an
+      // asynchronous read/save result, and does not move focus or scroll.
+      if (row && entriesDisclosure.current)
+        entriesDisclosure.current.open = true;
       return;
     }
     if (
       status === "published" &&
       !window.confirm(
-        `Publish ${selected.length} individually reviewed ${selected.every(row => row.offer.offerType === "agent_rate") ? "agent rate" : "offer"}${selected.length === 1 ? "" : "s"}? Published upcoming entries are already visible to eligible agents.`
+        `Publish this batch of ${selected.length} ${selected.length === 1 ? "entry" : "entries"}? Supplied eligibility and current conditions have not been independently verified. Published entries, including upcoming offers, become visible to eligible agents. This does not grant new supplier booking access. Private drafts are not published by any other action.`
       )
     )
       return;
@@ -420,6 +519,7 @@ export function AgentRatesImport({
                   ...row,
                   selected: false,
                   duplicateOfferId: saved.get(row.sourceKey) ?? "saved",
+                  offer: { ...row.offer, status },
                 }
               : row
           ),
@@ -540,19 +640,27 @@ export function AgentRatesImport({
             <p className="text-sm">Selected source: {state.file.name}</p>
           )}
           <p className="text-xs text-muted-foreground">
-            One file, at most 2 MiB and 100 data rows. Approved headers: Hotel
-            Group / Company | Website | Action | Agent Rates. Parsing is
-            server-side; source files are not stored or attached.
+            One file, at most 2 MiB and 100 data rows. Source files are not
+            stored or attached.
           </p>
-          <p className="text-xs text-muted-foreground">
-            Benefits directory CSV also accepts these exact 15 headers in this
-            order: Category | Supplier | Programme_or_Benefit | Programme_Status
-            | Benefit_Type | What_Agents_Get | How_to_Qualify |
-            How_to_Claim_or_Use | Accreditation_or_Eligibility |
-            UK_Agency_Relevance | Expiry_or_Review_Point | Source_URL |
-            Source_Quality | Last_Checked | Notes. This directory format is CSV
-            only; the original four-column format supports XLSX and CSV.
-          </p>
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer">
+              Spreadsheet format help
+            </summary>
+            <p className="mt-2">
+              Original XLSX / CSV headers: Hotel Group / Company | Website |
+              Action | Agent Rates. Parsing is server-side.
+            </p>
+            <p className="mt-2">
+              Benefits directory CSV accepts these exact 15 headers in this
+              order: Category | Supplier | Programme_or_Benefit |
+              Programme_Status | Benefit_Type | What_Agents_Get | How_to_Qualify
+              | How_to_Claim_or_Use | Accreditation_or_Eligibility |
+              UK_Agency_Relevance | Expiry_or_Review_Point | Source_URL |
+              Source_Quality | Last_Checked | Notes. This directory format is
+              CSV only; the original four-column format supports XLSX and CSV.
+            </p>
+          </details>
         </div>
         <Button
           type="button"
@@ -579,20 +687,52 @@ export function AgentRatesImport({
       )}
       {review && (
         <>
-          <div className="space-y-2">
+          <section
+            aria-label="Import batch summary"
+            className="space-y-3 rounded-xl border bg-teal-50/40 p-4"
+          >
             <h3 className="font-semibold">
               {review.sourceLabel} — {review.rows.length} proposals
             </h3>
             <p className="text-sm">
               {selected.length} selected ·{" "}
               {
-                review.rows.filter(row => row.reviewed && !row.duplicateOfferId)
+                selected.filter(row => row.offer.offerType === "incentive")
                   .length
               }{" "}
-              reviewed ·{" "}
+              incentives ·{" "}
+              {
+                selected.filter(row => row.offer.offerType === "agent_rate")
+                  .length
+              }{" "}
+              agent rates ·{" "}
               {review.rows.filter(row => row.duplicateOfferId).length} already
               saved / duplicate · {review.omitted} omitted · revision{" "}
               {review.revision}
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                disabled={busy || state.uncertain || !selected.length}
+                onClick={() => void submit("draft")}
+              >
+                Save as private drafts ({selected.length})
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy || state.uncertain || !selected.length}
+                onClick={() => void submit("published")}
+              >
+                Publish batch ({selected.length})
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Draft saves stay private, regardless of each entry’s status
+              selector. Publish batch uses one confirmation and makes published
+              and upcoming offers agent-visible. Supplied eligibility and
+              current conditions are not independently verified. No automatic
+              retry, supplier creation, attachment or Community share.
             </p>
             <Button
               type="button"
@@ -608,230 +748,257 @@ export function AgentRatesImport({
                 reconciliation succeeds.
               </p>
             )}
-          </div>
-          <ul aria-label="Agent rate proposals" className="space-y-2">
-            {review.rows
-              .slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE)
-              .map(row => (
-                <li
-                  key={row.sourceKey}
-                  className="flex min-w-0 flex-wrap items-center gap-3 rounded-lg border p-3"
-                >
-                  <label className="flex min-w-0 items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      disabled={busy || !!row.duplicateOfferId}
-                      checked={row.selected}
-                      aria-label={`Select row ${row.rowNumber}: ${row.company}`}
-                      onChange={event =>
-                        updateRow(row.sourceKey, previous => ({
-                          ...previous,
-                          selected: event.target.checked,
-                        }))
-                      }
-                    />
-                    <span className="break-words">
-                      Row {row.rowNumber}: {row.company} — {row.offer.title}
-                    </span>
-                  </label>
-                  <span className="text-xs">
-                    {row.duplicateOfferId
-                      ? "Already saved / duplicate — excluded"
-                      : row.reviewed
-                        ? "Reviewed"
-                        : "Review required"}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={busy}
-                    aria-pressed={state.active === row.sourceKey}
-                    onClick={() => {
-                      if (!actionLock.current) patch({ active: row.sourceKey });
-                    }}
-                  >
-                    Review row {row.rowNumber}
-                  </Button>
-                </li>
-              ))}
-          </ul>
-          <nav
-            aria-label="Import proposal pages"
-            className="flex flex-wrap items-center gap-3"
-          >
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy || state.page <= 1}
-              onClick={() => patch({ page: state.page - 1 })}
-            >
-              Previous import rows
-            </Button>
-            <span className="text-sm">
-              Page {state.page} of{" "}
-              {Math.max(1, Math.ceil(review.rows.length / PAGE_SIZE))}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy || state.page * PAGE_SIZE >= review.rows.length}
-              onClick={() => patch({ page: state.page + 1 })}
-            >
-              Next import rows
-            </Button>
-          </nav>
-          {active && (
-            <section
-              aria-label="Review selected import row"
-              className="min-w-0 space-y-3 rounded-xl border p-4"
-            >
-              <h3 className="font-semibold">
-                Review row {active.rowNumber}: {active.company}
-              </h3>
-              {active.warnings.length > 0 && (
-                <ul
-                  aria-label="Import row warnings"
-                  className="list-inside list-disc text-sm"
-                >
-                  {active.warnings.map((warning, index) => (
-                    <li key={index}>{warning}</li>
-                  ))}
-                </ul>
-              )}
-              <p className="text-sm">
-                Suggestions never link automatically. Keep an external provider
-                or explicitly choose an active supplier. Review category,
-                eligibility, access and dates; source claims are not
-                independently verified.
+          </section>
+          {!!matches.length && (
+            <details className="rounded-lg border p-3">
+              <summary className="cursor-pointer text-sm font-medium">
+                Supplier matches ({matches.length})
+              </summary>
+              <p className="my-2 text-sm">
+                {uncertainMatches.length} uncertain matches. Domain,
+                similar-name and multiple exact-name suggestions remain external
+                unless you deliberately choose a supplier. You may safely keep
+                them external; opening every entry is not required. Matches do
+                not grant booking access.
               </p>
-              <Label htmlFor="agent-rates-match">
-                Supplier match for this row
-              </Label>
+              {!!exactMatches.length && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy || state.uncertain}
+                  onClick={applyExactMatches}
+                >
+                  Use exact-name matches ({exactMatches.length})
+                </Button>
+              )}
+              <p className="mt-2 text-xs text-muted-foreground">
+                This optional action applies only one unique exact-name
+                suggestion to each selected external entry, using the current
+                supplier directory. No offer is saved by matching.
+              </p>
+            </details>
+          )}
+          <details
+            ref={entriesDisclosure}
+            className="space-y-3 rounded-lg border p-3"
+          >
+            <summary className="cursor-pointer text-sm font-medium">
+              View / edit entries ({review.rows.length})
+            </summary>
+            <div className="mt-3 space-y-3">
+              <Label htmlFor="agent-rates-filter">Entries to show</Label>
               <select
-                id="agent-rates-match"
+                id="agent-rates-filter"
                 className={selectClass}
-                disabled={busy || !!active.duplicateOfferId}
-                value={
-                  active.offer.sourceType === "supplier"
-                    ? String(active.offer.supplierId ?? "")
-                    : "external"
-                }
+                value={state.filter}
+                disabled={busy}
                 onChange={event => {
-                  const supplier = review.suppliers.find(
-                    item => item.id === Number(event.target.value)
-                  );
-                  updateRow(active.sourceKey, row => ({
-                    ...row,
-                    reviewed: false,
-                    offer: supplier
-                      ? {
-                          ...row.offer,
-                          sourceType: "supplier",
-                          supplierId: supplier.id,
-                          supplierName: supplier.name,
-                          sustainabilityRating: null,
-                        }
-                      : {
-                          ...row.offer,
-                          sourceType: "external_provider",
-                          supplierId: null,
-                          supplierName: row.providerName,
-                          sustainabilityRating: null,
-                        },
-                  }));
+                  if (!actionLock.current)
+                    patch({
+                      filter: event.target.value as State["filter"],
+                      page: 1,
+                    });
                 }}
               >
-                <option value="external">
-                  External provider — Not directly contracted with JLT
+                <option value="all">All entries ({review.rows.length})</option>
+                <option value="matches">
+                  Supplier matches ({matches.length})
                 </option>
-                {review.suppliers.map(supplier => (
-                  <option key={supplier.id} value={supplier.id}>
-                    {supplier.name}
-                    {active.suggestions.some(
-                      suggestion => suggestion.id === supplier.id
-                    )
-                      ? " (suggested)"
-                      : ""}
-                  </option>
-                ))}
+                <option value="uncertain">
+                  Uncertain matches ({uncertainMatches.length})
+                </option>
               </select>
-              {!!active.suggestions.length && (
-                <ul aria-label="Suggested supplier matches" className="text-sm">
-                  {active.suggestions.map(suggestion => (
-                    <li key={suggestion.id}>
-                      {suggestion.name}:{" "}
-                      {suggestion.reason === "exact_name"
-                        ? "exact name"
-                        : suggestion.reason === "same_domain"
-                          ? "same website domain"
-                          : "similar name"}{" "}
-                      — explicit choice required
+              {!visibleRows.length && (
+                <p className="text-sm">No entries in this filter.</p>
+              )}
+              <ul aria-label="Agent rate proposals" className="space-y-2">
+                {visibleRows
+                  .slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE)
+                  .map(row => (
+                    <li
+                      key={row.sourceKey}
+                      className="flex min-w-0 flex-wrap items-center gap-3 rounded-lg border p-3"
+                    >
+                      <label className="flex min-w-0 items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          disabled={editBlocked || !!row.duplicateOfferId}
+                          checked={row.selected}
+                          aria-label={`Select row ${row.rowNumber}: ${row.company}`}
+                          onChange={event =>
+                            updateRow(row.sourceKey, previous => ({
+                              ...previous,
+                              selected: event.target.checked,
+                            }))
+                          }
+                        />
+                        <span className="break-words">
+                          Row {row.rowNumber}: {row.company} — {row.offer.title}
+                        </span>
+                      </label>
+                      <span className="text-xs">
+                        {row.duplicateOfferId
+                          ? "Already saved / duplicate — excluded"
+                          : `${row.selected ? "Included" : "Excluded"} · ${row.offer.status === "published" ? "Published" : "Private draft proposal"}`}
+                        {!row.duplicateOfferId && row.suggestions.length > 0
+                          ? exactSupplier(row)
+                            ? " · Optional exact-name match"
+                            : " · Uncertain supplier match — may stay external"
+                          : ""}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={busy}
+                        aria-pressed={state.active === row.sourceKey}
+                        onClick={() => {
+                          if (!actionLock.current)
+                            patch({ active: row.sourceKey });
+                        }}
+                      >
+                        Edit row {row.rowNumber}
+                      </Button>
                     </li>
                   ))}
-                </ul>
-              )}
-              <OfferForm
-                key={active.sourceKey}
-                offer={active.offer}
-                actorKey={actor.key}
-                idPrefix="agent-rates-import"
-                supplierChoices={review.suppliers}
-                pending={busy || !!active.duplicateOfferId}
-                onSupplierVerified={() => {}}
-                onChange={(offer: SupplierIncentiveInput) =>
-                  updateRow(active.sourceKey, row => ({
-                    ...row,
-                    offer,
-                    reviewed: false,
-                  }))
-                }
-              />
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  disabled={busy || !!active.duplicateOfferId}
-                  checked={active.reviewed}
-                  onChange={event =>
-                    updateRow(active.sourceKey, row => ({
-                      ...row,
-                      reviewed: event.target.checked,
-                    }))
+              </ul>
+              <nav
+                aria-label="Import proposal pages"
+                className="flex flex-wrap items-center gap-3"
+              >
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy || state.page <= 1}
+                  onClick={() => patch({ page: state.page - 1 })}
+                >
+                  Previous import rows
+                </Button>
+                <span className="text-sm">
+                  Page {state.page} of{" "}
+                  {Math.max(1, Math.ceil(visibleRows.length / PAGE_SIZE))}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={
+                    busy || state.page * PAGE_SIZE >= visibleRows.length
                   }
-                />
-                I have individually reviewed this row’s provider choice,
-                category, eligibility, access and dates. Any edit clears this
-                confirmation.
-              </label>
-            </section>
-          )}
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              type="button"
-              disabled={busy || state.uncertain || !selected.length}
-              onClick={() => void submit("draft")}
-            >
-              Save selected as drafts ({selected.length})
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={
-                busy ||
-                state.uncertain ||
-                !selected.length ||
-                selected.some(row => !row.reviewed)
-              }
-              onClick={() => void submit("published")}
-            >
-              Publish selected reviewed rows ({selected.length})
-            </Button>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Draft saves remain private, regardless of the row status selector.
-            Publication uses a separate explicit action and requires each
-            selected row’s review confirmation. No automatic retry, supplier
-            creation, attachment or Community share.
-          </p>
+                  onClick={() => patch({ page: state.page + 1 })}
+                >
+                  Next import rows
+                </Button>
+              </nav>
+              {active && (
+                <section
+                  aria-label="Edit selected import row"
+                  className="min-w-0 space-y-3 rounded-xl border p-4"
+                >
+                  <h3 className="font-semibold">
+                    Edit row {active.rowNumber}: {active.company}
+                  </h3>
+                  {active.warnings.length > 0 && (
+                    <ul
+                      aria-label="Import row warnings"
+                      className="list-inside list-disc text-sm"
+                    >
+                      {active.warnings.map((warning, index) => (
+                        <li key={index}>{warning}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <p className="text-sm">
+                    Suggestions never link automatically. Keep an external
+                    provider or explicitly choose an active supplier. Review
+                    category, eligibility, access and dates; source claims are
+                    not independently verified.
+                  </p>
+                  <Label htmlFor="agent-rates-match">
+                    Supplier match for this row
+                  </Label>
+                  <select
+                    id="agent-rates-match"
+                    className={selectClass}
+                    disabled={editBlocked || !!active.duplicateOfferId}
+                    value={
+                      active.offer.sourceType === "supplier"
+                        ? String(active.offer.supplierId ?? "")
+                        : "external"
+                    }
+                    onChange={event => {
+                      const supplier = review.suppliers.find(
+                        item => item.id === Number(event.target.value)
+                      );
+                      updateRow(active.sourceKey, row => ({
+                        ...row,
+                        offer: supplier
+                          ? {
+                              ...row.offer,
+                              sourceType: "supplier",
+                              supplierId: supplier.id,
+                              supplierName: supplier.name,
+                              sustainabilityRating: null,
+                            }
+                          : {
+                              ...row.offer,
+                              sourceType: "external_provider",
+                              supplierId: null,
+                              supplierName: row.providerName,
+                              sustainabilityRating: null,
+                            },
+                      }));
+                    }}
+                  >
+                    <option value="external">
+                      External provider — Not directly contracted with JLT
+                    </option>
+                    {review.suppliers.map(supplier => (
+                      <option key={supplier.id} value={supplier.id}>
+                        {supplier.name}
+                        {active.suggestions.some(
+                          suggestion => suggestion.id === supplier.id
+                        )
+                          ? " (suggested)"
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                  {!!active.suggestions.length && (
+                    <ul
+                      aria-label="Suggested supplier matches"
+                      className="text-sm"
+                    >
+                      {active.suggestions.map(suggestion => (
+                        <li key={suggestion.id}>
+                          {suggestion.name}:{" "}
+                          {suggestion.reason === "exact_name"
+                            ? "exact name"
+                            : suggestion.reason === "same_domain"
+                              ? "same website domain"
+                              : "similar name"}{" "}
+                          — explicit choice required
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <OfferForm
+                    key={active.sourceKey}
+                    offer={active.offer}
+                    actorKey={actor.key}
+                    idPrefix="agent-rates-import"
+                    supplierChoices={review.suppliers}
+                    pending={editBlocked || !!active.duplicateOfferId}
+                    onSupplierVerified={() => {}}
+                    onChange={(offer: SupplierIncentiveInput) =>
+                      updateRow(active.sourceKey, row => ({
+                        ...row,
+                        offer,
+                      }))
+                    }
+                  />
+                </section>
+              )}
+            </div>
+          </details>
         </>
       )}
     </div>
