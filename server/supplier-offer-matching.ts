@@ -22,10 +22,47 @@ function fullName(value: string): string {
 // Full directory labels -> programme providers verified in Portal on 24 December 2026.
 // No generic qualifier, brand, legal-suffix or website inference is authorized.
 const verifiedProviderNames = new Map(
-  [
-    ["G Adventures (Sherpa)", "G Adventures"],
-    ["Virgin Voyages (Aviate)", "Virgin Voyages"],
-  ].map(([canonical, provider]) => [fullName(canonical), fullName(provider)])
+  (
+    [
+      ["G Adventures (Sherpa)", ["G Adventures"]],
+      ["Virgin Voyages (Aviate)", ["Virgin Voyages"]],
+      ["Grecotel", ["Grecotel Hotels & Resorts"]],
+      ["Domes", ["Domes Hotels", "Domes Resorts"]],
+      ["Iberostar Pro", ["Iberostar Hotels & Resorts"]],
+      ["H10 Pro", ["H10 Hotels", "H10 Hotels / Ocean Signature Resorts"]],
+      ["Intrepid", ["Intrepid Travel"]],
+      ["Explore", ["Explore Worldwide"]],
+      ["Exodus", ["Exodus Adventure Travels"]],
+      ["Scenic Cruises", ["Scenic Luxury Cruises & Tours"]],
+      ["Ambassador Cruises", ["Ambassador Cruise Line"]],
+      ["Fred Olsen Cruise Line", ["Fred. Olsen Cruise Lines"]],
+      ["Travelsphere / Just You", ["Travelsphere", "Just You"]],
+      ["P&O , Cunard & Princess Cruises", ["P&O Cruises", "Cunard"]],
+      ["TTC Tour Brand", ["TTC Tour Brands / Trafalgar"]],
+      [
+        "Gold Medal",
+        ["Gold Medal / Pure Luxury / Cruise Plus / Incredible Journeys"],
+      ],
+      ["If Only.. Luxury Travel", ["If Only"]],
+      [
+        "ITC (International Travel Connections Limited)",
+        ["Inspiring Travel (ITC Travel Group)"],
+      ],
+      [
+        "Ikos & Sani Resorts Preferred Partnership",
+        ["Sani Resort / Ikos Resorts"],
+      ],
+      ["Sandals", ["Sandals & Beaches Resorts"]],
+      [
+        "PortAventura World (Info Only)",
+        ["PortAventura World Parks & Resorts", "PortAventura World Park"],
+      ],
+      ["BedsOnline/Hotel Beds", ["Bedsonline"]],
+    ] satisfies [string, string[]][]
+  ).map(([canonical, providers]) => [
+    fullName(canonical),
+    providers.map(fullName),
+  ])
 );
 
 /** Input must be the complete fresh active safe projection, never a suggestion shortlist. */
@@ -35,11 +72,12 @@ export function createSupplierOfferMatcher(
   const names = new Map<string, AgentRateMatchingSupplier | null>();
   for (const supplier of suppliers) {
     const canonical = fullName(supplier.name);
-    const keys = Array.from(
-      new Set([canonical, verifiedProviderNames.get(canonical)])
-    );
+    const keys = new Set([
+      canonical,
+      ...(verifiedProviderNames.get(canonical) ?? []),
+    ]);
     // Exact and verified keys share collision handling; neither wins by order.
-    for (const key of keys) {
+    for (const key of Array.from(keys)) {
       if (key) names.set(key, names.has(key) ? null : supplier);
     }
   }
