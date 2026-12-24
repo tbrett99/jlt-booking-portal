@@ -19,14 +19,29 @@ function fullName(value: string): string {
     .replace(punctuationAndWhitespace, "");
 }
 
+// Full directory labels -> programme providers verified in Portal on 24 December 2026.
+// No generic qualifier, brand, legal-suffix or website inference is authorized.
+const verifiedProviderNames = new Map(
+  [
+    ["G Adventures (Sherpa)", "G Adventures"],
+    ["Virgin Voyages (Aviate)", "Virgin Voyages"],
+  ].map(([canonical, provider]) => [fullName(canonical), fullName(provider)])
+);
+
 /** Input must be the complete fresh active safe projection, never a suggestion shortlist. */
 export function createSupplierOfferMatcher(
   suppliers: AgentRateMatchingSupplier[]
 ) {
   const names = new Map<string, AgentRateMatchingSupplier | null>();
   for (const supplier of suppliers) {
-    const key = fullName(supplier.name);
-    if (key) names.set(key, names.has(key) ? null : supplier);
+    const canonical = fullName(supplier.name);
+    const keys = Array.from(
+      new Set([canonical, verifiedProviderNames.get(canonical)])
+    );
+    // Exact and verified keys share collision handling; neither wins by order.
+    for (const key of keys) {
+      if (key) names.set(key, names.has(key) ? null : supplier);
+    }
   }
   return (provider: string): AgentRateMatchingSupplier | null =>
     names.get(fullName(provider)) ?? null;
