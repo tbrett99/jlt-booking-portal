@@ -106,14 +106,16 @@ describe("bookings layout correction", () => {
     expect(container.querySelectorAll('[aria-label="Search my bookings"]')).toHaveLength(1);
   });
 
-  it("keeps type selection, detailed cost warnings and one amendment form live", async () => {
+  it("keeps type selection, supplier references and one amendment form live", async () => {
     await render(AmendmentForm);
     expect(container.querySelectorAll("form")).toHaveLength(1);
     const choice = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(el => el.textContent?.includes("Change Cost"))!;
     await act(async () => choice.click());
     const detail = container.querySelector('section[aria-label="2. Amendment details"]')!;
-    expect(detail.textContent).toContain("exact new NET amount due to the supplier");
-    expect(detail.querySelectorAll('input[type="number"]')).toHaveLength(2);
+    expect(detail.textContent).toContain("Supplier Reference");
+    expect(detail.textContent).toContain("describe the change required");
+    expect(detail.textContent).not.toContain("exact new NET amount");
+    expect(detail.querySelectorAll('input[type="number"]')).toHaveLength(0);
     expect(button("Submit Amendment").closest("form")).toBeTruthy();
     await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     expect(mock.mutations).toEqual([]);

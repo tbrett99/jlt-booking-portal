@@ -93,7 +93,7 @@ export default function AgentRequestAmendment() {
 
 </main>
 <aside aria-label="Amendment steps" className="portal-v2-rail min-w-0 space-y-4">
-<section className="portal-v2-section rounded-xl border bg-card p-4 space-y-3"><p className="portal-v2-eyebrow">Amendment request</p><h2 className="text-base font-semibold">Choose a file, then describe the change</h2><ol className="list-decimal pl-4 space-y-2 text-sm text-muted-foreground"><li>Find the traveller in your active bookings.</li><li>Select the amendment types on the next page.</li><li>Provide the supplier and cost details before submitting.</li></ol>      <div className="mt-4">
+<section className="portal-v2-section rounded-xl border bg-card p-4 space-y-3"><p className="portal-v2-eyebrow">Amendment request</p><h2 className="text-base font-semibold">Choose a file, then describe the change</h2><ol className="list-decimal pl-4 space-y-2 text-sm text-muted-foreground"><li>Find the traveller in your active bookings.</li><li>Select the amendment types on the next page.</li><li>Provide the supplier name and supplier reference before submitting.</li></ol>      <div className="mt-4">
         <Button variant="outline" onClick={() => navigate("/dashboard")}>
           Back
         </Button>

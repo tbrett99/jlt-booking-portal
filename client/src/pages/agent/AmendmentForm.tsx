@@ -16,8 +16,7 @@ interface LineItem {
   id: string;
   type: LineItemType;
   supplierName: string;
-  cost: string;
-  oldCost: string;
+  supplierReference: string;
   notes: string;
 }
 
@@ -31,7 +30,7 @@ const TYPE_CONFIG: Record<LineItemType, { label: string; color: string; textColo
 const ALL_TYPES: LineItemType[] = ["add_supplier", "remove_supplier", "change_cost", "other"];
 
 function newItem(type: LineItemType): LineItem {
-  return { id: Math.random().toString(36).slice(2), type, supplierName: "", cost: "", oldCost: "", notes: "" };
+  return { id: Math.random().toString(36).slice(2), type, supplierName: "", supplierReference: "", notes: "" };
 }
 
 export default function AmendmentForm() {
@@ -88,10 +87,10 @@ export default function AmendmentForm() {
         if (!item.notes.trim()) { toast.error("Please describe the 'Other' amendment"); return; }
       } else {
         if (!item.supplierName.trim()) { toast.error("Please enter a supplier name for all items"); return; }
-        if (!item.cost.trim()) { toast.error("Please enter a cost for all items"); return; }
+        if (!item.supplierReference.trim()) { toast.error("Please enter a supplier reference for all items"); return; }
+        if (item.supplierReference.trim().length > 100) { toast.error("Supplier references must be 100 characters or fewer"); return; }
         if (item.type === "change_cost") {
-          if (!item.oldCost.trim()) { toast.error("Please enter the old cost for all 'Change Cost' items"); return; }
-          if (!item.notes.trim()) { toast.error("Please add notes for all 'Change Cost' items — include the exact new NET amount due to the supplier"); return; }
+          if (!item.notes.trim()) { toast.error("Please describe the change for all 'Change Cost' items"); return; }
         }
       }
     }
@@ -99,9 +98,8 @@ export default function AmendmentForm() {
     // Build a plain-text summary for the details field (backwards compat)
     const summaryLines = lineItems.map((li) => {
       const cfg = TYPE_CONFIG[li.type];
-      if (li.type === "other") return `Other: ${li.notes}`;
-      if (li.type === "change_cost") return `${cfg.label}: ${li.supplierName} — Old £${li.oldCost} → New £${li.cost}${li.notes ? ` (${li.notes})` : ""}`;
-      return `${cfg.label}: ${li.supplierName} — £${li.cost}${li.notes ? ` (${li.notes})` : ""}`;
+      if (li.type === "other") return `Other: ${li.notes.trim()}`;
+      return `${cfg.label}: ${li.supplierName.trim()} — Supplier reference: ${li.supplierReference.trim()}${li.notes.trim() ? ` (${li.notes.trim()})` : ""}`;
     });
     const details = summaryLines.join("\n");
 
@@ -112,10 +110,14 @@ export default function AmendmentForm() {
         details,
         lineItems: lineItems.map((li) => ({
           type: li.type,
-          supplierName: li.supplierName || null,
-          cost: li.cost || null,
-          oldCost: li.oldCost || null,
-          notes: li.notes || null,
+          supplierName: li.supplierName.trim() || null,
+          cost: null,
+          oldCost: null,
+          // Existing notes are visible in the structured admin pipeline. Never
+          // repurpose a financial column or change historical amendment data.
+          notes: li.type === "other"
+            ? li.notes.trim() || null
+            : `Supplier reference: ${li.supplierReference.trim()}${li.notes.trim() ? `\n${li.notes.trim()}` : ""}`,
         })),
       });
       toast.success("Amendment submitted successfully");
@@ -180,7 +182,7 @@ export default function AmendmentForm() {
 
 </aside>
 <section aria-label="2. Amendment details" className="space-y-4">
-<h2 className="text-base font-semibold">2. Detail the changes</h2>{selectedTypes.size === 0 && <p className="text-sm text-muted-foreground">Choose a change type to add its supplier, cost and instructions.</p>}        {/* Step 2: Fill in details per selected type */}
+<h2 className="text-base font-semibold">2. Detail the changes</h2>{selectedTypes.size === 0 && <p className="text-sm text-muted-foreground">Choose a change type to add its supplier name, supplier reference and instructions.</p>}        {/* Step 2: Fill in details per selected type */}
         {ALL_TYPES.filter((t) => selectedTypes.has(t)).map((type) => {
           const cfg = TYPE_CONFIG[type];
           const items = itemsByType(type);
@@ -198,8 +200,8 @@ export default function AmendmentForm() {
                     <div className="flex items-start gap-2">
                       <Info size={15} className="mt-0.5 flex-shrink-0 text-amber-600" />
                       <p>
-                        <strong>You must provide the exact new NET amount due to the supplier.</strong>{" "}
-                        Enter this in the Notes field below. Amendments submitted without this information will be returned to you.
+                        <strong>Enter the supplier's booking reference and describe the change required.</strong>{" "}
+                        You do not need to enter supplier prices here.
                       </p>
                     </div>
                   </div>
@@ -246,80 +248,40 @@ export default function AmendmentForm() {
                     ) : (
                       <div className="portal-form-grid grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="space-y-1">
-                          <Label className="text-xs">Supplier Name <span className="text-destructive">*</span></Label>
+                          <Label htmlFor={`supplier-name-${item.id}`} className="text-xs">Supplier Name <span className="text-destructive">*</span></Label>
                           <Input
+                            id={`supplier-name-${item.id}`}
+                            maxLength={255}
                             placeholder="e.g. Bedsonline"
                             value={item.supplierName}
                             onChange={(e) => updateRow(item.id, "supplierName", e.target.value)}
                             className="text-sm"
                           />
                         </div>
-                        {type === "change_cost" ? (
-                          <>
-                            <div className="space-y-1">
-                              <Label className="text-xs">Old Cost (£) <span className="text-destructive">*</span></Label>
-                              <Input
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                placeholder="0.00"
-                                value={item.oldCost}
-                                onChange={(e) => updateRow(item.id, "oldCost", e.target.value)}
-                                className="text-sm"
-                              />
-                            </div>
-                            <div className="space-y-1">
-                              <Label className="text-xs">New Cost (£) <span className="text-destructive">*</span></Label>
-                              <Input
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                placeholder="0.00"
-                                value={item.cost}
-                                onChange={(e) => updateRow(item.id, "cost", e.target.value)}
-                                className="text-sm"
-                              />
-                            </div>
-                            <div className="col-span-1 sm:col-span-2 space-y-1">
-                              <Label className="text-xs">
-                                Notes <span className="text-destructive">*</span>
-                              </Label>
-                              <p className="text-xs font-bold text-amber-800 mb-1">
-                                You must state the final balance amount due to the supplier (NET, not gross), less anything already paid to them.
-                              </p>
-                              <Textarea
-                                placeholder="e.g. Final balance due to supplier (NET, less deposit already paid): £1,234.56. Reason for cost change: price increase notified by supplier."
-                                value={item.notes}
-                                onChange={(e) => updateRow(item.id, "notes", e.target.value)}
-                                className="min-h-[80px] text-sm"
-                              />
-                            </div>
-                          </>
-                        ) : (
-                          <>
-                            <div className="space-y-1">
-                              <Label className="text-xs">Cost (£) <span className="text-destructive">*</span></Label>
-                              <Input
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                placeholder="0.00"
-                                value={item.cost}
-                                onChange={(e) => updateRow(item.id, "cost", e.target.value)}
-                                className="text-sm"
-                              />
-                            </div>
-                            <div className="col-span-1 sm:col-span-2 space-y-1">
-                              <Label className="text-xs">Notes (optional)</Label>
-                              <Input
-                                placeholder="Any additional context..."
-                                value={item.notes}
-                                onChange={(e) => updateRow(item.id, "notes", e.target.value)}
-                                className="text-sm"
-                              />
-                            </div>
-                          </>
-                        )}
+                        <div className="space-y-1">
+                          <Label htmlFor={`supplier-reference-${item.id}`} className="text-xs">Supplier Reference <span className="text-destructive">*</span></Label>
+                          <Input
+                            id={`supplier-reference-${item.id}`}
+                            type="text"
+                            maxLength={100}
+                            placeholder="The supplier's booking reference"
+                            value={item.supplierReference}
+                            onChange={(e) => updateRow(item.id, "supplierReference", e.target.value)}
+                            className="text-sm"
+                          />
+                        </div>
+                        <div className="col-span-1 sm:col-span-2 space-y-1">
+                          <Label htmlFor={`supplier-notes-${item.id}`} className="text-xs">
+                            {type === "change_cost" ? <>Change required <span className="text-destructive">*</span></> : "Notes (optional)"}
+                          </Label>
+                          <Textarea
+                            id={`supplier-notes-${item.id}`}
+                            placeholder={type === "change_cost" ? "Describe the change required..." : "Any additional context..."}
+                            value={item.notes}
+                            onChange={(e) => updateRow(item.id, "notes", e.target.value)}
+                            className="min-h-[80px] text-sm"
+                          />
+                        </div>
                       </div>
                     )}
                   </div>
