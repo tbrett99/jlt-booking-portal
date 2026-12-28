@@ -1,5 +1,6 @@
 import { useState } from "react";
 import CopyableRef from "@/components/CopyableRef";
+import PtsReferenceImportDialog from "@/components/PtsReferenceImportDialog";
 import { trpc } from "@/lib/trpc";
 import { Link } from "wouter";
 import { Input } from "@/components/ui/input";
@@ -127,6 +128,8 @@ export default function AdminKanban() {
   const [queryMessage, setQueryMessage] = useState("");
   const [ptsExportDialogOpen, setPtsExportDialogOpen] = useState(false);
   const [ptsHistoryOpen, setPtsHistoryOpen] = useState(false);
+  const [ptsImportMounted, setPtsImportMounted] = useState(false);
+  const [ptsImportDialogOpen, setPtsImportDialogOpen] = useState(false);
   const utils = trpc.useUtils();
 
   // When searching or showing all stages, load all stages from the server.
@@ -297,10 +300,28 @@ export default function AdminKanban() {
               <FileSpreadsheet size={14} />
               Export new PTS bookings{ptsExportPending.count > 0 ? ` (${ptsExportPending.count})` : ""}
             </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => {
+                setPtsImportMounted(true);
+                setPtsImportDialogOpen(true);
+              }}
+            >
+              <FileSpreadsheet size={14} /> Import PTS references
+            </Button>
           </div>
         </div>
 
       </div>
+
+      {ptsImportMounted && (
+        <PtsReferenceImportDialog
+          open={ptsImportDialogOpen}
+          onOpenChange={setPtsImportDialogOpen}
+        />
+      )}
 
       <Dialog open={ptsExportDialogOpen} onOpenChange={setPtsExportDialogOpen}>
         <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-lg">

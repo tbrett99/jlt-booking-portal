@@ -17,6 +17,7 @@ import {
 } from "./support-impersonation-service";
 import { sharedReimbursementAttachmentUrl } from "./booking-document-download-routes";
 import { commissionPrecheckProcedures } from "./commission-precheck-router";
+import { ptsReferenceImportProcedures } from "./pts-reference-import-router";
 import {
   normaliseBookingReference,
   staffBookingReferenceError,
@@ -3107,6 +3108,7 @@ export const appRouter = router({
         );
       return { count: rows.length };
     }),
+    ...ptsReferenceImportProcedures,
     // Admin: count bookings not yet represented in any PTS import export.
     ptsExportPendingCount: adminProcedure.query(async () => {
       const db = await (await import("./db")).getDb();
