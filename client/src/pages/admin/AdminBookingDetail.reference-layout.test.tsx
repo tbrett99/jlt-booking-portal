@@ -156,6 +156,39 @@ async function selectTab(text: string) {
 }
 
 describe("Admin booking reference layout — real mounted DOM", () => {
+  it.each(["admin", "super_admin"])("shows booking-only remittance downloads in the financial rail for %s without writing", async (role) => {
+    transport.data["auth.me"] = { id: 17, name: "Example Admin", role, email: "admin@example.test" };
+    transport.data["remittance.getBookingCopies"] = {
+      items: [{ id: 501, batchName: "December remittance", weekOf: new Date("2026-12-18T00:00:00Z"),
+        ptsRef: "PTS-71", clientName: "Saved Traveller", agentName: "Saved Payee", remit80: "75.00",
+        currency: "GBP", pushedToAgent: true, pushedAt: new Date("2026-12-18T12:00:00Z") }],
+      nextCursor: null,
+    };
+    await mount();
+    const rail = container.querySelector('aside[aria-label="Booking controls and financial context"]')!;
+    const panel = container.querySelector("#booking-remittances")!;
+    expect(panel).toBeTruthy();
+    expect(rail.contains(panel)).toBe(true);
+    expect(panel.textContent).toContain("December remittance");
+    expect(panel.textContent).toContain("PTS-71");
+    expect(button("Download PDF", panel)).toBeTruthy();
+    precedes(container.querySelector("#booking-review")!, panel);
+    precedes(panel, container.querySelector("#booking-history")!);
+    const reads = transport.reads.mock.calls.filter(([path]) => path === "remittance.getBookingCopies");
+    expect(reads.length).toBeGreaterThan(0);
+    for (const [, input] of reads) expect(input.bookingId).toBe(71);
+    expect(transport.reads.mock.calls.some(([path]) => ["remittance.getJaninesView", "remittance.getAgentView"].includes(path))).toBe(false);
+    noActions();
+  });
+
+  it("does not mount admin remittance copies for an agent", async () => {
+    transport.data["auth.me"] = { id: 3, name: "Example Agent", role: "agent", email: "agent@example.test" };
+    await mount();
+    expect(container.querySelector("#booking-remittances")).toBeNull();
+    expect(transport.reads.mock.calls.some(([path]) => path === "remittance.getBookingCopies")).toBe(false);
+    noActions();
+  });
+
   it("leads with compact identity, a single reassign/task action and exactly four factual summary cards", async () => {
     await mount();
     const header = container.querySelector(".portal-page-header")!;

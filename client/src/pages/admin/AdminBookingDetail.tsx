@@ -22,6 +22,7 @@ import TaskFormDialog from "./TaskFormDialog";
 import AmendmentMessageThread from "@/components/AmendmentMessageThread";
 import { ReimbursementAwaitingAgentDialog } from "@/components/ReimbursementAwaitingAgentDialog";
 import { BookingAgentReassignment } from "@/components/BookingAgentReassignment";
+import { BookingRemittanceCopies } from "@/components/BookingRemittanceCopies";
 import {
   hasOutstandingAmendmentAction,
   hasOutstandingRefundAction,
@@ -2569,6 +2570,7 @@ export default function AdminBookingDetail() {
                 );
               })()}
 </section>
+      {isAdmin && <BookingRemittanceCopies key={`${user?.id}:${booking.id}`} bookingId={booking.id} />}
       {/* Full History Overview */}
       {/* expandedHistoryItems tracks which timeline event IDs are expanded */}
       <Card id="booking-history" className="portal-panel scroll-mt-6">

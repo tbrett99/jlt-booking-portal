@@ -1,7 +1,8 @@
 import { approveRemittanceProcessingClaim, completeRemittancePayout, isRemittanceClaimSettled, prepareRemittanceClaim } from "./remittance-payout";
 import { getOwnAgentOwnerIds } from "./own-agent-identity";
 import { TRPCError } from "@trpc/server";
-import { protectedProcedure, router } from "./_core/trpc";
+import { adminProcedure, protectedProcedure, router } from "./_core/trpc";
+import { bookingCopiesInput, bookingCopyDownloadInput, downloadBookingCopy, getBookingCopies } from "./booking-remittance";
 import { z } from "zod";
 import { getDb, updateBookingStage } from "./db";
 import {
@@ -70,6 +71,13 @@ type CsvRow = Record<string, string>;
 // ─── Router ───────────────────────────────────────────────────────────────────
 
 export const remittanceRouter = router({
+  getBookingCopies: adminProcedure
+    .input(bookingCopiesInput)
+    .query(({ ctx, input }) => getBookingCopies(ctx, input)),
+
+  downloadBookingCopy: adminProcedure
+    .input(bookingCopyDownloadInput)
+    .query(({ ctx, input }) => downloadBookingCopy(ctx, input)),
 
   // ── Upload a new batch ──────────────────────────────────────────────────────
   uploadBatch: protectedProcedure
