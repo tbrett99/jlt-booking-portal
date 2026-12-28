@@ -44,6 +44,10 @@ const labels: Record<ItemType, string> = {
   change_cost: "Change Cost",
   other: "Other",
 };
+const DEFAULT_NET_AMOUNT = "1234.56";
+const NET_AMOUNT_LABEL = "New NET amount due to supplier (excluding payments already made)";
+const REQUIRED_NET_AMOUNT_ERROR = "Please enter the new NET amount due to the supplier for all 'Change Cost' items";
+const INVALID_NET_AMOUNT_ERROR = "Please enter a valid non-negative NET amount with up to two decimal places (maximum £99,999,999.99)";
 const supplierTypes: SupplierType[] = [
   "add_supplier",
   "remove_supplier",
@@ -79,10 +83,10 @@ function notifications() {
     "title" in item ? [{ type: item.type, title: item.title }] : []
   );
 }
-function expectError(message: RegExp) {
+function expectError(message: string | RegExp) {
   expect(notifications().at(-1)).toEqual({
     type: "error",
-    title: expect.stringMatching(message),
+    title: typeof message === "string" ? message : expect.stringMatching(message),
   });
   expect(writes()).toEqual([]);
   expect(location.history).toEqual([FORM_PATH]);
@@ -113,6 +117,12 @@ function supplierReference(index = 0) {
   const control = controls(/^Supplier Reference\b/)[index];
   expect(control, `supplier reference for row ${index + 1}`).toBeDefined();
   return control!;
+}
+function newNetAmount(index = 0) {
+  const control = controls(/^New NET amount due \(£\)/)[index];
+  expect(control, `new NET amount for Change Cost row ${index + 1}`).toBeDefined();
+  expect(control).toBeInstanceOf(HTMLInputElement);
+  return control as HTMLInputElement;
 }
 function supplierNotes(index = 0) {
   const control = controls(/^(Notes \(optional\)|Change required)/)[index];
@@ -173,10 +183,16 @@ async function edit(control: HTMLInputElement | HTMLTextAreaElement, value: stri
   });
   expect(control.value).toBe(value);
 }
-async function fillRow(index: number, name: string, reference: string, notes = "") {
+async function fillRow(index: number, name: string, reference: string, notes = "", amount = DEFAULT_NET_AMOUNT) {
   await edit(supplierName(index), name);
   await edit(supplierReference(index), reference);
   await edit(supplierNotes(index), notes);
+  // Supplier rows share a field group; only Change Cost has a NET control.
+  // A valid amount keeps all existing reference/name/notes cases focused.
+  const fields = supplierReference(index).parentElement!.parentElement!;
+  const amountControl = controls(/^New NET amount due \(£\)/)
+    .find(control => fields.contains(control));
+  if (amountControl) await edit(amountControl, amount);
 }
 async function chooseAllSuppliers() {
   for (const type of supplierTypes) await choose(type);
@@ -253,13 +269,22 @@ afterEach(async () => {
 });
 
 describe("mounted amendment supplier references (synthetic transport only)", () => {
-  it("opens one form and edits labelled text references without prices, NET warnings or writes", async () => {
+  it("opens one form with labelled references and a Change Cost-only remaining NET amount without writes", async () => {
     await mount();
     expect(container.textContent).toContain("Synthetic Traveller");
     expect(container.querySelectorAll("form")).toHaveLength(1);
     expect(calls).toEqual([{ path: "bookings.byId", type: "query", input: { id: BOOKING_ID } }]);
     expect(writes()).toEqual([]);
-    await chooseAllSuppliers();
+    await choose("add_supplier");
+    await choose("remove_supplier");
+    expect(controls(/^New NET amount due \(£\)/)).toEqual([]);
+    expect(container.querySelectorAll("input")).toHaveLength(4);
+    expect(container.textContent).not.toMatch(/\bNET\b|old (?:cost|price)|new (?:cost|price)|mandatory.{0,30}price/i);
+    await choose("change_cost");
+    for (let index = 0; index < supplierTypes.length; index++) {
+      await fillRow(index, `Synthetic Supplier ${index + 1}`, `000${index + 1}/A-B`,
+        index === 2 ? "Change the room category, retaining the same travel dates." : "");
+    }
     expect(controls(/^Supplier Name\b/)).toHaveLength(3);
     expect(controls(/^Supplier Reference\b/)).toHaveLength(3);
     for (const control of controls(/^Supplier Reference\b/)) {
@@ -267,8 +292,22 @@ describe("mounted amendment supplier references (synthetic transport only)", () 
       expect((control as HTMLInputElement).type).toBe("text");
       expect((control as HTMLInputElement).maxLength).toBe(100);
     }
+    expect(controls(/^New NET amount due \(£\)/)).toHaveLength(1);
+    const amount = newNetAmount();
+    expect(amount.type).toBe("text");
+    expect(amount.inputMode).toBe("decimal");
+    expect(amount.maxLength).toBe(11);
+    const helper = document.getElementById(amount.getAttribute("aria-describedby")!);
+    expect(helper && container.contains(helper)).toBe(true);
+    expect(helper?.textContent).toBe("Amount still to be paid to the supplier, excluding payments already made.");
+    expect(supplierReference(2).parentElement!.parentElement!.contains(amount)).toBe(true);
+    for (const index of [0, 1]) {
+      expect(supplierReference(index).parentElement!.parentElement!.contains(amount)).toBe(false);
+    }
+    expect(container.querySelectorAll("input")).toHaveLength(7);
     expect(container.querySelectorAll('input[type="number"]')).toHaveLength(0);
-    expect(container.textContent).not.toMatch(/\bNET\b|old (?:cost|price)|new (?:cost|price)|mandatory.{0,30}price/i);
+    expect(container.textContent).not.toMatch(/old (?:cost|price)|new (?:cost|price)|mandatory.{0,30}price/i);
+    expect(container.textContent).toContain("Provide the new NET amount still to be paid to the supplier, excluding any payments already made.");
     expect(container.querySelectorAll('button[type="submit"]')).toHaveLength(1);
     expect(container.querySelector("form")!.contains(button("Submit Amendment"))).toBe(true);
     expect(button("Submit Amendment").closest("form")).not.toBeNull();
@@ -287,12 +326,13 @@ describe("mounted amendment supplier references (synthetic transport only)", () 
     expect(writes()).toEqual([]);
     await click(button("Submit Amendment"));
     expect(writes()).toHaveLength(1);
+    const amount = type === "change_cost" ? `${NET_AMOUNT_LABEL}: £${DEFAULT_NET_AMOUNT}` : "";
     expect(submitted()).toEqual({
       bookingId: BOOKING_ID,
-      details: `${labels[type]}: Synthetic Supplier — Supplier reference: ${reference}${notes.trim() ? ` (${notes.trim()})` : ""}`,
+      details: `${labels[type]}: Synthetic Supplier — Supplier reference: ${reference}${amount ? ` — ${amount}` : ""}${notes.trim() ? ` (${notes.trim()})` : ""}`,
       lineItems: [{
         type, supplierName: "Synthetic Supplier", cost: null, oldCost: null,
-        notes: `Supplier reference: ${reference}${notes.trim() ? `\n${notes.trim()}` : ""}`,
+        notes: `Supplier reference: ${reference}${amount ? `\n${amount}` : ""}${notes.trim() ? `\n${notes.trim()}` : ""}`,
       }],
     });
     expect(notifications().at(-1)).toEqual({ type: "success", title: "Amendment submitted successfully" });
@@ -363,7 +403,7 @@ describe("mounted amendment supplier references (synthetic transport only)", () 
     }
   });
 
-  it("requires Change Cost instructions, not monetary amounts", async () => {
+  it("still requires Change Cost instructions alongside a valid new NET amount", async () => {
     await mount();
     await choose("change_cost");
     await fillRow(0, "Synthetic Supplier", "00077/CHANGE", "");
@@ -377,7 +417,129 @@ describe("mounted amendment supplier references (synthetic transport only)", () 
     expect(writes()).toHaveLength(1);
     expect(submitted().lineItems[0]).toEqual({
       type: "change_cost", supplierName: "Synthetic Supplier", cost: null, oldCost: null,
-      notes: "Supplier reference: 00077/CHANGE\nUse the newly agreed room category.",
+      notes: `Supplier reference: 00077/CHANGE\n${NET_AMOUNT_LABEL}: £${DEFAULT_NET_AMOUNT}\nUse the newly agreed room category.`,
+    });
+  });
+
+  it.each(["", "   ", "  \t  "])("requires a non-empty trimmed Change Cost NET amount for draft %j", async amount => {
+    await mount();
+    await choose("change_cost");
+    await fillRow(0, "Synthetic Supplier", "00077/NET", "Keep the original travel dates.", amount);
+    await click(button("Submit Amendment"));
+    expectError(REQUIRED_NET_AMOUNT_ERROR);
+    expect(newNetAmount().value).toBe(amount);
+    expect(supplierName().value).toBe("Synthetic Supplier");
+    expect(supplierReference().value).toBe("00077/NET");
+    expect(supplierNotes().value).toBe("Keep the original travel dates.");
+    await edit(newNetAmount(), "87.25");
+    await click(button("Submit Amendment"));
+    expect(writes()).toHaveLength(1);
+    expect(submitted().lineItems[0]!.notes).toBe(`Supplier reference: 00077/NET\n${NET_AMOUNT_LABEL}: £87.25\nKeep the original travel dates.`);
+  });
+
+  it.each([
+    "-1", "-0.01", "+1", "NaN", "Infinity", "-Infinity", "1e3", "1E+3",
+    "1,234.56", "£12.34", ".50", "1.", "1.234", "12 34", "12.3.4",
+    "100000000", "99999999.999", "000000000000",
+  ])("rejects invalid or out-of-bound NET draft %j without silently coercing it", async amount => {
+    await mount();
+    await choose("change_cost");
+    await fillRow(0, "Synthetic Supplier", "00077/NET", "Keep the original travel dates.", amount);
+    // Dispatch the actual form event as well as clicking: native maxLength
+    // must not hide the handler guard for programmatically supplied drafts.
+    await click(button("Submit Amendment"));
+    expect(writes()).toEqual([]);
+    await dispatchSubmit();
+    expectError(INVALID_NET_AMOUNT_ERROR);
+    expect(newNetAmount().value).toBe(amount);
+    expect(supplierReference().value).toBe("00077/NET");
+    expect(supplierNotes().value).toBe("Keep the original travel dates.");
+  });
+
+  it.each([
+    { draft: "0", amount: "0" },
+    { draft: "0.00", amount: "0.00" },
+    { draft: "7", amount: "7" },
+    { draft: "12.3", amount: "12.3" },
+    { draft: "  0042.50  ", amount: "0042.50" },
+    { draft: "99999999", amount: "99999999" },
+    { draft: "99999999.99", amount: "99999999.99" },
+    { draft: "  99999999.99  ", amount: "99999999.99" },
+  ])("accepts exact non-negative NET draft $draft as £$amount, including zero and the maximum", async ({ draft, amount }) => {
+    await mount();
+    await choose("change_cost");
+    await fillRow(0, "  Synthetic Supplier  ", "  00077/NET  ", "  Use the agreed supplier terms.  ", draft);
+    expect(writes()).toEqual([]);
+    // Whitespace may exceed the input's native maxLength, but only the
+    // trimmed amount is validated and persisted; never parse a float.
+    await dispatchSubmit();
+    expect(writes()).toHaveLength(1);
+    expect(submitted()).toEqual({
+      bookingId: BOOKING_ID,
+      details: `Change Cost: Synthetic Supplier — Supplier reference: 00077/NET — ${NET_AMOUNT_LABEL}: £${amount} (Use the agreed supplier terms.)`,
+      lineItems: [{
+        type: "change_cost", supplierName: "Synthetic Supplier", cost: null, oldCost: null,
+        notes: `Supplier reference: 00077/NET\n${NET_AMOUNT_LABEL}: £${amount}\nUse the agreed supplier terms.`,
+      }],
+    });
+    expect(notifications().at(-1)).toEqual({ type: "success", title: "Amendment submitted successfully" });
+    expect(location.history).toEqual([FORM_PATH, `/bookings/${BOOKING_ID}`]);
+  });
+
+  it("requires each Change Cost row's own amount and keeps amounts associated with their supplier references", async () => {
+    await mount();
+    await choose("add_supplier");
+    await choose("remove_supplier");
+    await choose("change_cost");
+    await click(button("Add another change cost row"));
+    await click(button("Add another change cost row"));
+    await fillRow(0, "Synthetic Added Hotel", "000/ADD");
+    await fillRow(1, "Synthetic Removed Transfer", "000/REMOVE");
+    const rows = [
+      { supplier: "Synthetic Flights", reference: "001/FLIGHT", amount: "0", notes: "No further supplier payment is due." },
+      { supplier: "Synthetic Cruise", reference: "002/CRUISE", amount: "0042.50", notes: "Use the agreed cabin category." },
+      { supplier: "Synthetic Hotel", reference: "003/HOTEL", amount: "99999999.99", notes: "Keep the confirmed supplier terms." },
+    ];
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index]!;
+      await fillRow(index + 2, row.supplier, row.reference, row.notes, row.amount);
+    }
+    expect(controls(/^New NET amount due \(£\)/)).toHaveLength(3);
+    expect(new Set(controls(/^New NET amount due \(£\)/).map(control => control.id)).size).toBe(3);
+    for (let index = 0; index < rows.length; index++) {
+      expect(supplierReference(index + 2).parentElement!.parentElement!.contains(newNetAmount(index))).toBe(true);
+      await edit(newNetAmount(index), "   ");
+      await click(button("Submit Amendment"));
+      expectError(REQUIRED_NET_AMOUNT_ERROR);
+      for (let other = 0; other < rows.length; other++) {
+        expect(supplierReference(other + 2).value).toBe(rows[other]!.reference);
+        expect(newNetAmount(other).value).toBe(other === index ? "   " : rows[other]!.amount);
+      }
+      await edit(newNetAmount(index), rows[index]!.amount);
+    }
+    await edit(newNetAmount(1), "42.501");
+    await click(button("Submit Amendment"));
+    expectError(INVALID_NET_AMOUNT_ERROR);
+    expect(newNetAmount(0).value).toBe("0");
+    expect(newNetAmount(2).value).toBe("99999999.99");
+    await edit(newNetAmount(1), "0042.50");
+    await click(button("Submit Amendment"));
+    expect(writes()).toHaveLength(1);
+    expect(submitted()).toEqual({
+      bookingId: BOOKING_ID,
+      details: [
+        "Add Supplier: Synthetic Added Hotel — Supplier reference: 000/ADD",
+        "Remove Supplier: Synthetic Removed Transfer — Supplier reference: 000/REMOVE",
+        ...rows.map(row => `Change Cost: ${row.supplier} — Supplier reference: ${row.reference} — ${NET_AMOUNT_LABEL}: £${row.amount} (${row.notes})`),
+      ].join("\n"),
+      lineItems: [
+        { type: "add_supplier", supplierName: "Synthetic Added Hotel", cost: null, oldCost: null, notes: "Supplier reference: 000/ADD" },
+        { type: "remove_supplier", supplierName: "Synthetic Removed Transfer", cost: null, oldCost: null, notes: "Supplier reference: 000/REMOVE" },
+        ...rows.map(row => ({
+          type: "change_cost", supplierName: row.supplier, cost: null, oldCost: null,
+          notes: `Supplier reference: ${row.reference}\n${NET_AMOUNT_LABEL}: £${row.amount}\n${row.notes}`,
+        })),
+      ],
     });
   });
 
@@ -403,10 +565,10 @@ describe("mounted amendment supplier references (synthetic transport only)", () 
       { type: "add_supplier", supplierName: "Synthetic Hotel", cost: null, oldCost: null, notes: "Supplier reference: 001/HOTEL\nFirst row notes." },
       { type: "add_supplier", supplierName: "Synthetic Transfers", cost: null, oldCost: null, notes: "Supplier reference: 000/TRANSFER-B\nSecond row instructions.\nRetain both journeys." },
       { type: "remove_supplier", supplierName: "Synthetic Cruise", cost: null, oldCost: null, notes: "Supplier reference: 002:CRUISE\nRemoval only; leave the hotel." },
-      { type: "change_cost", supplierName: "Synthetic Flights", cost: null, oldCost: null, notes: "Supplier reference: 003.FLIGHT/A\nChange the cabin category." },
+      { type: "change_cost", supplierName: "Synthetic Flights", cost: null, oldCost: null, notes: `Supplier reference: 003.FLIGHT/A\n${NET_AMOUNT_LABEL}: £${DEFAULT_NET_AMOUNT}\nChange the cabin category.` },
     ]);
     const details = submitted().details;
-    for (const value of ["Add Supplier", "Remove Supplier", "Change Cost", "Synthetic Hotel", "Synthetic Transfers", "Synthetic Cruise", "Synthetic Flights", "Supplier reference: 001/HOTEL", "Supplier reference: 000/TRANSFER-B", "Supplier reference: 002:CRUISE", "Supplier reference: 003.FLIGHT/A", "Second row instructions.\nRetain both journeys."]) {
+    for (const value of ["Add Supplier", "Remove Supplier", "Change Cost", "Synthetic Hotel", "Synthetic Transfers", "Synthetic Cruise", "Synthetic Flights", "Supplier reference: 001/HOTEL", "Supplier reference: 000/TRANSFER-B", "Supplier reference: 002:CRUISE", "Supplier reference: 003.FLIGHT/A", `${NET_AMOUNT_LABEL}: £${DEFAULT_NET_AMOUNT}`, "Second row instructions.\nRetain both journeys."]) {
       expect(details).toContain(value);
     }
   });
@@ -416,6 +578,7 @@ describe("mounted amendment supplier references (synthetic transport only)", () 
     await choose("other");
     expect(container.querySelectorAll("input")).toHaveLength(0);
     expect(controls(/^Supplier Reference\b/)).toEqual([]);
+    expect(controls(/^New NET amount due \(£\)/)).toEqual([]);
     const description = container.querySelector<HTMLTextAreaElement>("textarea")!;
     expect(description).not.toBeNull();
     await edit(description, "   ");
@@ -438,12 +601,21 @@ describe("mounted amendment supplier references (synthetic transport only)", () 
     submitResponse = request.promise;
     await mount();
     await choose("change_cost");
-    await fillRow(0, "  Synthetic Supplier  ", "  0009/RETRY-A  ", "  Change the room.\nKeep the travel dates.  ");
+    await fillRow(0, "  Synthetic Supplier  ", "  0009/RETRY-A  ", "  Change the room.\nKeep the travel dates.  ", "  0042.50  ");
     expect(writes()).toEqual([]);
     await click(button("Submit Amendment"));
     expect(writes()).toHaveLength(1);
+    expect(submitted()).toEqual({
+      bookingId: BOOKING_ID,
+      details: `Change Cost: Synthetic Supplier — Supplier reference: 0009/RETRY-A — ${NET_AMOUNT_LABEL}: £0042.50 (Change the room.\nKeep the travel dates.)`,
+      lineItems: [{
+        type: "change_cost", supplierName: "Synthetic Supplier", cost: null, oldCost: null,
+        notes: `Supplier reference: 0009/RETRY-A\n${NET_AMOUNT_LABEL}: £0042.50\nChange the room.\nKeep the travel dates.`,
+      }],
+    });
     const pending = button("Submitting...");
     expect(pending.disabled).toBe(true);
+    expect(newNetAmount().value).toBe("  0042.50  ");
     await click(pending);
     expect(writes()).toHaveLength(1);
     await act(async () => { request.reject(new Error("Synthetic amendment service unavailable")); });
@@ -452,6 +624,7 @@ describe("mounted amendment supplier references (synthetic transport only)", () 
     expect(button("Submit Amendment").disabled).toBe(false);
     expect(supplierName().value).toBe("  Synthetic Supplier  ");
     expect(supplierReference().value).toBe("  0009/RETRY-A  ");
+    expect(newNetAmount().value).toBe("  0042.50  ");
     expect(supplierNotes().value).toBe("  Change the room.\nKeep the travel dates.  ");
     expect(location.history).toEqual([FORM_PATH]);
     await settle();

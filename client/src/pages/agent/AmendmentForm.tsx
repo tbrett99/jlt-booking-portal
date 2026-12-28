@@ -17,6 +17,7 @@ interface LineItem {
   type: LineItemType;
   supplierName: string;
   supplierReference: string;
+  newNetAmount: string;
   notes: string;
 }
 
@@ -30,7 +31,7 @@ const TYPE_CONFIG: Record<LineItemType, { label: string; color: string; textColo
 const ALL_TYPES: LineItemType[] = ["add_supplier", "remove_supplier", "change_cost", "other"];
 
 function newItem(type: LineItemType): LineItem {
-  return { id: Math.random().toString(36).slice(2), type, supplierName: "", supplierReference: "", notes: "" };
+  return { id: Math.random().toString(36).slice(2), type, supplierName: "", supplierReference: "", newNetAmount: "", notes: "" };
 }
 
 export default function AmendmentForm() {
@@ -90,6 +91,8 @@ export default function AmendmentForm() {
         if (!item.supplierReference.trim()) { toast.error("Please enter a supplier reference for all items"); return; }
         if (item.supplierReference.trim().length > 100) { toast.error("Supplier references must be 100 characters or fewer"); return; }
         if (item.type === "change_cost") {
+          if (!item.newNetAmount.trim()) { toast.error("Please enter the new NET amount due to the supplier for all 'Change Cost' items"); return; }
+          if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(item.newNetAmount.trim())) { toast.error("Please enter a valid non-negative NET amount with up to two decimal places (maximum £99,999,999.99)"); return; }
           if (!item.notes.trim()) { toast.error("Please describe the change for all 'Change Cost' items"); return; }
         }
       }
@@ -99,7 +102,7 @@ export default function AmendmentForm() {
     const summaryLines = lineItems.map((li) => {
       const cfg = TYPE_CONFIG[li.type];
       if (li.type === "other") return `Other: ${li.notes.trim()}`;
-      return `${cfg.label}: ${li.supplierName.trim()} — Supplier reference: ${li.supplierReference.trim()}${li.notes.trim() ? ` (${li.notes.trim()})` : ""}`;
+      return `${cfg.label}: ${li.supplierName.trim()} — Supplier reference: ${li.supplierReference.trim()}${li.type === "change_cost" ? ` — New NET amount due to supplier (excluding payments already made): £${li.newNetAmount.trim()}` : ""}${li.notes.trim() ? ` (${li.notes.trim()})` : ""}`;
     });
     const details = summaryLines.join("\n");
 
@@ -117,7 +120,7 @@ export default function AmendmentForm() {
           // repurpose a financial column or change historical amendment data.
           notes: li.type === "other"
             ? li.notes.trim() || null
-            : `Supplier reference: ${li.supplierReference.trim()}${li.notes.trim() ? `\n${li.notes.trim()}` : ""}`,
+            : `Supplier reference: ${li.supplierReference.trim()}${li.type === "change_cost" ? `\nNew NET amount due to supplier (excluding payments already made): £${li.newNetAmount.trim()}` : ""}${li.notes.trim() ? `\n${li.notes.trim()}` : ""}`,
         })),
       });
       toast.success("Amendment submitted successfully");
@@ -200,8 +203,8 @@ export default function AmendmentForm() {
                     <div className="flex items-start gap-2">
                       <Info size={15} className="mt-0.5 flex-shrink-0 text-amber-600" />
                       <p>
-                        <strong>Enter the supplier's booking reference and describe the change required.</strong>{" "}
-                        You do not need to enter supplier prices here.
+                        <strong>Provide the new NET amount still to be paid to the supplier, excluding any payments already made.</strong>{" "}
+                        Enter the supplier's booking reference and describe the change required below.
                       </p>
                     </div>
                   </div>
@@ -270,6 +273,23 @@ export default function AmendmentForm() {
                             className="text-sm"
                           />
                         </div>
+                        {type === "change_cost" && (
+                          <div className="col-span-1 sm:col-span-2 space-y-1">
+                            <Label htmlFor={`supplier-net-${item.id}`} className="text-xs">New NET amount due (£) <span className="text-destructive">*</span></Label>
+                            <p id={`supplier-net-help-${item.id}`} className="text-xs text-muted-foreground">Amount still to be paid to the supplier, excluding payments already made.</p>
+                            <Input
+                              id={`supplier-net-${item.id}`}
+                              aria-describedby={`supplier-net-help-${item.id}`}
+                              type="text"
+                              inputMode="decimal"
+                              maxLength={11}
+                              placeholder="e.g. 1234.56"
+                              value={item.newNetAmount}
+                              onChange={(e) => updateRow(item.id, "newNetAmount", e.target.value)}
+                              className="text-sm"
+                            />
+                          </div>
+                        )}
                         <div className="col-span-1 sm:col-span-2 space-y-1">
                           <Label htmlFor={`supplier-notes-${item.id}`} className="text-xs">
                             {type === "change_cost" ? <>Change required <span className="text-destructive">*</span></> : "Notes (optional)"}

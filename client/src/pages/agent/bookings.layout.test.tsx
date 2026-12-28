@@ -114,7 +114,10 @@ describe("bookings layout correction", () => {
     const detail = container.querySelector('section[aria-label="2. Amendment details"]')!;
     expect(detail.textContent).toContain("Supplier Reference");
     expect(detail.textContent).toContain("describe the change required");
-    expect(detail.textContent).not.toContain("exact new NET amount");
+    expect(detail.textContent).toContain("New NET amount due (£)");
+    expect(detail.textContent).toContain("excluding any payments already made");
+    expect(detail.textContent).not.toContain("You do not need to enter supplier prices here");
+    expect(detail.querySelector('input[inputmode="decimal"]')).toBeTruthy();
     expect(detail.querySelectorAll('input[type="number"]')).toHaveLength(0);
     expect(button("Submit Amendment").closest("form")).toBeTruthy();
     await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
