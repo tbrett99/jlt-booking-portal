@@ -79,16 +79,17 @@ function report(
   return {
     year,
     asOf,
-    effectiveFrom: "2027-01-01",
+    effectiveFrom: "2026-12-01",
     source: "portal_confirmed_pts_claims",
     grossRateMinor: 500,
     netRateMinor: 417,
     months: Array.from({ length: 12 }, (_, index) => {
       const month = index + 1;
-      const invoiceYear = year + (month === 12 ? 1 : 0);
-      const invoiceMonth = month === 12 ? 1 : month + 1;
+      const firstInvoice = year === 2026 && month === 12;
+      const invoiceYear = firstInvoice ? 2026 : year + (month === 12 ? 1 : 0);
+      const invoiceMonth = firstInvoice ? 12 : month === 12 ? 1 : month + 1;
       const base = { month, invoiceYear, invoiceMonth };
-      if (year < 2027)
+      if (year < 2026 || (year === 2026 && month < 12))
         return {
           ...base,
           status: "before_start" as const,
@@ -162,7 +163,7 @@ describe("PTS file income automatic confirmation-date panel", () => {
     expect(panel().textContent).toContain(
       "£5 gross / £4.17 net per eligible file"
     );
-    expect(panel().textContent).toContain("Scheme starts 1 January 2027");
+    expect(panel().textContent).toContain("Scheme starts 1 December 2026");
     expect(panel().textContent).toContain(
       "earliest confirmation per booking file"
     );
@@ -229,12 +230,12 @@ describe("PTS file income automatic confirmation-date panel", () => {
   it("never presents pre-scheme totals as income earned or fake future zero", () => {
     const v = mount({
       year: 2026,
-      month: 12,
+      month: 11,
       data: { actorId: 17, report: report(2026, "2026-12-15T12:00:00.000Z") },
       recordedIncomeMinor: 1000,
       recordedYearToDateMinor: 2000,
     });
-    expect(v.panel().textContent).toContain("does not apply to December 2026");
+    expect(v.panel().textContent).toContain("does not apply to November 2026");
     expect(v.panel().querySelector("dl")).toBeNull();
     expect(v.panel().textContent).not.toContain("£0.00");
     expect(v.panel().textContent).not.toContain("JLT income including PTS");

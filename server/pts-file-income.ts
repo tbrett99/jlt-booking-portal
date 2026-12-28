@@ -31,7 +31,7 @@ const escapeLike = (text: string) =>
 const markerPattern = `${escapeLike(PTS_CLAIM_NOTE_PREFIX)}%${escapeLike(PTS_CLAIM_NOTE_SUFFIX)}`;
 
 /** Only the exact system confirmation marker created by commissions.markPaid. Group across
- * ALL history before applying earning-year/effective-date filters: a pre-2027 confirmation
+ * ALL history before applying earning-year/effective-date filters: a pre-December-2026 confirmation
  * followed by a duplicate must not become a new fee. Cap unique booking/file groups + sentinel.
  * No mutable paidAt/current-status/remittance/provider/booking-creation inference. */
 export async function selectPtsClaimEvidence(
@@ -87,7 +87,7 @@ function aggregate(evidence: unknown, year: number, asOf: Date): number[] {
     );
   }
   const counts = Array<number>(12).fill(0);
-  const cutoff = Date.parse("2027-01-01T00:00:00.000Z");
+  const cutoff = Date.parse("2026-12-01T00:00:00.000Z");
   for (const at of Array.from(earliest.values())) {
     // Current-month MTD includes events at the captured server observation instant.
     if (at < cutoff || at > asOf.getTime()) continue;

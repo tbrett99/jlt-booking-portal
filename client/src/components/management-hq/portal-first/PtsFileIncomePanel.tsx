@@ -60,7 +60,7 @@ const reportSchema = z
   .object({
     year: yearSchema,
     asOf: timestampSchema,
-    effectiveFrom: z.literal("2027-01-01"),
+    effectiveFrom: z.literal("2026-12-01"),
     source: z.literal("portal_confirmed_pts_claims"),
     grossRateMinor: z.literal(500),
     netRateMinor: z.literal(417),
@@ -130,13 +130,16 @@ function validatedData(value: unknown, year: number, month: number) {
   for (let index = 0; index < 12; index += 1) {
     const row = report.months[index];
     const rowMonth = index + 1;
+    const firstInvoice = year === 2026 && rowMonth === 12;
     if (
       row.month !== rowMonth ||
-      row.invoiceYear !== year + (rowMonth === 12 ? 1 : 0) ||
-      row.invoiceMonth !== (rowMonth === 12 ? 1 : rowMonth + 1)
+      row.invoiceYear !==
+        (firstInvoice ? 2026 : year + (rowMonth === 12 ? 1 : 0)) ||
+      row.invoiceMonth !==
+        (firstInvoice ? 12 : rowMonth === 12 ? 1 : rowMonth + 1)
     )
       return null;
-    if (year < 2027) {
+    if (year < 2026 || (year === 2026 && rowMonth < 12)) {
       if (
         row.status !== "before_start" ||
         !correctAmounts(row, 0) ||
@@ -217,7 +220,7 @@ export function PtsFileIncomePanel({
         <SourceBadge>Portal PTS confirmation date</SourceBadge>
       </PanelHeader>
       <p className="mt-2 text-xs font-medium text-emerald-800">
-        £5 gross / £4.17 net per eligible file · Scheme starts 1 January 2027.
+        £5 gross / £4.17 net per eligible file · Scheme starts 1 December 2026.
       </p>
       {loading ? (
         <p role="status" className="mt-4 text-sm text-slate-600">
@@ -236,7 +239,7 @@ export function PtsFileIncomePanel({
         </div>
       ) : row.status === "before_start" ? (
         <p role="status" className="mt-4 text-sm text-slate-600">
-          The scheme starts 1 January 2027. PTS file income does not apply to{" "}
+          The scheme starts 1 December 2026. PTS file income does not apply to{" "}
           {monthName} {year}.
         </p>
       ) : row.status === "not_started" ? (
@@ -291,6 +294,11 @@ export function PtsFileIncomePanel({
               <dd className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
                 {money(row.grossMinor)}
               </dd>
+              {year === 2026 && month === 12 && (
+                <p className="mt-1 text-[11px] text-slate-500">
+                  First invoice: end of December 2026
+                </p>
+              )}
             </div>
             <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-3">
               <dt className="text-xs text-emerald-900">
@@ -349,9 +357,11 @@ export function PtsFileIncomePanel({
         Source: the portal’s recorded PTS claim confirmation date, using the
         earliest confirmation per booking file. Counts are files marked claimed
         in PTS, not batches or CSV rows. £4.17 net per file is the agreed ex-VAT
-        income rate. Earned income is not received cash. “To invoice” is the
-        following-calendar-month gross amount, not evidence of an invoice issued
-        or payment received.
+        income rate. Earned income is not received cash. The first invoice for
+        December 2026 files can be sent at the end of December 2026; later
+        earning months use the following-calendar-month schedule. “To invoice”
+        is the gross amount to invoice, not evidence of an invoice issued or
+        payment received.
       </p>
     </section>
   );

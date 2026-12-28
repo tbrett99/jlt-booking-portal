@@ -58,16 +58,23 @@ const rotatedBinding = "offline-pts-income-rotated-binding";
 const report = (year = 2027) => ({
   year,
   asOf: now,
-  effectiveFrom: "2027-01-01" as const,
+  effectiveFrom: "2026-12-01" as const,
   grossRateMinor: 500 as const,
   netRateMinor: 417 as const,
   source: "portal_confirmed_pts_claims" as const,
   months: Array.from({ length: 12 }, (_, index) => {
     const month = index + 1;
-    const beforeStart = year < 2027;
+    const beforeStart = year < 2026 || (year === 2026 && month < 12);
     const notStarted = year > 2027 || (year === 2027 && month > 3);
     const count = beforeStart ? 0 : notStarted ? null : month === 1 ? 3 : 0;
-    const ytdCount = beforeStart ? 0 : notStarted ? null : 3;
+    const ytdCount = beforeStart
+      ? 0
+      : notStarted
+        ? null
+        : year === 2027
+          ? 3
+          : 0;
+    const firstInvoice = year === 2026 && month === 12;
     return {
       month,
       status: beforeStart
@@ -78,8 +85,8 @@ const report = (year = 2027) => ({
       eligibleFileCount: count,
       grossMinor: count === null ? null : count * 500,
       netMinor: count === null ? null : count * 417,
-      invoiceYear: year + (month === 12 ? 1 : 0),
-      invoiceMonth: month === 12 ? 1 : month + 1,
+      invoiceYear: firstInvoice ? 2026 : year + (month === 12 ? 1 : 0),
+      invoiceMonth: firstInvoice ? 12 : month === 12 ? 1 : month + 1,
       yearToDate: {
         eligibleFileCount: ytdCount,
         grossMinor: ytdCount === null ? null : ytdCount * 500,
@@ -234,7 +241,7 @@ describe("PTS file income real read-only protected tRPC boundary", () => {
     const result = await caller().ptsFileIncome({ year: 2027 });
     expect(Object.keys(result).sort()).toEqual(["actorId", "report"]);
     expect(result.report).toMatchObject({
-      effectiveFrom: "2027-01-01",
+      effectiveFrom: "2026-12-01",
       grossRateMinor: 500,
       netRateMinor: 417,
       source: "portal_confirmed_pts_claims",

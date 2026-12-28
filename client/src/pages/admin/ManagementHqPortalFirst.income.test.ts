@@ -416,7 +416,7 @@ describe("actual Portal-first page income target query/editor lifecycle", () => 
       () =>
         !!v.host
           .querySelector('[aria-label="PTS file income"]')
-          ?.textContent?.includes("does not apply to")
+          ?.textContent?.includes("First invoice: end of December 2026")
     );
     expect(stat(v, "Target achieved")).toBe("80.00%");
     expect(

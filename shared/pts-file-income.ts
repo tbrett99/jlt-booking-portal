@@ -42,7 +42,7 @@ export interface PtsFileIncomeReport {
   year: number;
   asOf: string;
   source: "portal_confirmed_pts_claims";
-  effectiveFrom: "2027-01-01";
+  effectiveFrom: "2026-12-01";
   grossRateMinor: 500;
   netRateMinor: 417;
   months: PtsFileIncomeMonth[];
@@ -123,12 +123,13 @@ export function buildPtsFileIncomeReport(
   let total: number | null = 0;
   const months = Array.from({ length: 12 }, (_, index): PtsFileIncomeMonth => {
     const month = index + 1;
+    const firstInvoice = value.year === 2026 && month === 12;
     const base = {
       month,
-      invoiceYear: value.year + (month === 12 ? 1 : 0),
-      invoiceMonth: month === 12 ? 1 : month + 1,
+      invoiceYear: firstInvoice ? 2026 : value.year + (month === 12 ? 1 : 0),
+      invoiceMonth: firstInvoice ? 12 : month === 12 ? 1 : month + 1,
     };
-    if (value.year < 2027)
+    if (value.year < 2026 || (value.year === 2026 && month < 12))
       return {
         ...base,
         status: "before_start",
@@ -165,7 +166,7 @@ export function buildPtsFileIncomeReport(
     year: value.year,
     asOf: asOf.toISOString(),
     source: "portal_confirmed_pts_claims",
-    effectiveFrom: "2027-01-01",
+    effectiveFrom: "2026-12-01",
     grossRateMinor: 500,
     netRateMinor: 417,
     months,

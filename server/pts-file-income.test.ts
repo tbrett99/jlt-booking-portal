@@ -68,23 +68,28 @@ describe("PTS pure confirmed-file reporting contract", () => {
       message: "STORE_UNAVAILABLE",
     });
   });
-  it("returns 2026 before-start zeros, with portal source and explicit rates", () => {
+  it("returns January-November 2026 before-start zeros and December not_started, with portal source and explicit rates", () => {
     const result = pure(Array(12).fill(999), "2026-01-01T00:00:00.000Z", 2026);
     expect(result).toMatchObject({
       year: 2026,
       source: "portal_confirmed_pts_claims",
       asOf: "2026-01-01T00:00:00.000Z",
-      effectiveFrom: "2027-01-01",
+      effectiveFrom: "2026-12-01",
       grossRateMinor: 500,
       netRateMinor: 417,
     });
     expect(result.months).toHaveLength(12);
-    for (const month of result.months)
+    for (const month of result.months.slice(0, 11))
       expect(month).toMatchObject({
         status: "before_start",
         ...zero,
         yearToDate: zero,
       });
+    expect(result.months[11]).toMatchObject({
+      status: "not_started",
+      ...unknown,
+      yearToDate: unknown,
+    });
   });
   it("distinguishes 2027 future/not_started from actual zero, available MTD and unavailable source", () => {
     const before = pure(Array(12).fill(1), "2026-12-31T23:59:59.999Z");
@@ -388,10 +393,10 @@ describe("bounded immutable portal confirmation source", () => {
       /bookingId|createdAt|authorId|content|"id":/
     );
   });
-  it("uses earliest ALL-history confirmation before filtering Jan 1, so old files never earn a new fee", async () => {
+  it("uses earliest ALL-history confirmation before the December 2026 cutoff and reporting-year filter, so old files never earn a new fee", async () => {
     const result = await read([
       evidence(1, "2027-02-01T00:00:00.000Z", 11),
-      evidence(1, "2026-12-31T23:59:59.999Z", 12),
+      evidence(1, "2026-11-30T23:59:59.999Z", 12),
       evidence(2, "2027-01-01T00:00:00.000Z", 13),
       evidence(3, "2025-01-01T00:00:00.000Z", 14),
       evidence(3, "2027-12-31T00:00:00.000Z", 15),
