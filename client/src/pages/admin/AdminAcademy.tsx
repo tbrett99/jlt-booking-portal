@@ -1,4 +1,5 @@
 import { AcademyDraftSupport } from "@/components/AcademyDraftSupport";
+import { AcademyTrainingUnlock } from "@/components/AcademyTrainingUnlock";
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
@@ -3286,6 +3287,14 @@ export function LearnerManager({
                     {review.course.title} ·{" "}
                     {review.agent.trainingStage || "Training"}
                   </p>
+                  {review.enrollment.id === reviewEnrollmentId && review.trainingUnlock && (
+                    <AcademyTrainingUnlock
+                      key={review.enrollment.id}
+                      enrollmentId={review.enrollment.id}
+                      status={review.enrollment.status}
+                      trainingUnlock={review.trainingUnlock}
+                    />
+                  )}
                 </div>
                 <div className="min-w-0 portal-action-row flex flex-wrap items-center gap-2 flex-col items-stretch sm:flex-row sm:items-center">
                   <span className="rounded-full bg-card px-3 py-1.5 text-sm font-semibold shadow-sm">

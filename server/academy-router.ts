@@ -54,6 +54,7 @@ import { assertExclusiveAcademyCourseDesignation, firstClassModuleRelease, isFir
 import { hasCurrentFirstClassMembership, requireFirstClassCourseMembership } from "./academy-first-class-access";
 import { convertFirstClassCourseResources, lockAcademyCourse, type AcademyTransaction } from "./academy-first-class-conversion";
 import { isPublishedSocialMediaAcademy, SOCIAL_MEDIA_ACADEMY_COURSE_ID } from "../shared/academy-social-media";
+import { readFirstClassTrainingUnlock, resolveFirstClassTrainingEnrollment, unlockFirstClassTraining, unlockTrainingInput } from "./academy-training-unlock";
 import { ensureSocialMediaAcademyEnrollment, hasSocialMediaAcademyAccess } from "./academy-social-media";
 import {
   getAcademyMigrationStageReviewCategory,
@@ -1355,7 +1356,7 @@ async function resolveEnrollmentForAgent(enrollmentId: number, agentId: number) 
   }
   await requireFirstClassCourseMembership(course, agentId);
   if (!["assigned", "in_progress", "completed", "waived"].includes(enrollment.status)) throw new TRPCError({ code: "NOT_FOUND", message: "Academy enrolment not found" });
-  return enrollment;
+  return resolveFirstClassTrainingEnrollment(enrollment, course, db);
 }
 
 /** A reviewed written assessment must be read and acknowledged before later lessons can be completed. */
@@ -1388,7 +1389,7 @@ async function ensureFeedbackAcknowledgedBeforeLesson(enrollment: { id: number; 
  * authority. It prevents direct tRPC calls from opening, completing or
  * submitting work for any unfinished material after the current required step.
  */
-async function ensureSequentialAcademyLessonAccess(enrollment: { id: number; courseId: number }, lessonId: number, allowActiveAssessment = false) {
+async function ensureSequentialAcademyLessonAccess(enrollment: { id: number; courseId: number; agentId: number }, lessonId: number, allowActiveAssessment = false) {
   const draftState = await readAcademyAssessmentDraftState(enrollment.id);
   if (draftState.row?.status === "active" && (!allowActiveAssessment || draftState.row.lessonId !== lessonId)) {
     throw new TRPCError({ code: "FORBIDDEN", message: ACTIVE_ASSESSMENT_MESSAGE });
@@ -1408,9 +1409,14 @@ async function ensureSequentialAcademyLessonAccess(enrollment: { id: number; cou
     });
   }
   if (course?.isFirstClassTraining) {
-    if (!fullEnrollment || !targetModule) throw new TRPCError({ code: "NOT_FOUND", message: "Lesson not found" });
+    if (!fullEnrollment || !targetModule || fullEnrollment.agentId !== enrollment.agentId
+      || fullEnrollment.courseId !== enrollment.courseId || course.status !== "published"
+      || !["assigned", "in_progress", "completed", "waived"].includes(fullEnrollment.status)) {
+      throw new TRPCError({ code: "NOT_FOUND", message: "Lesson not found" });
+    }
     await requireFirstClassCourseMembership(course, fullEnrollment.agentId);
-    const release = firstClassModuleRelease(fullEnrollment, modules, targetModule.id);
+    const releasedEnrollment = await resolveFirstClassTrainingEnrollment(fullEnrollment, course, db);
+    const release = firstClassModuleRelease(releasedEnrollment, modules, targetModule.id);
     if (release.releaseLocked) throw new TRPCError({ code: "FORBIDDEN", message: `This section is scheduled for ${release.releaseLabel}.` });
   }
 
@@ -1515,7 +1521,11 @@ export const academyRouter = router({
       const publishedFirstClassCourses = hasAccess ? await db.select({ id: academyCourses.id, title: academyCourses.title, summary: academyCourses.summary, coverImageUrl: academyCourses.coverImageUrl }).from(academyCourses)
         .where(and(eq(academyCourses.status, "published"), eq(academyCourses.isFirstClassTraining, true))).orderBy(asc(academyCourses.title), asc(academyCourses.id)) : [];
       const firstClassMember = hasAccess && (publishedFirstClassCourses.length || allEnrollments.some(row => row.course.isFirstClassTraining)) ? await hasCurrentFirstClassMembership(ctx.user.id) : false;
-      const enrollments = allEnrollments.filter(row => (hasAccess || (socialMediaAccess && isPublishedSocialMediaAcademy(row.course))) && (!isPublishedSocialMediaAcademy(row.course) || socialMediaAccess) && (!row.course.isFirstClassTraining || firstClassMember));
+      const visibleEnrollments = allEnrollments.filter(row => (hasAccess || (socialMediaAccess && isPublishedSocialMediaAcademy(row.course))) && (!isPublishedSocialMediaAcademy(row.course) || socialMediaAccess) && (!row.course.isFirstClassTraining || firstClassMember));
+      const enrollments = [];
+      for (const row of visibleEnrollments) {
+        enrollments.push({ ...row, enrollment: await resolveFirstClassTrainingEnrollment(row.enrollment, row.course, db) });
+      }
       const hasSocialMediaAccess = socialMediaAccess && enrollments.some(row => isPublishedSocialMediaAcademy(row.course));
       const needsSocialMediaEnrollment = socialMediaAccess && !allEnrollments.some(row => isPublishedSocialMediaAcademy(row.course));
       const firstClassCourses = publishedFirstClassCourses.filter(course => !firstClassMember || !allEnrollments.some(row => row.course.id === course.id)).map(course => ({
@@ -3867,6 +3877,8 @@ export const academyRouter = router({
       return { success: true };
     }),
 
+    unlockTraining: adminProcedure.input(unlockTrainingInput).mutation(({ ctx, input }) => unlockFirstClassTraining(ctx, input)),
+
     learnerReview: adminProcedure.input(z.object({ enrollmentId: z.number().int().positive() })).query(async ({ ctx, input }) => {
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
@@ -3936,6 +3948,7 @@ export const academyRouter = router({
         enrollment: row.enrollment,
         agent: { id: row.agent.id, name: row.agent.name, email: row.agent.email, trainingStage: row.profile?.trainingStage ?? null },
         course: { id: row.course.id, title: row.course.title },
+        trainingUnlock: row.course.isFirstClassTraining === true ? await readFirstClassTrainingUnlock(row.enrollment, db) : null,
         accreditation: getAccreditationEligibility(row.profile?.academyAcceleratorStartedAt, new Date()),
         completion,
         currentRequiredLesson: currentRequiredLesson ? { id: currentRequiredLesson.id, title: currentRequiredLesson.title } : null,

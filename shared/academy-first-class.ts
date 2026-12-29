@@ -21,7 +21,7 @@ function validAnchor(value: unknown): Date | null {
 }
 
 export function firstClassModuleRelease<T extends { id: number; sortOrder: number }>(
-  enrollment: { enrolledAt?: unknown; status?: string }, modules: T[], moduleId: number, now = new Date(),
+  enrollment: { enrolledAt?: unknown; status?: string; firstClassWeeklyReleaseUnlocked?: boolean }, modules: T[], moduleId: number, now = new Date(),
 ): { releaseAt: Date | null; releaseLocked: boolean; releaseLabel: string } {
   const sorted = [...modules].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
   const rank = sorted.findIndex(module => module.id === moduleId);
@@ -34,7 +34,7 @@ export function firstClassModuleRelease<T extends { id: number; sortOrder: numbe
   const recap = enrollment.status === "completed" || enrollment.status === "waived";
   return {
     releaseAt,
-    releaseLocked: !recap && releaseAt.getTime() > now.getTime(),
+    releaseLocked: !recap && enrollment.firstClassWeeklyReleaseUnlocked !== true && releaseAt.getTime() > now.getTime(),
     releaseLabel: releaseAt.toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }),
   };
 }

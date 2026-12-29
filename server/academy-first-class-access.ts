@@ -8,6 +8,7 @@ import { isAcceleratorWeekAvailable } from "./academy-journey";
 import { getDb } from "./db";
 import { isPublishedSocialMediaAcademy } from "../shared/academy-social-media";
 import { hasSocialMediaAcademyAccess } from "./academy-social-media";
+import { resolveFirstClassTrainingEnrollment } from "./academy-training-unlock";
 
 export async function hasCurrentFirstClassMembership(agentId: number): Promise<boolean> {
   const db = await getDb();
@@ -42,13 +43,13 @@ export async function requireFirstClassCourseMembership(course: { isFirstClassTr
 export async function requireAcademyLearnerResourceAccess(agentId: number, enrollmentId: number, lessonId: number) {
   const db = await getDb();
   if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
-  const [enrollment] = await db.select().from(academyEnrollments)
+  const [savedEnrollment] = await db.select().from(academyEnrollments)
     .where(and(eq(academyEnrollments.id, enrollmentId), eq(academyEnrollments.agentId, agentId))).limit(1);
   const [access] = await db.select({ status: academyAccess.status }).from(academyAccess).where(eq(academyAccess.agentId, agentId)).limit(1);
-  if (!enrollment || !["assigned", "in_progress", "completed", "waived"].includes(enrollment.status)) {
+  if (!savedEnrollment || !["assigned", "in_progress", "completed", "waived"].includes(savedEnrollment.status)) {
     throw new TRPCError({ code: "NOT_FOUND", message: "Academy resource not available" });
   }
-  const [course] = await db.select().from(academyCourses).where(eq(academyCourses.id, enrollment.courseId)).limit(1);
+  const [course] = await db.select().from(academyCourses).where(eq(academyCourses.id, savedEnrollment.courseId)).limit(1);
   // Only the exact published Social Media course uses fresh individual account
   // eligibility instead of the general grant. Recheck even with an active grant;
   // callers run this gate again after storage. Other courses need no user read.
@@ -58,6 +59,7 @@ export async function requireAcademyLearnerResourceAccess(agentId: number, enrol
   if (!hasAccess) throw new TRPCError({ code: "NOT_FOUND", message: "Academy resource not available" });
   if (!course || course.status !== "published") throw new TRPCError({ code: "NOT_FOUND", message: "Course not available" });
   await requireFirstClassCourseMembership(course, agentId);
+  const enrollment = await resolveFirstClassTrainingEnrollment(savedEnrollment, course, db);
   const draftState = await readAcademyAssessmentDraftState(enrollment.id);
   if (draftState.row?.status === "active") throw new TRPCError({ code: "FORBIDDEN", message: ACTIVE_ASSESSMENT_MESSAGE });
   // Preserve pre-existing non-First-Class waived download behavior.

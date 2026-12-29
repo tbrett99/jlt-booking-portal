@@ -577,3 +577,67 @@ describe("designation authority, staff previews and immutable completed/waived r
     expect((await caller().agent.course({ enrollmentId: 44 })).course.id).toBe(33); expect((await caller().agent.home()).firstClassCourses).toEqual([]);
   });
 });
+
+describe("individual persisted training unlock across real learner and private HTTP gates", () => {
+  async function grant() {
+    state.user = admin;
+    const result = await academyRouter.createCaller({ user: admin, req: { headers: {} }, res: {} } as any).admin.unlockTraining({ enrollmentId: 44, reason: "Approved individual weekly training release" });
+    state.user = learner;
+    return result;
+  }
+  function grants() { return mock.tables.academy_audit_log.filter(row => row.action === "first_class_training_unlocked"); }
+  it.each(["inline", "attachment", "template", "submission"] as const)("saved grant allows future %s but preserves remaining progress and in-progress status", async kind => {
+    privateOnlyAtLaterLesson(); mock.tables.academy_enrollments[0].status = "in_progress";
+    const before = history(); await grant();
+    expect((await caller().agent.home()).enrolments[0].nextLesson?.id).toBe(12);
+    const course = await caller().agent.course({ enrollmentId: 44 });
+    expect(course.modules[1]).toMatchObject({ releaseLocked: false, lessons: [{ id: 12, locked: false }] });
+    expect(course.modules[2].releaseLocked).toBe(false); expect(course.modules[2].lessons[0].locked).toBe(true);
+    const res = await http(kind, 12); expect(res.statusCode).toBe(200); expect(res.send).toHaveBeenCalledWith(pdf);
+    expect(res.headers["Cache-Control"]).toBe("private, no-store, max-age=0");
+    expect(history()).toEqual(before); expect(mock.writes).toHaveLength(1); expect(grants()).toHaveLength(1);
+  });
+  it("the resolver and sequential guard both honor a fresh persisted grant without bypassing required assessments", async () => {
+    mock.tables.academy_enrollments[0].status = "in_progress"; await grant(); const before = history();
+    await expect(caller().agent.getDocumentAssessmentTemplate({ enrollmentId: 44, lessonId: 12, origin: "https://example.test" })).resolves.toMatchObject({ name: "Template.pdf" });
+    await expect(caller().agent.completeLesson({ enrollmentId: 44, lessonId: 12 })).rejects.toMatchObject({ code: "BAD_REQUEST", message: "Pass the knowledge check before completing this lesson" });
+    await expect(caller().agent.viewLesson({ enrollmentId: 44, lessonId: 13 })).rejects.toMatchObject({ code: "FORBIDDEN", message: expect.stringContaining("Complete") });
+    expect(history()).toEqual(before); expect(mock.writes).toHaveLength(1);
+  });
+  it.each(["inline", "attachment", "template", "submission"] as const)("saved unlock does not waive sequential prerequisite for %s", async kind => {
+    privateOnlyAtLaterLesson(); await grant(); mock.tables.academy_lesson_progress = [];
+    const res = await http(kind, 12); expect(res.statusCode).toBe(404); expect(state.decrypted).not.toHaveBeenCalled(); expect(mock.writes).toHaveLength(1);
+  });
+  it.each(["inline", "attachment", "template", "submission"] as const)("saved unlock never grants nonmember %s", async kind => {
+    privateOnlyAtLaterLesson(); await grant(); mock.tables.agent_crm_profiles[0].membershipTier = "Business Class";
+    const res = await http(kind, 12); expect(res.statusCode).toBe(404); expect(state.decrypted).not.toHaveBeenCalled(); expect(mock.writes).toHaveLength(1);
+  });
+  it.each(["inline", "attachment", "template", "submission"] as const)("malformed saved unlock fails closed before %s storage", async kind => {
+    privateOnlyAtLaterLesson(); await grant(); grants()[0].metadata.agentId = 999; vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await http(kind, 12); expect(res.statusCode).toBe(500); expect(res.send).not.toHaveBeenCalledWith(pdf); expect(state.decrypted).not.toHaveBeenCalled(); expect(mock.writes).toHaveLength(1);
+  });
+  it.each(["inline", "attachment", "template", "submission"] as const)("private %s uses fresh persisted resolver after storage, never the initial flag", async kind => {
+    privateOnlyAtLaterLesson(); await grant(); const before = history();
+    state.decrypted.mockImplementation(async () => { mock.tables.academy_audit_log = []; return pdf; });
+    const res = await http(kind, 12); expect(res.statusCode).toBe(404); expect(res.send).not.toHaveBeenCalled(); expect(state.decrypted).toHaveBeenCalledOnce();
+    expect(history()).toEqual(before); expect(mock.writes).toHaveLength(1);
+  });
+  it.each(["inline", "attachment", "template", "submission"] as const)("private %s rechecks malformed audit after storage", async kind => {
+    privateOnlyAtLaterLesson(); await grant(); vi.spyOn(console, "error").mockImplementation(() => {});
+    state.decrypted.mockImplementation(async () => { grants()[0].metadata.version = 2; return pdf; });
+    const res = await http(kind, 12); expect(res.statusCode).toBe(500); expect(res.send).not.toHaveBeenCalledWith(pdf); expect(state.decrypted).toHaveBeenCalledOnce();
+  });
+  it.each(["inline", "attachment", "template", "submission"] as const)("private %s retains invalid-anchor rechecks even with saved grant", async kind => {
+    privateOnlyAtLaterLesson(); await grant();
+    state.decrypted.mockImplementation(async () => { mock.tables.academy_enrollments[0].enrolledAt = new Date("2099-01-01T00:00:00Z"); return pdf; });
+    const res = await http(kind, 12); expect(res.statusCode).toBe(404); expect(res.send).not.toHaveBeenCalled(); expect(state.decrypted).toHaveBeenCalledOnce();
+  });
+  it("an active assessment still restricts the actual lesson and private-resource guards after unlocking", async () => {
+    privateOnlyAtLaterLesson(); await grant();
+    const drafts = await import("./academy-assessment-drafts");
+    vi.spyOn(drafts, "getAcademyAssessmentDraftState").mockResolvedValue({ ready: true, row: { status: "active", lessonId: 12 } } as any);
+    await expect(caller().agent.getDocumentAssessmentTemplate({ enrollmentId: 44, lessonId: 12, origin: "https://example.test" })).rejects.toMatchObject({ code: "FORBIDDEN", message: expect.stringContaining("unfinished assessment") });
+    for (const kind of ["inline", "attachment", "template", "submission"] as const) expect((await http(kind, 12)).statusCode).toBe(404);
+    expect(state.decrypted).not.toHaveBeenCalled(); expect(mock.writes).toHaveLength(1);
+  });
+});
