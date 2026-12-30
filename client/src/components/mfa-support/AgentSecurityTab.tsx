@@ -3,6 +3,7 @@ import { useLocation, useSearch } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { usePortalSessionLock } from "@/contexts/PortalSessionContext";
 import { Button } from "@/components/ui/button";
+import LoginEmailPanel from "./LoginEmailPanel";
 import {
   mfaSupportStatusSchema,
   type MfaSupportStatus,
@@ -24,6 +25,7 @@ type Props = {
   actor: MfaSupportActor | null;
   target: AgentSecurityTarget;
   onClose: () => void;
+  onLoginEmailChanged?: (email: string) => void;
 };
 const sessionGuidance =
   "The viewing request may have changed your session, but this security panel is no longer its owner. Refresh the Portal and verify your own login before continuing. No automatic switch or retry was made.";
@@ -35,10 +37,39 @@ export default function AgentSecurityTab(props: Props) {
   const search = useSearch();
   const mounted = useRef(true);
   const [guidance, setGuidance] = useState("");
+  // Keep a verified receipt across a same-account parent email refresh only.
+  const receiptOwner = JSON.stringify([
+    props.actor,
+    props.target.id,
+    props.target.role,
+    props.target.isActive,
+    props.target.portalStatus,
+    session.locked,
+    session.retainedUser,
+    location,
+    search,
+  ]);
+  const [receipt, setReceipt] = useState<{
+    owner: string;
+    email: string;
+    previousEmail: string | null;
+  } | null>(null);
+  const visibleReceipt =
+    receipt?.owner === receiptOwner &&
+    (props.target.email === receipt.previousEmail ||
+      props.target.email === receipt.email)
+      ? receipt
+      : null;
+  useEffect(() => {
+    setReceipt(previous =>
+      previous?.owner === receiptOwner ? previous : null
+    );
+  }, [receiptOwner]);
   const owner = JSON.stringify([
     props.actor,
     props.target,
     session.locked,
+    session.retainedUser,
     location,
     search,
   ]);
@@ -75,7 +106,7 @@ export default function AgentSecurityTab(props: Props) {
           <h2 className="mt-1 text-xl font-bold">Security</h2>
           <p className="mt-1 break-all text-sm">
             {props.target.name || "Unnamed agent"} ·{" "}
-            {props.target.email || "No email saved"}
+            {visibleReceipt?.email || props.target.email || "No email saved"}
           </p>
         </div>
         <Button
@@ -95,6 +126,11 @@ export default function AgentSecurityTab(props: Props) {
           {guidance}
         </p>
       )}
+      {eligible && visibleReceipt && (
+        <p role="status" className="rounded-lg bg-white p-3 text-sm">
+          Login email changed to {visibleReceipt.email}. No emails were sent.
+        </p>
+      )}
       {!eligible ? (
         <p role="status" className="text-sm">
           Security actions are unavailable. A fresh, unlocked staff login and a
@@ -107,6 +143,15 @@ export default function AgentSecurityTab(props: Props) {
             key={owner}
             {...props}
             actor={props.actor!}
+            onLoginEmailChanged={email => {
+              if (!mounted.current || currentOwner.current !== owner) return;
+              setReceipt({
+                owner: receiptOwner,
+                email,
+                previousEmail: props.target.email,
+              });
+              props.onLoginEmailChanged?.(email);
+            }}
             isOwner={() => mounted.current && currentOwner.current === owner}
             staleSession={() => {
               if (mounted.current) setGuidance(sessionGuidance);
@@ -122,6 +167,7 @@ function SelectedSecurity({
   actor,
   target,
   onClose,
+  onLoginEmailChanged,
   isOwner,
   staleSession,
 }: Props & {
@@ -141,6 +187,12 @@ function SelectedSecurity({
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [viewUncertain, setViewUncertain] = useState(false);
+  const [emailSaving, setEmailSaving] = useState(false);
+  const [emailUncertain, setEmailUncertain] = useState(false);
+  const [accountEmail, setAccountEmail] = useState<string | null>(null);
+  const accountEmailRef = useRef<string | null>(null);
+  const savedEmail =
+    accountEmail ?? (status ? status.target.email : target.email);
   const alive = useRef(false);
   const busy = useRef(false);
   const reading = useRef(false);
@@ -210,7 +262,8 @@ function SelectedSecurity({
       busy.current ||
       !allowed() ||
       viewUncertain ||
-      (kind === "password" && !target.email) ||
+      emailUncertain ||
+      (kind === "password" && !savedEmail) ||
       (kind === "view" &&
         (!status || actor.role !== "super_admin" || status.recoveryRequired))
     )
@@ -229,7 +282,8 @@ function SelectedSecurity({
       busy.current ||
       !allowed() ||
       viewUncertain ||
-      (kind === "password" && !target.email) ||
+      emailUncertain ||
+      (kind === "password" && !savedEmail) ||
       (kind === "view" &&
         (!status || actor.role !== "super_admin" || status.recoveryRequired))
     )
@@ -342,6 +396,49 @@ function SelectedSecurity({
           {error}
         </p>
       )}
+      {!viewUncertain && (
+        <LoginEmailPanel
+          actor={actor}
+          target={target}
+          disabled={!!pending || statusBusy}
+          onSaveStart={() => {
+            if (!allowed() || busy.current || reading.current || viewUncertain)
+              return false;
+            busy.current = true;
+            setEmailSaving(true);
+            setConfirmation(null);
+            setConfirmed(false);
+            setMessage("");
+            setError("");
+            return true;
+          }}
+          onSaveEnd={uncertain => {
+            if (!allowed()) return;
+            busy.current = false;
+            setEmailSaving(false);
+            setEmailUncertain(uncertain);
+          }}
+          onCurrentEmail={email => {
+            if (!allowed()) return;
+            if (accountEmailRef.current !== email) {
+              setConfirmation(null);
+              setConfirmed(false);
+            }
+            accountEmailRef.current = email;
+            setAccountEmail(email);
+            setEmailUncertain(false);
+          }}
+          onLoginEmailChanged={email => {
+            if (!allowed()) return;
+            accountEmailRef.current = email;
+            setAccountEmail(email);
+            setConfirmation(null);
+            setConfirmed(false);
+            void refresh();
+            onLoginEmailChanged?.(email);
+          }}
+        />
+      )}
       <section
         aria-labelledby="agent-password-heading"
         className="space-y-3 rounded-xl border bg-white p-4"
@@ -359,14 +456,20 @@ function SelectedSecurity({
         </p>
         <p className="break-all text-sm">
           Saved account email:{" "}
-          {status
-            ? status.target.email || "No email saved"
-            : target.email || "No email saved"}
+          {emailUncertain
+            ? "Not verified — refresh current email before sending a reset link"
+            : savedEmail || "No email saved"}
         </p>
         <Button
           type="button"
           size="sm"
-          disabled={!target.email || !!pending || viewUncertain}
+          disabled={
+            !savedEmail ||
+            !!pending ||
+            viewUncertain ||
+            emailSaving ||
+            emailUncertain
+          }
           onClick={() => begin("password")}
         >
           {pending === "password"
@@ -393,14 +496,18 @@ function SelectedSecurity({
                 ? "Authenticator enabled"
                 : "Authenticator not enabled"}
         </p>
-        {status && pending !== "view" && !viewUncertain && (
-          <MfaSupportPanel
-            actor={actor}
-            targetId={target.id}
-            targetRole="agent"
-            onClose={onClose}
-          />
-        )}
+        {status &&
+          pending !== "view" &&
+          !viewUncertain &&
+          !emailSaving &&
+          !emailUncertain && (
+            <MfaSupportPanel
+              actor={actor}
+              targetId={target.id}
+              targetRole="agent"
+              onClose={onClose}
+            />
+          )}
       </section>
       <section
         aria-labelledby="agent-view-heading"
@@ -434,7 +541,9 @@ function SelectedSecurity({
                 status.recoveryRequired ||
                 !!pending ||
                 statusBusy ||
-                viewUncertain
+                viewUncertain ||
+                emailSaving ||
+                emailUncertain
               }
               onClick={() => begin("view")}
             >
@@ -458,9 +567,7 @@ function SelectedSecurity({
               ? "Confirm sending a password reset link"
               : "Confirm switching to the agent’s Portal"}{" "}
             for {status?.target.name || target.name || "this agent"} (
-            {status
-              ? status.target.email || "no email saved"
-              : target.email || "no email saved"}
+            {savedEmail || "no email saved"}
             ).
           </p>
           <label className="flex items-start gap-2 text-sm">
@@ -497,7 +604,7 @@ function SelectedSecurity({
         type="button"
         variant="ghost"
         size="sm"
-        disabled={statusBusy || !!pending || viewUncertain}
+        disabled={statusBusy || !!pending || viewUncertain || emailSaving}
         onClick={refresh}
       >
         Refresh security checks

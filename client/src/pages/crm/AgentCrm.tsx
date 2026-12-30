@@ -130,7 +130,7 @@ export const CRM_AGENT_RECORD_SECTIONS = [
   { id: "academy", label: "Academy", description: "Training access and learning activity", icon: GraduationCap },
   { id: "operations", label: "Operations", description: "Onboarding and supplier access", icon: Wrench },
   { id: "record-history", label: "Record & history", description: "Profile, documents and history", icon: Archive },
-  { id: "security", label: "Security", description: "Password reset, authenticator and agent view", icon: Shield },
+  { id: "security", label: "Security", description: "Login email, password reset, authenticator and agent view", icon: Shield },
 ] as const;
 
 export type CrmAgentRecordSection = typeof CRM_AGENT_RECORD_SECTIONS[number]["id"];
@@ -546,6 +546,10 @@ export default function AgentCrm() {
           initialSection={selectedAgent.id === requestedAgentId ? requestedSection : "overview"}
           onClose={closeProfile}
           onRefresh={() => { void refetch(); void refetchTeams(); }}
+          onLoginEmailChanged={(targetId, email) => {
+            setSelectedAgent(current => current?.id === targetId ? { ...current, email } : current);
+            void refetch();
+          }}
           onMerged={(primaryId) => {
             setSheetOpen(false);
             setSelectedAgent(null);
@@ -754,8 +758,8 @@ function AgentOverviewTab({ agent, profile, onNavigate }: { agent: AgentRow; pro
   );
 }
 
-export function AgentCrmSheet({ agent, open, onClose, onRefresh, onMerged, initialSection = "overview" }: {
-  agent: AgentRow; open: boolean; onClose: () => void; onRefresh: () => void; onMerged?: (primaryId: number) => void; initialSection?: CrmAgentRecordSection;
+export function AgentCrmSheet({ agent, open, onClose, onRefresh, onMerged, onLoginEmailChanged, initialSection = "overview" }: {
+  agent: AgentRow; open: boolean; onClose: () => void; onRefresh: () => void; onMerged?: (primaryId: number) => void; onLoginEmailChanged?: (targetId: number, email: string) => void; initialSection?: CrmAgentRecordSection;
 }) {
   const { user, loading: recognitionLoading, error: recognitionError } = useAuth();
   const isAdmin = user?.role === "admin" || user?.role === "super_admin";
@@ -956,6 +960,10 @@ export function AgentCrmSheet({ agent, open, onClose, onRefresh, onMerged, initi
                 actor={!recognitionLoading && !recognitionError ? user : null}
                 target={{ id: agent.id, name: agent.name, email: agent.email, role: "agent", isActive: agent.isActive, portalStatus: agent.portalStatus }}
                 onClose={() => setActiveSection("overview")}
+                onLoginEmailChanged={(email) => {
+                  onLoginEmailChanged?.(agent.id, email);
+                  void refetchCrm();
+                }}
               />}
               {activeSection === "relationship" && (
                 <RecordDetailGroup title="Relationship" description="Communications, relationship context and team membership." defaultValue={["notes"]}>

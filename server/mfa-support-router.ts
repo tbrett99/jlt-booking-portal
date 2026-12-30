@@ -19,6 +19,13 @@ import {
   agentSecurityRolloutInput,
   agentSecurityRolloutProgress,
 } from "./agent-security-rollout-progress";
+import {
+  agentLoginEmailStatusInput,
+  agentLoginEmailChangeInput,
+  agentLoginEmailStatusSchema,
+  agentLoginEmailChangeResultSchema,
+} from "../shared/agent-login-email";
+import { agentLoginEmailService } from "./agent-login-email-service";
 
 const denied = () =>
   new TRPCError({
@@ -56,7 +63,37 @@ async function ownAdministrator(ctx: TrpcContext) {
   await portalSessionService.assertAuthenticated(user, session);
   return { user, session };
 }
+async function loginEmailAdministrator(ctx: TrpcContext) {
+  try {
+    if ((ctx.user as (typeof ctx.user & { isCron?: boolean }))?.isCron) throw denied();
+    return await ownAdministrator(ctx);
+  } catch (cause) {
+    const unauthorized = cause instanceof TRPCError &&
+      ["FORBIDDEN", "UNAUTHORIZED"].includes(cause.code);
+    throw new TRPCError({
+      code: unauthorized ? "FORBIDDEN" : "INTERNAL_SERVER_ERROR",
+      message: unauthorized
+        ? "Sign in to your own active administrator account to manage login email."
+        : "Login email authentication is temporarily unavailable. Refresh before any further action; do not automatically retry.",
+    });
+  }
+}
 export const mfaSupportRouter = router({
+  loginEmailStatus: procedure
+    .input(agentLoginEmailStatusInput)
+    .output(agentLoginEmailStatusSchema)
+    .query(async ({ ctx, input }) => {
+      const { user, session } = await loginEmailAdministrator(ctx);
+      return agentLoginEmailService.status(user.id, input.targetId, session);
+    }),
+  changeLoginEmail: procedure
+    .input(agentLoginEmailChangeInput)
+    .output(agentLoginEmailChangeResultSchema)
+    .mutation(async ({ ctx, input }) => {
+      assertMfaMutationOrigin(ctx.req);
+      const { user, session } = await loginEmailAdministrator(ctx);
+      return agentLoginEmailService.change(user.id, input, session);
+    }),
   rolloutStatus: procedure
     .input(agentSecurityRolloutInput)
     .query(async ({ ctx, input }) => {
