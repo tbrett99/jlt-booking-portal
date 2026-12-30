@@ -1,5 +1,4 @@
 import { AcademyDraftSupport } from "@/components/AcademyDraftSupport";
-import { AcademyTrainingUnlock } from "@/components/AcademyTrainingUnlock";
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
@@ -3288,12 +3287,9 @@ export function LearnerManager({
                     {review.agent.trainingStage || "Training"}
                   </p>
                   {review.enrollment.id === reviewEnrollmentId && review.trainingUnlock && (
-                    <AcademyTrainingUnlock
-                      key={review.enrollment.id}
-                      enrollmentId={review.enrollment.id}
-                      status={review.enrollment.status}
-                      trainingUnlock={review.trainingUnlock}
-                    />
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Completed modules and the next module are available automatically.
+                    </p>
                   )}
                 </div>
                 <div className="min-w-0 portal-action-row flex flex-wrap items-center gap-2 flex-col items-stretch sm:flex-row sm:items-center">

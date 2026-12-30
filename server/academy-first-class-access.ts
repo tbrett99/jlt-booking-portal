@@ -75,11 +75,11 @@ export async function requireAcademyLearnerResourceAccess(agentId: number, enrol
   if (course.isAcceleratorJourney && !isAcceleratorWeekAvailable(enrollment.journeyStartedAt, module.releaseWeek)) {
     throw new TRPCError({ code: "FORBIDDEN", message: "This section has not been released" });
   }
-  if (course.isFirstClassTraining && firstClassModuleRelease(enrollment, modules, module.id).releaseLocked) {
+  const progress = await db.select({ enrollmentId: academyLessonProgress.enrollmentId, lessonId: academyLessonProgress.lessonId, completedAt: academyLessonProgress.completedAt }).from(academyLessonProgress)
+    .where(eq(academyLessonProgress.enrollmentId, enrollment.id));
+  if (course.isFirstClassTraining && firstClassModuleRelease(enrollment, modules, module.id, new Date(), { enrollmentId: enrollment.id, lessons, progress }).releaseLocked) {
     throw new TRPCError({ code: "FORBIDDEN", message: "This section has not been released" });
   }
-  const progress = await db.select({ lessonId: academyLessonProgress.lessonId, completedAt: academyLessonProgress.completedAt }).from(academyLessonProgress)
-    .where(eq(academyLessonProgress.enrollmentId, enrollment.id));
   const completed = new Set(progress.filter(item => !!item.completedAt).map(item => item.lessonId));
   const path = buildAcademyLearningPath(modules.flatMap(module => lessons.filter(item => item.moduleId === module.id)).map(item => ({ id: item.id, isRequired: item.isRequired, completed: completed.has(item.id) })));
   if (!isFirstClassRecap(course, enrollment) && path.lockedLessonIds.has(lessonId)) throw new TRPCError({ code: "FORBIDDEN", message: "Complete the current lesson before continuing" });

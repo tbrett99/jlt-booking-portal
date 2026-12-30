@@ -281,8 +281,10 @@ describe("actual tRPC learner course, home and mutation access", () => {
   it("redacts unreleased content/questions/files/feedback while exposing Date releaseAt and immediate first module", async () => {
     const dto = await caller().agent.course({ enrollmentId: 44 });
     expect(dto.modules[0]).toMatchObject({ releaseLocked: false, releaseAt: anchor });
-    expect(dto.modules[1]).toMatchObject({ releaseLocked: true, releaseAt: new Date(anchor.getTime() + FIRST_CLASS_WEEK_MS) });
-    expect(dto.modules[1].lessons[0]).toMatchObject({ locked: true, contentHtml: null, videoUrl: null, attachmentKey: null, attachmentUrl: null, attachmentName: null, assessmentTemplateName: null, hasAssessmentTemplate: false, embedPdf: false, questions: [], attempts: [], progress: null });
+    expect(dto.modules[1]).toMatchObject({ releaseLocked: false, releaseAt: new Date(anchor.getTime() + FIRST_CLASS_WEEK_MS) });
+    expect(dto.modules[1].lessons[0]).toMatchObject({ locked: false, contentHtml: "<p>Private teaching content</p>" });
+    expect(dto.modules[2]).toMatchObject({ releaseLocked: true, releaseAt: new Date(anchor.getTime() + 2 * FIRST_CLASS_WEEK_MS) });
+    expect(dto.modules[2].lessons[0]).toMatchObject({ locked: true, contentHtml: null, videoUrl: null, attachmentKey: null, attachmentUrl: null, attachmentName: null, assessmentTemplateName: null, hasAssessmentTemplate: false, embedPdf: false, questions: [], attempts: [], progress: null });
     expect(JSON.stringify(dto)).not.toContain("Staff only transcript");
   });
   it("current First Class Duo fallback team grants real course, home and template when saved tier is unset", async () => {
@@ -338,18 +340,18 @@ describe("actual tRPC learner course, home and mutation access", () => {
     expect(await caller().agent.home()).toMatchObject({ enrolments: [], firstClassCourses: [] });
     await expect(caller().agent.course({ enrollmentId: 44 })).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
-  it("home nextLesson never links unreleased modules; supplies release label", async () => {
-    const home = await caller().agent.home(); expect(home.enrolments[0]).toMatchObject({ nextLesson: null, nextReleaseLabel: expect.any(String) });
+  it("home nextLesson links the first unfinished module automatically before its weekly release", async () => {
+    const home = await caller().agent.home(); expect(home.enrolments[0]).toMatchObject({ nextLesson: { id: 12, title: "Lesson 12" }, nextReleaseLabel: null });
     vi.setSystemTime(new Date(anchor.getTime() + FIRST_CLASS_WEEK_MS));
     expect((await caller().agent.home()).enrolments[0].nextLesson).toEqual({ id: 12, title: "Lesson 12" });
   });
   it("distinct learner anchors control the same module independently and exact week opens HTTP and template", async () => {
     mock.tables.agent_crm_profiles.push({ id: 3, userId: 20, membershipTier: "first_class_trio" });
     mock.tables.academy_access.push({ id: 56, agentId: 20, status: "active" });
-    mock.tables.academy_enrollments.push({ id: 45, agentId: 20, courseId: 33, status: "assigned", enrolledAt: new Date(now.getTime() - FIRST_CLASS_WEEK_MS) });
+    mock.tables.academy_enrollments.push({ id: 45, agentId: 20, courseId: 33, status: "assigned", enrolledAt: new Date(now.getTime() - 2 * FIRST_CLASS_WEEK_MS) });
     mock.tables.academy_lesson_progress.push({ id: 6, enrollmentId: 45, lessonId: 11, completedAt: anchor });
-    expect((await caller({ ...learner, id: 20 }).agent.course({ enrollmentId: 45 })).modules[1].releaseLocked).toBe(false);
-    expect((await caller().agent.course({ enrollmentId: 44 })).modules[1].releaseLocked).toBe(true);
+    expect((await caller({ ...learner, id: 20 }).agent.course({ enrollmentId: 45 })).modules[2].releaseLocked).toBe(false);
+    expect((await caller().agent.course({ enrollmentId: 44 })).modules[2].releaseLocked).toBe(true);
     privateOnlyAtLaterLesson(); vi.setSystemTime(new Date(anchor.getTime() + FIRST_CLASS_WEEK_MS));
     const result = await caller().agent.getDocumentAssessmentTemplate({ enrollmentId: 44, lessonId: 12, origin: "https://example.test" }); expect(result.url).toContain("assessment-document/");
     expect((await http("inline", 12)).statusCode).toBe(200);
@@ -380,6 +382,9 @@ describe("actual tRPC learner course, home and mutation access", () => {
     await expect(action(caller().agent)).rejects.toMatchObject({ code: "NOT_FOUND" }); expect(mock.writes).toEqual([]); expect(state.raw).not.toHaveBeenCalled();
   });
   it.each(actions.filter(([name]) => name !== "course"))("denies direct unreleased %s even failed-feedback acknowledgement", async (_name, action) => {
+    // Keep the denied target genuinely later than the first unfinished lesson.
+    mock.tables.academy_lessons[1].moduleId = 24;
+    mock.tables.academy_lessons[2].moduleId = 23;
     mock.tables.academy_assessment_attempts[0].lessonId = 12;
     await expect(action(caller().agent)).rejects.toMatchObject({ code: "FORBIDDEN" }); expect(mock.writes).toEqual([]); expect(state.raw).not.toHaveBeenCalled(); expect(state.encrypted).not.toHaveBeenCalled();
   });
@@ -472,6 +477,10 @@ describe("actual private HTTP token/template/submission/teaching attachment and 
     expect(res.statusCode).toBe(404); expect(res.send).not.toHaveBeenCalled(); expect(state.decrypted).not.toHaveBeenCalled();
   });
   it.each(["inline", "attachment", "template", "submission"] as const)("denies unreleased %s despite token/object-key knowledge", async kind => {
+    // The current required module now releases automatically; target a later one.
+    mock.tables.academy_lessons[1].moduleId = 24;
+    mock.tables.academy_lessons[2].moduleId = 23;
+    Object.assign(mock.tables.academy_lessons[2], { attachmentKey: null, attachmentUrl: null });
     privateOnlyAtLaterLesson(); const res = await http(kind, 12); expect(res.statusCode).toBe(404); expect(res.send).not.toHaveBeenCalled(); expect(state.decrypted).not.toHaveBeenCalled();
   });
   it.each(["inline", "attachment", "template", "submission"] as const)("denies sequentially locked %s even after its release", async kind => {
@@ -617,6 +626,10 @@ describe("individual persisted training unlock across real learner and private H
     const res = await http(kind, 12); expect(res.statusCode).toBe(500); expect(res.send).not.toHaveBeenCalledWith(pdf); expect(state.decrypted).not.toHaveBeenCalled(); expect(mock.writes).toHaveLength(1);
   });
   it.each(["inline", "attachment", "template", "submission"] as const)("private %s uses fresh persisted resolver after storage, never the initial flag", async kind => {
+    // An optional-only module is not progress-released: only its saved grant
+    // opens it before the date. It remains before the current required lesson.
+    mock.tables.academy_lessons[1].isRequired = false;
+    Object.assign(mock.tables.academy_lessons[2], { attachmentKey: null, attachmentUrl: null });
     privateOnlyAtLaterLesson(); await grant(); const before = history();
     state.decrypted.mockImplementation(async () => { mock.tables.academy_audit_log = []; return pdf; });
     const res = await http(kind, 12); expect(res.statusCode).toBe(404); expect(res.send).not.toHaveBeenCalled(); expect(state.decrypted).toHaveBeenCalledOnce();

@@ -283,11 +283,20 @@ describe("unchanged enrollment, active assessment, archive, sequence and release
     await expect(requireAcademyLearnerResourceAccess(10, 44, 12)).rejects.toMatchObject({ code: "FORBIDDEN", message: "This section has not been released" });
     await denied(kind, { lessonId: 12 }); expect(external.storage).not.toHaveBeenCalled();
   });
-  it.each(kinds)("general-active First Class release still blocks %s despite valid own tier", async kind => {
+  it.each(kinds)("general-active First Class optional-only module release still blocks %s despite valid own tier", async kind => {
     otherCourse(33, { isFirstClassTraining: true }); general("active"); laterOnly(); mock.tables.agent_crm_profiles[0].membershipTier = "First Class";
+    mock.tables.academy_lessons[1].isRequired = false;
     await expect(requireAcademyLearnerResourceAccess(10, 44, 12)).rejects.toMatchObject({ code: "FORBIDDEN", message: "This section has not been released" });
     await denied(kind, { lessonId: 12 }); expect(external.storage).not.toHaveBeenCalled();
     vi.setSystemTime(new Date(anchor.getTime() + FIRST_CLASS_WEEK_MS)); expect((await http(kind, { lessonId: 12 })).statusCode).toBe(200);
+  });
+  it.each(kinds)("general-active First Class next required module opens %s automatically before its weekly release", async kind => {
+    otherCourse(33, { isFirstClassTraining: true }); general("active"); laterOnly(); mock.tables.agent_crm_profiles[0].membershipTier = "First Class";
+    const before = history();
+    await expect(requireAcademyLearnerResourceAccess(10, 44, 12)).resolves.toMatchObject({ target: { id: 12, moduleId: 23 } });
+    const res = await http(kind, { lessonId: 12 });
+    expect(res.statusCode).toBe(200); expect(res.send).toHaveBeenCalledWith(pdf);
+    expect(external.storage).toHaveBeenCalledOnce(); expect(history()).toEqual(before); expect(mock.writes).toEqual([]);
   });
 });
 

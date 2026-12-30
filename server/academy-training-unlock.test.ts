@@ -165,8 +165,9 @@ describe("exact persisted state and actual learner projections", () => {
   it("home, course and learner review agree across April 2027 releases without completing any remaining lessons", async () => {
     state.user = learner;
     const locked = await caller(learner).agent.course({ enrollmentId: 44 });
-    expect(locked.modules[20].releaseAt?.toISOString()).toMatch(/^2027-04/); expect(locked.modules[20].releaseLocked).toBe(true);
-    expect((await caller(learner).agent.home()).enrolments[0].nextLesson).toBeNull();
+    expect(locked.modules[20].releaseAt?.toISOString()).toMatch(/^2027-04/); expect(locked.modules[20].releaseLocked).toBe(false);
+    expect(locked.modules[21].releaseLocked).toBe(true);
+    expect((await caller(learner).agent.home()).enrolments[0].nextLesson).toMatchObject({ id: 1052 });
     state.user = admin; const before = history();
     expect((await caller().admin.learnerReview({ enrollmentId: 44 })).trainingUnlock).toEqual({ unlocked: false, unlockedAt: null });
     const saved = await caller().admin.unlockTraining(input);
@@ -226,7 +227,9 @@ describe("exact persisted state and actual learner projections", () => {
     mock.tables.academy_audit_log.push({ id: 1, enrollmentId: 44, action: "migration_completion_recorded", metadata: { firstClassWeeklyReleaseUnlocked: true } },
       { id: 2, enrollmentId: 999, action: FIRST_CLASS_TRAINING_UNLOCK_ACTION, metadata: {} });
     expect(await readFirstClassTrainingUnlock(enrollment())).toEqual({ unlocked: false, unlockedAt: null });
-    expect((await caller(learner).agent.course({ enrollmentId: 44 })).modules[20].releaseLocked).toBe(true);
+    const dto = await caller(learner).agent.course({ enrollmentId: 44 });
+    expect(dto.modules[20].releaseLocked).toBe(false); // Saved progress, never migration audit metadata.
+    expect(dto.modules[21].releaseLocked).toBe(true); // Unrelated events cannot release later unfinished modules.
   });
   it("unrelated agent evidence cannot grant or deny the valid owned grant", async () => {
     await caller().admin.unlockTraining(input);

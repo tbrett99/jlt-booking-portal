@@ -1408,6 +1408,8 @@ async function ensureSequentialAcademyLessonAccess(enrollment: { id: number; cou
       message: `This section is scheduled for ${acceleratorWeekReleaseLabel(fullEnrollment?.journeyStartedAt, targetModule.releaseWeek)}.`,
     });
   }
+  const progress = await db.select({ enrollmentId: academyLessonProgress.enrollmentId, lessonId: academyLessonProgress.lessonId, completedAt: academyLessonProgress.completedAt })
+    .from(academyLessonProgress).where(eq(academyLessonProgress.enrollmentId, enrollment.id));
   if (course?.isFirstClassTraining) {
     if (!fullEnrollment || !targetModule || fullEnrollment.agentId !== enrollment.agentId
       || fullEnrollment.courseId !== enrollment.courseId || course.status !== "published"
@@ -1416,12 +1418,10 @@ async function ensureSequentialAcademyLessonAccess(enrollment: { id: number; cou
     }
     await requireFirstClassCourseMembership(course, fullEnrollment.agentId);
     const releasedEnrollment = await resolveFirstClassTrainingEnrollment(fullEnrollment, course, db);
-    const release = firstClassModuleRelease(releasedEnrollment, modules, targetModule.id);
+    const release = firstClassModuleRelease(releasedEnrollment, modules, targetModule.id, new Date(), { enrollmentId: enrollment.id, lessons, progress });
     if (release.releaseLocked) throw new TRPCError({ code: "FORBIDDEN", message: `This section is scheduled for ${release.releaseLabel}.` });
   }
 
-  const progress = await db.select({ lessonId: academyLessonProgress.lessonId, completedAt: academyLessonProgress.completedAt })
-    .from(academyLessonProgress).where(eq(academyLessonProgress.enrollmentId, enrollment.id));
   const completedLessonIds = new Set(progress.filter((item) => !!item.completedAt).map((item) => item.lessonId));
   const path = buildAcademyLearningPath(lessons.map((lesson) => ({
     id: lesson.id,
@@ -1554,7 +1554,7 @@ export const academyRouter = router({
           const courseProgress = progress.filter((item) => item.enrollmentId === enrollment.id);
           const progressSummary = summariseAcademyProgress(courseLessons.filter((lesson) => lesson.isRequired).map((lesson) => lesson.id), courseProgress.filter((item) => item.completedAt).map((item) => item.lessonId));
           const nextLesson = courseLessons.find((lesson) => lesson.isRequired && !courseProgress.some((item) => item.lessonId === lesson.id && item.completedAt)) ?? null;
-          const nextRelease = course.isFirstClassTraining && nextLesson ? firstClassModuleRelease(enrollment, courseModules, nextLesson.moduleId, now) : null;
+          const nextRelease = course.isFirstClassTraining && nextLesson ? firstClassModuleRelease(enrollment, courseModules, nextLesson.moduleId, now, { enrollmentId: enrollment.id, lessons: courseLessons, progress: courseProgress }) : null;
           return {
             ...enrollment,
             course,
@@ -1699,7 +1699,7 @@ export const academyRouter = router({
         assessmentDraftsReady: draftState.ready,
         progress: summary,
         modules: structure.modules.map((module) => {
-          const firstClassRelease = course.isFirstClassTraining ? firstClassModuleRelease(enrollment, structure.modules, module.id) : null;
+          const firstClassRelease = course.isFirstClassTraining ? firstClassModuleRelease(enrollment, structure.modules, module.id, new Date(), { enrollmentId: enrollment.id, lessons: structure.lessons, progress }) : null;
           const releaseLocked = firstClassRelease ? firstClassRelease.releaseLocked : course.isAcceleratorJourney && !isAcceleratorWeekAvailable(enrollment.journeyStartedAt, module.releaseWeek);
           const releaseLabel = firstClassRelease ? firstClassRelease.releaseLabel : course.isAcceleratorJourney ? acceleratorWeekReleaseLabel(enrollment.journeyStartedAt, module.releaseWeek) : null;
           return {

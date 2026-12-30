@@ -280,6 +280,8 @@ export default function AdminAcademyProgressInsights() {
     utils.academy.admin.courses.invalidate();
     utils.academy.admin.bulkMigrationPreview.invalidate();
     utils.academy.admin.migrationStageReviewQueue.invalidate();
+    utils.academy.agent.home.invalidate();
+    utils.academy.agent.course.invalidate();
   };
   const enroll = trpc.academy.admin.enroll.useMutation({
     onSuccess: result => {
