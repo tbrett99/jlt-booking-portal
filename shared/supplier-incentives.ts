@@ -323,6 +323,8 @@ export const supplierIncentiveListInputSchema = z
     destination: label(80, true).optional(),
     rateCategory: rateCategorySchema.optional(),
     supplierId: supplierIncentiveSupplierIdSchema.optional(),
+    availability: z.enum(["all", "live", "upcoming"]).default("all"),
+    sortBy: z.enum(["newest", "ending_soon", "supplier"]).default("newest"),
     page: z.number().int().min(1).max(100000).default(1),
     pageSize: z.number().int().min(1).max(50).default(12),
   })
@@ -420,6 +422,10 @@ export function buildSupplierIncentiveList(
         (!input.rateCategory || offer.rateCategory === input.rateCategory) &&
         (!input.destination ||
           offer.destinations.includes(input.destination)) &&
+        (input.availability === "all" ||
+          (input.availability === "live"
+            ? isSupplierIncentiveActive(offer, asOf)
+            : !!offer.bookingFrom && offer.bookingFrom > asOf)) &&
         (!search ||
           [
             offer.title,
@@ -435,10 +441,14 @@ export function buildSupplierIncentiveList(
     )
     .sort(
       (a, b) =>
-        compare(
-          a.bookingUntil ?? "9999-12-31",
-          b.bookingUntil ?? "9999-12-31"
-        ) ||
+        (input.sortBy === "newest"
+          ? Date.parse(b.createdAt) - Date.parse(a.createdAt)
+          : input.sortBy === "ending_soon"
+            ? compare(
+                a.bookingUntil ?? "9999-12-31",
+                b.bookingUntil ?? "9999-12-31"
+              )
+            : 0) ||
         compare(a.supplierName, b.supplierName) ||
         compare(a.title, b.title) ||
         compare(a.id, b.id)

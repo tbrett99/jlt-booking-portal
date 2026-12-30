@@ -271,7 +271,7 @@ afterEach(async () => {
 });
 
 describe("Agent Rates catalogue compatibility", () => {
-  it("retains the exact old list request and accepts legacy results without category metadata", async () => {
+  it("retains existing list filters with new browse defaults and accepts legacy results without category metadata", async () => {
     remote.list.mockImplementation(async input => {
       const result = buildSupplierIncentiveList([offer()], input, AS_OF);
       delete result.categories;
@@ -283,6 +283,8 @@ describe("Agent Rates catalogue compatibility", () => {
       supplierKey: undefined,
       offerType: undefined,
       destination: undefined,
+      availability: "all",
+      sortBy: "newest",
       page: 1,
       pageSize: 12,
     });

@@ -312,9 +312,11 @@ describe("supplier incentive shared model", () => {
       saved(4, { title: "A", bookingUntil: "2027-01-01" }),
     ];
     expect(
-      buildSupplierIncentiveList(offers, {}, new Date("2026-12-23")).items.map(
-        offer => offer.id
-      )
+      buildSupplierIncentiveList(
+        offers,
+        { sortBy: "ending_soon" },
+        new Date("2026-12-23")
+      ).items.map(offer => offer.id)
     ).toEqual([offers[3].id, offers[1].id, offers[2].id, offers[0].id]);
   });
 });

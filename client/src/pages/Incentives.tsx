@@ -31,6 +31,8 @@ type Filters = {
   offerType: "" | "incentive" | "agent_rate" | "customer_promotion";
   destination: string;
   rateCategory: "" | NonNullable<SupplierIncentiveInput["rateCategory"]>;
+  availability: "all" | "live" | "upcoming";
+  sortBy: "newest" | "ending_soon" | "supplier";
   page: number;
 };
 const initialFilters: Filters = {
@@ -39,6 +41,8 @@ const initialFilters: Filters = {
   offerType: "",
   destination: "",
   rateCategory: "",
+  availability: "all",
+  sortBy: "newest",
   page: 1,
 };
 export default function Incentives() {
@@ -96,6 +100,8 @@ export default function Incentives() {
     offerType: filters.offerType || undefined,
     destination: filters.destination || undefined,
     ...(filters.rateCategory ? { rateCategory: filters.rateCategory } : {}),
+    availability: filters.availability,
+    sortBy: filters.sortBy,
     page: filters.page,
     pageSize: 12,
   };
@@ -197,6 +203,13 @@ export default function Incentives() {
             className={`${panelClass} shadow-sm`}
             aria-label="Find offers"
           >
+            <div className="mb-4">
+              <h2 className="font-semibold">Filter offers</h2>
+              <p className="text-sm text-muted-foreground">
+                Newest offers appear first by default. Narrow the list below, or
+                choose a different order.
+              </p>
+            </div>
             <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <div className="space-y-1">
                 <Label htmlFor="offer-search">Search offers</Label>
@@ -308,6 +321,39 @@ export default function Incentives() {
                   ))}
                 </select>
               </div>
+              <div className="space-y-1">
+                <Label htmlFor="offer-availability">Availability</Label>
+                <select
+                  id="offer-availability"
+                  className={selectClass}
+                  value={filters.availability}
+                  onChange={event =>
+                    change({
+                      availability: event.target
+                        .value as Filters["availability"],
+                    })
+                  }
+                >
+                  <option value="all">Live &amp; upcoming</option>
+                  <option value="live">Live now</option>
+                  <option value="upcoming">Upcoming</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="offer-sort">Sort by</Label>
+                <select
+                  id="offer-sort"
+                  className={selectClass}
+                  value={filters.sortBy}
+                  onChange={event =>
+                    change({ sortBy: event.target.value as Filters["sortBy"] })
+                  }
+                >
+                  <option value="newest">Newest added</option>
+                  <option value="ending_soon">Ending soon</option>
+                  <option value="supplier">Supplier A–Z</option>
+                </select>
+              </div>
             </div>
             <Button
               type="button"
@@ -349,19 +395,36 @@ export default function Incentives() {
               <>
                 <p className="text-sm text-muted-foreground" role="status">
                   {data.total} published {data.total === 1 ? "offer" : "offers"}{" "}
-                  · Live &amp; upcoming · UK booking date {data.asOf}
+                  ·{" "}
+                  {filters.availability === "live"
+                    ? "Live now"
+                    : filters.availability === "upcoming"
+                      ? "Upcoming"
+                      : "Live & upcoming"}
+                  {" · "}
+                  {filters.sortBy === "newest"
+                    ? "Newest added first"
+                    : filters.sortBy === "ending_soon"
+                      ? "Ending soon first"
+                      : "Supplier A–Z"}
+                  {" · "}UK booking date {data.asOf}
                 </p>
                 {data.total === 0 ? (
                   <div className={panelClass}>
                     <h2 className="font-semibold">
-                      No live or upcoming offers found
+                      {filters.availability === "live"
+                        ? "No live offers found"
+                        : filters.availability === "upcoming"
+                          ? "No upcoming offers found"
+                          : "No live or upcoming offers found"}
                     </h2>
                     <p className="text-sm text-muted-foreground">
                       {filters.search ||
                       filters.supplierKey ||
                       filters.offerType ||
                       filters.destination ||
-                      filters.rateCategory
+                      filters.rateCategory ||
+                      filters.availability !== "all"
                         ? "Try clearing or changing the filters."
                         : "There are no live or upcoming published offers. Check back for new offers."}
                     </p>
