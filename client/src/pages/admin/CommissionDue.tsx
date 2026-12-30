@@ -151,7 +151,7 @@ function MoveDatePopover({ bookingId, currentDate, onSuccess }: {
 
 export default function CommissionDue() {
   const utils = trpc.useUtils();
-  const { data: bookings, isLoading } = trpc.commissionDue.list.useQuery();
+  const { data: bookings, isLoading, isFetching, isError, refetch } = trpc.commissionDue.list.useQuery();
   const prechecks = useCommissionPrechecks((bookings ?? []).map(booking => booking.id));
   const [precheckFilter, setPrecheckFilter] = useState<PrecheckFilter>("all");
   const [search, setSearch] = useState("");
@@ -256,8 +256,14 @@ export default function CommissionDue() {
     return sortRowsByDate(list, (booking) => booking.finalSupplierPaymentDate ?? booking.createdAt, sortOrder);
   }, [bookings, pastDepartureOnly, search, sortOrder]);
 
-  // Advice filters apply only after the existing search/date/sort pipeline.
-  const filtered = originalFiltered.filter(booking => precheckMatchesFilter(prechecks.byId.get(booking.id), precheckFilter));
+  // Unknown advice is not an empty queue. Keep files visible without pretending
+  // that old private prechecks are still verified or changing the chosen filter.
+  const adviceFilterPending = precheckFilter !== "all" && (prechecks.loading || prechecks.unavailable);
+  const filtered = adviceFilterPending
+    ? originalFiltered
+    : originalFiltered.filter(booking => precheckMatchesFilter(prechecks.byId.get(booking.id), precheckFilter));
+  const queueUpdating = isFetching || prechecks.loading || moveStage.isPending || bulkMoveStage.isPending || requestTopUpMutation.isPending;
+  const allClear = bookings?.length === 0 && !search && !pastDepartureOnly && precheckFilter === "all" && !queueUpdating && !isError && !prechecks.unavailable;
 
   const selectableBookings = getSelectableCommissionRows(filtered);
   const allSelected = selectableBookings.length > 0 && selectableBookings.every((b) => selectedIds.has(b.id));
@@ -382,6 +388,25 @@ export default function CommissionDue() {
       </div>
       <CommissionPrecheckFilters checks={prechecks} bookingIds={originalFiltered.map(booking => booking.id)} value={precheckFilter} onChange={setPrecheckFilter} />
 
+      {isFetching && !isLoading && (
+        <p role="status" className="text-xs text-muted-foreground">Updating files…</p>
+      )}
+      {isError && (
+        <div role="alert" className="portal-panel border-amber-200 p-4 text-sm">
+          <p>{bookings
+            ? "Files could not be refreshed. The last loaded list is still shown."
+            : "Files could not be loaded."}</p>
+          <Button variant="outline" size="sm" className="mt-2" disabled={isFetching} onClick={() => void refetch()}>Retry files</Button>
+        </div>
+      )}
+      {adviceFilterPending && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {prechecks.loading
+            ? "Updating prechecks — showing files while your selected filter is checked."
+            : "Prechecks unavailable — showing files without the selected precheck filter."}
+        </p>
+      )}
+
       {/* Bulk action bar */}
       {someSelected && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3">
@@ -407,12 +432,20 @@ export default function CommissionDue() {
       {!filtered || filtered.length === 0 ? (
         <Card className="portal-panel">
           <CardContent className="flex flex-col items-center justify-center py-16 text-center">
-            <CheckCircle2 className="w-12 h-12 text-emerald-500 mb-3" />
-            <h3 className="font-semibold text-lg">All clear</h3>
+            {allClear
+              ? <CheckCircle2 className="w-12 h-12 text-emerald-500 mb-3" />
+              : <AlertCircle className="w-12 h-12 text-muted-foreground mb-3" />}
+            <h3 className="font-semibold text-lg">{isError
+              ? (bookings ? "Files could not be refreshed" : "Files could not be loaded")
+              : queueUpdating ? "Updating files" : allClear ? "All clear" : "No matching files"}</h3>
             <p className="text-muted-foreground text-sm mt-1">
-              {search || pastDepartureOnly || precheckFilter !== "all"
-                ? "No bookings match your filters."
-                : "No bookings are currently overdue for commission review."}
+              {isError
+                ? "Retry loading the files to confirm the current queue."
+                : queueUpdating
+                  ? "Please wait while the current queue is checked."
+                  : allClear
+                    ? "No bookings are currently overdue for commission review."
+                    : "No bookings match your filters."}
             </p>
           </CardContent>
         </Card>

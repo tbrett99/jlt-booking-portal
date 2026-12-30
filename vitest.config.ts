@@ -25,6 +25,7 @@ export default defineConfig({
       "client/src/pages/admin/AdminAgentEngagement.one-to-one.test.tsx",
       "client/src/pages/admin/AdminCommissions.agent-ready-filters.test.tsx",
       "client/src/pages/admin/AdminCommissions.agent-ready-actions.test.tsx",
+      "client/src/pages/admin/CommissionDue.full-width-layout.test.tsx",
       "client/src/pages/admin/commissions.annotations.test.tsx",
       "client/src/pages/agent/commissions.layout.test.tsx",
       "client/src/components/AgentReadyActionsDialog.test.tsx",

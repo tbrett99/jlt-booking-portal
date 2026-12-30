@@ -29,7 +29,7 @@ import {
   communityConfirmations,
 } from "../drizzle/schema";
 import { ENV } from "./_core/env";
-import { isBookingReadyForCommissionReview } from "./commission-workflow-utils";
+import { COMMISSION_REVIEW_ELIGIBLE_STAGES, isBookingReadyForCommissionReview } from "./commission-workflow-utils";
 import { canReconcileHistoricalCommissionClaim } from "./historical-commission-utils";
 import { appendStaffWorkEvent, appendRawStaffWorkEvent, withWorkTransaction, lockWorkRequest, preserveAmendmentCompletion, preserveAmendmentRejection, preserveReimbursementTimestamps, amendmentWorkStatus, insertedAuditId, type WorkActor, type WorkMetadata } from "./staff-work-ledger";
 import { assertAgentNotMerged, getArchivedAgentMergeIds } from "./agent-merge-identity";
@@ -1301,24 +1301,30 @@ export async function deleteRefundById(refundId: number) {
 
 export async function getCommissionDueBookings() {
   const db = await getDb();
-  if (!db) return [];
+  if (!db) throw new Error("Database unavailable");
   const now = new Date();
+  const nextUtcDay = new Date(Date.UTC(
+    now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1,
+  ));
   // The review queue contains only final-supplier-payment hand-off files. It
   // never reopens an already agent-ready booking or one with a claim record.
-  const rows = await db.select().from(bookings).orderBy(desc(bookings.finalSupplierPaymentDate));
-  const bookingIds = rows.map((booking) => booking.id);
-  const claimedBookingIds = bookingIds.length > 0
-    ? new Set((await db
-      .select({ bookingId: commissionClaims.bookingId })
-      .from(commissionClaims)
-      .where(inArray(commissionClaims.bookingId, bookingIds)))
-      .map((claim) => claim.bookingId))
-    : new Set<number>();
+  // Timestamp columns use UTC calendar days. Keep the whole current day, not
+  // just dates before the current time; the shared predicate remains authority.
+  const rows = await db.select().from(bookings).where(and(
+    inArray(bookings.currentStage, Array.from(COMMISSION_REVIEW_ELIGIBLE_STAGES)),
+    not(gte(bookings.finalSupplierPaymentDate, nextUtcDay)),
+  )).orderBy(desc(bookings.finalSupplierPaymentDate));
+  const candidates = rows.filter((booking) => isBookingReadyForCommissionReview(booking, now));
+  const bookingIds = candidates.map((booking) => booking.id);
+  if (bookingIds.length === 0) return [];
 
-  return rows.filter((booking) =>
-    !claimedBookingIds.has(booking.id)
-    && isBookingReadyForCommissionReview(booking, now)
-  );
+  const claimedBookingIds = new Set((await db
+    .select({ bookingId: commissionClaims.bookingId })
+    .from(commissionClaims)
+    .where(inArray(commissionClaims.bookingId, bookingIds)))
+    .map((claim) => claim.bookingId));
+
+  return candidates.filter((booking) => !claimedBookingIds.has(booking.id));
 }
 
 /**
