@@ -1,0 +1,172 @@
+diff --git a/mysql2/session.js b/mysql2/session.js
+--- a/mysql2/session.js
++++ b/mysql2/session.js
+@@ -126,6 +126,7 @@
+     }
+   }
+ }
++let lastStartupDiscardDiagnostic;
+ class MySql2Session extends MySqlSession {
+   constructor(client, dialect, schema, options) {
+     super(dialect);
+@@ -180,28 +181,52 @@
+     return this.client.execute(querySql.sql, querySql.params).then((result) => result[0]);
+   }
+   async transaction(transaction, config) {
+-    const session = isPool(this.client) ? new MySql2Session(
+-      await this.client.getConnection(),
+-      this.dialect,
+-      this.schema,
+-      this.options
+-    ) : this;
+-    const tx = new MySql2Transaction(
+-      this.dialect,
+-      session,
+-      this.schema,
+-      0,
+-      this.mode
+-    );
+-    if (config) {
+-      const setTransactionConfigSql = this.getSetTransactionSQL(config);
+-      if (setTransactionConfigSql) {
+-        await tx.execute(setTransactionConfigSql);
+-      }
+-      const startTransactionSql = this.getStartTransactionSQL(config);
+-      await (startTransactionSql ? tx.execute(startTransactionSql) : tx.execute(sql`begin`));
+-    } else {
+-      await tx.execute(sql`begin`);
++    const ownedConnection = isPool(this.client) ? await this.client.getConnection() : void 0;
++    let session;
++    let tx;
++    try {
++      session = ownedConnection ? new MySql2Session(
++        ownedConnection,
++        this.dialect,
++        this.schema,
++        this.options
++      ) : this;
++      tx = new MySql2Transaction(
++        this.dialect,
++        session,
++        this.schema,
++        0,
++        this.mode
++      );
++      if (config) {
++        const setTransactionConfigSql = this.getSetTransactionSQL(config);
++        if (setTransactionConfigSql) {
++          await tx.execute(setTransactionConfigSql);
++        }
++        const startTransactionSql = this.getStartTransactionSQL(config);
++        await (startTransactionSql ? tx.execute(startTransactionSql) : tx.execute(sql`begin`));
++      } else {
++        await tx.execute(sql`begin`);
++      }
++    } catch (err) {
++      if (ownedConnection) {
++        // Startup is unconfirmed: never return a possibly active transaction to the pool.
++        try {
++          ownedConnection.destroy();
++        } catch {
++          // Preserve the startup error even when the driver cannot discard cleanly.
++        }
++        try {
++          const now = Date.now();
++          if (lastStartupDiscardDiagnostic === void 0 || now - lastStartupDiscardDiagnostic >= 6e4) {
++            lastStartupDiscardDiagnostic = now;
++            console.warn("[drizzle-orm/mysql2] transaction startup failed; owned connection discard attempted");
++          }
++        } catch {
++          // Diagnostics must not affect transaction behavior.
++        }
++      }
++      throw err;
+     }
+     try {
+       const result = await transaction(tx);
+diff --git a/mysql2/session.cjs b/mysql2/session.cjs
+--- a/mysql2/session.cjs
++++ b/mysql2/session.cjs
+@@ -147,6 +147,7 @@
+     }
+   }
+ }
++let lastStartupDiscardDiagnostic;
+ class MySql2Session extends import_session.MySqlSession {
+   constructor(client, dialect, schema, options) {
+     super(dialect);
+@@ -201,28 +202,52 @@
+     return this.client.execute(querySql.sql, querySql.params).then((result) => result[0]);
+   }
+   async transaction(transaction, config) {
+-    const session = isPool(this.client) ? new MySql2Session(
+-      await this.client.getConnection(),
+-      this.dialect,
+-      this.schema,
+-      this.options
+-    ) : this;
+-    const tx = new MySql2Transaction(
+-      this.dialect,
+-      session,
+-      this.schema,
+-      0,
+-      this.mode
+-    );
+-    if (config) {
+-      const setTransactionConfigSql = this.getSetTransactionSQL(config);
+-      if (setTransactionConfigSql) {
+-        await tx.execute(setTransactionConfigSql);
+-      }
+-      const startTransactionSql = this.getStartTransactionSQL(config);
+-      await (startTransactionSql ? tx.execute(startTransactionSql) : tx.execute(import_sql.sql`begin`));
+-    } else {
+-      await tx.execute(import_sql.sql`begin`);
++    const ownedConnection = isPool(this.client) ? await this.client.getConnection() : void 0;
++    let session;
++    let tx;
++    try {
++      session = ownedConnection ? new MySql2Session(
++        ownedConnection,
++        this.dialect,
++        this.schema,
++        this.options
++      ) : this;
++      tx = new MySql2Transaction(
++        this.dialect,
++        session,
++        this.schema,
++        0,
++        this.mode
++      );
++      if (config) {
++        const setTransactionConfigSql = this.getSetTransactionSQL(config);
++        if (setTransactionConfigSql) {
++          await tx.execute(setTransactionConfigSql);
++        }
++        const startTransactionSql = this.getStartTransactionSQL(config);
++        await (startTransactionSql ? tx.execute(startTransactionSql) : tx.execute(import_sql.sql`begin`));
++      } else {
++        await tx.execute(import_sql.sql`begin`);
++      }
++    } catch (err) {
++      if (ownedConnection) {
++        // Startup is unconfirmed: never return a possibly active transaction to the pool.
++        try {
++          ownedConnection.destroy();
++        } catch {
++          // Preserve the startup error even when the driver cannot discard cleanly.
++        }
++        try {
++          const now = Date.now();
++          if (lastStartupDiscardDiagnostic === void 0 || now - lastStartupDiscardDiagnostic >= 6e4) {
++            lastStartupDiscardDiagnostic = now;
++            console.warn("[drizzle-orm/mysql2] transaction startup failed; owned connection discard attempted");
++          }
++        } catch {
++          // Diagnostics must not affect transaction behavior.
++        }
++      }
++      throw err;
+     }
+     try {
+       const result = await transaction(tx);

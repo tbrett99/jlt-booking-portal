@@ -2,6 +2,7 @@ import { and, desc, eq, gte, inArray, like, lte, not, or, sql } from "drizzle-or
 import { TRPCError } from "@trpc/server";
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
+import { observeDatabasePool } from "./database-pool-diagnostics";
 import {
   InsertUser,
   adminTasks,
@@ -60,6 +61,7 @@ export async function getDb() {
         enableKeepAlive: true,
         keepAliveInitialDelay: 0,
       });
+      observeDatabasePool(_pool);
       _db = drizzle(_pool);
     } catch (error) {
       console.warn("[Database] Failed to connect:", error);
